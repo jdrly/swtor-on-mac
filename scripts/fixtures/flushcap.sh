@@ -19,8 +19,13 @@ fx_fc_som() {
   FX_RC=0
   SWTOR_ON_MAC_ROOT="$FX_FC_D/root" /bin/bash "$FX_FC_SOMSH" "$@" >"$FX_FC_D/out.txt" 2>&1 || FX_RC=$?
 }
-# fx_fc_wrapper_clean <wine-wrapper.sh>: no line but a comment names SWTOR_FLUSH_CAP or D9MT_FLUSH_CAP
-fx_fc_wrapper_clean() { ! grep -v "^[[:space:]]*#" "$1" | grep -q -e SWTOR_FLUSH_CAP -e D9MT_FLUSH_CAP; }
+# fx_fc_wrapper_clean <wine-wrapper.sh>: the file is there, and no line but a comment names
+# SWTOR_FLUSH_CAP or D9MT_FLUSH_CAP
+fx_fc_wrapper_clean() {
+  local code
+  [ -s "$1" ] && code=$(grep -v "^[[:space:]]*#" "$1") && [ -n "$code" ] &&
+    ! printf '%s\n' "$code" | piped -e SWTOR_FLUSH_CAP -e D9MT_FLUSH_CAP
+}
 
 fx_flushcap() {
   local app=$1 wrapper=$2 d=$3 som

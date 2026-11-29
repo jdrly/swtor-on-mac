@@ -622,7 +622,7 @@ check "set: two values in one refused (fpslimit '30 40', 'off 30'; hudpos, mouse
   eval '! som set fpslimit "30 40" >/dev/null 2>&1 && ! som set fpslimit "off 30" >/dev/null 2>&1 && ! som set hudpos "topleft topcenter" >/dev/null 2>&1 && ! som set mousespeed "0.5 0.75" >/dev/null 2>&1 && grep -qx SWTOR_FPS_LIMIT=60 "$SOM/env"'
 som set fpslimit 45 >/dev/null
 # Fewer GPU Batches is gone (0.1.10; d9mt's swtor profile caps flushes itself, d9mt #222)
-check "settings: no Fewer GPU Batches: not listed, set flushcap refused, no SWTOR_FLUSH_CAP or D9MT_FLUSH_CAP in the env" eval '! som settings | grep -q "^flushcap=" && ! som set flushcap on >/dev/null 2>&1 && ! grep -q -e SWTOR_FLUSH_CAP -e "^D9MT_FLUSH_CAP" "$SOM/env"'
+check "settings: no Fewer GPU Batches: not listed, set flushcap refused, no SWTOR_FLUSH_CAP or D9MT_FLUSH_CAP in the env" eval 'out=$(som settings) && printf "%s\n" "$out" | piped -x installed=yes && ! printf "%s\n" "$out" | piped "^flushcap=" && ! som set flushcap on >/dev/null 2>&1 && ! grep -q -e SWTOR_FLUSH_CAP -e "^D9MT_FLUSH_CAP" "$SOM/env"'
 check "set: bad value refused" eval '! som set memory huge >/dev/null 2>&1'
 check "set: bad key refused" eval '! som set foo on >/dev/null 2>&1'
 cp "$SANDBOX/fake" "$SOM/engine/bin/test-leftover"; l5=$(orphan "$SOM/engine/bin/test-leftover"); sleep 0.3
@@ -1013,8 +1013,8 @@ fl() { sed -n 's/^D9MT_FLUSH_CAP=//p' "$U/logs/effective-env.txt"; }
 printf 'SWTOR_FLUSH_CAP=1\n' >>"$U/env"
 rm -f "$U/flush-env"; "$U/bin/wine64-preloader" "$U/bin/wine64" 'C:\windows\system32\reg.exe' query 'HKCU\Software' >/dev/null 2>&1; game
 check "wrapper: an older env's SWTOR_FLUSH_CAP=1: no D9MT_FLUSH_CAP for the game or other starts, no line ($(tr '\n' ';' <"$U/flush-env" 2>/dev/null))" eval '[ -z "$(fl)" ] && [ ! -s "$U/flush-env" ] && ! grep -q "flush cap" "$U/logs/wine.log"'
-printf 'D9MT_FLUSH_CAP=0\n' >>"$U/env"; game
-check "wrapper: d9mt-ab's D9MT_FLUSH_CAP=0 reaches the game ($(fl))" test "$(fl)" = 0
+rm -f "$U/flush-env"; printf 'D9MT_FLUSH_CAP=0\n' >>"$U/env"; game
+check "wrapper: d9mt-ab's D9MT_FLUSH_CAP=0 reaches the game's Wine start ($(tr '\n' ';' <"$U/flush-env" 2>/dev/null))" eval '[ "$(cat "$U/flush-env" 2>/dev/null)" = "D9MT_FLUSH_CAP=0 game" ]'
 sed -i '' -e '/^D9MT_FLUSH_CAP=/d' -e '/^SWTOR_FLUSH_CAP=/d' "$U/env"
 # Native fullscreen: the Mac driver's nativefs channel for the game, on top of its WINEDEBUG
 # (Debug Logging's channels or -all), never for other Wine starts; wine.log and the settings line
