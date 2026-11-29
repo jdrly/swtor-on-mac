@@ -143,8 +143,8 @@ performance. A setting you choose is kept through updates and Reinstall.
   during its prewarm, `guard`), what the prewarm built or failed, and how many pipelines the
   game then found prewarmed (`hits`), still building (`late`) or not in it (`misses`);
   StretchRect and ColorFill by path from the `XFER` lines;
-- (0.1.7 and later) Settings' Fewer GPU Batches when it is on (the wrapper's `flush cap:` line)
-  and, with Debug Logging, the flush cap d9mt applies;
+- with Debug Logging, the flush cap d9mt applies (d9mt's `flush cap` line; the wrapper's
+  `flush cap:` line of 0.1.7 to 0.1.9, Settings' Fewer GPU Batches, isn't shown);
 - (0.1.9 and later) Native fullscreen: the setting, on or off (the wrapper's `native fullscreen:`
   line), and whether the Mac driver confirmed it read the option (`NATIVEFS: on`; without it
   the engine's own driver, or one without the option, ran). From the driver's `NATIVEFS:` lines

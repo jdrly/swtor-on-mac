@@ -31,10 +31,9 @@
 #                 moment instead of in the build that makes it due (d9mt #114); no archive write
 #                 at exit, so the last pipelines of a session aren't kept
 #   flush-cap     D9MT_FLUSH_CAP=1: weak flush hints don't submit a command buffer mid-frame
-#                 (upstream DXVK's cap on tiling GPUs, d9mt #113), as Settings' Fewer GPU
-#                 Batches sets it
-#   flush-cap-off D9MT_FLUSH_CAP=0: no flush cap, also with Fewer GPU Batches on in Settings
-#                 (these switches win over that setting)
+#                 (upstream DXVK's cap on tiling GPUs, d9mt #113); SWTOR's app profile has it on
+#                 since d9mt #222, so this matters only under D9MT_APP_PROFILE=generic
+#   flush-cap-off D9MT_FLUSH_CAP=0: no flush cap, over the app profile's (the A/B for #222)
 #   compile-maxconc D9MT_COMPILE_MAXCONC=1: asks Metal to compile more pipelines at once
 #                 (d9mt #117)
 #   cold=<name>   an empty shader cache and pipeline archives of their own for this run, in

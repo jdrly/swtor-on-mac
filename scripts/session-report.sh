@@ -59,9 +59,10 @@
 #   the wrapper's "frame rate limit:" line (0.1.3 and later): the Frame Rate Limit setting and,
 #             with "Only on battery", the power source at the start; d9mt's "frame cap" line:
 #             how it caps (every Nth refresh, the timer, or off because vsync caps already)
-#   the wrapper's "flush cap:" line (0.1.7 and later): Settings' Fewer GPU Batches when it is on
-#             (or the d9mt-ab switch that wins over it); d9mt's "flush cap" line (Debug Logging
-#             only): the cap d9mt applies
+#   d9mt's "flush cap" line (Debug Logging only): the cap d9mt applies (since d9mt #222 from
+#             SWTOR's app profile; a development build's d9mt-ab.sh flush-cap-off turns it off).
+#             The wrapper's "flush cap:" line of 0.1.7 to 0.1.9 (Settings' Fewer GPU Batches, gone
+#             in 0.1.10) isn't shown
 #   D3D9 SM3 hazard  (d9mt 6fa5df7 and later) a shader with the patterns its converter fix
 #             covers, once per shader
 #   the wrapper's "native fullscreen:" line (0.1.9 and later): the Native fullscreen setting, on
@@ -271,7 +272,6 @@ analyze() {
     /D9MT: memory profile/ { mp = $0; sub(/.*memory profile /, "", mp); sub(/:.*/, "", mp) }
     /^SWTOR on Mac d9mt-ab: / { ab = $0; sub(/^SWTOR on Mac d9mt-ab: /, "", ab) }
     /^SWTOR on Mac frame rate limit: / { fpsl = $0; sub(/^SWTOR on Mac frame rate limit: /, "", fpsl) }
-    /^SWTOR on Mac flush cap: / { flc = $0; sub(/^SWTOR on Mac flush cap: /, "", flc) }
     /D9MT: flush cap / { dflc = $0; sub(/.*D9MT: flush cap /, "", dflc) }
     # Native fullscreen: the wrapper names the setting; the Mac driver of the app logs its
     # NATIVEFS lines (channel nativefs, which the wrapper turns on with the setting)
@@ -613,7 +613,6 @@ analyze() {
       if (ab != "") print "ab=" ab
       if (fpsl != "") print "fps_limit=" fpsl
       if (fcap != "") print "fps_cap=" fcap
-      if (flc != "") print "flush_cap=" flc
       if (dflc != "") print "flush_cap_d9mt=" dflc
       if (gpfv != "" || gbar != "" || gclr != "") {
         g = gpfv
@@ -790,8 +789,7 @@ report() {
   row "A/B switches (d9mt-ab.sh)" ab
   row "Frame Rate Limit" fps_limit
   row "  d9mt's frame cap" fps_cap
-  row "Fewer GPU Batches (flush cap)" flush_cap
-  row "  d9mt's flush cap" flush_cap_d9mt
+  row "d9mt's flush cap" flush_cap_d9mt
   row "GPU path" gpu_path
   row "DXVK_CONFIG" config_env
   row "Pass splits per frame" split
