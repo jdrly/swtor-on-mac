@@ -87,9 +87,10 @@ published on **[DATE AT PUBLISH]**. Every release lists its changes on the
 shaders those versions compiled stay in the cache and don't compile again after the update. Its
 graphics driver, d9mt
 [`b195bc2`](https://github.com/jdrly/d9mt/tree/b195bc22afcb3733ef8718922575f7364f668bdc), is the
-first tuned for SWTOR itself: an exe named `swtor.exe` selects an app profile of its own
-([jdrly/d9mt#212](https://github.com/jdrly/d9mt/pull/212)), and every other game keeps the generic
-path. The profile brings:
+first tuned for SWTOR itself: by default an exe named `swtor.exe` selects an app profile of its
+own ([jdrly/d9mt#212](https://github.com/jdrly/d9mt/pull/212)) and every other exe the generic one
+(`D9MT_APP_PROFILE` overrides the choice, for tests). Each field has a 0/1 override. The profile
+brings:
 
 - More of each frame kept on the GPU: a depth/stencil clear drawn inside the open pass
   ([#219](https://github.com/jdrly/d9mt/pull/219)), the open pass kept across a visit that only
@@ -97,8 +98,8 @@ path. The profile brings:
   strong hints ([#222](https://github.com/jdrly/d9mt/pull/222)).
 - A pixel shader's Metal library made when a draw or the state cache's prewarm first asks for it
   ([#221](https://github.com/jdrly/d9mt/pull/221)).
-- Static buffers mapped directly on every memory profile
-  ([#218](https://github.com/jdrly/d9mt/pull/218)).
+- Write-only static buffers (the DEFAULT pool, without `D3DUSAGE_DYNAMIC`) mapped directly on
+  every memory profile ([#218](https://github.com/jdrly/d9mt/pull/218)).
 
 Every game gets a sampler's mip LOD bias on Apple10 GPUs (M5,
 [#215](https://github.com/jdrly/d9mt/pull/215)), `SCREEN-INFO` without Debug Logging
@@ -106,14 +107,16 @@ Every game gets a sampler's mip LOD bias on Apple10 GPUs (M5,
 draws ([#217](https://github.com/jdrly/d9mt/pull/217)).
 
 The app ends the game when a fault hits a thread Wine didn't create, instead of hanging at 100 %
-CPU ([#148](https://github.com/jdrly/swtor-on-mac/pull/148)). A failed or cancelled Reinstall puts
-d9mt's bridge and `d3d9.dll` back together ([#159](https://github.com/jdrly/swtor-on-mac/pull/159)).
-Collect Logs says what limits the display's frame rate and how short memory is
-([#150](https://github.com/jdrly/swtor-on-mac/pull/150)) and leaves out other apps' Wine crash
-reports ([#155](https://github.com/jdrly/swtor-on-mac/pull/155)). *Native fullscreen (own Space)*
+CPU ([#148](https://github.com/jdrly/swtor-on-mac/pull/148)). A Reinstall that fails or is cancelled
+before d9mt's three new files are all in place puts the old bridge and `d3d9.dll` back, so the two
+never mix; once all three are in, it keeps them
+([#159](https://github.com/jdrly/swtor-on-mac/pull/159)). Collect Logs says the frame rate macOS
+allows on the game's display and how short memory is
+([#150](https://github.com/jdrly/swtor-on-mac/pull/150)), and leaves out Wine crash reports whose
+path names another app ([#155](https://github.com/jdrly/swtor-on-mac/pull/155)). *Native fullscreen (own Space)*
 shows in release builds, off by default ([#154](https://github.com/jdrly/swtor-on-mac/pull/154)).
-*Fewer GPU Batches* is gone from Settings: the SWTOR profile always has the flush cap on
-([#162](https://github.com/jdrly/swtor-on-mac/pull/162)).
+*Fewer GPU Batches* is gone from Settings: the SWTOR profile has the flush cap on by default
+(`D9MT_FLUSH_CAP=0` turns it off; [#162](https://github.com/jdrly/swtor-on-mac/pull/162)).
 
 [docs/building.md](docs/building.md#d9mt-pin) lists everything the pin brings.
 
