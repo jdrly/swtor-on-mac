@@ -39,8 +39,8 @@ LOG
   check "report: DXVK_CONFIG" has "d3d9.presentInterval=0"
   check "report: the Frame Rate Limit" grep -qE '^  Frame Rate Limit +30 fps \(only on battery: on battery\)$' "$R/report.txt"
   check "report: d9mt's frame cap" grep -qE "^    d9mt's frame cap +30 fps: timer, cadence 33\.33 ms \(vsync off\)$" "$R/report.txt"
-  check "report: Fewer GPU Batches" grep -qE '^  Fewer GPU Batches \(flush cap\) +on$' "$R/report.txt"
-  check "report: d9mt's flush cap" grep -qE "^    d9mt's flush cap +ImplicitStrongHint \(D9MT_FLUSH_CAP=1\): weak flush hints don't submit$" "$R/report.txt"
+  check "report: no Fewer GPU Batches row (gone in 0.1.10; an older log's \"flush cap: on\" line isn't shown)" eval '! grep -q "Fewer GPU Batches" "$R/report.txt"'
+  check "report: d9mt's flush cap" grep -qE "^  d9mt's flush cap +ImplicitStrongHint \(D9MT_FLUSH_CAP=1\): weak flush hints don't submit$" "$R/report.txt"
   check "report: pass splits (frame-weighted)" has "6.0 (4.0 with a submit), 260 MiB loaded again"
   check "report: state cache loaded" has "ok, 40 entries, 39 to prewarm, 1 invalid dropped"
   check "report: prewarm" has "built 37, failed 1, skipped 0, done 0.8 s after the start (991 ms of builds, paused 201 ms)"

@@ -621,9 +621,8 @@ check "set fpslimit: empty refused" eval '! som set fpslimit "" >/dev/null 2>&1'
 check "set: two values in one refused (fpslimit '30 40', 'off 30'; hudpos, mousespeed), env unchanged" \
   eval '! som set fpslimit "30 40" >/dev/null 2>&1 && ! som set fpslimit "off 30" >/dev/null 2>&1 && ! som set hudpos "topleft topcenter" >/dev/null 2>&1 && ! som set mousespeed "0.5 0.75" >/dev/null 2>&1 && grep -qx SWTOR_FPS_LIMIT=60 "$SOM/env"'
 som set fpslimit 45 >/dev/null
-check "settings: Fewer GPU Batches off by default, SWTOR_FLUSH_CAP=0 in the env" eval '[ "$(som settings | sed -n "s/^flushcap=//p")" = off ] && grep -qx SWTOR_FLUSH_CAP=0 "$SOM/env" && ! grep -q "^D9MT_FLUSH_CAP" "$SOM/env"'
-som set flushcap on >/dev/null && check "set flushcap on: settings.conf and env, not D9MT_FLUSH_CAP itself (the wrapper sets it for the game)" eval 'grep -qx flushcap=on "$SOM/settings.conf" && grep -qx SWTOR_FLUSH_CAP=1 "$SOM/env" && ! grep -q "^D9MT_FLUSH_CAP" "$SOM/env"'
-check "set flushcap: a value other than on/off refused, the setting kept" eval '! som set flushcap 1 >/dev/null 2>&1 && ! som set flushcap "on off" >/dev/null 2>&1 && grep -qx SWTOR_FLUSH_CAP=1 "$SOM/env"'
+# Fewer GPU Batches is gone (0.1.10; d9mt's swtor profile caps flushes itself, d9mt #222)
+check "settings: no Fewer GPU Batches: not listed, set flushcap refused, no SWTOR_FLUSH_CAP or D9MT_FLUSH_CAP in the env" eval 'out=$(som settings) && printf "%s\n" "$out" | piped -x installed=yes && ! printf "%s\n" "$out" | piped "^flushcap=" && ! som set flushcap on >/dev/null 2>&1 && ! grep -q -e SWTOR_FLUSH_CAP -e "^D9MT_FLUSH_CAP" "$SOM/env"'
 check "set: bad value refused" eval '! som set memory huge >/dev/null 2>&1'
 check "set: bad key refused" eval '! som set foo on >/dev/null 2>&1'
 cp "$SANDBOX/fake" "$SOM/engine/bin/test-leftover"; l5=$(orphan "$SOM/engine/bin/test-leftover"); sleep 0.3
@@ -856,6 +855,8 @@ check "d9mt files: no backup left" test ! -e "$SOM/d9mt-backup"
 check "d9mt files: no Wine left running" test -z "$(sandbox_wine)"
 
 echo "== 6. reinstall is idempotent"
+# (Fewer GPU Batches on, as 0.1.7 to 0.1.9 left it: the Reinstall goes through and drops it)
+echo flushcap=on >>"$SOM/settings.conf"
 ino=$(stat -f %i "$SOM/engine/lib/wine/x86_64-unix/wine")
 som install >"$SANDBOX/reinstall.txt" 2>&1 || { tail -20 "$SANDBOX/reinstall.txt"; bad "reinstall exit"; }
 check "reinstall: engine kept" test "$ino" = "$(stat -f %i "$SOM/engine/lib/wine/x86_64-unix/wine")"
@@ -868,7 +869,7 @@ check "reinstall: no Wine left running" test -z "$(sandbox_wine)"
 check "reinstall: settings kept" eval 'grep -qx memory=high "$SOM/settings.conf" && grep -qx D9MT_MEMORY_PROFILE=high "$SOM/env" && grep -qx DXVK_LOG_LEVEL=info "$SOM/env"'
 check "reinstall: vsync stays off" eval '! grep -q "^d3d9.presentInterval" "$SOM/dxvk.conf"'
 check "reinstall: Frame Rate Limit 45 only on battery stays" eval 'grep -qx SWTOR_FPS_LIMIT=45 "$SOM/env" && grep -qx SWTOR_FPS_LIMIT_BATTERY=1 "$SOM/env"'
-check "reinstall: Fewer GPU Batches stays on" eval 'grep -qx flushcap=on "$SOM/settings.conf" && grep -qx SWTOR_FLUSH_CAP=1 "$SOM/env"'
+check "reinstall: an older version's flushcap=on dropped from settings.conf, no SWTOR_FLUSH_CAP in the env" eval '! grep -q "^flushcap=" "$SOM/settings.conf" && ! grep -q SWTOR_FLUSH_CAP "$SOM/env"'
 check "reinstall: Retina stays on" reg_has 'Software\\Wine\\Mac Driver' '"RetinaMode"="y"'
 check "reinstall: the app's Mac driver stays" wm_is app
 check "reinstall: PhysicalKeyboard stays y" reg_has 'Software\\Wine\\AppDefaults\\swtor.exe\\Mac Driver' '"PhysicalKeyboard"="y"'
@@ -880,8 +881,8 @@ som set hud off >/dev/null; som set hudpos topcenter >/dev/null
 som set physkeys off >/dev/null && check "set physkeys off again: the app's driver (raw mouse-look on)" wm_is app
 som set vsync on >/dev/null; som set debug off >/dev/null; som set memory auto >/dev/null
 som set gamemode on >/dev/null; som set updates on >/dev/null
-som set fpslimit off >/dev/null; som set fpsbattery off >/dev/null; som set flushcap off >/dev/null
-check "settings: back to the defaults" eval '[ "$(som settings | sed -n "s/^debug=//p")" = off ] && grep -qx SWTOR_FPS_LIMIT=0 "$SOM/env" && grep -qx SWTOR_FLUSH_CAP=0 "$SOM/env"'
+som set fpslimit off >/dev/null; som set fpsbattery off >/dev/null
+check "settings: back to the defaults" eval '[ "$(som settings | sed -n "s/^debug=//p")" = off ] && grep -qx SWTOR_FPS_LIMIT=0 "$SOM/env"'
 
 echo "== 6b. the wrapper's daily update check (stub engine; the game is never started)"
 U="$SANDBOX/update-check"
@@ -1005,19 +1006,17 @@ check "wrapper: only on battery, no answer from pmset: no cap, said so" eval '[ 
 sed -i '' 's/^SWTOR_FPS_LIMIT=30$/SWTOR_FPS_LIMIT=0/' "$U/env"; game
 check "wrapper: limit off: no D9MT_FPS_CAP, no line" eval '[ -z "$(fx)" ] && ! grep -q "frame rate limit" "$U/logs/wine.log"'
 check "wrapper: other Wine starts get no cap" eval '! grep -q D9MT_FPS_CAP "$U/logs/hold.log"'
-# Fewer GPU Batches: D9MT_FLUSH_CAP=1 for the game and a wine.log line, nothing when off; a
-# D9MT_FLUSH_CAP from a development build's d9mt-ab.env (read after the settings) wins
+# Fewer GPU Batches is gone (0.1.10): an env an older version wrote with SWTOR_FLUSH_CAP=1 gives
+# no start a D9MT_FLUSH_CAP and wine.log no line; a development build's d9mt-ab.env
+# D9MT_FLUSH_CAP=0 (flush-cap-off, the A/B for d9mt #222) reaches the game as it is
 fl() { sed -n 's/^D9MT_FLUSH_CAP=//p' "$U/logs/effective-env.txt"; }
-check "wrapper: Fewer GPU Batches unset: no D9MT_FLUSH_CAP, no line" eval '[ -z "$(fl)" ] && ! grep -q "flush cap" "$U/logs/wine.log"'
-printf 'SWTOR_FLUSH_CAP=1\n' >>"$U/env"; game
-check "wrapper: Fewer GPU Batches on: D9MT_FLUSH_CAP=1 for the game ($(fl))" test "$(fl)" = 1
-check "wrapper: wine.log names it" grep -qx "SWTOR on Mac flush cap: on" "$U/logs/wine.log"
+printf 'SWTOR_FLUSH_CAP=1\n' >>"$U/env"
 rm -f "$U/flush-env"; "$U/bin/wine64-preloader" "$U/bin/wine64" 'C:\windows\system32\reg.exe' query 'HKCU\Software' >/dev/null 2>&1; game
-check "wrapper: other Wine starts get no D9MT_FLUSH_CAP, the game does ($(tr '\n' ';' <"$U/flush-env" 2>/dev/null))" eval '[ "$(cat "$U/flush-env" 2>/dev/null)" = "D9MT_FLUSH_CAP=1 game" ]'
-printf 'D9MT_FLUSH_CAP=0\n' >>"$U/env"; game
-check "wrapper: d9mt-ab's D9MT_FLUSH_CAP=0 wins over Settings, said so ($(fl))" eval '[ "$(fl)" = 0 ] && grep -qx "SWTOR on Mac flush cap: D9MT_FLUSH_CAP=0 from d9mt-ab, over Settings'"'"' on" "$U/logs/wine.log"'
-sed -i '' -e '/^D9MT_FLUSH_CAP=/d' -e 's/^SWTOR_FLUSH_CAP=1$/SWTOR_FLUSH_CAP=0/' "$U/env"; game
-check "wrapper: Fewer GPU Batches off: no D9MT_FLUSH_CAP, no line" eval '[ -z "$(fl)" ] && ! grep -q "flush cap" "$U/logs/wine.log"'
+check "wrapper: an older env's SWTOR_FLUSH_CAP=1: no D9MT_FLUSH_CAP for the game or other starts, no line ($(tr '\n' ';' <"$U/flush-env" 2>/dev/null))" eval '[ -z "$(fl)" ] && [ ! -s "$U/flush-env" ] && ! grep -q "flush cap" "$U/logs/wine.log"'
+rm -f "$U/flush-env"; printf 'D9MT_FLUSH_CAP=0\n' >>"$U/env"; game
+# (like every d9mt-ab variable it reaches the session's other Wine starts too, the bootstrap call)
+check "wrapper: d9mt-ab's D9MT_FLUSH_CAP=0 reaches the game's Wine start ($(tr '\n' ';' <"$U/flush-env" 2>/dev/null))" grep -qx "D9MT_FLUSH_CAP=0 game" "$U/flush-env"
+sed -i '' -e '/^D9MT_FLUSH_CAP=/d' -e '/^SWTOR_FLUSH_CAP=/d' "$U/env"
 # Native fullscreen: the Mac driver's nativefs channel for the game, on top of its WINEDEBUG
 # (Debug Logging's channels or -all), never for other Wine starts; wine.log and the settings line
 # name it, on or off
@@ -1942,10 +1941,11 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
     check "over $PREVV: winemetal.dll byte for byte $PREVV's" cmp -s "$PREV_APP/Contents/Resources/d9mt/winemetal.dll" "$SOM/engine/lib/wine/x86_64-windows/winemetal.dll"
   fi
   # (settings.conf: this version writes every setting it knows, so the ones $PREVV does not know,
-  # hudpos, fpslimit, fpsbattery, flushcap and nativefs, come in with their defaults)
-  check "over $PREVV: settings.conf unchanged but for settings new since $PREVV (hudpos=topcenter, fpslimit=off, fpsbattery=off, flushcap=off, nativefs=off), dxvk.conf unchanged" eval 'diff <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" "$SANDBOX/prev-settings.conf") <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" "$SOM/settings.conf") >/dev/null && grep -qx hudpos=topcenter "$SOM/settings.conf" && grep -qx fpslimit=off "$SOM/settings.conf" && grep -qx fpsbattery=off "$SOM/settings.conf" && grep -qx flushcap=off "$SOM/settings.conf" && grep -qx nativefs=off "$SOM/settings.conf" && cmp -s "$SANDBOX/prev-dxvk.conf" "$SOM/dxvk.conf"'
+  # hudpos, fpslimit, fpsbattery and nativefs, come in with their defaults, and flushcap, which
+  # 0.1.7 to 0.1.9 wrote, goes)
+  check "over $PREVV: settings.conf unchanged but for settings new since $PREVV (hudpos=topcenter, fpslimit=off, fpsbattery=off, nativefs=off) and no flushcap, dxvk.conf unchanged" eval 'diff <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" "$SANDBOX/prev-settings.conf") <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^nativefs=" "$SOM/settings.conf") >/dev/null && grep -qx hudpos=topcenter "$SOM/settings.conf" && grep -qx fpslimit=off "$SOM/settings.conf" && grep -qx fpsbattery=off "$SOM/settings.conf" && ! grep -q "^flushcap=" "$SOM/settings.conf" && grep -qx nativefs=off "$SOM/settings.conf" && cmp -s "$SANDBOX/prev-dxvk.conf" "$SOM/dxvk.conf"'
   check "over $PREVV: Native fullscreen off: NativeFullscreen=n for swtor.exe, SWTOR_NATIVE_FULLSCREEN=0" eval 'reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\Mac Driver" "\"NativeFullscreen\"=\"n\"" && [ "$(envv SWTOR_NATIVE_FULLSCREEN)" = 0 ]'
-  check "over $PREVV: env: the state cache line, the Frame Rate Limit lines (off), the Fewer GPU Batches line (off), the btm-check lines$([ "$CHANNEL" = dev ] && echo " and the A/B include") added, the rest as before (versions aside)" eval 'diff <(envnorm "$SANDBOX/prev-env") <(envnorm "$SOM/env") >"$SANDBOX/prev-env.diff" && [ "$(envv D9MT_STATE_CACHE)" = "$SANDBOX/usercache/d9mt/state" ] && [ "$(envv SWTOR_FPS_LIMIT)/$(envv SWTOR_FPS_LIMIT_BATTERY)/$(envv SWTOR_FLUSH_CAP)" = 0/0/0 ] && [ "$(envv SWTOR_SOM_SH)/$(envv SWTOR_ON_MAC_ROOT)" = "$SOMSH/$SANDBOX" ]'
+  check "over $PREVV: env: the state cache line, the Frame Rate Limit lines (off), the btm-check lines$([ "$CHANNEL" = dev ] && echo " and the A/B include") added, no Fewer GPU Batches line, the rest as before (versions aside)" eval 'diff <(envnorm "$SANDBOX/prev-env") <(envnorm "$SOM/env") >"$SANDBOX/prev-env.diff" && [ "$(envv D9MT_STATE_CACHE)" = "$SANDBOX/usercache/d9mt/state" ] && [ "$(envv SWTOR_FPS_LIMIT)/$(envv SWTOR_FPS_LIMIT_BATTERY)/$(envv SWTOR_FLUSH_CAP)" = "0/0/<unset>" ] && [ "$(envv SWTOR_SOM_SH)/$(envv SWTOR_ON_MAC_ROOT)" = "$SOMSH/$SANDBOX" ]'
   check "over $PREVV: no Wine left running" test -z "$(sandbox_wine)"
   [ "$CHANNEL" != dev ] || "$APP/Contents/Resources/d9mt-ab.sh" pfv >/dev/null
 
@@ -2001,11 +2001,11 @@ if [ "$CHANNEL" = release ] && [ -x "$DEV_APP/Contents/Resources/som.sh" ] && [ 
   check "over $DEVV: the cold test caches removed, said so" eval '[ ! -e "$COLD" ] && grep -q "^Removed a development build.s d9mt test caches" "$SANDBOX/dev-upgrade.txt"'
   check "over $DEVV: env as a release writes it (no A/B include, state cache on, update check on)" eval '! grep -q d9mt-ab "$SOM/env" && [ "$(envv D9MT_TEX_PFV)/$(envv SWTOR_D9MT_AB)" = "<unset>/<unset>" ] && [ "$(envv D9MT_STATE_CACHE)" = "$SANDBOX/usercache/d9mt/state" ] && grep -qx SWTOR_UPDATE_CHECK=1 "$SOM/env"'
   # (this version writes every setting it knows: the HUD position (0.1.2), the Frame Rate
-  # Limit's two, Fewer GPU Batches and Native fullscreen, which $DEVV (0.1.1-dev.1, the default:
+  # Limit's two and Native fullscreen, which $DEVV (0.1.1-dev.1, the default:
   # no public development build lies between 0.1.2 and 0.1.3) does not know, come in with their
   # defaults; everything else byte for byte)
-  check "over $DEVV: settings kept (Debug Logging on as the user left it, memory high), only hudpos=topcenter, fpslimit=off, fpsbattery=off, flushcap=off and nativefs=off added" \
-    eval '! grep -q -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" "$SANDBOX/dev-settings.conf" && [ "$(grep -c "^hudpos=" "$SOM/settings.conf")" = 1 ] && grep -qx hudpos=topcenter "$SOM/settings.conf" && [ "$(grep -c "^fpslimit=" "$SOM/settings.conf")" = 1 ] && grep -qx fpslimit=off "$SOM/settings.conf" && [ "$(grep -c "^fpsbattery=" "$SOM/settings.conf")" = 1 ] && grep -qx fpsbattery=off "$SOM/settings.conf" && [ "$(grep -c "^flushcap=" "$SOM/settings.conf")" = 1 ] && grep -qx flushcap=off "$SOM/settings.conf" && [ "$(grep -c "^nativefs=" "$SOM/settings.conf")" = 1 ] && grep -qx nativefs=off "$SOM/settings.conf" && cmp -s "$SANDBOX/dev-settings.conf" <(perl -ne "print unless /^(hudpos|fpslimit|fpsbattery|flushcap|nativefs)=/" "$SOM/settings.conf")'
+  check "over $DEVV: settings kept (Debug Logging on as the user left it, memory high), only hudpos=topcenter, fpslimit=off, fpsbattery=off and nativefs=off added" \
+    eval '! grep -q -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" "$SANDBOX/dev-settings.conf" && [ "$(grep -c "^hudpos=" "$SOM/settings.conf")" = 1 ] && grep -qx hudpos=topcenter "$SOM/settings.conf" && [ "$(grep -c "^fpslimit=" "$SOM/settings.conf")" = 1 ] && grep -qx fpslimit=off "$SOM/settings.conf" && [ "$(grep -c "^fpsbattery=" "$SOM/settings.conf")" = 1 ] && grep -qx fpsbattery=off "$SOM/settings.conf" && ! grep -q "^flushcap=" "$SOM/settings.conf" && [ "$(grep -c "^nativefs=" "$SOM/settings.conf")" = 1 ] && grep -qx nativefs=off "$SOM/settings.conf" && cmp -s "$SANDBOX/dev-settings.conf" <(perl -ne "print unless /^(hudpos|fpslimit|fpsbattery|nativefs)=/" "$SOM/settings.conf")'
   prefix_changes "$SANDBOX/dev-prefix.txt" "" "$SANDBOX/dev-prefix-after.txt" >"$SANDBOX/dev-prefix.diff"
   # (the bridge: $DEVV's, or this app's when the d9mt pin moved with a new one)
   dev_bridge=$(bridge_pinned "$APP" "$DEV_APP" "$SOM/engine" "$sys" && echo moved || echo kept)
