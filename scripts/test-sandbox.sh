@@ -521,7 +521,7 @@ ntdll_was_known() {
 # settings_kept <an older version's settings.conf> <this version's>: this version's holds exactly
 # the older one's lines (each as often, the order aside), less flushcap (a setting 0.1.10 retired),
 # and each setting the older one lacks at its default (hudpos=topcenter, fpslimit=off,
-# fpsbattery=off, nativefs=off)
+# fpsbattery=off, nativefs=off), and no key twice (som.sh's setting reads the last one)
 settings_kept() {
   local old=$1 new=$2 want got d
   want=$({ grep -v '^flushcap=' "$old"
@@ -529,7 +529,7 @@ settings_kept() {
       grep -q "^${d%%=*}=" "$old" || echo "$d"
     done; } | sort)
   got=$(sort "$new")
-  [ -n "$got" ] && [ "$want" = "$got" ]
+  [ -n "$got" ] && [ "$want" = "$got" ] && [ -z "$(sed -n 's/^\([^#=][^=]*\)=.*/\1/p' "$new" | sort | uniq -d)" ]
 }
 # the engine's Mac driver, all three files: the app's build (app) or the engine's own (stock)
 wm_is() {
