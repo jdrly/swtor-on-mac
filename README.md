@@ -107,11 +107,11 @@ Every game gets a sampler's mip LOD bias on Apple10 GPUs (M5,
 draws ([#217](https://github.com/jdrly/d9mt/pull/217)).
 
 The app ends the game when a fault hits a thread Wine didn't create, instead of hanging at 100 %
-CPU ([#148](https://github.com/jdrly/swtor-on-mac/pull/148)). A Reinstall that fails or is cancelled
-before d9mt's three new files are all in place puts the old bridge and `d3d9.dll` back, so the two
-never mix; once all three are in, it keeps them
+CPU ([#148](https://github.com/jdrly/swtor-on-mac/pull/148)). A Reinstall over the same Wine engine
+that fails or is cancelled before d9mt's three new files are all in place puts the old bridge and
+`d3d9.dll` back; once all three are in, it keeps them
 ([#159](https://github.com/jdrly/swtor-on-mac/pull/159)). Collect Logs says the frame rate macOS
-allows on the game's display and how short memory is
+allows on the main screen when it collects, and how short memory is
 ([#150](https://github.com/jdrly/swtor-on-mac/pull/150)), and leaves out Wine crash reports whose
 path names another app ([#155](https://github.com/jdrly/swtor-on-mac/pull/155)). *Native fullscreen (own Space)*
 shows in release builds, off by default ([#154](https://github.com/jdrly/swtor-on-mac/pull/154)).
