@@ -518,24 +518,18 @@ ntdll_is_apps() {
 ntdll_was_known() {
   cmp -s "$1" "$WM/ntdll.so.stock" || macho_same "$1" "$WM/ntdll.so" || macho_same "$1" "$2/Contents/Resources/wine/ntdll.so"
 }
-# settings_kept <an older version's settings.conf> <this version's>: every line of the older one
-# stays (but flushcap, a setting 0.1.10 retired), the only lines added are settings the older one
-# lacked, each at its default (hudpos=topcenter, fpslimit=off, fpsbattery=off, nativefs=off), all
-# four are there, and no key twice
+# settings_kept <an older version's settings.conf> <this version's>: this version's holds exactly
+# the older one's lines (each as often, the order aside), less flushcap (a setting 0.1.10 retired),
+# and each setting the older one lacks at its default (hudpos=topcenter, fpslimit=off,
+# fpsbattery=off, nativefs=off)
 settings_kept() {
-  local old=$1 new=$2 l k
-  while IFS= read -r l; do
-    case "$l" in flushcap=*) continue ;; esac
-    grep -qxF -- "$l" "$new" || return 1
-  done <"$old"
-  while IFS= read -r l; do
-    grep -qxF -- "$l" "$old" && continue
-    case "$l" in hudpos=topcenter|fpslimit=off|fpsbattery=off|nativefs=off) ;; *) return 1 ;; esac
-    k=${l%%=*}
-    ! grep -q "^$k=" "$old" || return 1
-  done <"$new"
-  for k in hudpos fpslimit fpsbattery nativefs; do grep -q "^$k=" "$new" || return 1; done
-  [ -z "$(sed -n 's/=.*//p' "$new" | sort | uniq -d)" ]
+  local old=$1 new=$2 want got d
+  want=$({ grep -v '^flushcap=' "$old"
+    for d in hudpos=topcenter fpslimit=off fpsbattery=off nativefs=off; do
+      grep -q "^${d%%=*}=" "$old" || echo "$d"
+    done; } | sort)
+  got=$(sort "$new")
+  [ -n "$got" ] && [ "$want" = "$got" ]
 }
 # the engine's Mac driver, all three files: the app's build (app) or the engine's own (stock)
 wm_is() {
