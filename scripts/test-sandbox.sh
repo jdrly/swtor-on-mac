@@ -518,6 +518,19 @@ ntdll_is_apps() {
 ntdll_was_known() {
   cmp -s "$1" "$WM/ntdll.so.stock" || macho_same "$1" "$WM/ntdll.so" || macho_same "$1" "$2/Contents/Resources/wine/ntdll.so"
 }
+# settings_kept <an older version's settings.conf> <this version's>: this version's holds exactly
+# the older one's lines (each as often, the order aside), less flushcap (a setting 0.1.10 retired),
+# and each setting the older one lacks at its default (hudpos=topcenter, fpslimit=off,
+# fpsbattery=off, nativefs=off), and no key twice (som.sh's setting reads the last one)
+settings_kept() {
+  local old=$1 new=$2 want got d
+  want=$({ grep -v '^flushcap=' "$old"
+    for d in hudpos=topcenter fpslimit=off fpsbattery=off nativefs=off; do
+      grep -q "^${d%%=*}=" "$old" || echo "$d"
+    done; } | sort)
+  got=$(sort "$new")
+  [ -n "$got" ] && [ "$want" = "$got" ] && [ -z "$(sed -n 's/^\([^#=][^=]*\)=.*/\1/p' "$new" | sort | uniq -d)" ]
+}
 # the engine's Mac driver, all three files: the app's build (app) or the engine's own (stock)
 wm_is() {
   local r="$APP/Contents/Resources/wine"
@@ -2000,12 +2013,11 @@ if [ "$CHANNEL" = release ] && [ -x "$DEV_APP/Contents/Resources/som.sh" ] && [ 
   check "over $DEVV: the A/B switches removed, said so" eval '[ ! -e "$SOM/d9mt-ab.env" ] && grep -q "^Removed a development build.s d9mt A/B switches" "$SANDBOX/dev-upgrade.txt"'
   check "over $DEVV: the cold test caches removed, said so" eval '[ ! -e "$COLD" ] && grep -q "^Removed a development build.s d9mt test caches" "$SANDBOX/dev-upgrade.txt"'
   check "over $DEVV: env as a release writes it (no A/B include, state cache on, update check on)" eval '! grep -q d9mt-ab "$SOM/env" && [ "$(envv D9MT_TEX_PFV)/$(envv SWTOR_D9MT_AB)" = "<unset>/<unset>" ] && [ "$(envv D9MT_STATE_CACHE)" = "$SANDBOX/usercache/d9mt/state" ] && grep -qx SWTOR_UPDATE_CHECK=1 "$SOM/env"'
-  # (this version writes every setting it knows: the HUD position (0.1.2), the Frame Rate
-  # Limit's two and Native fullscreen, which $DEVV (0.1.1-dev.1, the default:
-  # no public development build lies between 0.1.2 and 0.1.3) does not know, come in with their
-  # defaults; everything else byte for byte)
-  check "over $DEVV: settings kept (Debug Logging on as the user left it, memory high), only hudpos=topcenter, fpslimit=off, fpsbattery=off and nativefs=off added" \
-    eval '! grep -q -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" "$SANDBOX/dev-settings.conf" && [ "$(grep -c "^hudpos=" "$SOM/settings.conf")" = 1 ] && grep -qx hudpos=topcenter "$SOM/settings.conf" && [ "$(grep -c "^fpslimit=" "$SOM/settings.conf")" = 1 ] && grep -qx fpslimit=off "$SOM/settings.conf" && [ "$(grep -c "^fpsbattery=" "$SOM/settings.conf")" = 1 ] && grep -qx fpsbattery=off "$SOM/settings.conf" && ! grep -q "^flushcap=" "$SOM/settings.conf" && [ "$(grep -c "^nativefs=" "$SOM/settings.conf")" = 1 ] && grep -qx nativefs=off "$SOM/settings.conf" && cmp -s "$SANDBOX/dev-settings.conf" <(perl -ne "print unless /^(hudpos|fpslimit|fpsbattery|nativefs)=/" "$SOM/settings.conf")'
+  # (this version writes every setting it knows: the ones $DEVV doesn't know come in with their
+  # defaults, every line it had stays; 0.1.1-dev.1, the default, knows none of the four, 0.1.10's
+  # development builds all of them)
+  check "over $DEVV: settings kept (Debug Logging on as the user left it, memory high), only settings $DEVV lacks added, at their defaults ($(grep -v -x -F -f "$SANDBOX/dev-settings.conf" "$SOM/settings.conf" | tr '\n' ' '))" \
+    eval 'grep -qx debug=on "$SOM/settings.conf" && grep -qx memory=high "$SOM/settings.conf" && settings_kept "$SANDBOX/dev-settings.conf" "$SOM/settings.conf"'
   prefix_changes "$SANDBOX/dev-prefix.txt" "" "$SANDBOX/dev-prefix-after.txt" >"$SANDBOX/dev-prefix.diff"
   # (the bridge: $DEVV's, or this app's when the d9mt pin moved with a new one)
   dev_bridge=$(bridge_pinned "$APP" "$DEV_APP" "$SOM/engine" "$sys" && echo moved || echo kept)
