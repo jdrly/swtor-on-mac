@@ -78,44 +78,44 @@ Uninstall and every Settings pane.
 
 ## Current version
 
-The current release is [0.1.9](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.9),
-published on 20 November 2026. Every release lists its changes on the
+The current release is [0.1.10](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.10),
+published on **[DATE AT PUBLISH]**. Every release lists its changes on the
 [releases page](https://github.com/jdrly/swtor-on-mac/releases) and on
 [swonmac.com](https://swonmac.com).
 
-0.1.9 keeps 0.1.8's shader compiler (AIR codegen `25fc2491`, no lineage), so the shaders compiled
-with 0.1.8 stay in the cache and don't compile again after the update. Its graphics driver, d9mt
-[`9b64581`](https://github.com/jdrly/d9mt/tree/9b645818ef07383b1235afe6b06f3deefeafb9e6), brings:
+0.1.10 keeps the shader compiler of 0.1.8 and 0.1.9 (AIR codegen `25fc2491`, no lineage), so the
+shaders those versions compiled stay in the cache and don't compile again after the update. Its
+graphics driver, d9mt
+[`b195bc2`](https://github.com/jdrly/d9mt/tree/b195bc22afcb3733ef8718922575f7364f668bdc), is the
+first tuned for SWTOR itself: an exe named `swtor.exe` selects an app profile of its own
+([jdrly/d9mt#212](https://github.com/jdrly/d9mt/pull/212)), and every other game keeps the generic
+path. The profile brings:
 
-- Metal's pipeline archive written when the game quits, before Wine ends the process, so the next
-  start loads it. The temporary file of about 9 MB that a quit could leave behind is cleaned up
-  ([jdrly/d9mt#196](https://github.com/jdrly/d9mt/pull/196)).
-- Indexed triangle fans drawn as triangle lists ([#197](https://github.com/jdrly/d9mt/pull/197)).
-  None showed up in the SWTOR logs checked, so the game shouldn't look different.
-- Counters and switches for the speed work, off unless a tester turns them on
-  ([#193](https://github.com/jdrly/d9mt/pull/193), [#201](https://github.com/jdrly/d9mt/pull/201),
-  [#202](https://github.com/jdrly/d9mt/pull/202), [#203](https://github.com/jdrly/d9mt/pull/203)).
+- More of each frame kept on the GPU: a depth/stencil clear drawn inside the open pass
+  ([#219](https://github.com/jdrly/d9mt/pull/219)), the open pass kept across a visit that only
+  clears other targets ([#220](https://github.com/jdrly/d9mt/pull/220)), and flushes capped at
+  strong hints ([#222](https://github.com/jdrly/d9mt/pull/222)).
+- A pixel shader's Metal library made when a draw or the state cache's prewarm first asks for it
+  ([#221](https://github.com/jdrly/d9mt/pull/221)).
+- Static buffers mapped directly on every memory profile
+  ([#218](https://github.com/jdrly/d9mt/pull/218)).
 
-The app gives the pointer back when *Raw mouse-look* is on and the game's window isn't on the
-active Space ([#124](https://github.com/jdrly/swtor-on-mac/pull/124)). The launcher's hook starts
-the game without the exception ports it inherited, so Rosetta hands a hardware exception to Wine
-instead of a port whose owner is gone, and the game no longer freezes there
-([#134](https://github.com/jdrly/swtor-on-mac/pull/134)). The update window sets its own size
-outside AppKit's layout pass, which removes the likely cause of an abort on macOS 26
-([#142](https://github.com/jdrly/swtor-on-mac/pull/142)); the update *to* 0.1.9 still runs in the
-older version's window. Collect Logs carries the game's graphics settings, the `[Renderer]` section
-of its `client_settings.ini` ([#143](https://github.com/jdrly/swtor-on-mac/pull/143)). The session report names
-PACE's rows for what they measure ([#128](https://github.com/jdrly/swtor-on-mac/pull/128)).
-Development builds get a *Native fullscreen (own Space)* setting
-([#127](https://github.com/jdrly/swtor-on-mac/pull/127)). Release builds show it only while it
-is on, so it can be turned off again.
+Every game gets a sampler's mip LOD bias on Apple10 GPUs (M5,
+[#215](https://github.com/jdrly/d9mt/pull/215)), `SCREEN-INFO` without Debug Logging
+([#211](https://github.com/jdrly/d9mt/pull/211)) and a Lock that syncs the CS thread for queued
+draws ([#217](https://github.com/jdrly/d9mt/pull/217)).
+
+The app ends the game when a fault hits a thread Wine didn't create, instead of hanging at 100 %
+CPU ([#148](https://github.com/jdrly/swtor-on-mac/pull/148)). A failed or cancelled Reinstall puts
+d9mt's bridge and `d3d9.dll` back together ([#159](https://github.com/jdrly/swtor-on-mac/pull/159)).
+Collect Logs says what limits the display's frame rate and how short memory is
+([#150](https://github.com/jdrly/swtor-on-mac/pull/150)) and leaves out other apps' Wine crash
+reports ([#155](https://github.com/jdrly/swtor-on-mac/pull/155)). *Native fullscreen (own Space)*
+shows in release builds, off by default ([#154](https://github.com/jdrly/swtor-on-mac/pull/154)).
+*Fewer GPU Batches* is gone from Settings: the SWTOR profile always has the flush cap on
+([#162](https://github.com/jdrly/swtor-on-mac/pull/162)).
 
 [docs/building.md](docs/building.md#d9mt-pin) lists everything the pin brings.
-
-`main` is building 0.1.10 with d9mt
-[`b195bc2`](https://github.com/jdrly/d9mt/tree/b195bc22afcb3733ef8718922575f7364f668bdc). It keeps
-the shader compiler of 0.1.8 and 0.1.9 (AIR codegen `25fc2491`), so the shaders those versions
-compiled stay in the cache.
 
 ## Install
 
@@ -461,7 +461,7 @@ checks the files and the source tree against the build's receipt. No workflow bu
 | Wine sources for the Mac driver and `ntdll.so`, athei/wine `d23b397` | [athei/wine](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0), codeload tar.gz; the same archive in [jdrly/wine-engine](https://github.com/jdrly/wine-engine/releases/download/cx-26.3.0-8/wine-d23b39774528237cafe49f9a073286f854b779c0-source.tar.gz) | `7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e` |
 | llvm-mingw 20261006, only to configure that build | [mstorsjo/llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261006) | `a7a19b11048e89372637d26279cdb7c430ed3cf8c1e224310421312bf986ebf6` |
 
-Release 0.1.9 was built from `main` with d9mt `9b64581`. Release 0.1.8 was built from `main` with d9mt `f5439a6`. Release 0.1.7.1 was built from `main` with d9mt `1d33ea4`, as was release 0.1.7. Release 0.1.6 was built from `main` with d9mt `b532e9c`. Release 0.1.5.1 was built from the
+Release 0.1.10 was built from `main` with d9mt `b195bc2`. Release 0.1.9 was built from `main` with d9mt `9b64581`. Release 0.1.8 was built from `main` with d9mt `f5439a6`. Release 0.1.7.1 was built from `main` with d9mt `1d33ea4`, as was release 0.1.7. Release 0.1.6 was built from `main` with d9mt `b532e9c`. Release 0.1.5.1 was built from the
 `release/0.1.5` branch with the d9mt build it shipped.
 
 ## Documentation
