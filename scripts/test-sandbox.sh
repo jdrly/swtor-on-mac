@@ -1014,7 +1014,8 @@ printf 'SWTOR_FLUSH_CAP=1\n' >>"$U/env"
 rm -f "$U/flush-env"; "$U/bin/wine64-preloader" "$U/bin/wine64" 'C:\windows\system32\reg.exe' query 'HKCU\Software' >/dev/null 2>&1; game
 check "wrapper: an older env's SWTOR_FLUSH_CAP=1: no D9MT_FLUSH_CAP for the game or other starts, no line ($(tr '\n' ';' <"$U/flush-env" 2>/dev/null))" eval '[ -z "$(fl)" ] && [ ! -s "$U/flush-env" ] && ! grep -q "flush cap" "$U/logs/wine.log"'
 rm -f "$U/flush-env"; printf 'D9MT_FLUSH_CAP=0\n' >>"$U/env"; game
-check "wrapper: d9mt-ab's D9MT_FLUSH_CAP=0 reaches the game's Wine start ($(tr '\n' ';' <"$U/flush-env" 2>/dev/null))" eval '[ "$(cat "$U/flush-env" 2>/dev/null)" = "D9MT_FLUSH_CAP=0 game" ]'
+# (like every d9mt-ab variable it reaches the session's other Wine starts too, the bootstrap call)
+check "wrapper: d9mt-ab's D9MT_FLUSH_CAP=0 reaches the game's Wine start ($(tr '\n' ';' <"$U/flush-env" 2>/dev/null))" grep -qx "D9MT_FLUSH_CAP=0 game" "$U/flush-env"
 sed -i '' -e '/^D9MT_FLUSH_CAP=/d' -e '/^SWTOR_FLUSH_CAP=/d' "$U/env"
 # Native fullscreen: the Mac driver's nativefs channel for the game, on top of its WINEDEBUG
 # (Debug Logging's channels or -all), never for other Wine starts; wine.log and the settings line
