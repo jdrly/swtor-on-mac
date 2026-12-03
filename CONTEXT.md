@@ -69,7 +69,7 @@ Broadsword's `Wine/bin` changed). Install and Uninstall remove it since 0.1.4.
 **Engine**
 `engine/`: the Wine engine the game runs on, CrossOver 26.3 with Wine 11 (athei's build
 `cx-26.3.0-8`), downloaded at install time and pinned by size and sha256, with d9mt's winemetal
-bridge and SWTOR on Mac's builds of `ntdll.so` (and of the Mac driver, when a setting needs it)
+bridge and SWTOR on Mac's builds of `ntdll.so` and `d3dx9_43.dll` (and of the Mac driver, when a setting needs it)
 in place of the engine's own files, which are kept as `.stock` (docs/how-it-works.md, *What it changes*; README,
 *Pinned components*; `src/som.sh`; ADR-0001).
 _Avoid_: “Wine version” for the engine as a whole, “bottle”.

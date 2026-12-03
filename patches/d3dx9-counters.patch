@@ -1,0 +1,196 @@
+Counters: a D3DX9-COUNTERS line a second with the effect paths' call counts, off unless
+WINE_D3DX9_COUNTERS=1, for d3dx9_43 of the CrossOver 26.3 engine SWTOR on Mac uses (athei's
+wine-build cx-26.3.0-8, Wine 11.0). Part of SWTOR on Mac, https://github.com/jdrly/swtor-on-mac.
+Applies after d3dx9-fixed-copies.patch and d3dx9-clean-constant-tables.patch.
+
+A sampler can say how much of a thread's time d3dx9 takes, but not how often its paths run.
+With WINE_D3DX9_COUNTERS=1 in the environment (read when the first effect is created), the
+first CommitChanges or BeginPass call after each second writes one line to the process's
+output (stderr, Wine's MESSAGE), whatever WINEDEBUG says:
+
+  D3DX9-COUNTERS 1.00 s: CommitChanges <n>, BeginPass <n>, preshader runs <n>,
+  set_constants <n>, clean constant tables skipped <n>, constant uploads <n> (<n> bytes),
+  GetParameterBySemantic <n>
+
+with the counts since the line before: preshader runs (execute_preshader), set_constants calls
+(both the preshaders' inputs and the shaders' constants), the shader constant walks that
+d3dx9-clean-constant-tables.patch skips, and the Set*ShaderConstant* calls to the state
+manager or device with the bytes they carry. Without the variable nothing is counted or
+written: each counting point tests one flag. The counters use interlocked adds, so effects on
+several threads count correctly.
+
+This patch changes Wine's d3dx9 (dlls/d3dx9_36, which d3dx9_43 builds from), licensed under the
+GNU Lesser General Public License 2.1 or later (see the copyright headers of the files it
+changes); the patch and the d3dx9_43.dll built with it are under the same license. Changed by
+Jan Drlý, 2026-12. Applies to the sources that engine is built from (CodeWeavers' CrossOver 26.3
+with athei's patches):
+  https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0
+  (athei/wine@cx-26-patched, named in the release notes of athei/wine-build cx-26.3.0-8)
+Built by scripts/build-d3dx9.sh, which checks that the patches change only the functions they
+name (scripts/d3dx9-compare.py).
+
+--- a/dlls/d3dx9_36/d3dx9_private.h
++++ b/dlls/d3dx9_36/d3dx9_private.h
+@@ -327,6 +327,30 @@ static FORCEINLINE void d3dx_copy(void *dst, const void *src, unsigned int size)
+     }
+ }
+ 
++/* Call counters of the effect paths, off unless WINE_D3DX9_COUNTERS=1: a D3DX9-COUNTERS line
++ * a second (effect.c). */
++enum d3dx_counter
++{
++    D3DX_COUNT_COMMIT_CHANGES,
++    D3DX_COUNT_BEGIN_PASS,
++    D3DX_COUNT_PRESHADER_RUNS,
++    D3DX_COUNT_SET_CONSTANTS,
++    D3DX_COUNT_CLEAN_SKIPPED,
++    D3DX_COUNT_UPLOADS,
++    D3DX_COUNT_UPLOAD_BYTES,
++    D3DX_COUNT_BY_SEMANTIC,
++    D3DX_COUNT_MAX
++};
++
++extern BOOL d3dx_counters_on;
++extern LONG64 d3dx_counters[D3DX_COUNT_MAX];
++
++static inline void d3dx_count(enum d3dx_counter counter, LONG64 n)
++{
++    if (d3dx_counters_on)
++        InterlockedExchangeAdd64(&d3dx_counters[counter], n);
++}
++
+ static inline ULONG64 next_update_version(ULONG64 *version_counter)
+ {
+     return ++*version_counter;
+--- a/dlls/d3dx9_36/effect.c
++++ b/dlls/d3dx9_36/effect.c
+@@ -40,6 +40,57 @@ static const char parameter_block_magic_string[4] = {'@', '!', '#', '\xFE'};
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(d3dx);
+ 
++BOOL d3dx_counters_on;
++LONG64 d3dx_counters[D3DX_COUNT_MAX];
++static LONG64 d3dx_counters_freq;
++
++/* WINE_D3DX9_COUNTERS=1 turns the counters on; read when the first effect is created. */
++static void d3dx_counters_init(void)
++{
++    static BOOL checked;
++    LARGE_INTEGER freq;
++    char value[2];
++
++    if (checked)
++        return;
++    QueryPerformanceFrequency(&freq);
++    d3dx_counters_freq = freq.QuadPart;
++    d3dx_counters_on = GetEnvironmentVariableA("WINE_D3DX9_COUNTERS", value, sizeof(value)) == 1
++            && value[0] == '1';
++    checked = TRUE;
++}
++
++/* With the counters on: from CommitChanges and BeginPass, a line with the counts since the
++ * last one, once a second at most. (The performance counter: Wine's tick count moves only
++ * while the process talks to the wineserver.) */
++static void d3dx_counters_tick(void)
++{
++    static LONG64 last;
++    LARGE_INTEGER counter;
++    LONG64 now, then = last, c[D3DX_COUNT_MAX];
++    unsigned int i;
++
++    QueryPerformanceCounter(&counter);
++    now = counter.QuadPart;
++    if (then && now - then < d3dx_counters_freq)
++        return;
++    if (InterlockedCompareExchange64(&last, now, then) != then)
++        return;
++    for (i = 0; i < D3DX_COUNT_MAX; ++i)
++    {
++        c[i] = InterlockedExchangeAdd64(&d3dx_counters[i], 0);
++        InterlockedExchangeAdd64(&d3dx_counters[i], -c[i]);
++    }
++    if (!then)
++        return;
++    MESSAGE("D3DX9-COUNTERS %.2f s: CommitChanges %I64d, BeginPass %I64d, preshader runs %I64d, "
++            "set_constants %I64d, clean constant tables skipped %I64d, constant uploads %I64d (%I64d bytes), "
++            "GetParameterBySemantic %I64d\n", (double)(now - then) / d3dx_counters_freq,
++            c[D3DX_COUNT_COMMIT_CHANGES], c[D3DX_COUNT_BEGIN_PASS], c[D3DX_COUNT_PRESHADER_RUNS],
++            c[D3DX_COUNT_SET_CONSTANTS], c[D3DX_COUNT_CLEAN_SKIPPED], c[D3DX_COUNT_UPLOADS],
++            c[D3DX_COUNT_UPLOAD_BYTES], c[D3DX_COUNT_BY_SEMANTIC]);
++}
++
+ enum STATE_CLASS
+ {
+     SC_LIGHTENABLE,
+@@ -2194,6 +2245,7 @@ static D3DXHANDLE WINAPI d3dx_effect_GetParameterBySemantic(ID3DXEffect *iface,
+     unsigned int i;
+ 
+     TRACE("iface %p, parameter %p, semantic %s.\n", iface, parameter, debugstr_a(semantic));
++    d3dx_count(D3DX_COUNT_BY_SEMANTIC, 1);
+ 
+     if (!parameter)
+     {
+@@ -4016,6 +4068,9 @@ static HRESULT WINAPI d3dx_effect_BeginPass(ID3DXEffect *iface, UINT pass)
+     struct d3dx_technique *technique = effect->active_technique;
+ 
+     TRACE("iface %p, pass %u\n", effect, pass);
++    d3dx_count(D3DX_COUNT_BEGIN_PASS, 1);
++    if (d3dx_counters_on)
++        d3dx_counters_tick();
+ 
+     if (!effect->started)
+     {
+@@ -4045,6 +4100,9 @@ static HRESULT WINAPI d3dx_effect_CommitChanges(ID3DXEffect *iface)
+     struct d3dx_effect *effect = impl_from_ID3DXEffect(iface);
+ 
+     TRACE("iface %p.\n", iface);
++    d3dx_count(D3DX_COUNT_COMMIT_CHANGES, 1);
++    if (d3dx_counters_on)
++        d3dx_counters_tick();
+ 
+     if (!effect->active_pass)
+     {
+@@ -6698,6 +6756,8 @@ static HRESULT d3dx9_effect_init(struct d3dx_effect *effect, struct IDirect3DDev
+     unsigned int tag;
+     HRESULT hr;
+ 
++    d3dx_counters_init();
++
+     TRACE("effect %p, device %p, data %p, data_size %Iu, defines %p, include %p, flags %#x, errors %p, "
+             "pool %p, skip_constants %s.\n",
+             effect, device, data, data_size, defines, include, flags, errors, pool,
+--- a/dlls/d3dx9_36/preshader.c
++++ b/dlls/d3dx9_36/preshader.c
+@@ -1442,6 +1442,8 @@ static HRESULT set_constants_device(ID3DXEffectStateManager *manager, struct IDi
+         D3DXPARAMETER_TYPE type, enum pres_reg_tables table, void *ptr,
+         unsigned int start, unsigned int count)
+ {
++    d3dx_count(D3DX_COUNT_UPLOADS, 1);
++    d3dx_count(D3DX_COUNT_UPLOAD_BYTES, get_offset_reg(table, count) * table_info[table].component_size);
+     if (type == D3DXPT_VERTEXSHADER)
+     {
+         switch(table)
+@@ -1490,6 +1492,7 @@ static HRESULT set_constants(struct d3dx_regstore *rs, struct d3dx_const_tab *co
+     HRESULT hr, result = D3D_OK;
+     ULONG64 update_version = const_tab->update_version;
+ 
++    d3dx_count(D3DX_COUNT_SET_CONSTANTS, 1);
+     for (const_idx = 0; const_idx < const_tab->const_set_count; ++const_idx)
+     {
+         struct d3dx_const_param_eval_output *const_set = &const_tab->const_set[const_idx];
+@@ -1661,6 +1664,7 @@ static HRESULT execute_preshader(struct d3dx_preshader *pres)
+     double args[ARGS_ARRAY_SIZE];
+     double res;
+ 
++    d3dx_count(D3DX_COUNT_PRESHADER_RUNS, 1);
+     for (i = 0; i < pres->ins_count; ++i)
+     {
+         const struct d3dx_pres_ins *ins;
+@@ -1777,6 +1781,7 @@ HRESULT d3dx_param_eval_set_shader_constants(ID3DXEffectStateManager *manager, s
+      * full update, set_constants() would only walk the table and record this version. */
+     if (!update_all && !pres_dirty && !is_const_tab_input_dirty(&peval->shader_inputs, ULONG64_MAX))
+     {
++        d3dx_count(D3DX_COUNT_CLEAN_SKIPPED, 1);
+         peval->shader_inputs.update_version = new_update_version;
+         return D3D_OK;
+     }

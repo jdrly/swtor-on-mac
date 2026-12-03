@@ -513,6 +513,17 @@ ntdll_is_apps() {
   cmp -s "$APP/Contents/Resources/wine/ntdll.so" "$WM/ntdll.so" &&
     [ "$(shasum -a 256 "$WM/ntdll.so.stock" | cut -d" " -f1)" = "$(sed -n 's/^ENGINE_NTDLL_SHA256=//p' "$SOMSH")" ]
 }
+# the engine's d3dx9_43.dll is the app's build, its own kept as d3dx9_43.dll.stock
+D3DX9="$APP/Contents/Resources/wine/x86_64-windows/d3dx9_43.dll"
+d3dx9_is_apps() {
+  cmp -s "$D3DX9" "$WL/x86_64-windows/d3dx9_43.dll" &&
+    [ "$(shasum -a 256 "$WL/x86_64-windows/d3dx9_43.dll.stock" | cut -d" " -f1)" = "$(sed -n 's/^ENGINE_D3DX9_SHA256=//p' "$SOMSH")" ]
+}
+# d3dx9_prefix <prefix diff>: its paths, but system32's d3dx9_43.dll when that is now the app's
+# build (wineboot -u copies the engine's builtin DLLs into the prefix; Wine loads the engine's)
+d3dx9_prefix() {
+  if cmp -s "$D3DX9" "$sys/d3dx9_43.dll"; then grep -F -v -x ./drive_c/windows/system32/d3dx9_43.dll -- "$1" || true; else cat "$1"; fi
+}
 # ntdll_was_known <ntdll.so an older version installed> <that version's app>: the engine's own, this
 # app's build (its code), or that app's own build (its code; 0.1.9's before #148 rebuilt it)
 ntdll_was_known() {
@@ -547,6 +558,8 @@ check "install: the engine's own kept as .stock" eval 'test "$(shasum -a 256 "$W
 check "install: the app's ntdll.so (msync fix), the engine's own kept as .stock" ntdll_is_apps
 check "install: the Game Mode bundle gets the app's ntdll.so" cmp -s "$APP/Contents/Resources/wine/ntdll.so" "$SOM/gamemode/SWTOR.app/Contents/MacOS/ntdll.so"
 check "install: manifest ntdll app" test "$(plutil -extract ntdll raw -o - "$SOM/install-manifest.json")" = app
+check "install: the app's d3dx9_43.dll, the engine's own kept as .stock" d3dx9_is_apps
+check "install: manifest d3dx9 app" test "$(plutil -extract d3dx9 raw -o - "$SOM/install-manifest.json")" = app
 check "install: PhysicalKeyboard=n" reg_has 'Software\\Wine\\AppDefaults\\swtor.exe\\Mac Driver' '"PhysicalKeyboard"="n"'
 check "install: RawMouseWhenCursorHidden=y" reg_has 'Software\\Wine\\AppDefaults\\swtor.exe\\Mac Driver' '"RawMouseWhenCursorHidden"="y"'
 check "install: RawMouseGameControllerScale=1" reg_has 'Software\\Wine\\AppDefaults\\swtor.exe\\Mac Driver' '"RawMouseGameControllerScale"="1"'
@@ -839,7 +852,7 @@ check "wrapper: engine wine answers ($out)" test "$out" = wine-11.0
 cleanup_wine
 check "wrapper: no Wine left running" test -z "$(sandbox_wine)"
 
-echo "== 5b. a Reinstall whose Wine setup fails leaves d9mt's bridge and d3d9.dll as it found them (a wine that fails)"
+echo "== 5b. a Reinstall whose Wine setup fails leaves d9mt's bridge, d3d9.dll and the engine's d3dx9_43.dll as it found them (a wine that fails)"
 # The installed files stand in for another version's (a line added to each). The install copies
 # the bridge before wineboot -u and d3d9.dll after it; a mixed set would pair a bridge with a
 # driver of another struct layout (#158)
@@ -857,6 +870,9 @@ d9mt_state() {
 }
 (IFS='|'; for f in $D9F; do echo previous >>"$f"; done)
 D9PREV=$(IFS='|'; for f in $D9F; do shasum -a 256 "$f" | cut -d' ' -f1; done | tr '\n' ' ')
+# (d3dx9_43.dll: the install replaces it before wineboot -u too)
+echo previous >>"$WL/x86_64-windows/d3dx9_43.dll"
+DXPREV=$(shasum -a 256 "$WL/x86_64-windows/d3dx9_43.dll" | cut -d' ' -f1)
 mv "$SOM/engine/bin/wine" "$SANDBOX/wine.real"
 printf '#!/bin/sh\nexit 1\n' >"$SOM/engine/bin/wine"; chmod 755 "$SOM/engine/bin/wine"
 if som install >"$SANDBOX/d9mt-fail.txt" 2>&1; then bad "reinstall with a failing wine succeeded"; fi
@@ -865,6 +881,7 @@ check "d9mt files: the install stopped at Wine setup" grep -q '^@error Wine coul
 d9s=$(d9mt_state)
 check "d9mt files: winemetal.so, winemetal.dll and d3d9.dll all the previous ones ($d9s)" test "$d9s" = "prev prev prev"
 check "d9mt files: no backup left" test ! -e "$SOM/d9mt-backup"
+check "d9mt files: the engine's d3dx9_43.dll the previous one too" test "$(shasum -a 256 "$WL/x86_64-windows/d3dx9_43.dll" | cut -d' ' -f1)" = "$DXPREV"
 check "d9mt files: no Wine left running" test -z "$(sandbox_wine)"
 
 echo "== 6. reinstall is idempotent"
@@ -876,6 +893,7 @@ check "reinstall: engine kept" test "$ino" = "$(stat -f %i "$SOM/engine/lib/wine
 d9s=$(d9mt_state)
 check "reinstall: winemetal.so, winemetal.dll and d3d9.dll this app's again ($d9s)" test "$d9s" = "app app app"
 check "reinstall: no d9mt backup left" test ! -e "$SOM/d9mt-backup"
+check "reinstall: the app's d3dx9_43.dll again, the engine's own still as .stock" d3dx9_is_apps
 check "reinstall: prefix kept" grep -q 'Updating the existing Wine prefix' "$SANDBOX/reinstall.txt"
 check "reinstall: wrapper ours" test "$(st wrapper)" = ours
 check "reinstall: no Wine left running" test -z "$(sandbox_wine)"
@@ -1710,6 +1728,7 @@ if [ -x "$OLD_APP/Contents/Resources/som.sh" ]; then
   check "upgrade: game settings kept" grep -qx "keybinds-from-$OLDV" "$GS/upgrade-marker.ini"
   check "upgrade: d9mt's d3d9.dll" cmp -s "$APP/Contents/Resources/d9mt/d3d9.dll" "$sys/d3d9.dll"
   check "upgrade: the app's ntdll.so in the new engine" ntdll_is_apps
+  check "upgrade: the app's d3dx9_43.dll in the new engine" d3dx9_is_apps
   check "upgrade: bridge in the new engine" cmp -s "$APP/Contents/Resources/d9mt/winemetal.so" "$SOM/engine/lib/wine/x86_64-unix/winemetal.so"
   check "upgrade: Game Mode bundle from the new loader" eval 'cmp -s "$SOM/engine/lib/wine/x86_64-unix/wine" "$SOM/gamemode/SWTOR.app/Contents/MacOS/swtor.exe" && test -e "$SOM/gamemode/SWTOR.app/Contents/MacOS/ntdll.so"'
   check "upgrade: env for the new engine" eval 'grep -qx SWTOR_ENGINE_ID=cx26 "$SOM/env" && grep -q "^WINE_COMPATDB=" "$SOM/env" && ! grep -q "^SWTOR_FRAMEWORKS" "$SOM/env"'
@@ -1812,7 +1831,8 @@ prefix_changes() {
 }
 # engine_same <name>: the engine's files that differ from $SANDBOX/<name>-engine (listed in
 # $SANDBOX/<name>-engine.diff) are the same code, but for ntdll.so and ntdll.so.stock (the
-# app's build and the engine's own, checked by ntdll_is_apps) and the app's Mac driver where
+# app's build and the engine's own, checked by ntdll_is_apps), d3dx9_43.dll and its .stock
+# (checked by d3dx9_is_apps) and the app's Mac driver where
 # this version's build differs from the other's (winemac.so and its PE sides: then exactly this
 # app's files). A Developer ID build of either side signs its Mach-O files, winemetal.so and
 # winemac.so, with signatures of their own: those may differ, their code not. With "moved" (the
@@ -1822,6 +1842,7 @@ engine_same() {
   local f
   while IFS= read -r f; do
     case "$f" in ""|./lib/wine/x86_64-unix/ntdll.so|./lib/wine/x86_64-unix/ntdll.so.stock) continue ;; esac
+    case "$f" in ./lib/wine/x86_64-windows/d3dx9_43.dll|./lib/wine/x86_64-windows/d3dx9_43.dll.stock) continue ;; esac
     case "$f" in ./lib/wine/x86_64-unix/winemetal.so|./lib/wine/x86_64-windows/winemetal.dll) [ "${2:-}" != moved ] || continue ;; esac
     case "$f" in
       ./lib/wine/x86_64-unix/winemac.so)
@@ -1933,13 +1954,14 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
   # (the bridge: $PREVV's, or this app's when the d9mt pin moved with a new one, 0.1.6 over 0.1.5.1)
   prev_bridge=$(bridge_pinned "$APP" "$PREV_APP" "$SOM/engine" "$sys" && echo moved || echo kept)
   # (a previous release with this version's d3d9.dll, 0.1.2 for 0.1.3: nothing changes)
-  check "over $PREVV: in the prefix at most d9mt's d3d9.dll$([ "$prev_bridge" = kept ] || echo " and its bridge's winemetal.dll") changed ($(tr '\n' ' ' <"$SANDBOX/prev-prefix.diff"))" eval '[ -z "$(bridge_prefix_extra "$SANDBOX/prev-prefix.diff" "$prev_bridge")" ]'
+  check "over $PREVV: in the prefix at most d9mt's d3d9.dll$([ "$prev_bridge" = kept ] || echo " and its bridge's winemetal.dll") changed, and system32's d3dx9_43.dll to this app's ($(tr '\n' ' ' <"$SANDBOX/prev-prefix.diff"))" eval '[ -z "$(bridge_prefix_extra <(d3dx9_prefix "$SANDBOX/prev-prefix.diff") "$prev_bridge")" ]'
   check "over $PREVV: the prefix's d3d9.dll is this app's" cmp -s "$APP/Contents/Resources/d9mt/d3d9.dll" "$sys/d3d9.dll"
   { snap "$SOM/engine" | diff "$SANDBOX/prev-engine.txt" - || true; } | sed -n 's/^[<>] \(\.[^|]*\)|.*/\1/p; s/^[<>] [0-9a-f]\{64\}  \(.*\)/\1/p' | sort -u >"$SANDBOX/prev-engine.diff"
-  check "over $PREVV: the engine unchanged, signatures aside, but ntdll.so and this app's Mac driver$([ "$prev_bridge" = kept ] || echo " and d9mt bridge") ($(tr '\n' ' ' <"$SANDBOX/prev-engine.diff"))" engine_same prev "$prev_bridge"
+  check "over $PREVV: the engine unchanged, signatures aside, but ntdll.so, d3dx9_43.dll and this app's Mac driver$([ "$prev_bridge" = kept ] || echo " and d9mt bridge") ($(tr '\n' ' ' <"$SANDBOX/prev-engine.diff"))" engine_same prev "$prev_bridge"
   # ($PREVV's ntdll.so: the engine's own, or, from 0.1.2 on, an app's build in its own signature:
   # this one's, or $PREVV's own when the build changed since, 0.1.9's before #148)
   check "over $PREVV: the app's ntdll.so, the engine's own kept as .stock" eval 'ntdll_is_apps && ntdll_was_known "$SANDBOX/prev-engine/lib/wine/x86_64-unix/ntdll.so" "$PREV_APP"'
+  check "over $PREVV: the app's d3dx9_43.dll, the engine's own kept as .stock" d3dx9_is_apps
   # (and another build, this app's with one byte of code changed, is none of the three)
   cp "$WM/ntdll.so" "$SANDBOX/other-ntdll.so"
   perl -e 'open(F, "+<", $ARGV[0]) or die; seek(F, 16384, 0); read(F, $c, 1); seek(F, 16384, 0); print F chr(ord($c) ^ 1)' "$SANDBOX/other-ntdll.so"
@@ -1964,14 +1986,28 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
 
   prevsom install >"$SANDBOX/prev-downgrade.txt" 2>&1 || { tail -20 "$SANDBOX/prev-downgrade.txt"; bad "$PREVV over this version exit"; }
   check "back to $PREVV: @done, manifest $PREVV" eval 'grep -q "^@done" "$SANDBOX/prev-downgrade.txt" && [ "$(plutil -extract version raw -o - "$SOM/install-manifest.json")" = "$PREVV" ]'
-  check "back to $PREVV: the prefix as $PREVV left it" eval 'prefix_snap | diff "$SANDBOX/prev-prefix.txt" - >"$SANDBOX/prev-back.diff"'
-  # ($PREVV without an ntdll.so of its own, 0.1.0/0.1.1, checks it only when it unpacks the
-  # engine: it keeps this version's, the fix; one with its own, 0.1.2 on, puts its own back)
+  # ($PREVV without an ntdll.so of its own, 0.1.0/0.1.1, or a d3dx9_43.dll of its own, 0.1.10
+  # and older, checks the engine's file only when it unpacks the engine: it keeps this version's,
+  # and wineboot -u copies that d3dx9_43.dll into the prefix; one with its own puts its own back)
+  kept="" pkept=""
   if [ -f "$PREV_APP/Contents/Resources/wine/ntdll.so" ]; then
-    check "back to $PREVV: the engine as $PREVV left it (its own ntdll.so back)" eval 'snap "$SOM/engine" | diff -q "$SANDBOX/prev-engine.txt" - >/dev/null && cmp -s "$PREV_APP/Contents/Resources/wine/ntdll.so" "$WM/ntdll.so"'
+    check "back to $PREVV: its own ntdll.so back" cmp -s "$PREV_APP/Contents/Resources/wine/ntdll.so" "$WM/ntdll.so"
   else
-    check "back to $PREVV: the engine as $PREVV left it, but ntdll.so this version's (and the engine's own as .stock)" eval '[ "$({ snap "$SOM/engine" | diff "$SANDBOX/prev-engine.txt" - || true; } | sed -n "s/^[<>] \(\.[^|]*\)|.*/\1/p; s/^[<>] [0-9a-f]\{64\}  \(.*\)/\1/p" | sort -u | tr "\n" " ")" = "./lib/wine/x86_64-unix/ntdll.so ./lib/wine/x86_64-unix/ntdll.so.stock " ] && ntdll_is_apps'
+    kept="./lib/wine/x86_64-unix/ntdll.so ./lib/wine/x86_64-unix/ntdll.so.stock "
+    check "back to $PREVV: this version's ntdll.so kept, the engine's own as .stock" ntdll_is_apps
   fi
+  if [ -f "$PREV_APP/Contents/Resources/wine/x86_64-windows/d3dx9_43.dll" ]; then
+    check "back to $PREVV: its own d3dx9_43.dll back" cmp -s "$PREV_APP/Contents/Resources/wine/x86_64-windows/d3dx9_43.dll" "$WL/x86_64-windows/d3dx9_43.dll"
+  else
+    kept="$kept./lib/wine/x86_64-windows/d3dx9_43.dll ./lib/wine/x86_64-windows/d3dx9_43.dll.stock "
+    pkept=1
+    check "back to $PREVV: this version's d3dx9_43.dll kept, the engine's own as .stock" d3dx9_is_apps
+  fi
+  prefix_changes "$SANDBOX/prev-prefix.txt" >"$SANDBOX/prev-back.diff"
+  check "back to $PREVV: the prefix as $PREVV left it$([ -z "$pkept" ] || echo ", system32's d3dx9_43.dll aside") ($(tr '\n' ' ' <"$SANDBOX/prev-back.diff"))" \
+    eval 'if [ -n "$pkept" ]; then [ -z "$(d3dx9_prefix "$SANDBOX/prev-back.diff")" ]; else [ ! -s "$SANDBOX/prev-back.diff" ]; fi'
+  check "back to $PREVV: the engine as $PREVV left it${kept:+, but for $kept}" \
+    eval '[ "$({ snap "$SOM/engine" | diff "$SANDBOX/prev-engine.txt" - || true; } | sed -n "s/^[<>] \(\.[^|]*\)|.*/\1/p; s/^[<>] [0-9a-f]\{64\}  \(.*\)/\1/p" | sort -u | tr "\n" " ")" = "$kept" ]'
   out=$(sbx_wine cmd /c echo prev-ok 2>/dev/null | tr -d '\r' || true)
   check "back to $PREVV: Wine runs a program with it (cmd: $out)" test "$out" = prev-ok
   check "back to $PREVV: env byte for byte as $PREVV wrote it (no state cache line, no A/B switches)" eval 'cmp -s "$SANDBOX/prev-env" "$SOM/env" && [ "$(envv D9MT_TEX_PFV)" = "<unset>" ]'
@@ -2023,13 +2059,14 @@ if [ "$CHANNEL" = release ] && [ -x "$DEV_APP/Contents/Resources/som.sh" ] && [ 
   dev_bridge=$(bridge_pinned "$APP" "$DEV_APP" "$SOM/engine" "$sys" && echo moved || echo kept)
   # (a development build with this version's d3d9.dll, 0.1.2-dev.3 for 0.1.2 and 0.1.3: nothing
   # changes; with an older pin, d3d9.dll)
-  check "over $DEVV: in the prefix at most d9mt's d3d9.dll$([ "$dev_bridge" = kept ] || echo " and its bridge's winemetal.dll") changed ($(tr '\n' ' ' <"$SANDBOX/dev-prefix.diff"))" eval '[ -z "$(bridge_prefix_extra "$SANDBOX/dev-prefix.diff" "$dev_bridge")" ]'
+  check "over $DEVV: in the prefix at most d9mt's d3d9.dll$([ "$dev_bridge" = kept ] || echo " and its bridge's winemetal.dll") changed, and system32's d3dx9_43.dll to this app's ($(tr '\n' ' ' <"$SANDBOX/dev-prefix.diff"))" eval '[ -z "$(bridge_prefix_extra <(d3dx9_prefix "$SANDBOX/dev-prefix.diff") "$dev_bridge")" ]'
   check "over $DEVV: the prefix's d3d9.dll is this app's" cmp -s "$APP/Contents/Resources/d9mt/d3d9.dll" "$sys/d3d9.dll"
   { snap "$SOM/engine" | diff "$SANDBOX/dev-engine.txt" - || true; } | sed -n 's/^[<>] \(\.[^|]*\)|.*/\1/p; s/^[<>] [0-9a-f]\{64\}  \(.*\)/\1/p' | sort -u >"$SANDBOX/dev-engine.diff"
-  check "over $DEVV: the engine unchanged, signatures aside, but ntdll.so and this app's Mac driver$([ "$dev_bridge" = kept ] || echo " and d9mt bridge") ($(tr '\n' ' ' <"$SANDBOX/dev-engine.diff"))" engine_same dev "$dev_bridge"
+  check "over $DEVV: the engine unchanged, signatures aside, but ntdll.so, d3dx9_43.dll and this app's Mac driver$([ "$dev_bridge" = kept ] || echo " and d9mt bridge") ($(tr '\n' ' ' <"$SANDBOX/dev-engine.diff"))" engine_same dev "$dev_bridge"
   # ($DEVV's ntdll.so: the engine's own, or, from 0.1.2-dev.1 on, an app's build in its own
   # signature: this one's, or $DEVV's own when the build changed since)
   check "over $DEVV: the app's ntdll.so, the engine's own kept as .stock ($DEVV had $(cmp -s "$SANDBOX/dev-engine/lib/wine/x86_64-unix/ntdll.so" "$WM/ntdll.so.stock" && echo "the engine's" || echo "the app's build"))" eval 'ntdll_is_apps && ntdll_was_known "$SANDBOX/dev-engine/lib/wine/x86_64-unix/ntdll.so" "$DEV_APP"'
+  check "over $DEVV: the app's d3dx9_43.dll, the engine's own kept as .stock" d3dx9_is_apps
   check "over $DEVV: no Wine left running" test -z "$(sandbox_wine)"
   som install >"$SANDBOX/dev-reinstall.txt" 2>&1 || bad "reinstall after $DEVV exit"
   check "over $DEVV: a Reinstall after it has nothing more to remove" eval 'grep -q "^@done" "$SANDBOX/dev-reinstall.txt" && ! grep -q -e "^Removed a development build" -e "^Removed the launcher-update guard" "$SANDBOX/dev-reinstall.txt"'
