@@ -883,6 +883,17 @@ check "d9mt files: winemetal.so, winemetal.dll and d3d9.dll all the previous one
 check "d9mt files: no backup left" test ! -e "$SOM/d9mt-backup"
 check "d9mt files: the engine's d3dx9_43.dll the previous one too" test "$(shasum -a 256 "$WL/x86_64-windows/d3dx9_43.dll" | cut -d' ' -f1)" = "$DXPREV"
 check "d9mt files: no Wine left running" test -z "$(sandbox_wine)"
+# A Reinstall that fails later, at the Game Mode bundle (its folder read-only): d9mt's files are
+# this version's set by then and stay; the engine's d3dx9_43.dll waits for the manifest and goes back
+chmod 555 "$SOM/gamemode"
+if som install >"$SANDBOX/late-fail.txt" 2>&1; then bad "reinstall with a read-only Game Mode folder succeeded"; fi
+chmod 755 "$SOM/gamemode"
+check "late failure: the install stopped at the Game Mode bundle" grep -q '^Creating the Game Mode bundle' "$SANDBOX/late-fail.txt"
+check "late failure: the engine's d3dx9_43.dll the previous one" test "$(shasum -a 256 "$WL/x86_64-windows/d3dx9_43.dll" | cut -d' ' -f1)" = "$DXPREV"
+d9s=$(d9mt_state)
+check "late failure: winemetal.so, winemetal.dll and d3d9.dll this app's ($d9s)" test "$d9s" = "app app app"
+check "late failure: no backup left" test ! -e "$SOM/d9mt-backup"
+check "late failure: no Wine left running" test -z "$(sandbox_wine)"
 
 echo "== 6. reinstall is idempotent"
 # (Fewer GPU Batches on, as 0.1.7 to 0.1.9 left it: the Reinstall goes through and drops it)

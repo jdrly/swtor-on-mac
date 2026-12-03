@@ -37,8 +37,8 @@ build (`DEV_APP`, default `release/0.1.1-dev.1`): its Reinstall removes the dev 
 `d9mt-ab.env` and test caches and keeps the prefix, engine and settings. It also checks
 development builds' `d9mt-ab.sh`, the session report on a sample of d9mt's log lines, the
 app's `ntdll.so` and `d3dx9_43.dll` in the engine (the engine's own kept as `.stock`, also
-after an upgrade and a downgrade; a Reinstall whose Wine setup fails leaves the `d3dx9_43.dll`
-it found, with d9mt's files), and a wrapper copied by hand from the template (`@CONF@` not filled in, or
+after an upgrade and a downgrade; a Reinstall that fails at its Wine setup or later leaves the `d3dx9_43.dll` it
+found), and a wrapper copied by hand from the template (`@CONF@` not filled in, or
 another install's `env`), which the window and Play treat as unhooked and Reinstall and the
 app's hook check repair. `scripts/test-btm.sh` (also run by `test-sandbox.sh`, and on its own
 without the official app) tests `som.sh btm-check` on planted log text (the real lines of a field

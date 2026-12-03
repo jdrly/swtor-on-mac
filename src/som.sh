@@ -824,14 +824,15 @@ install_ntdll() {
 # fixed-size copies, no walk over a constant table nothing changed in, and the
 # WINE_D3DX9_COUNTERS line), the engine's own kept next to it as d3dx9_43.dll.stock. Only over
 # the engine build the patched one was made from (ENGINE_D3DX9_SHA256). The one an install
-# found goes back if it fails before d3d9.dll is in place (KEPT_FILES).
+# found goes back if the install fails or is cancelled before its manifest is written
+# (backup_d9mt).
 install_d3dx9() {
   local f="$ENG/lib/wine/x86_64-windows/d3dx9_43.dll"
   if [ -n "$DRY" ]; then echo "[dry-run] engine's d3dx9_43.dll: the app's build"; return; fi
   if [ ! -f "$f.stock" ]; then
     [ "$(sha256 "$f")" = "$ENGINE_D3DX9_SHA256" ] ||
       die "The Wine engine's d3dx9_43.dll is not the expected build. Uninstall SWTOR on Mac and install it again."
-    run cp -p "$f" "$f.stock"
+    copy_atomic "$f" "$f.stock" 644
   fi
   [ "$(sha256 "$f.stock")" = "$ENGINE_D3DX9_SHA256" ] ||
     die "The Wine engine's copy of its d3dx9_43.dll (d3dx9_43.dll.stock) is damaged. Uninstall SWTOR on Mac and install it again."
@@ -994,7 +995,7 @@ install_prefix() {
     fi
   fi
   copy_atomic "$RES/d9mt/d3d9.dll" "$sys/d3d9.dll" 644
-  D9MT_SAVED=""   # (the four are this version's now: a later failure keeps them, see backup_d9mt)
+  D9MT_SAVED=""   # (the three are this version's now: a later failure keeps them, see backup_d9mt)
 }
 
 # The Game Mode bundle (as SWGL on Mac makes it for this engine): a clone of the engine's loader
@@ -1591,29 +1592,31 @@ begin_upgrade() {
 # back if the install fails or is cancelled before d3d9.dll is in place (on_install_exit); after
 # that the three are this version's and stay. A first install has none; over another engine
 # rollback_upgrade brings the old engine back first, with the same bridge. The engine's
-# d3dx9_43.dll (install_d3dx9) waits there too: a failed install leaves the one it found.
-KEPT_FILES="engine/lib/wine/x86_64-unix/winemetal.so engine/lib/wine/x86_64-windows/winemetal.dll prefix/drive_c/windows/system32/d3d9.dll engine/lib/wine/x86_64-windows/d3dx9_43.dll"
+# d3dx9_43.dll (install_d3dx9) waits there too, until the install has written its manifest
+# (D3DX9_SAVED): a failed or cancelled install leaves the one it found.
+D9MT_FILES="engine/lib/wine/x86_64-unix/winemetal.so engine/lib/wine/x86_64-windows/winemetal.dll prefix/drive_c/windows/system32/d3d9.dll"
+D3DX9_FILE=engine/lib/wine/x86_64-windows/d3dx9_43.dll
 backup_d9mt() {
   local f b="$SOM/d9mt-backup"
   run rm -rf "$b"
-  for f in $KEPT_FILES; do
+  for f in $D9MT_FILES $D3DX9_FILE; do
     [ -f "$SOM/$f" ] || continue
     run mkdir -p "$b/${f%/*}"
     run cp -c -p "$SOM/$f" "$b/$f"
   done
-  D9MT_SAVED=1
+  D9MT_SAVED=1 D3DX9_SAVED=1
 }
 
-# restore_d9mt: the backup goes back if this run finished it (else it only goes). It never stops
-# the shell: it runs in on_install_exit, before the lock is released.
+# restore_d9mt: the backup goes back if this run finished it (else it only goes): d9mt's files
+# while D9MT_SAVED, d3dx9_43.dll while D3DX9_SAVED. It never stops the shell: it runs in
+# on_install_exit, before the lock is released.
 restore_d9mt() {
   local b="$SOM/d9mt-backup" f
-  if [ -n "${D9MT_SAVED:-}" ]; then
-    for f in $KEPT_FILES; do
-      [ -f "$b/$f" ] && [ -d "$SOM/${f%/*}" ] || continue
-      if mv -f "$b/$f" "$SOM/$f"; then log "rolled back $f" || true; else log "could not roll back $f" || true; fi
-    done
-  fi
+  for f in $D9MT_FILES $D3DX9_FILE; do
+    if [ "$f" = "$D3DX9_FILE" ]; then [ -n "${D3DX9_SAVED:-}" ] || continue; else [ -n "${D9MT_SAVED:-}" ] || continue; fi
+    [ -f "$b/$f" ] && [ -d "$SOM/${f%/*}" ] || continue
+    if mv -f "$b/$f" "$SOM/$f"; then log "rolled back $f" || true; else log "could not roll back $f" || true; fi
+  done
   rm -rf "$b" || true
 }
 
@@ -1697,7 +1700,7 @@ cmd_fetch_engine() {
 }
 
 cmd_install() {
-  CREATED="" MOVED="" WRAPPER_PHASE="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE="" D9MT_SAVED=""
+  CREATED="" MOVED="" WRAPPER_PHASE="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED=""
   [ -f "$MANIFEST" ] || FIRST_INSTALL=1
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/install.log"; fi
   log "---- install $VERSION (d9mt $D9MT_VERSION, engine $ENGINE_ID $ENGINE_NAME) root=${ROOT:-/} dry=${DRY:-0} force=${FORCE:-0}"
@@ -1731,6 +1734,7 @@ cmd_install() {
   step "Hooking into the official launcher"
   install_wrapper
   write_manifest
+  D3DX9_SAVED=""   # (the manifest names this version's d3dx9_43.dll now)
   finish_upgrade
   if [ -d "$SOM/d9mt-backup" ]; then run rm -rf "$SOM/d9mt-backup" || true; fi
   # an older version's launcher-update guard (a launchd job, unloaded at the start): nothing of

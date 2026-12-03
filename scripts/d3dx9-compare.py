@@ -5,9 +5,12 @@ rebuild and our patched rebuild (scripts/build-d3dx9.sh runs it before stripping
 
 MINGW_BIN is llvm-mingw's bin (llvm-objdump, llvm-readobj). Each pair is compared in its
 exports, its imports (each DLL's symbols, delay-loaded ones too), and every function (the
-symbols of the code, from the COFF symbol table that the debug build keeps): its code,
-disassembled, with addresses, offsets and immediates masked (they move with the layout), so
-what is left is the instructions, registers and the functions called.
+symbols of the code, from the COFF symbol table that the debug build keeps, and the import
+thunks): its code, disassembled, without the image addresses and RIP-relative displacements
+(they move with the layout), so what is left is the instructions with their registers,
+immediates and offsets, the functions called and the branches inside each function. Two kinds of
+operand are named instead (see functions()): assert()'s line numbers and the relay entry
+points' descriptor offsets.
 Engine vs stock (is the toolchain right?): all of that the same.
 Stock vs patched (do the patches change only what they should?): exports the same, imports the
 same plus exactly PATCHED_IMPORTS, and the functions that differ are exactly PATCHED_ONLY (all
@@ -64,31 +67,67 @@ def imports(tools, path):
 
 
 def normalize(insn):
-    insn = re.sub(r"<([^>+]*)(\+0x[0-9a-f]+)?>", r"<\1>", insn)  # the symbol a target is in, without the offset
+    """An instruction without what moves with the layout: the image addresses (targets of calls
+    and branches, and of RIP-relative operands, which objdump also prints as a comment) and the
+    RIP-relative displacements. Immediates, stack and structure offsets and registers stay, and
+    so do the symbols targets are in, with the offset into them."""
     insn = re.sub(r"<\?\?_C@[^>]*>", "<string>", insn)            # string literals (named after their text: build paths)
-    insn = re.sub(r"0x[0-9a-f]+", "X", insn)                      # addresses, offsets, immediates
-    insn = re.sub(r"\b[0-9a-f]{5,}\b", "X", insn)                  # branch targets
+    insn = re.sub(r"\[rip [+-] 0x[0-9a-f]+\]", "[rip + X]", insn)  # RIP-relative displacements
+    insn = re.sub(r"\b0x18[0-9a-f]{7}\b", "", insn)               # image addresses (base 0x180000000)
+    insn = re.sub(r"#\s*$", "", insn)                              # a comment of an address alone
     return re.sub(r"\s+", " ", insn).strip()
 
 
+ASSERT_CALL = "call qword ptr [rip + X] # <__imp__assert>"
+
+
 def functions(tools, path):
-    """{name: [normalized instructions]}, each symbol of the code from its label to the next.
-    Static functions of the same name in several files are concatenated in link order. The
-    import thunks after the last function (an indirect jump through __imp_<name>, after int3
-    padding) are functions of their own, "thunk <name>"."""
-    funcs, cur = {}, None
+    """{name: [normalized instructions]}, each symbol of the code from its label to the next, so
+    every instruction objdump disassembles (all executable sections) is in one of them; any before
+    the first label in "(no symbol)". Static functions of the same name in several files are
+    concatenated in link order. An import thunk (an indirect jump through __imp_<name>, after int3
+    padding or another thunk) is a function of its own, "thunk <name>", and the code after the
+    last thunk (the delay-load helper's stubs, which have no symbol) belongs to that one.
+    A branch or call to a target inside its own function becomes <.+offset> from the function's
+    start (objdump names it after the nearest symbol before it, which can be an earlier one).
+    Two operands are named instead of compared, the only ones that depend on what is around the
+    function rather than on its code: the line number assert() gets (mov r8d, <line> before the
+    call to _assert; a patch moves the lines below it) and the descriptor offset a relay entry
+    point passes (mov edx in __wine_spec_relay_entry_point_<n>, winebuild's +relay entries)."""
+    regions = [["(no symbol)", None, []]]   # [name, start address, [(address, instruction)]]
     for line in run(f"{tools}/llvm-objdump", "-d", "--no-show-raw-insn", "-M", "intel", path).splitlines():
-        m = re.match(r"^[0-9a-f]+ <(.+)>:$", line)
+        m = re.match(r"^([0-9a-f]+) <(.+)>:$", line)
         if m:
-            cur = funcs.setdefault(m.group(1), [])
+            regions.append([m.group(2), int(m.group(1), 16), []])
             continue
-        m = re.match(r"^\s*[0-9a-f]+:\s+(.*)$", line)
-        if m and cur is not None:
-            insn = normalize(m.group(1))
-            t = re.match(r"jmp qword ptr \[rip \+ X\] # X <__imp_(.+)>$", insn)
-            if t and cur and cur[-1] == "int3":
-                cur = funcs.setdefault(f"thunk {t.group(1)}", [])
-            cur.append(insn)
+        m = re.match(r"^\s*([0-9a-f]+):\s+(.*)$", line)
+        if m:
+            addr, insn = int(m.group(1), 16), m.group(2)
+            cur = regions[-1]
+            t = re.match(r"jmp\s+qword ptr \[rip \+ 0x[0-9a-f]+\]\s+# 0x[0-9a-f]+ <__imp_(.+)>$", insn)
+            if t and cur[2] and (cur[2][-1][1].strip() == "int3" or cur[0].startswith("thunk ")):
+                regions.append([f"thunk {t.group(1)}", addr, []])
+                cur = regions[-1]
+            if cur[1] is None:
+                cur[1] = addr
+            cur[2].append((addr, insn))
+    funcs = {}
+    for i, (name, start, insns) in enumerate(regions):
+        if not insns:
+            continue
+        end = next((r[1] for r in regions[i + 1:] if r[1] is not None), insns[-1][0] + 1)
+        out = funcs.setdefault(name, [])
+        for addr, insn in insns:
+            t = re.search(r"\b0x(18[0-9a-f]{7}) <[^>]*>", insn)
+            if t and not insn.lstrip().startswith(("lea", "mov")) and "[rip" not in insn and start <= int(t.group(1), 16) < end:
+                insn = insn[:t.start()] + f"<.+{int(t.group(1), 16) - start:#x}>" + insn[t.end():]
+            out.append(normalize(insn))
+    for name, out in funcs.items():
+        for k in range(len(out)):
+            if out[k].startswith("mov r8d, ") and k + 1 < len(out) and out[k + 1] == ASSERT_CALL:
+                out[k] = "mov r8d, <assert line>"
+            elif name.startswith("__wine_spec_relay_entry_point_") and out[k].startswith("mov edx, "):
+                out[k] = "mov edx, <relay descriptor>"
     return funcs
 
 
@@ -122,7 +161,7 @@ def main():
         print(f"stock rebuild vs engine: {len(d)} function(s) differ in code: {d[:10]}")
         ok = False
     else:
-        print("stock rebuild vs engine: every function's code the same (addresses masked)")
+        print("stock rebuild vs engine: every function's code the same (addresses aside)")
     d = differing(fs, fp)
     if set(d) != PATCHED_ONLY:
         print(f"patched vs stock: functions that differ: {d} (expected: {sorted(PATCHED_ONLY)})")

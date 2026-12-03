@@ -40,6 +40,7 @@ PATCHES="d3dx9-fixed-copies d3dx9-clean-constant-tables d3dx9-counters"
 W="${D3DX9_WORK:-/tmp/swtor-on-mac-d3dx9}"
 case "$W" in *" "*) echo "D3DX9_WORK must not contain spaces (Wine's makefiles break on them)" >&2; exit 1 ;; esac
 [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || { echo "Builds on Linux x86_64 (llvm-mingw's Linux build)" >&2; exit 1; }
+mkdir -p "$W" && W="$(cd "$W" && pwd)"   # (absolute: the build runs in its subfolders)
 
 # the same pins as scripts/build-winemac.sh (its llvm-mingw release, the Linux build of it)
 WINE_COMMIT="$(sed -n 's/^WINE_COMMIT=//p' scripts/build-winemac.sh)"

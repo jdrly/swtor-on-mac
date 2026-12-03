@@ -95,7 +95,8 @@
   MSVC target, `-g -O2`, as the engine's). It needs a C compiler, make, flex, bison 3, python3,
   curl and xz. Together with it comes an unpatched build: `scripts/d3dx9-compare.py` checks that
   one against the engine's own `d3dx9_43.dll` (exports, imports and the code of every function
-  the same, with addresses masked) and that the patches change only the functions they name and
+  the same: the instructions with their immediates and offsets, only the addresses that move with
+  the layout left out) and that the patches change only the functions they name and
   add only the imports of the counters (`GetEnvironmentVariableA`, `QueryPerformanceCounter`,
   `QueryPerformanceFrequency`). The build paths are mapped and the link time stamp is 0, so the
   build is reproducible (the DLL without its debug info).

@@ -64,7 +64,7 @@ name (scripts/d3dx9-compare.py).
      return ++*version_counter;
 --- a/dlls/d3dx9_36/effect.c
 +++ b/dlls/d3dx9_36/effect.c
-@@ -40,6 +40,57 @@ static const char parameter_block_magic_string[4] = {'@', '!', '#', '\xFE'};
+@@ -40,6 +40,69 @@ static const char parameter_block_magic_string[4] = {'@', '!', '#', '\xFE'};
  
  WINE_DEFAULT_DEBUG_CHANNEL(d3dx);
  
@@ -72,20 +72,35 @@ name (scripts/d3dx9-compare.py).
 +LONG64 d3dx_counters[D3DX_COUNT_MAX];
 +static LONG64 d3dx_counters_freq;
 +
-+/* WINE_D3DX9_COUNTERS=1 turns the counters on; read when the first effect is created. */
++/* WINE_D3DX9_COUNTERS=1 turns the counters on; read when the first effect is created. Threads
++ * that create effects at once compute the same values; the frequency is written before the
++ * switch, so a thread that sees the counters on sees it too. */
 +static void d3dx_counters_init(void)
 +{
 +    static BOOL checked;
 +    LARGE_INTEGER freq;
 +    char value[2];
++    BOOL on;
 +
-+    if (checked)
++    if (ReadAcquire((LONG *)&checked))
 +        return;
 +    QueryPerformanceFrequency(&freq);
++    on = GetEnvironmentVariableA("WINE_D3DX9_COUNTERS", value, sizeof(value)) == 1 && value[0] == '1';
 +    d3dx_counters_freq = freq.QuadPart;
-+    d3dx_counters_on = GetEnvironmentVariableA("WINE_D3DX9_COUNTERS", value, sizeof(value)) == 1
-+            && value[0] == '1';
-+    checked = TRUE;
++    WriteRelease((LONG *)&d3dx_counters_on, on);
++    WriteRelease((LONG *)&checked, TRUE);
++}
++
++/* A counter's value, set to 0 in the same step: events counted while a line is written go into
++ * the next one, and two threads writing lines at once never take the same events. */
++static LONG64 d3dx_counter_take(LONG64 *counter)
++{
++    LONG64 v;
++
++    do
++        v = ReadNoFence64(counter);
++    while (InterlockedCompareExchange64(counter, 0, v) != v);
++    return v;
 +}
 +
 +/* With the counters on: from CommitChanges and BeginPass, a line with the counts since the
@@ -105,10 +120,7 @@ name (scripts/d3dx9-compare.py).
 +    if (InterlockedCompareExchange64(&last, now, then) != then)
 +        return;
 +    for (i = 0; i < D3DX_COUNT_MAX; ++i)
-+    {
-+        c[i] = InterlockedExchangeAdd64(&d3dx_counters[i], 0);
-+        InterlockedExchangeAdd64(&d3dx_counters[i], -c[i]);
-+    }
++        c[i] = d3dx_counter_take(&d3dx_counters[i]);
 +    if (!then)
 +        return;
 +    MESSAGE("D3DX9-COUNTERS %.2f s: CommitChanges %I64d, BeginPass %I64d, preshader runs %I64d, "
@@ -122,7 +134,7 @@ name (scripts/d3dx9-compare.py).
  enum STATE_CLASS
  {
      SC_LIGHTENABLE,
-@@ -2194,6 +2245,7 @@ static D3DXHANDLE WINAPI d3dx_effect_GetParameterBySemantic(ID3DXEffect *iface,
+@@ -2194,6 +2257,7 @@ static D3DXHANDLE WINAPI d3dx_effect_GetParameterBySemantic(ID3DXEffect *iface,
      unsigned int i;
  
      TRACE("iface %p, parameter %p, semantic %s.\n", iface, parameter, debugstr_a(semantic));
@@ -130,7 +142,7 @@ name (scripts/d3dx9-compare.py).
  
      if (!parameter)
      {
-@@ -4016,6 +4068,9 @@ static HRESULT WINAPI d3dx_effect_BeginPass(ID3DXEffect *iface, UINT pass)
+@@ -4016,6 +4080,9 @@ static HRESULT WINAPI d3dx_effect_BeginPass(ID3DXEffect *iface, UINT pass)
      struct d3dx_technique *technique = effect->active_technique;
  
      TRACE("iface %p, pass %u\n", effect, pass);
@@ -140,7 +152,7 @@ name (scripts/d3dx9-compare.py).
  
      if (!effect->started)
      {
-@@ -4045,6 +4100,9 @@ static HRESULT WINAPI d3dx_effect_CommitChanges(ID3DXEffect *iface)
+@@ -4045,6 +4112,9 @@ static HRESULT WINAPI d3dx_effect_CommitChanges(ID3DXEffect *iface)
      struct d3dx_effect *effect = impl_from_ID3DXEffect(iface);
  
      TRACE("iface %p.\n", iface);
@@ -150,7 +162,7 @@ name (scripts/d3dx9-compare.py).
  
      if (!effect->active_pass)
      {
-@@ -6698,6 +6756,8 @@ static HRESULT d3dx9_effect_init(struct d3dx_effect *effect, struct IDirect3DDev
+@@ -6698,6 +6768,8 @@ static HRESULT d3dx9_effect_init(struct d3dx_effect *effect, struct IDirect3DDev
      unsigned int tag;
      HRESULT hr;
  
