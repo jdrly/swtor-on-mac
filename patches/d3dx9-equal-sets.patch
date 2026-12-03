@@ -1,0 +1,283 @@
+Equal sets: with WINE_D3DX9_SKIP_EQUAL_SETS=1, a setter that writes the bytes a parameter
+already holds leaves the parameter clean, for d3dx9_43 of the CrossOver 26.3 engine SWTOR on
+Mac uses (athei's wine-build cx-26.3.0-8, Wine 11.0). Part of SWTOR on Mac,
+https://github.com/jdrly/swtor-on-mac. Applies after d3dx9-counters.patch.
+
+Wine's SetFloat and SetInt on a scalar already leave the parameter clean when the new value
+equals the old one. The other setters always mark it dirty, so the next CommitChanges reruns
+every preshader that reads it and uploads its constants again, although nothing changed. A
+game that sets every parameter of an effect again at the start of each effect phase pays for
+that on every phase.
+
+With WINE_D3DX9_SKIP_EQUAL_SETS=1 in the environment (read when the first effect is created),
+SetValue on a numeric parameter, SetBool, and SetFloatArray, SetVector, SetVectorArray (four
+columns) and SetMatrix (four columns) on a float parameter compare a new value of up to 256
+bytes with the one held. Equal bytes change nothing and leave the parameter clean; other bytes
+are copied and mark it dirty, as before. Larger values (arrays such as bone matrices: comparing
+one costs more than the upload it can save), recording a parameter block, other types and
+layouts, and the other setters work as before. BeginPass still uploads every constant.
+
+What changes with the variable: a commit after a set of equal values doesn't apply those
+values again (shader constants, and states that read the parameter). The device holds them
+already, unless
+- the application changed them on the device itself and counted on the set to put them back,
+- its state manager failed a write and it counted on the same set to have the commit retry it,
+- or a pass of the effect assigns shader constant registers that its shaders' constants also
+  use, so that a commit's upload overwrites what the pass set.
+That is why it is off unless the environment turns it on. Without the variable, the setters do what they did. The
+D3DX9-COUNTERS line of d3dx9-counters.patch gains "equal sets left clean <n>".
+
+This patch changes Wine's d3dx9 (dlls/d3dx9_36, which d3dx9_43 builds from), licensed under the
+GNU Lesser General Public License 2.1 or later (see the copyright headers of the files it
+changes); the patch and the d3dx9_43.dll built with it are under the same license. Changed by
+Jan Drlý, 2026-12. Applies to the sources that engine is built from (CodeWeavers' CrossOver 26.3
+with athei's patches):
+  https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0
+  (athei/wine@cx-26-patched, named in the release notes of athei/wine-build cx-26.3.0-8)
+Built by scripts/build-d3dx9.sh, which checks that the patches change only the functions they
+name (scripts/d3dx9-compare.py).
+
+--- a/dlls/d3dx9_36/d3dx9_private.h
++++ b/dlls/d3dx9_36/d3dx9_private.h
+@@ -327,6 +327,44 @@ static FORCEINLINE void d3dx_copy(void *dst, const void *src, unsigned int size)
+     }
+ }
+ 
++/* The bits of 8-byte words a and b differ in, over the first size bytes (a multiple of 8). */
++static FORCEINLINE UINT64 d3dx_diff64(const void *a, const void *b, unsigned int size)
++{
++    UINT64 x, y, diff = 0;
++    unsigned int i;
++
++    for (i = 0; i < size; i += 8)
++    {
++        __builtin_memcpy(&x, (const char *)a + i, 8);
++        __builtin_memcpy(&y, (const char *)b + i, 8);
++        diff |= x ^ y;
++    }
++    return diff;
++}
++
++/* memcmp(a, b, size) == 0, with the common sizes inline, as d3dx_copy (XORs, which the
++ * compiler can't fold back into one memcmp call). */
++static FORCEINLINE BOOL d3dx_equal(const void *a, const void *b, unsigned int size)
++{
++    DWORD x, y;
++
++    switch (size)
++    {
++        case 4:
++            __builtin_memcpy(&x, a, 4);
++            __builtin_memcpy(&y, b, 4);
++            return x == y;
++        case 8: return !d3dx_diff64(a, b, 8);
++        case 12:
++            __builtin_memcpy(&x, (const char *)a + 8, 4);
++            __builtin_memcpy(&y, (const char *)b + 8, 4);
++            return x == y && !d3dx_diff64(a, b, 8);
++        case 16: return !d3dx_diff64(a, b, 16);
++        case 64: return !d3dx_diff64(a, b, 64);
++        default: return !memcmp(a, b, size);
++    }
++}
++
+ /* Call counters of the effect paths, off unless WINE_D3DX9_COUNTERS=1: a D3DX9-COUNTERS line
+  * a second (effect.c). */
+ enum d3dx_counter
+@@ -339,6 +377,7 @@ enum d3dx_counter
+     D3DX_COUNT_UPLOADS,
+     D3DX_COUNT_UPLOAD_BYTES,
+     D3DX_COUNT_BY_SEMANTIC,
++    D3DX_COUNT_EQUAL_SETS,
+     D3DX_COUNT_MAX
+ };
+ 
+--- a/dlls/d3dx9_36/effect.c
++++ b/dlls/d3dx9_36/effect.c
+@@ -43,23 +43,32 @@ WINE_DEFAULT_DEBUG_CHANNEL(d3dx);
+ BOOL d3dx_counters_on;
+ LONG64 d3dx_counters[D3DX_COUNT_MAX];
+ static LONG64 d3dx_counters_freq;
++static BOOL d3dx_skip_equal_sets;
+ 
+-/* WINE_D3DX9_COUNTERS=1 turns the counters on; read when the first effect is created. Threads
+- * that create effects at once compute the same values; the frequency is written before the
+- * switch, so a thread that sees the counters on sees it too. */
+-static void d3dx_counters_init(void)
++static BOOL d3dx_env_on(const char *name)
++{
++    char value[2];
++
++    return GetEnvironmentVariableA(name, value, sizeof(value)) == 1 && value[0] == '1';
++}
++
++/* The settings, read when the first effect is created:
++ * - WINE_D3DX9_COUNTERS=1 turns the counters on;
++ * - WINE_D3DX9_SKIP_EQUAL_SETS=1: a setter that writes the bytes a parameter already holds
++ *   leaves it clean (param_set_data).
++ * Threads that create effects at once compute the same values; the frequency is written
++ * before the switch, so a thread that sees the counters on sees it too. */
++static void d3dx_settings_init(void)
+ {
+     static BOOL checked;
+     LARGE_INTEGER freq;
+-    char value[2];
+-    BOOL on;
+ 
+     if (ReadAcquire((LONG *)&checked))
+         return;
+     QueryPerformanceFrequency(&freq);
+-    on = GetEnvironmentVariableA("WINE_D3DX9_COUNTERS", value, sizeof(value)) == 1 && value[0] == '1';
+     d3dx_counters_freq = freq.QuadPart;
+-    WriteRelease((LONG *)&d3dx_counters_on, on);
++    WriteRelease((LONG *)&d3dx_skip_equal_sets, d3dx_env_on("WINE_D3DX9_SKIP_EQUAL_SETS"));
++    WriteRelease((LONG *)&d3dx_counters_on, d3dx_env_on("WINE_D3DX9_COUNTERS"));
+     WriteRelease((LONG *)&checked, TRUE);
+ }
+ 
+@@ -97,10 +106,10 @@ static void d3dx_counters_tick(void)
+         return;
+     MESSAGE("D3DX9-COUNTERS %.2f s: CommitChanges %I64d, BeginPass %I64d, preshader runs %I64d, "
+             "set_constants %I64d, clean constant tables skipped %I64d, constant uploads %I64d (%I64d bytes), "
+-            "GetParameterBySemantic %I64d\n", (double)(now - then) / d3dx_counters_freq,
++            "GetParameterBySemantic %I64d, equal sets left clean %I64d\n", (double)(now - then) / d3dx_counters_freq,
+             c[D3DX_COUNT_COMMIT_CHANGES], c[D3DX_COUNT_BEGIN_PASS], c[D3DX_COUNT_PRESHADER_RUNS],
+             c[D3DX_COUNT_SET_CONSTANTS], c[D3DX_COUNT_CLEAN_SKIPPED], c[D3DX_COUNT_UPLOADS],
+-            c[D3DX_COUNT_UPLOAD_BYTES], c[D3DX_COUNT_BY_SEMANTIC]);
++            c[D3DX_COUNT_UPLOAD_BYTES], c[D3DX_COUNT_BY_SEMANTIC], c[D3DX_COUNT_EQUAL_SETS]);
+ }
+ 
+ enum STATE_CLASS
+@@ -1417,6 +1426,30 @@ static void *param_get_data_and_dirtify(struct d3dx_effect *effect, struct d3dx_
+     return effect->current_parameter_block ? record_parameter(effect, param, bytes) : param->data;
+ }
+ 
++/* A setter's new value, copied byte for byte over the first bytes of the parameter's data.
++ * With WINE_D3DX9_SKIP_EQUAL_SETS=1 a value of up to 256 bytes equal to the one held changes
++ * nothing and leaves the parameter clean, as SetFloat and SetInt already do for a scalar: a
++ * shader input that kept its value doesn't rerun the preshader or upload its constants again at
++ * the next commit. BeginPass still uploads everything. Larger values (arrays such as bone
++ * matrices) are marked dirty as before: comparing one that kept its value costs more than the
++ * upload it saves. */
++static void param_set_data(struct d3dx_effect *effect, struct d3dx_parameter *param,
++        const void *data, unsigned int bytes)
++{
++    if (d3dx_skip_equal_sets && !effect->current_parameter_block && bytes <= 256)
++    {
++        if (d3dx_equal(param->data, data, bytes))
++        {
++            d3dx_count(D3DX_COUNT_EQUAL_SETS, 1);
++            return;
++        }
++        d3dx_copy(param->data, data, bytes);
++        set_dirty(param);
++        return;
++    }
++    d3dx_copy(param_get_data_and_dirtify(effect, param, bytes, TRUE), data, bytes);
++}
++
+ static void d3dx9_set_light_parameter(enum LIGHT_TYPE op, D3DLIGHT9 *light, void *value)
+ {
+     static const struct
+@@ -2507,7 +2540,15 @@ static HRESULT WINAPI d3dx_effect_SetValue(ID3DXEffect *iface, D3DXHANDLE parame
+     }
+ 
+     if (data && param->bytes <= bytes)
++    {
++        if (param->class != D3DXPC_OBJECT && param->class != D3DXPC_STRUCT && (param->type == D3DXPT_FLOAT
++                || param->type == D3DXPT_INT || param->type == D3DXPT_BOOL))
++        {
++            param_set_data(effect, param, data, param->bytes);
++            return D3D_OK;
++        }
+         return set_value(param, data, bytes, param_get_data_and_dirtify(effect, param, param->bytes, TRUE));
++    }
+ 
+     WARN("Invalid argument specified.\n");
+ 
+@@ -2595,8 +2636,10 @@ static HRESULT WINAPI d3dx_effect_SetBool(ID3DXEffect *iface, D3DXHANDLE paramet
+ 
+     if (param && !param->element_count && param->rows == 1 && param->columns == 1)
+     {
+-        set_number(param_get_data_and_dirtify(effect, param, sizeof(int), TRUE),
+-                param->type, &b, D3DXPT_BOOL);
++        DWORD value;
++
++        set_number(&value, param->type, &b, D3DXPT_BOOL);
++        param_set_data(effect, param, &value, sizeof(value));
+         return D3D_OK;
+     }
+ 
+@@ -2900,6 +2943,11 @@ static HRESULT WINAPI d3dx_effect_SetFloatArray(ID3DXEffect *iface, D3DXHANDLE p
+             case D3DXPC_SCALAR:
+             case D3DXPC_VECTOR:
+             case D3DXPC_MATRIX_ROWS:
++                if (param->type == D3DXPT_FLOAT)
++                {
++                    param_set_data(effect, param, f, size * sizeof(float));
++                    return D3D_OK;
++                }
+                 data = param_get_data_and_dirtify(effect, param, size * sizeof(float), TRUE);
+                 for (i = 0; i < size; ++i)
+                     set_number(data + i, param->type, &f[i], D3DXPT_FLOAT);
+@@ -2974,8 +3022,7 @@ static HRESULT WINAPI d3dx_effect_SetVector(ID3DXEffect *iface, D3DXHANDLE param
+                 }
+                 if (param->type == D3DXPT_FLOAT)
+                 {
+-                    d3dx_copy(param_get_data_and_dirtify(effect, param, param->columns * sizeof(float), TRUE),
+-                            vector, param->columns * sizeof(float));
++                    param_set_data(effect, param, vector, param->columns * sizeof(float));
+                     return D3D_OK;
+                 }
+ 
+@@ -3059,20 +3106,19 @@ static HRESULT WINAPI d3dx_effect_SetVectorArray(ID3DXEffect *iface, D3DXHANDLE
+         switch (param->class)
+         {
+             case D3DXPC_VECTOR:
++                if (param->type == D3DXPT_FLOAT && param->columns == 4)
++                {
++                    param_set_data(effect, param, vector, count * 4 * sizeof(float));
++                    return D3D_OK;
++                }
++
+                 data = param_get_data_and_dirtify(effect, param, count * param->columns * sizeof(float), TRUE);
+ 
+                 if (param->type == D3DXPT_FLOAT)
+                 {
+-                    if (param->columns == 4)
+-                    {
+-                        d3dx_copy(data, vector, count * 4 * sizeof(float));
+-                    }
+-                    else
+-                    {
+-                        for (i = 0; i < count; ++i)
+-                            d3dx_copy((float *)data + param->columns * i, vector + i,
+-                                    param->columns * sizeof(float));
+-                    }
++                    for (i = 0; i < count; ++i)
++                        d3dx_copy((float *)data + param->columns * i, vector + i,
++                                param->columns * sizeof(float));
+                     return D3D_OK;
+                 }
+ 
+@@ -3153,6 +3199,11 @@ static HRESULT WINAPI d3dx_effect_SetMatrix(ID3DXEffect *iface, D3DXHANDLE param
+         switch (param->class)
+         {
+             case D3DXPC_MATRIX_ROWS:
++                if (param->type == D3DXPT_FLOAT && param->columns == 4)
++                {
++                    param_set_data(effect, param, matrix->m, param->rows * 4 * sizeof(float));
++                    return D3D_OK;
++                }
+                 set_matrix(param, matrix, param_get_data_and_dirtify(effect, param,
+                         param->rows * param->columns * sizeof(float), TRUE));
+                 return D3D_OK;
+@@ -6768,7 +6819,7 @@ static HRESULT d3dx9_effect_init(struct d3dx_effect *effect, struct IDirect3DDev
+     unsigned int tag;
+     HRESULT hr;
+ 
+-    d3dx_counters_init();
++    d3dx_settings_init();
+ 
+     TRACE("effect %p, device %p, data %p, data_size %Iu, defines %p, include %p, flags %#x, errors %p, "
+             "pool %p, skip_constants %s.\n",

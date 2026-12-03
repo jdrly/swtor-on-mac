@@ -396,7 +396,13 @@ with these patches:
 - [`patches/d3dx9-counters.patch`](patches/d3dx9-counters.patch) writes one `D3DX9-COUNTERS`
   line a second to `wine.log` with the counts of the effect calls, only while
   `WINE_D3DX9_COUNTERS=1` is set. It is there to measure what the effects cost.
-  The `d3dx9_43.dll` (x86_64) built with all three is always installed.
+- [`patches/d3dx9-equal-sets.patch`](patches/d3dx9-equal-sets.patch): with
+  `WINE_D3DX9_SKIP_EQUAL_SETS=1`, which the wrapper sets for the game only, an effect setter
+  that writes the value a parameter already holds leaves it clean, as Wine's `SetFloat` and
+  `SetInt` already do. A game that sets every parameter again at each effect phase then doesn't
+  rerun the shaders' preshaders or upload unchanged constants at the next commit. The device ends
+  up with the same values at every draw.
+  The `d3dx9_43.dll` (x86_64) built with all four is always installed.
 - [`patches/winemac-physical-keys.patch`](patches/winemac-physical-keys.patch) for *Game keys by
   keyboard position*. The game sees each key by its position on a US keyboard, while chat still
   types in your layout.

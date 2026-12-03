@@ -1,7 +1,8 @@
 d3dx9_43.dll: Wine's d3dx9_43 (x86_64 PE) for the cx-26.3.0-8 engine
 sources: athei/wine d23b39774528237cafe49f9a073286f854b779c0 (codeload tar.gz sha256 7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e)
-built with llvm-mingw 20261006 (Linux) as the engine's PE side, -g -O2, debug info stripped; with it sha256 8345189d374e8835e7abdaec6afeb102effb94be7f0120173ed2987adef06ea4
+built with llvm-mingw 20261006 (Linux) as the engine's PE side, -g -O2, debug info stripped; with it sha256 d12a7d0d7404b812f19a76f3e7a527a6b0ad93a31a761b2383359e551347692a
 patches, in this order:
   patches/d3dx9-fixed-copies.patch sha256 57387cfdcf485f16006f843e3ca655f36a5aa7ead56a41c7486d2b7d4539263e
   patches/d3dx9-clean-constant-tables.patch sha256 0b21388d6008f0cee10b4ac4b7850fb1fe5421c926f6b3398ab0ab9ceff899d5
   patches/d3dx9-counters.patch sha256 147bc5d05a8574b3a2410136c3f6abf50e08dc6ea9fc087a065de4bb0d2e02a6
+  patches/d3dx9-equal-sets.patch sha256 6e6d93877fe59e62f77389e564134e58f368046ab612eb85868dc1e9f122db9c

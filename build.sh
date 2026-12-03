@@ -204,8 +204,8 @@ for a in x86_64 i386; do
 done
 # the engine's ntdll.so with the msync alert_fd fix; the installer puts it into its engine copy
 install -m 755 "$NT/ntdll.so" "$R/wine/ntdll.so"
-# the engine's d3dx9_43.dll (PE side) with cheaper copies and the WINE_D3DX9_COUNTERS line; the
-# installer puts it into its engine copy
+# the engine's d3dx9_43.dll (PE side) with cheaper copies, the WINE_D3DX9_COUNTERS line and
+# WINE_D3DX9_SKIP_EQUAL_SETS; the installer puts it into its engine copy
 install -m 644 "$DX/d3dx9_43.dll" "$R/wine/x86_64-windows/d3dx9_43.dll"
 
 # Licenses: the app's own (zlib), the overview of what is bundled and what is downloaded

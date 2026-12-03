@@ -257,6 +257,9 @@ if [ -n "$SWTOR_ENGINE" ]; then
       native_fullscreen
       fps_limit
       game_lang "$@"
+      # The engine's d3dx9 (the app's build): a value set again unchanged leaves the effect
+      # parameter clean, so the next commit doesn't rerun its preshaders or upload it again
+      export WINE_D3DX9_SKIP_EQUAL_SETS=1
       # (and the locale the game gets: a German one once failed where English worked)
       { date; env | grep -E '^(WINE|DYLD_|SWTOR_|DXVK_|MTL_|D9MT_|LANG=|LC_)' | sort
         echo "game language (from the launcher): $game_lang"; } > "$LOG_DIR/effective-env.txt"
