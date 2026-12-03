@@ -144,7 +144,10 @@ when it becomes active and when the launcher or the game quits.
 Fixed settings (`env` and the prefix's registry): `WINEMSYNC=1`, `WINEDEBUG=-all`,
 `WINEDLLOVERRIDES=d3d9=n,b` (also per app for `swtor.exe`), `D9MT_STATE_CACHE` (d9mt's
 pipeline state cache next to its other caches, see [What it changes](#what-it-changes)), `d3d9.allowOutOfRangeVsDefs = True`
-in d9mt's `dxvk.conf`, and `GrabPointer=n` for `swtor.exe` (no hitch when mouse-look starts).
+in d9mt's `dxvk.conf`, `GrabPointer=n` for `swtor.exe` (no hitch when mouse-look starts), and
+`EmulateModeset=y` for the prefix: when the game's resolution differs from the desktop's, Wine
+scales the game's window instead of switching the Mac's display mode, which left the game in a
+quarter of the screen with the mouse off.
 Vsync is on by default because SWTOR asks for none in borderless mode, which tears. The rest is
 in the Settings window ([Settings](settings.md)).
 

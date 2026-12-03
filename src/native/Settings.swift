@@ -251,7 +251,8 @@ struct SettingsView: View {
           Text("Retina Mode")
           Text(settings.running
                ? gameRunningNote
-               : "Renders the game at your display's full resolution. Sharper, at some cost in frame rate.")
+               : "Renders the game at your display's full resolution. Sharper, at some cost in frame rate. "
+                 + "Off, the game goes up to the resolution macOS shows the display at.")
         }
         .disabled(settings.running)
         Toggle(isOn: settings.toggle("vsync")) {
