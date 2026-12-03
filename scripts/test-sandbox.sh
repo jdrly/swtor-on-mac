@@ -520,9 +520,16 @@ d3dx9_is_apps() {
     [ "$(shasum -a 256 "$WL/x86_64-windows/d3dx9_43.dll.stock" | cut -d" " -f1)" = "$(sed -n 's/^ENGINE_D3DX9_SHA256=//p' "$SOMSH")" ]
 }
 # d3dx9_prefix <prefix diff>: its paths, but system32's d3dx9_43.dll when that is now the app's
-# build (wineboot -u copies the engine's builtin DLLs into the prefix; Wine loads the engine's)
+# build and its d3dx9_43.dll.stock when that is the engine's own (wineboot -u copies every file of
+# the engine's x86_64-windows into the prefix, .stock ones too; Wine loads the engine's)
 d3dx9_prefix() {
-  if cmp -s "$D3DX9" "$sys/d3dx9_43.dll"; then grep -F -v -x ./drive_c/windows/system32/d3dx9_43.dll -- "$1" || true; else cat "$1"; fi
+  local app=0 stock=0
+  ! cmp -s "$D3DX9" "$sys/d3dx9_43.dll" || app=1
+  [ ! -f "$sys/d3dx9_43.dll.stock" ] ||
+    [ "$(shasum -a 256 "$sys/d3dx9_43.dll.stock" | cut -d" " -f1)" != "$(sed -n 's/^ENGINE_D3DX9_SHA256=//p' "$SOMSH")" ] ||
+    stock=1
+  awk -v app=$app -v stock=$stock '!(app && $0 == "./drive_c/windows/system32/d3dx9_43.dll") &&
+    !(stock && $0 == "./drive_c/windows/system32/d3dx9_43.dll.stock")' "$1"
 }
 # ntdll_was_known <ntdll.so an older version installed> <that version's app>: the engine's own, this
 # app's build (its code), or that app's own build (its code; 0.1.9's before #148 rebuilt it)
