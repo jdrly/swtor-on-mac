@@ -32,7 +32,9 @@ import sys
 # d3dx9-counters.patch: its counting points (CommitChanges, BeginPass, GetParameterBySemantic,
 #   execute_preshader, set_constants, set_constants_device, the skip above), the variable read
 #   at effect creation (inlined into D3DXCreateEffectEx), the line it writes (d3dx_counters_tick,
-#   and wine_dbg_printf, Wine's MESSAGE) and the import thunks of its three kernel32 calls
+#   and wine_dbg_printf, Wine's MESSAGE) and the import thunks of its three kernel32 calls;
+# d3dx9-equal-sets.patch: param_set_data and the setters that call it (SetValue, SetBool,
+#   SetFloatArray, SetVector, SetVectorArray, SetMatrix), its variable read with the counters'
 PATCHED_ONLY = {
     "set_value", "set_matrix", "d3dx_effect_SetVector", "d3dx_effect_SetVectorArray", "d3dx_effect_SetMatrix",
     "d3dx_effect_SetMatrixArray", "d3dx_effect_SetMatrixPointerArray", "regstore_set_values", "regstore_set_data",
@@ -41,6 +43,7 @@ PATCHED_ONLY = {
     "d3dx_effect_CommitChanges", "d3dx_effect_BeginPass", "d3dx_effect_GetParameterBySemantic", "execute_preshader",
     "set_constants_device", "D3DXCreateEffectEx", "d3dx_counters_tick", "wine_dbg_printf",
     "thunk GetEnvironmentVariableA", "thunk QueryPerformanceCounter", "thunk QueryPerformanceFrequency",
+    "param_set_data", "d3dx_effect_SetValue", "d3dx_effect_SetBool", "d3dx_effect_SetFloatArray",
 }
 # the imports d3dx9-counters.patch adds: reading its variable and the performance counter
 PATCHED_IMPORTS = {("kernel32.dll", "GetEnvironmentVariableA"), ("kernel32.dll", "QueryPerformanceCounter"),

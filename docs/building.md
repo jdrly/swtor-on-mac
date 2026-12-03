@@ -83,13 +83,17 @@
 
 - `scripts/build-d3dx9.sh` builds Wine's `d3dx9_43.dll` (the x86_64 PE side; no process of the
   game loads the i386 one) from the same sources with `patches/d3dx9-fixed-copies.patch`,
-  `d3dx9-clean-constant-tables.patch` and `d3dx9-counters.patch`, in that order, into
+  `d3dx9-clean-constant-tables.patch`, `d3dx9-counters.patch` and `d3dx9-equal-sets.patch`, in
+  that order, into
   `prebuilt/d3dx9`. The first copies parameter values and shader constants of the common sizes
   inline instead of calling `memcpy`; the second skips a shader's constant walk when nothing it
   reads changed since its last upload (the walk would upload nothing); the third adds a
   `D3DX9-COUNTERS` line a second with the effect calls' counts, written only when
-  `WINE_D3DX9_COUNTERS=1` is set (a development build can put it in `d9mt-ab.env`). None of them
-  changes what reaches the device or the state manager. It builds on Linux x86_64, not on a Mac:
+  `WINE_D3DX9_COUNTERS=1` is set (a development build can put it in `d9mt-ab.env`); the fourth,
+  with `WINE_D3DX9_SKIP_EQUAL_SETS=1` (the wrapper sets it for the game), leaves a parameter
+  clean when a setter writes the value it already holds. Without that variable none of them
+  changes what reaches the device or the state manager; with it, a commit after such a set
+  doesn't upload values the device already holds. It builds on Linux x86_64, not on a Mac:
   the DLL has no unix side, and the engine's PE side was built with llvm-mingw 20261006, whose
   Linux release the script pins (configure finds its `x86_64-w64-mingw32-gcc` and builds for the
   MSVC target, `-g -O2`, as the engine's). It needs a C compiler, make, flex, bison 3, python3,

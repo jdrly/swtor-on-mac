@@ -1091,6 +1091,7 @@ check "wrapper: the launcher sees the game's exit code (5: $st)" test "$st" = 5
 check "wrapper: hold.log: the game's run time, language and exit code" eval 'tail -1 "$U/logs/hold.log" | piped -E "game ended after 0:00:0[0-3] \(lang=de-de torsets=main,de-de\): exit code 5\$"'
 check "wrapper: the game's parent wrote that line (hold-launcher, in the wrapper's place)" eval 'grep -q "\[$(cut -d" " -f2 "$U/game-pids")\] game ended" "$U/logs/hold.log"'
 check "wrapper: effective-env.txt: the locale and the game's language" eval 'grep -qx LANG=de_DE.UTF-8 "$U/logs/effective-env.txt" && grep -qx LC_TIME=de_DE.UTF-8 "$U/logs/effective-env.txt" && grep -qx "game language (from the launcher): lang=de-de torsets=main,de-de" "$U/logs/effective-env.txt"'
+check "wrapper: effective-env.txt: d3dx9's equal sets left clean, for the game" grep -qx WINE_D3DX9_SKIP_EQUAL_SETS=1 "$U/logs/effective-env.txt"
 rm -f "$U/game-exit"; game
 check "wrapper: the failed start's wine.log kept as wine.log.1, the new one in wine.log" eval 'grep -qx "SWTOR on Mac game language: lang=de-de torsets=main,de-de, LANG=de_DE.UTF-8" "$U/logs/wine.log.1" && grep -q "^SWTOR on Mac game language: not given, " "$U/logs/wine.log"'
 check "wrapper: hold.log: the working start's exit code 0" eval 'tail -1 "$U/logs/hold.log" | piped -E "game ended after 0:00:0[0-3] \(not given\): exit code 0\$"'

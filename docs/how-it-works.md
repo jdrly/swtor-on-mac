@@ -119,6 +119,9 @@ Wine, and macOS leaves the game (a foreground app) and the Wine session running.
   the name is `winetemp-…/wine` when the game is the first process of the command, or
   `winetemp-…/swtor.exe` when the command is `start.exe /exec …` (the wrapper picks by the
   command and logs it in `gamemode.log`);
+- sets `WINE_D3DX9_SKIP_EQUAL_SETS=1` for the engine's `d3dx9_43.dll` (SWTOR on Mac's
+  build): an effect parameter set again to the value it holds stays clean, so the next commit
+  doesn't rerun the shaders' preshaders or upload unchanged constants;
 - sets `WINE_COMPATDB` for the engine's compatdb (its per-process choice of Direct3D
   backends): DXGI stays on wined3d, so neither Apple's D3DMetal nor the DXMT tree with its own
   winemetal is used next to d9mt's bridge;
