@@ -15,8 +15,10 @@
 #   Contents/Resources/wine/           Wine's Mac driver with the PhysicalKeyboard and raw
 #                                      mouse-look options: winemac.so, x86_64-windows/ and
 #                                      i386-windows/winemac.drv (scripts/build-winemac.sh,
-#                                      patches/), for the engine; and its ntdll.so with the
-#                                      msync alert_fd fix (scripts/build-ntdll.sh)
+#                                      patches/), for the engine; its ntdll.so with the
+#                                      msync alert_fd fix (scripts/build-ntdll.sh); and its
+#                                      x86_64-windows/d3dx9_43.dll with cheaper effect calls
+#                                      (scripts/build-d3dx9.sh)
 #   Contents/Resources/Licenses/       licenses of the app and the bundled components
 # The Wine engine is not bundled: som.sh downloads it at install time from jdrly/wine-engine,
 # the same file athei built and published before (CrossOver 26.3, the engine SWGL on Mac uses;
@@ -120,6 +122,16 @@ for p in $NTDLL_PATCHES; do
   grep -q "patches/$p.patch sha256 $(shasum -a 256 "patches/$p.patch" | cut -d' ' -f1)" "$NT/VERSION" ||
     { echo "$NT was not built from patches/$p.patch as it is now; run scripts/build-ntdll.sh" >&2; exit 1; }
 done
+DX=prebuilt/d3dx9
+D3DX9_PATCHES="$(sed -n 's/^PATCHES="\(.*\)"$/\1/p' scripts/build-d3dx9.sh)"
+[ -n "$D3DX9_PATCHES" ] || { echo "scripts/build-d3dx9.sh names no PATCHES" >&2; exit 1; }
+for f in d3dx9_43.dll VERSION COPYING.LIB LICENSE; do
+  [ -f "$DX/$f" ] || { echo "Missing $DX/$f; run scripts/build-d3dx9.sh" >&2; exit 1; }
+done
+for p in $D3DX9_PATCHES; do
+  grep -q "patches/$p.patch sha256 $(shasum -a 256 "patches/$p.patch" | cut -d' ' -f1)" "$DX/VERSION" ||
+    { echo "$DX was not built from patches/$p.patch as it is now; run scripts/build-d3dx9.sh" >&2; exit 1; }
+done
 
 # Sparkle (app updates, as in SWGL on Mac): the framework goes into the app, its tools
 # (generate_appcast, BinaryDelta, generate_keys) are used from here by scripts/release.sh.
@@ -192,6 +204,9 @@ for a in x86_64 i386; do
 done
 # the engine's ntdll.so with the msync alert_fd fix; the installer puts it into its engine copy
 install -m 755 "$NT/ntdll.so" "$R/wine/ntdll.so"
+# the engine's d3dx9_43.dll (PE side) with cheaper copies and the WINE_D3DX9_COUNTERS line; the
+# installer puts it into its engine copy
+install -m 644 "$DX/d3dx9_43.dll" "$R/wine/x86_64-windows/d3dx9_43.dll"
 
 # Licenses: the app's own (zlib), the overview of what is bundled and what is downloaded
 # (THIRD_PARTY_NOTICES.md), d9mt's (zlib; its bridge LGPL-2.1-or-later; third parties), Sparkle's
@@ -211,6 +226,9 @@ cp src/fonts/Unbounded-OFL.txt src/fonts/JetBrainsMono-OFL.txt "$L/fonts/"
 mkdir -p "$L/ntdll"
 cp "$NT/COPYING.LIB" "$NT/LICENSE" "$NT/VERSION" "$L/ntdll/"
 for p in $NTDLL_PATCHES; do cp "patches/$p.patch" "$L/ntdll/"; done
+mkdir -p "$L/d3dx9"
+cp "$DX/COPYING.LIB" "$DX/LICENSE" "$DX/VERSION" "$L/d3dx9/"
+for p in $D3DX9_PATCHES; do cp "patches/$p.patch" "$L/d3dx9/"; done
 cat >"$L/README.txt" <<EOF
 SWTOR on Mac $APP_VERSION - licenses
 
@@ -245,6 +263,12 @@ thread Wine didn't create ends the process instead of hanging it; the second aft
 OmniTroid/wine#8, https://github.com/OmniTroid/wine/pull/8): LGPL-2.1-or-later, see
 ntdll/COPYING.LIB and ntdll/LICENSE; build script:
 $REPO_URL/blob/v$APP_VERSION/scripts/build-ntdll.sh.
+wine/x86_64-windows/d3dx9_43.dll: Wine's D3DX9 (dlls/d3dx9_43, the x86_64 PE side) from the
+same sources, with the patches in d3dx9/, applied in this order: $(echo $D3DX9_PATCHES | sed 's/\([^ ]*\)/\1.patch/g; s/ /, /g')
+(fixed-size copies in the effect setters and the constant store; no walk over a shader's
+constants when nothing they read changed; a once-a-second count of the effect calls when
+WINE_D3DX9_COUNTERS=1 is set): LGPL-2.1-or-later, see d3dx9/COPYING.LIB and d3dx9/LICENSE;
+build script: $REPO_URL/blob/v$APP_VERSION/scripts/build-d3dx9.sh.
 The patches are also in $REPO_URL/tree/v$APP_VERSION/patches; the
 sources they apply to: https://github.com/athei/wine/tree/$WINEMAC_COMMIT, also as an archive
 in https://github.com/jdrly/wine-engine/releases/tag/$(sed -n 's/^ENGINE_NAME=//p' src/som.sh)
@@ -271,10 +295,11 @@ if tree=$(git -C "$ROOT" rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null); then
 else
   SOURCE=unknown
 fi
-printf 'app %s\nd9mt %s\nengine %s\nwinemac %s\nntdll %s\nsparkle %s\nsdk %s\nsource %s\n' "$APP_VERSION" "$(cat "$D9/VERSION")" \
+printf 'app %s\nd9mt %s\nengine %s\nwinemac %s\nntdll %s\nd3dx9 %s\nsparkle %s\nsdk %s\nsource %s\n' "$APP_VERSION" "$(cat "$D9/VERSION")" \
   "$(sed -n 's/^ENGINE_NAME=//p' src/som.sh)" \
   "$(for p in $WINEMAC_PATCHES; do printf '%s %s ' "${p#winemac-}" "$(shasum -a 256 "patches/$p.patch" | cut -c1-12)"; done | sed 's/ $//')" \
   "$(for p in $NTDLL_PATCHES; do printf '%s %s ' "${p#ntdll-}" "$(shasum -a 256 "patches/$p.patch" | cut -c1-12)"; done | sed 's/ $//')" \
+  "$(for p in $D3DX9_PATCHES; do printf '%s %s ' "${p#d3dx9-}" "$(shasum -a 256 "patches/$p.patch" | cut -c1-12)"; done | sed 's/ $//')" \
   "$SPARKLE_VERSION" "$sdk" "$SOURCE" >"$R/VERSIONS"
 
 # The Liquid Glass icon from Icon Composer's document (Assets.car, CFBundleIconName), plus the

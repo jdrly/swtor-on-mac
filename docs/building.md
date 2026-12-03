@@ -81,7 +81,27 @@
   sources come from `.cache/`, a local copy (`WINE_SRC_CACHE`; the commit is on no branch of
   athei/wine any more) or codeload. The build is reproducible.
 
-`prebuilt/` holds the d9mt binaries, the Mac driver and `ntdll.so`, so `build.sh` works from a fresh clone. Build outputs
+- `scripts/build-d3dx9.sh` builds Wine's `d3dx9_43.dll` (the x86_64 PE side; no process of the
+  game loads the i386 one) from the same sources with `patches/d3dx9-fixed-copies.patch`,
+  `d3dx9-clean-constant-tables.patch` and `d3dx9-counters.patch`, in that order, into
+  `prebuilt/d3dx9`. The first copies parameter values and shader constants of the common sizes
+  inline instead of calling `memcpy`; the second skips a shader's constant walk when nothing it
+  reads changed since its last upload (the walk would upload nothing); the third adds a
+  `D3DX9-COUNTERS` line a second with the effect calls' counts, written only when
+  `WINE_D3DX9_COUNTERS=1` is set (a development build can put it in `d9mt-ab.env`). None of them
+  changes what reaches the device or the state manager. It builds on Linux x86_64, not on a Mac:
+  the DLL has no unix side, and the engine's PE side was built with llvm-mingw 20261006, whose
+  Linux release the script pins (configure finds its `x86_64-w64-mingw32-gcc` and builds for the
+  MSVC target, `-g -O2`, as the engine's). It needs a C compiler, make, flex, bison 3, python3,
+  curl and xz. Together with it comes an unpatched build: `scripts/d3dx9-compare.py` checks that
+  one against the engine's own `d3dx9_43.dll` (exports, imports and the code of every function
+  the same: the instructions with their immediates and offsets, each address they use named by
+  the symbol it falls in, a switch table by where its entries branch) and that the patches change only the functions they name and
+  add only the imports of the counters (`GetEnvironmentVariableA`, `QueryPerformanceCounter`,
+  `QueryPerformanceFrequency`). The build paths are mapped and the link time stamp is 0, so the
+  build is reproducible (the DLL without its debug info).
+
+`prebuilt/` holds the d9mt binaries, the Mac driver, `ntdll.so` and `d3dx9_43.dll`, so `build.sh` works from a fresh clone. Build outputs
 (`dist/`, `release/`) are not committed; DMGs, deltas and `appcast.xml` are release assets.
 
 ## Releasing
@@ -122,7 +142,7 @@ finished.
      `Assets.car` (actool's output isn't reproducible) and what the version PR changed.
    - Against the last release's published app: a file differs only where the commits between the
      two releases changed it or what it is built from. The files from `prebuilt/` (d9mt, the Mac
-     driver, `ntdll.so`) are the committed ones byte for byte, Mach-O files up to their
+     driver, `ntdll.so`, `d3dx9_43.dll`) are the committed ones byte for byte, Mach-O files up to their
      signature, and each changed script is its source at the squash commit.
 
    A file added, removed or changed anywhere else stops the release. The first comparison shows

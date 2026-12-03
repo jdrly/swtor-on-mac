@@ -1,0 +1,43 @@
+Clean constant tables: skip a shader's constant walk when none of its inputs changed since its
+last upload, for d3dx9_43 of the CrossOver 26.3 engine SWTOR on Mac uses (athei's wine-build
+cx-26.3.0-8, Wine 11.0). Part of SWTOR on Mac, https://github.com/jdrly/swtor-on-mac.
+
+On every CommitChanges, d3dx_param_eval_set_shader_constants calls set_constants for each
+shader of the pass, which walks every entry of the shader's constant table twice (once to fill
+the register store, once to upload) even when nothing changed. Every entry's parameter is one
+of the table's inputs or a member of one (get_constants_desc), and an entry is uploaded only
+if its parameter is newer than the table's last upload, if the preshader ran, or for a full
+update (BeginPass). So when it is not a full update, the preshader did not run and no input
+is newer than the table's last upload (is_const_tab_input_dirty, the check the preshader
+already makes for its own inputs), the walk would upload nothing: it is skipped, and the table
+records the new version as set_constants would. The state manager or device sees the same
+calls. No behaviour changes.
+
+This patch changes Wine's d3dx9 (dlls/d3dx9_36, which d3dx9_43 builds from), licensed under the
+GNU Lesser General Public License 2.1 or later (see the copyright headers of the files it
+changes); the patch and the d3dx9_43.dll built with it are under the same license. Changed by
+Jan Drlý, 2026-12. Applies to the sources that engine is built from (CodeWeavers' CrossOver 26.3
+with athei's patches):
+  https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0
+  (athei/wine@cx-26-patched, named in the release notes of athei/wine-build cx-26.3.0-8)
+Built by scripts/build-d3dx9.sh, which checks that the patches change only the functions they
+name (scripts/d3dx9-compare.py).
+
+--- a/dlls/d3dx9_36/preshader.c
++++ b/dlls/d3dx9_36/preshader.c
+@@ -1772,6 +1772,15 @@ HRESULT d3dx_param_eval_set_shader_constants(ID3DXEffectStateManager *manager, s
+         pres_dirty = TRUE;
+     }
+ 
++    /* Nothing to upload: every constant's parameter is one of the table's inputs or a member
++     * of one, so with no input newer than the table's last upload, no preshader output and no
++     * full update, set_constants() would only walk the table and record this version. */
++    if (!update_all && !pres_dirty && !is_const_tab_input_dirty(&peval->shader_inputs, ULONG64_MAX))
++    {
++        peval->shader_inputs.update_version = new_update_version;
++        return D3D_OK;
++    }
++
+     return set_constants(rs, &peval->shader_inputs, new_update_version,
+             manager, device, peval->param_type, update_all, pres_dirty);
+ }

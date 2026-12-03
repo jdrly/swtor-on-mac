@@ -271,7 +271,7 @@ flowchart TB
   end
   subgraph ours["~/Library/Application Support/SWTOR on Mac"]
     env["env, settings.conf, dxvk.conf"]
-    engine["engine/<br/>CrossOver 26.3, Wine 11, patched ntdll.so and winemac.so, winemetal bridge"]
+    engine["engine/<br/>CrossOver 26.3, Wine 11, patched ntdll.so, d3dx9_43.dll and winemac.so, winemetal bridge"]
     prefix["prefix/<br/>d9mt d3d9.dll in system32"]
   end
   app -- "Install" --> pre
@@ -361,16 +361,16 @@ flowchart LR
 | Helpers | `hold-launcher` starts the Wine session and runs the game; `setsid-exec` starts a program in a new session | [`src/helpers`](src/helpers) |
 | Wine engine | CrossOver 26.3 with Wine 11, built by athei, downloaded at install time from [jdrly/wine-engine](https://github.com/jdrly/wine-engine) | [ADR 0001](docs/adr/0001-one-engine-crossover-26-3.md), [ADR 0006](docs/adr/0006-engine-downloaded-from-jdrly-wine-engine.md) |
 | Graphics | d9mt's `d3d9.dll` and its `winemetal` bridge, Direct3D 9 to Metal | [`prebuilt/d9mt`](prebuilt/d9mt) |
-| Wine patches | SWTOR on Mac's builds of Wine's Mac driver and `ntdll.so` | [`patches`](patches), [`prebuilt`](prebuilt) |
+| Wine patches | SWTOR on Mac's builds of Wine's Mac driver, `ntdll.so` and `d3dx9_43.dll` | [`patches`](patches), [`prebuilt`](prebuilt) |
 | Updates | Sparkle 2.10.0, with an EdDSA-signed feed | [`build.sh`](build.sh) |
 | Collect Logs | The script behind the menu item | [`src/collect-logs.sh`](src/collect-logs.sh) |
 
-The engine's own `ntdll.so`, `winemac.so` and Wine's `d3d9.dll` stay in place next to SWTOR on
-Mac's builds as `.stock` and `.wine` copies.
+The engine's own `ntdll.so`, `d3dx9_43.dll`, `winemac.so` and Wine's `d3d9.dll` stay in place
+next to SWTOR on Mac's builds as `.stock` and `.wine` copies.
 
 ## Patches
 
-SWTOR on Mac builds two Wine components from the engine's own sources, athei/wine at
+SWTOR on Mac builds three Wine components from the engine's own sources, athei/wine at
 [`d23b397`](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0) (also
 as an [archive in jdrly/wine-engine](https://github.com/jdrly/wine-engine/releases/download/cx-26.3.0-8/wine-d23b39774528237cafe49f9a073286f854b779c0-source.tar.gz)),
 with these patches:
@@ -387,6 +387,16 @@ with these patches:
   its default action, so the process ends with that signal instead of hanging. It is
   OmniTroid/wine#8, ported to these sources. Wine's own threads take the same path as before.
   The `ntdll.so` built with both patches is always installed.
+- [`patches/d3dx9-fixed-copies.patch`](patches/d3dx9-fixed-copies.patch) and
+  [`patches/d3dx9-clean-constant-tables.patch`](patches/d3dx9-clean-constant-tables.patch) make
+  D3DX9's effect calls cheaper without changing what they do. The effect setters and the shader
+  constant store copy values of the common sizes inline instead of calling `memcpy`, and a
+  shader's constant walk is skipped when nothing it reads changed since its last upload, since
+  the walk would upload nothing. The device and the state manager get the same calls as before.
+- [`patches/d3dx9-counters.patch`](patches/d3dx9-counters.patch) writes one `D3DX9-COUNTERS`
+  line a second to `wine.log` with the counts of the effect calls, only while
+  `WINE_D3DX9_COUNTERS=1` is set. It is there to measure what the effects cost.
+  The `d3dx9_43.dll` (x86_64) built with all three is always installed.
 - [`patches/winemac-physical-keys.patch`](patches/winemac-physical-keys.patch) for *Game keys by
   keyboard position*. The game sees each key by its position on a US keyboard, while chat still
   types in your layout.
@@ -405,7 +415,8 @@ with these patches:
   its own and out again, without the size-move messages and waits of a stock transition.
 
 SWTOR on Mac installs the patched Mac driver only while *Game keys by keyboard position*, *Raw
-mouse-look* or *Native fullscreen (own Space)* is on. The build scripts, [`scripts/build-ntdll.sh`](scripts/build-ntdll.sh) and
+mouse-look* or *Native fullscreen (own Space)* is on. The build scripts, [`scripts/build-ntdll.sh`](scripts/build-ntdll.sh),
+[`scripts/build-d3dx9.sh`](scripts/build-d3dx9.sh) and
 [`scripts/build-winemac.sh`](scripts/build-winemac.sh), also build an unpatched copy. They check
 that it matches the engine's own file and that the patches change only the functions they target. Upstream Wine has no fix for the `SetCursorPos` mouse-look problem yet, so the mouse
 patches stay.

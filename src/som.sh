@@ -85,6 +85,9 @@ ENGINE_NTDLL_SHA256=f1ca0f092c9435299bb06f2e6e9c92b52b4b0ab5016a42c1a4ce01ccc18c
 ENGINE_WINEMAC_SHA256=e0ed7ac7405c21ae5644370aec778ff333c8ef6c27e45e6dd739ee83ad422001
 ENGINE_WINEMAC_PE64_SHA256=eff4337246760e5752fe4bd19d729c860e8be0763f73f8787bb6543fcee9b43d
 ENGINE_WINEMAC_PE32_SHA256=2de18f69739238fa5c6e1c4e9def2c153a7d96dd8502019d39778dc47a103054
+# its d3dx9_43.dll (lib/wine/x86_64-windows): replaced by the app's build (Resources/wine/
+# x86_64-windows/d3dx9_43.dll, scripts/build-d3dx9.sh: counters and copies that cost less)
+ENGINE_D3DX9_SHA256=8c1a7c3a2a71ffb478eb427ebb564bce45d3f6e4efb98ae23449fba2f9cc830f
 # Its compatdb (the per-process Direct3D tree picker) defaults 64-bit processes to Apple's
 # D3DMetal for DXGI, and the DXMT tree it falls back to brings its own winemetal.dll, which
 # would not match d9mt's bridge. SWTOR is Direct3D 9 (d9mt from the prefix): DXGI stays on
@@ -141,7 +144,8 @@ if [ -n "$ROOT" ]; then LAUNCHCTL="${SWTOR_ON_MAC_LAUNCHCTL:-}"; else LAUNCHCTL=
 # What SWTOR on Mac keeps in $SOM (removed by uninstall; backup/ stays). frameworks: the old
 # engine's libraries (0.0.x installs, until an install upgrades them); upgrade-backup: what an
 # upgrade from 0.0.x keeps until it has gone through (begin_upgrade); d9mt-backup: d9mt's files
-# as an install found them, until it has gone through (backup_d9mt); d9mt-ab.env: development
+# and the engine's d3dx9_43.dll as an install found them, until it has gone through
+# (backup_d9mt); d9mt-ab.env: development
 # builds' d9mt A/B switches (Resources/d9mt-ab.sh, see write_env)
 APP_FILES="engine prefix gamemode dxvk.conf env settings.conf agent last-update-check update-available dev-defaults frameworks upgrade-backup d9mt-backup d9mt-ab.env"
 LOGFILE=/dev/null
@@ -784,6 +788,7 @@ install_engine() {
   copy_atomic "$RES/d9mt/winemetal.so" "$w/x86_64-unix/winemetal.so" 755
   copy_atomic "$RES/d9mt/winemetal.dll" "$w/x86_64-windows/winemetal.dll" 644
   install_ntdll
+  install_d3dx9
   install_winemac "$(winemac_wanted)"
 }
 
@@ -810,6 +815,32 @@ install_ntdll() {
   else
     say "Installing the app's ntdll.so (msync fix) into the engine"
     copy_atomic "$RES/wine/ntdll.so" "$f" 755
+  fi
+}
+
+# The engine's d3dx9_43.dll (the PE side of Wine's D3DX9, lib/wine/x86_64-windows; the prefix's
+# system32 copy is a builtin, so Wine loads this one): the app's build of it
+# (Resources/wine/x86_64-windows/d3dx9_43.dll; scripts/build-d3dx9.sh with patches/d3dx9-*.patch:
+# fixed-size copies, no walk over a constant table nothing changed in, and the
+# WINE_D3DX9_COUNTERS line), the engine's own kept next to it as d3dx9_43.dll.stock. Only over
+# the engine build the patched one was made from (ENGINE_D3DX9_SHA256). The one an install
+# found goes back if the install fails or is cancelled (backup_d9mt).
+install_d3dx9() {
+  local f="$ENG/lib/wine/x86_64-windows/d3dx9_43.dll"
+  if [ -n "$DRY" ]; then echo "[dry-run] engine's d3dx9_43.dll: the app's build"; return; fi
+  if [ ! -f "$f.stock" ]; then
+    [ "$(sha256 "$f")" = "$ENGINE_D3DX9_SHA256" ] ||
+      die "The Wine engine's d3dx9_43.dll is not the expected build. Uninstall SWTOR on Mac and install it again."
+    copy_atomic "$f" "$f.stock" 644
+  fi
+  [ "$(sha256 "$f.stock")" = "$ENGINE_D3DX9_SHA256" ] ||
+    die "The Wine engine's copy of its d3dx9_43.dll (d3dx9_43.dll.stock) is damaged. Uninstall SWTOR on Mac and install it again."
+  [ -f "$RES/wine/x86_64-windows/d3dx9_43.dll" ] || die "This app has no d3dx9_43.dll build ($RES/wine/x86_64-windows/d3dx9_43.dll)."
+  if cmp -s "$RES/wine/x86_64-windows/d3dx9_43.dll" "$f"; then
+    say "The engine has the app's d3dx9_43.dll"
+  else
+    say "Installing the app's d3dx9_43.dll into the engine"
+    copy_atomic "$RES/wine/x86_64-windows/d3dx9_43.dll" "$f" 644
   fi
 }
 
@@ -1221,6 +1252,8 @@ write_manifest() {
   "winemac_sha256": "$([ -n "$DRY" ] || sha256 "$ENG/lib/wine/x86_64-unix/winemac.so")",
   "ntdll": "app",
   "ntdll_sha256": "$([ -n "$DRY" ] || sha256 "$ENG/lib/wine/x86_64-unix/ntdll.so")",
+  "d3dx9": "app",
+  "d3dx9_sha256": "$([ -n "$DRY" ] || sha256 "$ENG/lib/wine/x86_64-windows/d3dx9_43.dll")",
   "broadsword_wine": "$BS_WINE",
   "previous_wrapper": "$WRAPPER_STATE",
   "bin_real_created": $([ "$BIN_REAL_EXISTED" = false ] && echo true || echo false),
@@ -1557,29 +1590,32 @@ begin_upgrade() {
 # sets up the prefix and d3d9.dll after it, so the ones it found wait in $SOM/d9mt-backup and go
 # back if the install fails or is cancelled before d3d9.dll is in place (on_install_exit); after
 # that the three are this version's and stay. A first install has none; over another engine
-# rollback_upgrade brings the old engine back first, with the same bridge.
+# rollback_upgrade brings the old engine back first, with the same bridge. The engine's
+# d3dx9_43.dll (install_d3dx9) waits there too, until the install has finished (D3DX9_SAVED):
+# a failed or cancelled install leaves the one it found.
 D9MT_FILES="engine/lib/wine/x86_64-unix/winemetal.so engine/lib/wine/x86_64-windows/winemetal.dll prefix/drive_c/windows/system32/d3d9.dll"
+D3DX9_FILE=engine/lib/wine/x86_64-windows/d3dx9_43.dll
 backup_d9mt() {
   local f b="$SOM/d9mt-backup"
   run rm -rf "$b"
-  for f in $D9MT_FILES; do
+  for f in $D9MT_FILES $D3DX9_FILE; do
     [ -f "$SOM/$f" ] || continue
     run mkdir -p "$b/${f%/*}"
     run cp -c -p "$SOM/$f" "$b/$f"
   done
-  D9MT_SAVED=1
+  D9MT_SAVED=1 D3DX9_SAVED=1
 }
 
-# restore_d9mt: the backup goes back if this run finished it (else it only goes). It never stops
-# the shell: it runs in on_install_exit, before the lock is released.
+# restore_d9mt: the backup goes back if this run finished it (else it only goes): d9mt's files
+# while D9MT_SAVED, d3dx9_43.dll while D3DX9_SAVED. It never stops the shell: it runs in
+# on_install_exit, before the lock is released.
 restore_d9mt() {
   local b="$SOM/d9mt-backup" f
-  if [ -n "${D9MT_SAVED:-}" ]; then
-    for f in $D9MT_FILES; do
-      [ -f "$b/$f" ] && [ -d "$SOM/${f%/*}" ] || continue
-      if mv -f "$b/$f" "$SOM/$f"; then log "rolled back $f" || true; else log "could not roll back $f" || true; fi
-    done
-  fi
+  for f in $D9MT_FILES $D3DX9_FILE; do
+    if [ "$f" = "$D3DX9_FILE" ]; then [ -n "${D3DX9_SAVED:-}" ] || continue; else [ -n "${D9MT_SAVED:-}" ] || continue; fi
+    [ -f "$b/$f" ] && [ -d "$SOM/${f%/*}" ] || continue
+    if mv -f "$b/$f" "$SOM/$f"; then log "rolled back $f" || true; else log "could not roll back $f" || true; fi
+  done
   rm -rf "$b" || true
 }
 
@@ -1663,7 +1699,7 @@ cmd_fetch_engine() {
 }
 
 cmd_install() {
-  CREATED="" MOVED="" WRAPPER_PHASE="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE="" D9MT_SAVED=""
+  CREATED="" MOVED="" WRAPPER_PHASE="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED=""
   [ -f "$MANIFEST" ] || FIRST_INSTALL=1
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/install.log"; fi
   log "---- install $VERSION (d9mt $D9MT_VERSION, engine $ENGINE_ID $ENGINE_NAME) root=${ROOT:-/} dry=${DRY:-0} force=${FORCE:-0}"
@@ -1698,12 +1734,13 @@ cmd_install() {
   install_wrapper
   write_manifest
   finish_upgrade
-  if [ -d "$SOM/d9mt-backup" ]; then run rm -rf "$SOM/d9mt-backup" || true; fi
   # an older version's launcher-update guard (a launchd job, unloaded at the start): nothing of
   # SWTOR on Mac runs while the app is closed any more (the app checks the hook when it opens)
   remove_agent_files
   [ -n "$DRY" ] || rm -rf "$CACHE/downloads"
   remove_dev_leftovers
+  D3DX9_SAVED=""   # (done: a later exit rolls back nothing of these)
+  if [ -d "$SOM/d9mt-backup" ]; then run rm -rf "$SOM/d9mt-backup" || true; fi
   log "install complete"
   echo "@done SWTOR on Mac $VERSION is installed. Press Play SWTOR, or start SWTOR from the official app as usual."
 }

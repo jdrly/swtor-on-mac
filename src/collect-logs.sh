@@ -932,6 +932,16 @@ case "$btm_late:$btm_st" in
   *) btm="not read (ran out of time)" ;;
 esac
 
+# the engine's d3dx9_43.dll by its content: this app's build (app), the engine's own (stock), another
+# build (other: an older or newer app's), or none. (A Reinstall with 0.1.10 or older keeps the app's
+# build without naming it in the manifest.)
+d3dx9_kind() {
+  local f="$SOM/engine/lib/wine/x86_64-windows/d3dx9_43.dll"
+  if [ ! -f "$f" ]; then echo none
+  elif cmp -s "$RES/wine/x86_64-windows/d3dx9_43.dll" "$f"; then echo app
+  elif [ "$(shasum -a 256 "$f" | cut -d' ' -f1)" = "$(sed -n 's/^ENGINE_D3DX9_SHA256=//p' "$RES/som.sh")" ]; then echo stock
+  else echo other; fi
+}
 {
   echo "SWTOR on Mac logs, collected $(date '+%F %T %z')"
   echo "Versions: $(tr -s '\n' ' ' <"$RES/VERSIONS" 2>/dev/null)"
@@ -941,7 +951,9 @@ esac
     "$(plutil -extract engine raw -o - "$SOM/install-manifest.json" 2>/dev/null || echo -)," \
     "Mac driver $(plutil -extract winemac raw -o - "$SOM/install-manifest.json" 2>/dev/null || echo -)," \
     "ntdll.so $(plutil -extract ntdll raw -o - "$SOM/install-manifest.json" 2>/dev/null || echo stock)" \
-    "$(cut -c1-12 <<<"$(shasum -a 256 "$SOM/engine/lib/wine/x86_64-unix/ntdll.so" 2>/dev/null)")"
+    "$(cut -c1-12 <<<"$(shasum -a 256 "$SOM/engine/lib/wine/x86_64-unix/ntdll.so" 2>/dev/null)")," \
+    "d3dx9_43.dll $(d3dx9_kind)" \
+    "$(cut -c1-12 <<<"$(shasum -a 256 "$SOM/engine/lib/wine/x86_64-windows/d3dx9_43.dll" 2>/dev/null)")"
   echo "Wine engine in place: $(ls "$SOM/engine/bin/wine-preloader" >/dev/null 2>&1 && echo "CrossOver 24.0.7 (0.0.x)" ||
     { [ -x "$SOM/engine/lib/wine/x86_64-unix/wine" ] && echo "CrossOver 26.3, $("$SOM/engine/bin/wine" --version 2>/dev/null || echo "version unknown")"; } || echo none)," \
     "sha256 $(cut -c1-12 "$SOM/engine/.som-source" 2>/dev/null || echo -)$([ -d "$SOM/upgrade-backup" ] && echo ", an upgrade from 0.0.x did not finish")"
