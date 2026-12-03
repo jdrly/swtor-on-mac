@@ -955,8 +955,8 @@ install_prefix() {
   wine_do wineboot -u || { stop_wine; die "Wine could not set up the prefix (details in $LOGS/install.log)."; }
   say "Setting Wine options: Retina mode, emulated display modes, mouse-look fix, game keys by position, raw mouse-look and its speed, native fullscreen, d9mt for swtor.exe"
   # EmulateModeset: Wine scales a resolution change instead of switching the Mac's display mode.
-  # The game asks for one whenever its saved resolution differs from the desktop's (a lower one
-  # in the game, or 4K with Retina mode off); a real switch left its window at the old size, a
+  # The game in fullscreen asks for one whenever its resolution differs from the desktop's (a lower
+  # one in the game, or 4K with Retina mode off); a real switch left its window at the old size, a
   # quarter of the screen, with the mouse off by the same factor. For the whole prefix: Wine
   # builds the display mode list in whichever process looks first.
   wine_do reg add 'HKCU\Software\Wine\Mac Driver' /v RetinaMode /t REG_SZ /d "$([ "$(setting retina)" = on ] && echo y || echo n)" /f &&
