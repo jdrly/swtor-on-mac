@@ -19,6 +19,7 @@ Exits non-zero otherwise.
 """
 import bisect
 import re
+import struct
 import subprocess
 import sys
 
@@ -85,28 +86,60 @@ def symbols(tools, path):
     return sorted(found)
 
 
-def named(syms, addr, unnamed):
+def image(path):
+    """read(address, size): the bytes of the PE image at an address (from its section table)."""
+    data = open(path, "rb").read()
+    pe = struct.unpack_from("<I", data, 0x3c)[0]
+    count, opt = struct.unpack_from("<HxxxxxxxxxxxxH", data, pe + 6)
+    sections = []
+    for k in range(count):
+        o = pe + 24 + opt + 40 * k
+        vsize, va, rsize, raw = struct.unpack_from("<IIII", data, o + 8)
+        sections.append((IMAGE_BASE + va, min(vsize, rsize), raw))
+
+    def read(addr, size):
+        for va, n, raw in sections:
+            if va <= addr and addr + size <= va + n:
+                return data[raw + addr - va:raw + addr - va + size]
+        return b""
+    return read
+
+
+def named(syms, addr, func):
     """An address by what it is: <symbol+offset> after the nearest symbol at or before it; a
-    string literal (named after its text, which holds build paths) as <string>; data without a
-    symbol of its own after a string literal (the compiler's switch tables) as <unnamed+offset>
-    from the first such address the function refers to (they move with the strings before them,
-    the tables of one function together)."""
+    string literal (named after its text, which holds build paths) as <string>. Data without a
+    symbol of its own after a string literal moves with the strings before it, so it is named by
+    its content: a switch table of the function (func: read, start, end) by the branch
+    destinations its entries give (32-bit offsets from the table, each a point in the function,
+    as an offset from its start), anything else by its first four 32-bit words, those that are
+    an address in the image (an RVA, as in the linker's delay-load descriptor) as "rva"."""
     i = bisect.bisect_right(syms, (addr, "\uffff")) - 1
     a, name = syms[i]
-    if name.startswith("??_C@"):
-        if addr == a:
-            return "<string>"
-        return f"<unnamed{addr - unnamed.setdefault('first', addr):+#x}>"
-    return f"<{name}+{addr - a:#x}>"
+    if not name.startswith("??_C@"):
+        return f"<{name}+{addr - a:#x}>"
+    if addr == a:
+        return "<string>"
+    read, start, end = func
+    dests = []
+    while len(dests) < 4096:
+        entry = read(addr + 4 * len(dests), 4)
+        dest = addr + struct.unpack("<i", entry)[0] if len(entry) == 4 else -1
+        if not start <= dest < end:
+            break
+        dests.append(f"{dest - start:#x}")
+    if dests:
+        return f"<switch table {','.join(dests)}>"
+    words = struct.unpack("<4I", read(addr, 16).ljust(16, b"\0"))
+    return "<data " + " ".join("rva" if w and read(IMAGE_BASE + w, 1) else f"{w:08x}" for w in words) + ">"
 
 
-def normalize(insn, syms, unnamed):
+def normalize(insn, syms, func):
     """An instruction without what moves with the layout: the RIP-relative displacements, and
     each image address (a target of a call or branch, or of a RIP-relative operand, which objdump
     prints as a comment) by what it is (named). Immediates, stack and structure offsets and
     registers stay."""
     insn = re.sub(r"\[rip [+-] 0x[0-9a-f]+\]", "[rip + X]", insn)
-    insn = re.sub(r"\b0x(18[0-9a-f]{7})\b(\s*<[^>]*>)?", lambda m: named(syms, int(m.group(1), 16), unnamed), insn)
+    insn = re.sub(r"\b0x(18[0-9a-f]{7})\b(\s*<[^>]*>)?", lambda m: named(syms, int(m.group(1), 16), func), insn)
     return re.sub(r"\s+", " ", insn).strip()
 
 
@@ -143,17 +176,17 @@ def functions(tools, path):
             if cur[1] is None:
                 cur[1] = addr
             cur[2].append((addr, insn))
-    funcs, syms = {}, symbols(tools, path)
+    funcs, syms, read = {}, symbols(tools, path), image(path)
     for i, (name, start, insns) in enumerate(regions):
         if not insns:
             continue
         end = next((r[1] for r in regions[i + 1:] if r[1] is not None), insns[-1][0] + 1)
-        out, unnamed = funcs.setdefault(name, []), {}
+        out = funcs.setdefault(name, [])
         for addr, insn in insns:
             t = re.search(r"\b0x(18[0-9a-f]{7}) <[^>]*>", insn)
             if t and not insn.lstrip().startswith(("lea", "mov")) and "[rip" not in insn and start <= int(t.group(1), 16) < end:
                 insn = insn[:t.start()] + f"<.+{int(t.group(1), 16) - start:#x}>" + insn[t.end():]
-            out.append(normalize(insn, syms, unnamed))
+            out.append(normalize(insn, syms, (read, start, end)))
     for name, out in funcs.items():
         for k in range(len(out)):
             if out[k].startswith("mov r8d, ") and k + 1 < len(out) and out[k + 1] == ASSERT_CALL:
