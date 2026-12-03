@@ -138,7 +138,11 @@ for v in stock patched; do
     grep -qx 'x86_64_TARGET = x86_64-windows' Makefile &&
     grep -q '^x86_64_CC = x86_64-w64-mingw32-gcc' Makefile &&
     make -j4 dlls/d3dx9_43/x86_64-windows/d3dx9_43.dll >make.log 2>&1 ) ||
-    { tail -30 "$W/build-$v/configure.log" "$W/build-$v/make.log" 2>/dev/null; grep '^x86_64_\(CC\|TARGET\) =' "$W/build-$v/Makefile" 2>/dev/null; exit 1; }
+    { for f in configure.log make.log; do
+        if [ -f "$W/build-$v/$f" ]; then echo "--- build-$v/$f:"; tail -n 30 "$W/build-$v/$f"; fi
+      done
+      grep '^x86_64_\(CC\|TARGET\) =' "$W/build-$v/Makefile" 2>/dev/null || true
+      echo "Building the $v d3dx9_43.dll failed" >&2; exit 1; }
   install -m 644 "$W/build-$v/dlls/d3dx9_43/x86_64-windows/d3dx9_43.dll" "$W/d3dx9_43-$v.dll"
 done
 
