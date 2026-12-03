@@ -17,10 +17,14 @@ are copied and mark it dirty, as before. Larger values (arrays such as bone matr
 one costs more than the upload it can save), recording a parameter block, other types and
 layouts, and the other setters work as before. BeginPass still uploads every constant.
 
-What changes with the variable: a commit after a set of equal values doesn't upload those
-values again. The device holds them already, unless the application changed the same shader
-constants itself in between and counted on the set to put them back. That is why it is off
-unless the environment turns it on. Without the variable, the setters do what they did. The
+What changes with the variable: a commit after a set of equal values doesn't apply those
+values again (shader constants, and states that read the parameter). The device holds them
+already, unless
+- the application changed them on the device itself and counted on the set to put them back,
+- its state manager failed a write and it counted on the same set to have the commit retry it,
+- or a pass of the effect assigns shader constant registers that its shaders' constants also
+  use, so that a commit's upload overwrites what the pass set.
+That is why it is off unless the environment turns it on. Without the variable, the setters do what they did. The
 D3DX9-COUNTERS line of d3dx9-counters.patch gains "equal sets left clean <n>".
 
 This patch changes Wine's d3dx9 (dlls/d3dx9_36, which d3dx9_43 builds from), licensed under the

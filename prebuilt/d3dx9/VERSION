@@ -5,4 +5,4 @@ patches, in this order:
   patches/d3dx9-fixed-copies.patch sha256 57387cfdcf485f16006f843e3ca655f36a5aa7ead56a41c7486d2b7d4539263e
   patches/d3dx9-clean-constant-tables.patch sha256 0b21388d6008f0cee10b4ac4b7850fb1fe5421c926f6b3398ab0ab9ceff899d5
   patches/d3dx9-counters.patch sha256 147bc5d05a8574b3a2410136c3f6abf50e08dc6ea9fc087a065de4bb0d2e02a6
-  patches/d3dx9-equal-sets.patch sha256 53ef35f47b6650b2b2bc3a43600e493fcbedc79e664429c61c7163ae345b344a
+  patches/d3dx9-equal-sets.patch sha256 6e6d93877fe59e62f77389e564134e58f368046ab612eb85868dc1e9f122db9c
