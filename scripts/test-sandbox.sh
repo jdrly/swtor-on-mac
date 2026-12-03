@@ -575,6 +575,7 @@ check "install: NativeFullscreen=n, Native fullscreen off in settings.conf and e
 check "install: no raw mouse-look for other programs" eval '! reg_has "Software\\\\Wine\\\\Mac Driver" "\"RawMouseWhenCursorHidden\"=\"y\""'
 check "install: manifest winemac app" test "$(plutil -extract winemac raw -o - "$SOM/install-manifest.json")" = app
 check "install: GrabPointer=n" reg_has 'Software\\Wine\\AppDefaults\\swtor.exe\\X11 Driver' '"GrabPointer"="n"'
+check "install: EmulateModeset=y for the prefix (a game resolution change is scaled, the Mac's display mode stays)" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
 check "install: d3d9 override" reg_has 'Software\\Wine\\AppDefaults\\swtor.exe\\DllOverrides' '"d3d9"="native,builtin"'
 check "install: gamemode exe = engine loader" cmp -s "$SOM/engine/lib/wine/x86_64-unix/wine" "$SOM/gamemode/SWTOR.app/Contents/MacOS/swtor.exe"
 check "install: gamemode ntdll.so link (relative) to the engine's" eval 'cmp -s "$SOM/gamemode/SWTOR.app/Contents/MacOS/ntdll.so" "$SOM/engine/lib/wine/x86_64-unix/ntdll.so" && [ "$(readlink "$SOM/gamemode/SWTOR.app/Contents/MacOS/ntdll.so")" = ../../../../engine/lib/wine/x86_64-unix/ntdll.so ]'
@@ -665,6 +666,7 @@ cleanup_wine
 check "set retina: ended a leftover first" all_gone "$l5"
 rm -f "$SOM/engine/bin/test-leftover"
 check "set retina off: Wine reads n ($(echo "$out" | awk '/RetinaMode/ { print $NF }'))" test "$(echo "$out" | awk '/RetinaMode/ { print $NF }')" = n
+check "set retina off: EmulateModeset=y kept" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
 check "set retina: no Wine left running" test -z "$(sandbox_wine)"
 "$BS_APP/Contents/MacOS/test-sleep2" & sleeper=$!; sleep 0.5
 check "set retina: refused while the launcher runs" eval '! som set retina on >/dev/null 2>&1'
@@ -1744,6 +1746,7 @@ if [ -x "$OLD_APP/Contents/Resources/som.sh" ]; then
   check "upgrade: PhysicalKeyboard=y kept, the app's Mac driver" eval 'reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\Mac Driver" "\"PhysicalKeyboard\"=\"y\"" && cmp -s "$APP/Contents/Resources/wine/winemac.so" "$WM/winemac.so"'
   check "upgrade: raw mouse-look on (the new setting's default), the app's Mac driver, all three files" eval 'grep -qx rawmouse=on "$SOM/settings.conf" && reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\Mac Driver" "\"RawMouseWhenCursorHidden\"=\"y\"" && wm_is app'
   check "upgrade: GrabPointer=n and the d3d9 override kept" eval 'reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\X11 Driver" "\"GrabPointer\"=\"n\"" && reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\DllOverrides" "\"d3d9\"=\"native,builtin\""'
+  check "upgrade: EmulateModeset=y (new to $OLDV's prefix)" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
   check "upgrade: game settings kept" grep -qx "keybinds-from-$OLDV" "$GS/upgrade-marker.ini"
   check "upgrade: d9mt's d3d9.dll" cmp -s "$APP/Contents/Resources/d9mt/d3d9.dll" "$sys/d3d9.dll"
   check "upgrade: the app's ntdll.so in the new engine" ntdll_is_apps
@@ -1822,8 +1825,10 @@ fi
 # wineboot -u sets anew (PendingFileRenameOperations for those .tmp files, the input devices'
 # ContainerId), and without the monitors the display driver enumerates (while the Mac's display
 # sleeps, wineboot adds virtual ones: Enum\DISPLAY, the monitor class and interface keys, and
-# the display adapter class, which gains a link to them), and without NativeFullscreen, which
-# 0.1.9 adds for swtor.exe (n unless Native fullscreen is on: sections 15 and 16 check it)
+# the display adapter class, which gains a link to them), without NativeFullscreen, which
+# 0.1.9 adds for swtor.exe (n unless Native fullscreen is on: sections 15 and 16 check it), and
+# without EmulateModeset=y in the X11 Driver key, added after 0.1.10, and that key itself when the
+# value is all it holds (sections 15 and 16 check it)
 prefix_snap() {  # [prefix folder, default $SOM/prefix]
   local p="${1:-$SOM/prefix}"
   snap "$p" | grep -v -e '\.reg$' -e '\.reg|' -e '/dll[0-9a-f]*\.tmp$' -e '/dll[0-9a-f]*\.tmp|' \
@@ -1832,6 +1837,9 @@ prefix_snap() {  # [prefix folder, default $SOM/prefix]
     printf '%s ' "$r"; sed -e 's/^\(\[.*\]\) [0-9]*$/\1/' -e '/^#time=/d' -e '/^"PendingFileRenameOperations"=/d' -e '/^"ContainerId"=/d' -e '/^"NativeFullscreen"=/d' "$p/$r" |
       awk 'index($0, "[") == 1 { skip = index($0, "\\\\Enum\\\\DISPLAY\\\\") || index($0, "{E6F07B5F-EE97-4A90-B076-33F57BF4EAA7}") ||
              index($0, "\\\\Class\\\\{4D36E96E-E325-11CE-BFC1-08002BE10318}") || index($0, "\\\\Class\\\\{4D36E968-E325-11CE-BFC1-08002BE10318}") } !skip' |
+      awk 'BEGIN { RS = ""; ORS = "\n\n"; k = "[Software\\\\Wine\\\\X11 Driver]" }
+           index($0, k "\n") == 1 { sub(/\n"EmulateModeset"="y"(\n|$)/, "\n"); sub(/\n$/, "") }
+           $0 != k' |
       shasum -a 256 | cut -d' ' -f1
   done
 }
@@ -1965,6 +1973,7 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
 
   # (0.1.3 and older set up a launchd job for launcher updates; in a sandbox it is written, never loaded)
   prev_agent=$([ -f "$AGENT_PLIST" ] && [ -d "$SOM/agent" ] && echo yes || echo no)
+  prev_emu=$(reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"' && echo y || echo none)
   som install >"$SANDBOX/prev-upgrade.txt" 2>&1 || { tail -20 "$SANDBOX/prev-upgrade.txt"; bad "install over $PREVV exit"; }
   check "over $PREVV: its launchd job and agent copy removed, said so ($PREVV had one: $prev_agent)" eval '[ ! -e "$AGENT_PLIST" ] && [ ! -e "$SOM/agent" ] && { grep -q "^Removed the launcher-update guard of an older version" "$SANDBOX/prev-upgrade.txt" || [ "$prev_agent" = no ]; }'
   check "over $PREVV: @done, manifest $APPV" eval 'grep -q "^@done" "$SANDBOX/prev-upgrade.txt" && [ "$(plutil -extract version raw -o - "$SOM/install-manifest.json")" = "$APPV" ]'
@@ -1998,6 +2007,7 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
   # hudpos, fpslimit, fpsbattery and nativefs, come in with their defaults, and flushcap, which
   # 0.1.7 to 0.1.9 wrote, goes)
   check "over $PREVV: settings.conf unchanged but for settings new since $PREVV (hudpos=topcenter, fpslimit=off, fpsbattery=off, nativefs=off) and no flushcap, dxvk.conf unchanged" eval 'diff <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" "$SANDBOX/prev-settings.conf") <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^nativefs=" "$SOM/settings.conf") >/dev/null && grep -qx hudpos=topcenter "$SOM/settings.conf" && grep -qx fpslimit=off "$SOM/settings.conf" && grep -qx fpsbattery=off "$SOM/settings.conf" && ! grep -q "^flushcap=" "$SOM/settings.conf" && grep -qx nativefs=off "$SOM/settings.conf" && cmp -s "$SANDBOX/prev-dxvk.conf" "$SOM/dxvk.conf"'
+  check "over $PREVV: EmulateModeset=y for the prefix ($PREVV had: $prev_emu)" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
   check "over $PREVV: Native fullscreen off: NativeFullscreen=n for swtor.exe, SWTOR_NATIVE_FULLSCREEN=0" eval 'reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\Mac Driver" "\"NativeFullscreen\"=\"n\"" && [ "$(envv SWTOR_NATIVE_FULLSCREEN)" = 0 ]'
   check "over $PREVV: env: the state cache line, the Frame Rate Limit lines (off), the btm-check lines$([ "$CHANNEL" = dev ] && echo " and the A/B include") added, no Fewer GPU Batches line, the rest as before (versions aside)" eval 'diff <(envnorm "$SANDBOX/prev-env") <(envnorm "$SOM/env") >"$SANDBOX/prev-env.diff" && [ "$(envv D9MT_STATE_CACHE)" = "$SANDBOX/usercache/d9mt/state" ] && [ "$(envv SWTOR_FPS_LIMIT)/$(envv SWTOR_FPS_LIMIT_BATTERY)/$(envv SWTOR_FLUSH_CAP)" = "0/0/<unset>" ] && [ "$(envv SWTOR_SOM_SH)/$(envv SWTOR_ON_MAC_ROOT)" = "$SOMSH/$SANDBOX" ]'
   check "over $PREVV: no Wine left running" test -z "$(sandbox_wine)"
@@ -2023,6 +2033,8 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
     check "back to $PREVV: this version's d3dx9_43.dll kept, the engine's own as .stock" d3dx9_is_apps
   fi
   prefix_changes "$SANDBOX/prev-prefix.txt" >"$SANDBOX/prev-back.diff"
+  # (an older version doesn't remove the key: its game then gets emulated display modes too)
+  check "back to $PREVV: EmulateModeset=y kept" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
   check "back to $PREVV: the prefix as $PREVV left it$([ -z "$pkept" ] || echo ", system32's d3dx9_43.dll aside") ($(tr '\n' ' ' <"$SANDBOX/prev-back.diff"))" \
     eval 'if [ -n "$pkept" ]; then [ -z "$(d3dx9_prefix "$SANDBOX/prev-back.diff")" ]; else [ ! -s "$SANDBOX/prev-back.diff" ]; fi'
   check "back to $PREVV: the engine as $PREVV left it${kept:+, but for $kept}" \
@@ -2062,6 +2074,7 @@ if [ "$CHANNEL" = release ] && [ -x "$DEV_APP/Contents/Resources/som.sh" ] && [ 
   cp "$SOM/settings.conf" "$SANDBOX/dev-settings.conf"
 
   dev_agent=$([ -f "$AGENT_PLIST" ] && [ -d "$SOM/agent" ] && echo yes || echo no)
+  dev_emu=$(reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"' && echo y || echo none)
   som install >"$SANDBOX/dev-upgrade.txt" 2>&1 || { tail -20 "$SANDBOX/dev-upgrade.txt"; bad "install over $DEVV exit"; }
   check "over $DEVV: its launchd job and agent copy removed ($DEVV had one: $dev_agent)" test ! -e "$AGENT_PLIST" -a ! -e "$SOM/agent"
   check "over $DEVV: @done, manifest $APPV" eval 'grep -q "^@done" "$SANDBOX/dev-upgrade.txt" && [ "$(plutil -extract version raw -o - "$SOM/install-manifest.json")" = "$APPV" ]'
@@ -2079,6 +2092,7 @@ if [ "$CHANNEL" = release ] && [ -x "$DEV_APP/Contents/Resources/som.sh" ] && [ 
   # (a development build with this version's d3d9.dll, 0.1.2-dev.3 for 0.1.2 and 0.1.3: nothing
   # changes; with an older pin, d3d9.dll)
   check "over $DEVV: in the prefix at most d9mt's d3d9.dll$([ "$dev_bridge" = kept ] || echo " and its bridge's winemetal.dll") changed, and system32's d3dx9_43.dll to this app's ($(tr '\n' ' ' <"$SANDBOX/dev-prefix.diff"))" eval '[ -z "$(bridge_prefix_extra <(d3dx9_prefix "$SANDBOX/dev-prefix.diff") "$dev_bridge")" ]'
+  check "over $DEVV: EmulateModeset=y for the prefix ($DEVV had: $dev_emu)" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
   check "over $DEVV: the prefix's d3d9.dll is this app's" cmp -s "$APP/Contents/Resources/d9mt/d3d9.dll" "$sys/d3d9.dll"
   { snap "$SOM/engine" | diff "$SANDBOX/dev-engine.txt" - || true; } | sed -n 's/^[<>] \(\.[^|]*\)|.*/\1/p; s/^[<>] [0-9a-f]\{64\}  \(.*\)/\1/p' | sort -u >"$SANDBOX/dev-engine.diff"
   check "over $DEVV: the engine unchanged, signatures aside, but ntdll.so, d3dx9_43.dll and this app's Mac driver$([ "$dev_bridge" = kept ] || echo " and d9mt bridge") ($(tr '\n' ' ' <"$SANDBOX/dev-engine.diff"))" engine_same dev "$dev_bridge"

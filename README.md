@@ -57,7 +57,8 @@ the parts underneath it:
 - d9mt translates the game's Direct3D 9 calls to Metal. It compiles shaders for Metal and caches
   them on disk.
 - macOS gives the game Game Mode. Retina Mode, on by default, lets the game render at the
-  display's full resolution.
+  display's full resolution. Without it the game goes up to the resolution macOS shows the
+  display at, such as 1920 x 1080 on a 4K display at its default scaling.
 - The game gets its own copy of Broadsword's Wine prefix, so your game settings come along and
   Broadsword's prefix stays as it was.
 
