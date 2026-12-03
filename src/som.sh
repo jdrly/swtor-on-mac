@@ -824,8 +824,7 @@ install_ntdll() {
 # fixed-size copies, no walk over a constant table nothing changed in, and the
 # WINE_D3DX9_COUNTERS line), the engine's own kept next to it as d3dx9_43.dll.stock. Only over
 # the engine build the patched one was made from (ENGINE_D3DX9_SHA256). The one an install
-# found goes back if the install fails or is cancelled before its manifest is written
-# (backup_d9mt).
+# found goes back if the install fails or is cancelled (backup_d9mt).
 install_d3dx9() {
   local f="$ENG/lib/wine/x86_64-windows/d3dx9_43.dll"
   if [ -n "$DRY" ]; then echo "[dry-run] engine's d3dx9_43.dll: the app's build"; return; fi
@@ -1592,8 +1591,8 @@ begin_upgrade() {
 # back if the install fails or is cancelled before d3d9.dll is in place (on_install_exit); after
 # that the three are this version's and stay. A first install has none; over another engine
 # rollback_upgrade brings the old engine back first, with the same bridge. The engine's
-# d3dx9_43.dll (install_d3dx9) waits there too, until the install has written its manifest
-# (D3DX9_SAVED): a failed or cancelled install leaves the one it found.
+# d3dx9_43.dll (install_d3dx9) waits there too, until the install has finished (D3DX9_SAVED):
+# a failed or cancelled install leaves the one it found.
 D9MT_FILES="engine/lib/wine/x86_64-unix/winemetal.so engine/lib/wine/x86_64-windows/winemetal.dll prefix/drive_c/windows/system32/d3d9.dll"
 D3DX9_FILE=engine/lib/wine/x86_64-windows/d3dx9_43.dll
 backup_d9mt() {
@@ -1734,14 +1733,14 @@ cmd_install() {
   step "Hooking into the official launcher"
   install_wrapper
   write_manifest
-  D3DX9_SAVED=""   # (the manifest names this version's d3dx9_43.dll now)
   finish_upgrade
-  if [ -d "$SOM/d9mt-backup" ]; then run rm -rf "$SOM/d9mt-backup" || true; fi
   # an older version's launcher-update guard (a launchd job, unloaded at the start): nothing of
   # SWTOR on Mac runs while the app is closed any more (the app checks the hook when it opens)
   remove_agent_files
   [ -n "$DRY" ] || rm -rf "$CACHE/downloads"
   remove_dev_leftovers
+  D3DX9_SAVED=""   # (done: a later exit rolls back nothing of these)
+  if [ -d "$SOM/d9mt-backup" ]; then run rm -rf "$SOM/d9mt-backup" || true; fi
   log "install complete"
   echo "@done SWTOR on Mac $VERSION is installed. Press Play SWTOR, or start SWTOR from the official app as usual."
 }

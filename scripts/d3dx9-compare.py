@@ -6,17 +6,18 @@ rebuild and our patched rebuild (scripts/build-d3dx9.sh runs it before stripping
 MINGW_BIN is llvm-mingw's bin (llvm-objdump, llvm-readobj). Each pair is compared in its
 exports, its imports (each DLL's symbols, delay-loaded ones too), and every function (the
 symbols of the code, from the COFF symbol table that the debug build keeps, and the import
-thunks): its code, disassembled, without the image addresses and RIP-relative displacements
-(they move with the layout), so what is left is the instructions with their registers,
-immediates and offsets, the functions called and the branches inside each function. Two kinds of
-operand are named instead (see functions()): assert()'s line numbers and the relay entry
-points' descriptor offsets.
+thunks): its code, disassembled, with every address it uses named by what is there (a
+symbol and the offset into it, or an offset inside the function itself) instead of its value,
+which moves with the layout; the instructions, registers, immediates and offsets are compared
+as they are. Two kinds of operand are named instead (see functions()): assert()'s line numbers
+and the relay entry points' descriptor offsets.
 Engine vs stock (is the toolchain right?): all of that the same.
 Stock vs patched (do the patches change only what they should?): exports the same, imports the
 same plus exactly PATCHED_IMPORTS, and the functions that differ are exactly PATCHED_ONLY (all
 of them, so a patch that didn't apply shows too).
 Exits non-zero otherwise.
 """
+import bisect
 import re
 import subprocess
 import sys
@@ -66,19 +67,50 @@ def imports(tools, path):
     return found
 
 
-def normalize(insn):
-    """An instruction without what moves with the layout: the image addresses (targets of calls
-    and branches, and of RIP-relative operands, which objdump also prints as a comment) and the
-    RIP-relative displacements. Immediates, stack and structure offsets and registers stay, and
-    so do the symbols targets are in, with the offset into them."""
-    insn = re.sub(r"<\?\?_C@[^>]*>", "<string>", insn)            # string literals (named after their text: build paths)
-    insn = re.sub(r"\[rip [+-] 0x[0-9a-f]+\]", "[rip + X]", insn)  # RIP-relative displacements
-    insn = re.sub(r"\b0x18[0-9a-f]{7}\b", "", insn)               # image addresses (base 0x180000000)
-    insn = re.sub(r"#\s*$", "", insn)                              # a comment of an address alone
+IMAGE_BASE = 0x180000000
+
+
+def symbols(tools, path):
+    """The image's symbols (COFF symbol table, code and data) and its sections' starts, as a
+    sorted list of (address, name): what a target address is named after."""
+    found = [(IMAGE_BASE, "__ImageBase")]
+    for line in run(f"{tools}/llvm-nm", "-n", path).splitlines():
+        m = re.match(r"^([0-9a-f]+) \S (.+)$", line)
+        if m:
+            found.append((int(m.group(1), 16), m.group(2)))
+    for line in run(f"{tools}/llvm-objdump", "-h", path).splitlines():
+        m = re.match(r"^\s*\d+ (\S+)\s+[0-9a-f]+ ([0-9a-f]+)", line)
+        if m:
+            found.append((int(m.group(2), 16), m.group(1)))
+    return sorted(found)
+
+
+def named(syms, addr, unnamed):
+    """An address by what it is: <symbol+offset> after the nearest symbol at or before it; a
+    string literal (named after its text, which holds build paths) as <string>; data without a
+    symbol of its own after a string literal (the compiler's switch tables) as <unnamed+offset>
+    from the first such address the function refers to (they move with the strings before them,
+    the tables of one function together)."""
+    i = bisect.bisect_right(syms, (addr, "\uffff")) - 1
+    a, name = syms[i]
+    if name.startswith("??_C@"):
+        if addr == a:
+            return "<string>"
+        return f"<unnamed{addr - unnamed.setdefault('first', addr):+#x}>"
+    return f"<{name}+{addr - a:#x}>"
+
+
+def normalize(insn, syms, unnamed):
+    """An instruction without what moves with the layout: the RIP-relative displacements, and
+    each image address (a target of a call or branch, or of a RIP-relative operand, which objdump
+    prints as a comment) by what it is (named). Immediates, stack and structure offsets and
+    registers stay."""
+    insn = re.sub(r"\[rip [+-] 0x[0-9a-f]+\]", "[rip + X]", insn)
+    insn = re.sub(r"\b0x(18[0-9a-f]{7})\b(\s*<[^>]*>)?", lambda m: named(syms, int(m.group(1), 16), unnamed), insn)
     return re.sub(r"\s+", " ", insn).strip()
 
 
-ASSERT_CALL = "call qword ptr [rip + X] # <__imp__assert>"
+ASSERT_CALL = "call qword ptr [rip + X] # <__imp__assert+0x0>"
 
 
 def functions(tools, path):
@@ -104,24 +136,24 @@ def functions(tools, path):
         if m:
             addr, insn = int(m.group(1), 16), m.group(2)
             cur = regions[-1]
-            t = re.match(r"jmp\s+qword ptr \[rip \+ 0x[0-9a-f]+\]\s+# 0x[0-9a-f]+ <__imp_(.+)>$", insn)
+            t = re.match(r"jmp\s+qword ptr \[rip \+ 0x[0-9a-f]+\]\s+# 0x[0-9a-f]+ <__imp_([^>+]+)>$", insn)
             if t and cur[2] and (cur[2][-1][1].strip() == "int3" or cur[0].startswith("thunk ")):
                 regions.append([f"thunk {t.group(1)}", addr, []])
                 cur = regions[-1]
             if cur[1] is None:
                 cur[1] = addr
             cur[2].append((addr, insn))
-    funcs = {}
+    funcs, syms = {}, symbols(tools, path)
     for i, (name, start, insns) in enumerate(regions):
         if not insns:
             continue
         end = next((r[1] for r in regions[i + 1:] if r[1] is not None), insns[-1][0] + 1)
-        out = funcs.setdefault(name, [])
+        out, unnamed = funcs.setdefault(name, []), {}
         for addr, insn in insns:
             t = re.search(r"\b0x(18[0-9a-f]{7}) <[^>]*>", insn)
             if t and not insn.lstrip().startswith(("lea", "mov")) and "[rip" not in insn and start <= int(t.group(1), 16) < end:
                 insn = insn[:t.start()] + f"<.+{int(t.group(1), 16) - start:#x}>" + insn[t.end():]
-            out.append(normalize(insn))
+            out.append(normalize(insn, syms, unnamed))
     for name, out in funcs.items():
         for k in range(len(out)):
             if out[k].startswith("mov r8d, ") and k + 1 < len(out) and out[k + 1] == ASSERT_CALL:
