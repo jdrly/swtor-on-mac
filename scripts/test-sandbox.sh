@@ -1827,7 +1827,8 @@ fi
 # sleeps, wineboot adds virtual ones: Enum\DISPLAY, the monitor class and interface keys, and
 # the display adapter class, which gains a link to them), without NativeFullscreen, which
 # 0.1.9 adds for swtor.exe (n unless Native fullscreen is on: sections 15 and 16 check it), and
-# without EmulateModeset=y in the X11 Driver key, added after 0.1.10 (sections 15 and 16 check it)
+# without EmulateModeset=y in the X11 Driver key, added after 0.1.10, and that key itself when the
+# value is all it holds (sections 15 and 16 check it)
 prefix_snap() {  # [prefix folder, default $SOM/prefix]
   local p="${1:-$SOM/prefix}"
   snap "$p" | grep -v -e '\.reg$' -e '\.reg|' -e '/dll[0-9a-f]*\.tmp$' -e '/dll[0-9a-f]*\.tmp|' \
@@ -1835,9 +1836,10 @@ prefix_snap() {  # [prefix folder, default $SOM/prefix]
   for r in system.reg user.reg userdef.reg; do
     printf '%s ' "$r"; sed -e 's/^\(\[.*\]\) [0-9]*$/\1/' -e '/^#time=/d' -e '/^"PendingFileRenameOperations"=/d' -e '/^"ContainerId"=/d' -e '/^"NativeFullscreen"=/d' "$p/$r" |
       awk 'index($0, "[") == 1 { skip = index($0, "\\\\Enum\\\\DISPLAY\\\\") || index($0, "{E6F07B5F-EE97-4A90-B076-33F57BF4EAA7}") ||
-             index($0, "\\\\Class\\\\{4D36E96E-E325-11CE-BFC1-08002BE10318}") || index($0, "\\\\Class\\\\{4D36E968-E325-11CE-BFC1-08002BE10318}")
-             x11 = $0 == "[Software\\\\Wine\\\\X11 Driver]" }
-           !skip && !(x11 && $0 == "\"EmulateModeset\"=\"y\"")' |
+             index($0, "\\\\Class\\\\{4D36E96E-E325-11CE-BFC1-08002BE10318}") || index($0, "\\\\Class\\\\{4D36E968-E325-11CE-BFC1-08002BE10318}") } !skip' |
+      awk 'BEGIN { RS = ""; ORS = "\n\n"; k = "[Software\\\\Wine\\\\X11 Driver]" }
+           index($0, k "\n") == 1 { sub(/\n"EmulateModeset"="y"(\n|$)/, "\n"); sub(/\n$/, "") }
+           $0 != k' |
       shasum -a 256 | cut -d' ' -f1
   done
 }
