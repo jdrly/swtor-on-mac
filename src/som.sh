@@ -102,16 +102,22 @@ name=swtor-on-mac;exe=*;dxgi=wined3d'
 # template libraries in $SOM/frameworks): an install over it upgrades the prefix and removes
 # both once it has gone through (upgrade_from_old_engine).
 OLD_ENGINE_SHA256=203f9e9fd6c2cc77e6525d798a434ced326145db34a356355e05659d3445fd1c
-# Mullion, the DirectX 12 driver of development builds (install_mullion): a build of my fork,
-# jdrly/mullion, that its SWTOR workflow published to the swtor-builds pre-release, pinned by
-# commit, size and sha256 (the Mullion pin; scripts/check-mullion-pin.sh checks it against the
-# fork's CI), downloaded only when DirectX 12 is on with a Mullion driver. Its source is this
-# block: commit, name, URL, size, sha256 and the files taken from it change together.
+# Mullion, the DirectX 12 driver (install_mullion): a build of my fork, jdrly/mullion, that its
+# SWTOR workflow published to the swtor-builds pre-release, pinned by commit, size and sha256 (the
+# Mullion pin; scripts/check-mullion-pin.sh checks it against the fork's CI). build.sh fetches,
+# verifies and bundles it into Contents/Resources/mullion/ (signed and notarized with the app);
+# install_mullion installs it into the engine's dxmt tree from there when DirectX 12 is on with a
+# Mullion driver (no runtime download). Its source is this block: commit, name, URL, size, sha256
+# and the files taken from it change together.
 MULLION_COMMIT=f52b91e0ea32712a335efdc1c775e8e5715cbb62
 MULLION_TITLE="Mullion (jdrly/mullion f52b91e)"
+# shellcheck disable=SC2034 # (read by build.sh and scripts/check-mullion-pin.sh)
 MULLION_URL=https://github.com/jdrly/mullion/releases/download/swtor-builds/mullion-swtor-f52b91e0ea32712a335efdc1c775e8e5715cbb62.tar.xz
+# shellcheck disable=SC2034 # (read by scripts/check-mullion-pin.sh)
 MULLION_API_URL=https://api.github.com/repos/jdrly/mullion/releases/assets/775314774
+# shellcheck disable=SC2034 # (read by scripts/check-mullion-pin.sh)
 MULLION_SIZE=9207612
+# shellcheck disable=SC2034 # (read by build.sh and scripts/check-mullion-pin.sh)
 MULLION_SHA256=0a2ff0825591750f1f911c944a6e52c5683f95a8a0960186b6f56c491f9eccc2
 # what of it goes into the engine's dxmt tree (lib/wine/dxgi/dxmt), as the archive has them
 # (x86_64 only: the engine is x86_64, and Mullion has no 32-bit build)
@@ -364,6 +370,32 @@ winetemp_tag() {
 
 rosetta_ok() { /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; }
 
+# macos_version: macOS's productVersion (in a sandbox, SWTOR_ON_MAC_MACOS_VERSION may stand in
+# for it so tests can exercise the DirectX 12 macOS floor)
+macos_version() {
+  if [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_MACOS_VERSION:-}" ]; then
+    echo "$SWTOR_ON_MAC_MACOS_VERSION"
+  else
+    sw_vers -productVersion 2>/dev/null || echo unknown
+  fi
+}
+
+# dx12_supported: DirectX 12 (Mullion feature level 12_0, placement sparse resources) requires
+# macOS 26.4 or later. DirectX 9 stays on macOS 26.0+.
+MACOS_DX12_MIN=26.4
+dx12_supported() {
+  local v maj min
+  v=$(macos_version)
+  case "$v" in
+    [0-9]*) ;;
+    *) return 1 ;;
+  esac
+  IFS=. read -r maj min _ <<<"$v"
+  case "$maj" in ''|*[!0-9]*) return 1 ;; esac
+  case "${min:-0}" in ''|*[!0-9]*) min=0 ;; esac
+  [ "$maj" -gt 26 ] || { [ "$maj" -eq 26 ] && [ "${min:-0}" -ge 4 ]; }
+}
+
 status() {
   local s l b
   echo "version=$VERSION"
@@ -379,17 +411,18 @@ status() {
   echo "official_wine_path=$BS_WINE"
   echo "rosetta=$(rosetta_ok && echo yes || echo no)"
   echo "arch=$(uname -m)"
-  echo "macos=$(sw_vers -productVersion 2>/dev/null || echo unknown)"
+  echo "macos=$(macos_version)"
+  echo "dx12_supported=$(dx12_supported && echo yes || echo no)"
   s=$(wrapper_state)
   echo "wrapper=$s"
   if [ -f "$MANIFEST" ]; then
     echo "installed=yes"
     echo "installed_version=$(json_get "$MANIFEST" version)"
     # whether Install wrote the files of the settings sets, and whether the installed env starts
-    # DirectX 12 (development builds): Play waits for Update or Reinstall while that env runs on
-    # files without the sets (sets_installed)
+    # DirectX 12: Play waits for Update or Reinstall while that env runs on files without the
+    # sets (sets_installed)
     echo "settings_sets=$(sets_installed && echo yes || echo no)"
-    echo "dx12=$([ "$CHANNEL" = dev ] && grep -qx 'SWTOR_DX12=1' "$SOM/env" 2>/dev/null && echo on || echo off)"
+    echo "dx12=$(grep -qx 'SWTOR_DX12=1' "$SOM/env" 2>/dev/null && echo on || echo off)"
     echo "installed_d9mt=$(json_get "$MANIFEST" d9mt)"
     # the engine in place (an install from 0.0.x: CrossOver 24.0.7 until Reinstall upgrades it)
     echo "installed_engine=$(json_get "$MANIFEST" engine)"
@@ -438,15 +471,15 @@ status() {
 #               of its own); the wrapper turns on the driver's nativefs debug channel for the game
 #               from SWTOR_NATIVE_FULLSCREEN=1 in the env file (its NATIVEFS: lines). Off by
 #               default; Settings shows it in every build
-#   dx12        "DirectX 12 (experimental)", development builds only (dx12_on): the wrapper starts
+#   dx12        "DirectX 12 (experimental)", macOS 26.4 or later (dx12_on): the wrapper starts
 #               Broadsword's DirectX 12 client, swtor_RC2.exe, instead of swtor.exe
-#   dx12driver  its driver, one of DX12_DRIVERS: gptk (Apple's D3DMetal from the engine, Metal 4
-#               where macOS has it) or gptk-mtl3 (D3DMetal on Metal 3, D3DM_MTL4=0)
-#   dx12fps     "DirectX 12 Frame Rate Limit", development builds only: off or one of FPS_LIMITS;
-#               with a Mullion driver, Mullion's d3d12.preferredMaxFrameRate in env's MULLION_CONFIG
-#   dx12fit     "Fit the game window to the screen at each start", development builds only, on
-#               by default: Play SWTOR runs fit-window (cmd_fit_window) before it opens the
-#               launcher; nothing in env
+#   dx12driver  its driver, one of DX12_DRIVERS: mullion (bundled Mullion, Metal 4 where macOS
+#               has it), mullion-mtl3 (Mullion on Metal 3, MULLION_D3D12_METAL4=0), gptk (Apple's
+#               D3DMetal from the engine) or gptk-mtl3 (D3DMetal on Metal 3, D3DM_MTL4=0)
+#   dx12fps     "DirectX 12 Frame Rate Limit": off or one of FPS_LIMITS; with a Mullion driver,
+#               Mullion's d3d12.preferredMaxFrameRate in env's MULLION_CONFIG
+#   dx12fit     "Fit the game window to the screen at each start", on by default: Play SWTOR runs
+#               fit-window (cmd_fit_window) before it opens the launcher; nothing in env
 # With physkeys, rawmouse or nativefs on, the engine's Mac driver is the app's patched build
 # (Resources/wine/), else the engine's own (install_winemac).
 # A key that left this list is read nowhere, and write_settings leaves it out of the file: flushcap
@@ -539,20 +572,20 @@ set_value() {
 # the prefix's values (the manifest's settings_sets); before, they are an earlier build's, which
 # start swtor_RC2.exe with the DirectX 9 set's values whatever the window shows
 sets_installed() { [ "$(json_get "$MANIFEST" settings_sets)" = yes ]; }
-# settings_set: the set chosen in Settings, dx12 with DirectX 12 on (development builds), else dx9
-settings_set() { if [ "$CHANNEL" = dev ] && [ "$(set_value dx9 dx12)" = on ]; then echo dx12; else echo dx9; fi; }
+# settings_set: the set chosen in Settings, dx12 with DirectX 12 on (macOS 26.4+), else dx9
+settings_set() { if dx12_supported && [ "$(set_value dx9 dx12)" = on ]; then echo dx12; else echo dx9; fi; }
 # The files made from the settings hold both sets where they differ: env's game settings,
 # dxvk.conf and the prefix's values for every program and for swtor.exe are the DirectX 9 set's;
 # swtor_RC2.exe's values (dx12_reg) and env's DirectX 12 lines are the DirectX 12 set's. So the
 # wrapper runs the set of the client that actually starts: swtor.exe, also when DirectX 12 falls
-# back to it (no swtor_RC2.exe, no driver), with the DirectX 9 set.
+# back to it (no swtor_RC2.exe, no driver, macOS below 26.4), with the DirectX 9 set.
 setting() { set_value dx9 "$1"; }   # <key>: the DirectX 9 set's value (a global one's too)
 # shown <key>: its value in the set chosen in Settings (what the window shows and set changes)
 shown() { if in_list "$1" "$SETTINGS_GLOBAL"; then set_value dx9 "$1"; else set_value "$(settings_set)" "$1"; fi; }
 
-# Is DirectX 12 in effect? Only in a development build: a release build never writes or applies
-# anything of it, whatever settings.conf says (a stale dx12=on there does nothing).
-dx12_on() { [ "$CHANNEL" = dev ] && [ "$(setting dx12)" = on ]; }
+# Is DirectX 12 in effect? Needs macOS 26.4 or later (dx12_supported): below that, a carried-over
+# dx12=on in settings.conf falls back cleanly to DirectX 9 (swtor.exe).
+dx12_on() { dx12_supported && [ "$(setting dx12)" = on ]; }
 # Is the chosen DirectX 12 driver there to run? (D3DMetal comes with the engine)
 dx12_driver_ok() {
   case "$(setting dx12driver)" in
@@ -574,16 +607,14 @@ write_settings() {
       if [ "$k" = "${1:-}" ] && [ "$in" = dx9 ]; then v=$2; fi
       echo "$k=$v"
     done
-    if [ "$CHANNEL" = dev ]; then
-      echo "# the DirectX 12 set (development builds): its own values of the settings above that"
-      echo "# aren't global or DX9 only, in effect while dx12=on"
-      for k in $SETTING_KEYS; do
-        in_list "$k" "$SETTINGS_GLOBAL $SETTINGS_DX9_ONLY" && continue
-        v=$(set_value dx12 "$k")
-        if [ "$k" = "${1:-}" ] && [ "$in" = dx12 ]; then v=$2; fi
-        echo "dx12.$k=$v"
-      done
-    fi
+    echo "# the DirectX 12 set: its own values of the settings above that"
+    echo "# aren't global or DX9 only, in effect while dx12=on"
+    for k in $SETTING_KEYS; do
+      in_list "$k" "$SETTINGS_GLOBAL $SETTINGS_DX9_ONLY" && continue
+      v=$(set_value dx12 "$k")
+      if [ "$k" = "${1:-}" ] && [ "$in" = dx12 ]; then v=$2; fi
+      echo "dx12.$k=$v"
+    done
   })
   printf '%s\n' "$text" | put "$SETTINGS" 644 || return 1
   SETTINGS_TEXT=$text
@@ -608,8 +639,9 @@ settings() {
   echo "installed=$([ -f "$MANIFEST" ] && echo yes || echo no)"
   if running_now; then echo "running=yes"; else echo "running=no"; fi
   for k in $SETTING_KEYS; do echo "$k=$(shown "$k")"; done
-  # the set chosen (dx9, or dx12: DirectX 12 on), and the settings that don't work with
-  # DirectX 12 (Settings greys them out while its set is chosen)
+  # the set chosen (dx9, or dx12: DirectX 12 on), whether this macOS supports DirectX 12 (26.4+),
+  # and the settings that don't work with DirectX 12 (Settings greys them out while its set is chosen)
+  echo "dx12_supported=$(dx12_supported && echo yes || echo no)"
   echo "settings_set=$(settings_set)"
   echo "dx9_only=$SETTINGS_DX9_ONLY"
 }
@@ -698,7 +730,7 @@ on_set_exit() {
 cmd_set() {
   local key="${1:-}" value="${2:-}"
   setting_valid "$key" "$value" || { echo "@error Unknown setting: $key=$value"; exit 2; }
-  case "$key" in dx12|dx12driver|dx12fps|dx12fit) [ "$CHANNEL" = dev ] || die "DirectX 12 is in development builds only." ;; esac
+  case "$key" in dx12|dx12driver|dx12fps|dx12fit) dx12_supported || die "DirectX 12 requires macOS $MACOS_DX12_MIN or later." ;; esac
   [ -f "$MANIFEST" ] || die "SWTOR on Mac is not installed."
   # an install from 0.0.x runs on its own engine until Reinstall upgrades it: settings written
   # for this version's engine would break it
@@ -980,6 +1012,23 @@ remove_gamemode_link() {
   done
 }
 
+# engine_dxgi_ok <engine dir>: the unpacked engine keeps both DXGI trees the DirectX 12 drivers
+# use (dxmt with its stock files and winemetal.so link; gptk with its D3D12 shim and link to
+# lib/external/libd3dshared.dylib, both links resolving to existing files)
+ENGINE_GPTK_LINK=../../../../external/libd3dshared.dylib
+engine_dxgi_ok() {
+  local t="$1/lib/wine/dxgi" e f sha
+  for e in $ENGINE_DXMT_FILES; do
+    f=${e%%:*} sha=${e#*:}
+    [ -f "$t/dxmt/$f" ] && [ "$(sha256 "$t/dxmt/$f")" = "$sha" ] || return 1
+  done
+  [ "$(readlink "$t/dxmt/x86_64-unix/winemetal.so" 2>/dev/null)" = "$ENGINE_DXMT_LINK" ] &&
+    [ -f "$t/dxmt/x86_64-unix/winemetal.so" ] || return 1
+  [ -f "$t/gptk/x86_64-windows/d3d12.dll" ] &&
+    [ "$(readlink "$t/gptk/x86_64-unix/d3d12.so" 2>/dev/null)" = "$ENGINE_GPTK_LINK" ] &&
+    [ -f "$t/gptk/x86_64-unix/d3d12.so" ]
+}
+
 install_engine() {
   local dst="$ENG" w
   if engine_current && [ -x "$dst/bin/wine" ]; then
@@ -992,7 +1041,8 @@ install_engine() {
     run tar -xJf "$FETCHED" -C "$dst.new" --strip-components 1 wine
     if [ -z "$DRY" ]; then
       [ "$(sha256 "$dst.new/lib/wine/x86_64-unix/wine")" = "$ENGINE_LOADER_SHA256" ] &&
-        [ "$(sha256 "$dst.new/lib/wine/x86_64-unix/ntdll.so")" = "$ENGINE_NTDLL_SHA256" ] ||
+        [ "$(sha256 "$dst.new/lib/wine/x86_64-unix/ntdll.so")" = "$ENGINE_NTDLL_SHA256" ] &&
+        engine_dxgi_ok "$dst.new" ||
         die "The unpacked Wine engine does not match the expected build."
       # its SDK (headers, Wine's conformance tests, man pages) is not needed to run it
       rm -rf "$dst.new/include" "$dst.new/lib/wine/tests" "$dst.new/share/man"
@@ -1137,37 +1187,57 @@ install_winemac() {
   fi
 }
 
-# mullion_wanted [<key> <value>]: on if the engine's dxmt tree should be Mullion's (a
-# development build, DirectX 12 on, a Mullion driver; <key> about to be set to <value>), else off
+# mullion_wanted [<key> <value>]: on if the engine's dxmt tree should be Mullion's (macOS 26.4+,
+# DirectX 12 on, a Mullion driver; <key> about to be set to <value>), else off
 mullion_wanted() {
   local x d
+  dx12_supported || { echo off; return; }
   x=$(setting dx12) d=$(setting dx12driver)
   case "${1:-}" in dx12) x=$2 ;; dx12driver) d=$2 ;; esac
-  case "$CHANNEL:$x:$d" in dev:on:mullion*) echo on ;; *) echo off ;; esac
+  case "$x:$d" in on:mullion*) echo on ;; *) echo off ;; esac
 }
-# mullion_ready: the dxmt tree has this app's Mullion, every file of it in place (its mark,
-# written last: the archive's sha256, then the build as its VERSION names it)
-mullion_ready() { [ "$(sed -n 1p "$ENG/lib/wine/dxgi/dxmt/.mullion" 2>/dev/null)" = "$MULLION_SHA256" ]; }
+# mullion_id: the mark recorded in $ENG/lib/wine/dxgi/dxmt/.mullion (line 1) for this app's
+# bundled Mullion: "bundle-<sha256>" over VERSION and every file in MULLION_FILES (covering the
+# signed winemetal.so bytes too, so legacy pre-bundle marks, re-signed bundles and local dev
+# overrides all get installed cleanly).
+mullion_id() {
+  local src="$RES/mullion" f h
+  for f in VERSION $MULLION_FILES; do
+    [ -f "$src/$f" ] || return 1
+  done
+  h=$(for f in VERSION $MULLION_FILES; do printf '%s  %s\n' "$(sha256 "$src/$f")" "$f"; done | shasum -a 256 | cut -d' ' -f1)
+  [ -n "$h" ] || return 1
+  echo "bundle-$h"
+}
+# mullion_ready: the dxmt tree has this app's bundled Mullion, every file of it in place (its
+# mark, written last: mullion_id, then the build as its VERSION names it)
+mullion_ready() {
+  local want got
+  want=$(mullion_id) || return 1
+  got=$(sed -n 1p "$ENG/lib/wine/dxgi/dxmt/.mullion" 2>/dev/null)
+  [ -n "$want" ] && [ "$got" = "$want" ]
+}
 # mullion_version: the installed build, for wine.log (SWTOR_DX12_DRIVER_VERSION)
 mullion_version() {
-  local v
+  local v title="$MULLION_TITLE"
+  [ ! -f "$RES/mullion/LOCAL" ] || title="Mullion (local build)"
   v=$(sed -n 2p "$ENG/lib/wine/dxgi/dxmt/.mullion" 2>/dev/null)
-  echo "$MULLION_TITLE${v:+, $v}"
+  echo "$title${v:+, $v}"
 }
 
 # install_mullion <on|off>: the engine's dxmt tree, which only the DirectX 12 rule for
 # swtor_RC2.exe gives a process (write_env; the rule for every other process says wined3d). On:
-# Mullion's files from its archive (downloaded into the cache and verified, MULLION_*; its
-# VERSION must name MULLION_COMMIT), the files of an earlier pin it doesn't have gone
-# (MULLION_OLD_FILES), the engine's own kept next to them as <name>.stock, checked by sha256,
-# and the tree's winemetal.so link replaced by Mullion's file, so d9mt's bridge in the main tree
-# stays as it is.
+# Mullion's files bundled in Resources/mullion/ (build.sh verified and signed them; VERSION must
+# name MULLION_COMMIT unless it is a local dev build with LOCAL), the files of an earlier pin it
+# doesn't have gone (MULLION_OLD_FILES), the engine's own kept next to them as <name>.stock,
+# checked by sha256, and the tree's winemetal.so link replaced by Mullion's file, so d9mt's
+# bridge in the main tree stays as it is.
 # Off: the engine's own files back, Mullion's extra ones gone and the link back; nothing to do
 # when the tree never had Mullion. The mark (.mullion) goes first and comes last, so a tree that
 # is half done is never taken for Mullion's (mullion_ready). Fails with die, also where set -e
 # doesn't hold: Install runs it in a subshell and goes on without Mullion (cmd_install).
 install_mullion() {
-  local t="$ENG/lib/wine/dxgi/dxmt" new="$ENG/.mullion.new" e f sha mode v changed=""
+  local t="$ENG/lib/wine/dxgi/dxmt" src="$RES/mullion" e f sha mode v id changed=""
   if [ -n "$DRY" ]; then echo "[dry-run] engine's dxmt tree: $([ "$1" = on ] && echo "$MULLION_TITLE" || echo "the engine's own")"; return 0; fi
   if [ "$1" != on ]; then
     # the mark first, and an env that no longer starts the game on Mullion (also when a try
@@ -1201,6 +1271,15 @@ install_mullion() {
   fi
   if mullion_ready; then say "The engine has $MULLION_TITLE (DirectX 12)"; return 0; fi
   [ -d "$t/x86_64-windows" ] || die "The Wine engine has no DXMT tree ($t). Reinstall SWTOR on Mac."
+  for f in $MULLION_FILES VERSION; do
+    [ -f "$src/$f" ] || die "This app has no $MULLION_TITLE file ($src/$f); nothing was changed in the engine."
+  done
+  if [ ! -f "$src/LOCAL" ]; then
+    # the fork's build of the pinned commit, as its VERSION says (commit: <40 hex>)
+    v=$(sed -n 's/^commit: //p' "$src/VERSION" 2>/dev/null)
+    [ "$v" = "$MULLION_COMMIT" ] ||
+      die "$MULLION_TITLE's bundle is a build of another commit (${v:-its VERSION names none}); nothing was changed in the engine."
+  fi
   # the engine's own files, kept once (a .stock is never made from another file than the engine's)
   for e in $ENGINE_DXMT_FILES; do
     f=${e%%:*} sha=${e#*:}
@@ -1212,37 +1291,22 @@ install_mullion() {
     [ "$(sha256 "$t/$f.stock")" = "$sha" ] ||
       die "The Wine engine's copy of its $f ($f.stock) is damaged, so $MULLION_TITLE is not installed. Uninstall SWTOR on Mac and install it again."
   done
-  # (in a sandbox, SWTOR_ON_MAC_MULLION_URL may name a test's server for the same file)
-  if [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_MULLION_URL:-}" ]; then
-    fetch "$SWTOR_ON_MAC_MULLION_URL" "$MULLION_SHA256" "$MULLION_SIZE" "$MULLION_TITLE"
-  else
-    fetch "$MULLION_URL" "$MULLION_SHA256" "$MULLION_SIZE" "$MULLION_TITLE" "$MULLION_API_URL"
-  fi
   say "Installing $MULLION_TITLE (DirectX 12) into the engine's DXMT tree"
-  { run rm -rf "$new" && run mkdir -p "$new" && run tar -xJf "$FETCHED" -C "$new"; } ||
-    die "Could not unpack $MULLION_TITLE ($FETCHED)."
-  for f in $MULLION_FILES; do
-    [ -f "$new/$f" ] || die "$MULLION_TITLE's archive has no $f; nothing was changed in the engine."
-  done
-  # the fork's build of the pinned commit, as its VERSION says (commit: <40 hex>)
-  v=$(sed -n 's/^commit: //p' "$new/VERSION" 2>/dev/null)
-  [ "$v" = "$MULLION_COMMIT" ] ||
-    die "$MULLION_TITLE's archive is a build of another commit (${v:-its VERSION names none}); nothing was changed in the engine."
   # (and the build wine.log names: VERSION's git describe line and AIR codegen, in characters
   # env can hold between quotes)
-  v="$(sed -n 1p "$new/VERSION"), codegen $(sed -n 's/^codegen: //p' "$new/VERSION")"
+  v="$(sed -n 1p "$src/VERSION"), codegen $(sed -n 's/^codegen: //p' "$src/VERSION")"
   v=$(printf '%s' "$v" | LC_ALL=C tr -cd 'A-Za-z0-9 ,._+-')
+  id=$(mullion_id) || die "Could not fingerprint $MULLION_TITLE's bundle ($src)."
   run rm -f "$t/.mullion" || die "Could not change $t."
   for f in $MULLION_FILES; do
     case "$f" in *.so) mode=755 ;; *) mode=644 ;; esac
     # (a new name, then a rename: the link is replaced, d9mt's bridge behind it is not touched)
-    copy_atomic "$new/$f" "$t/$f" "$mode" || die "Could not install $f into $t."
+    copy_atomic "$src/$f" "$t/$f" "$mode" || die "Could not install $f into $t."
   done
   for f in $MULLION_OLD_FILES; do
     [ ! -e "$t/$f" ] || run rm -f "$t/$f" || die "Could not remove $t/$f."
   done
-  run rm -rf "$new"
-  printf '%s\n%s\n' "$MULLION_SHA256" "$v" | put "$t/.mullion" 644 || die "Could not write $t/.mullion."
+  printf '%s\n%s\n' "$id" "$v" | put "$t/.mullion" 644 || die "Could not write $t/.mullion."
 }
 
 # --- D3DMetal from a Game Porting Toolkit (development builds, the DirectX 12 client)
@@ -1623,10 +1687,16 @@ SWTOR_ON_MAC_ROOT=\"$ROOT\""
 # shows them), until it resets them
 [ ! -f \"$SOM/d9mt-ab.env\" ] || . \"$SOM/d9mt-ab.env\""
   fi
-  # DirectX 12 (development builds, experimental): a compatdb rule that gives swtor_RC2.exe its
+  # DirectX 12 (experimental, macOS 26.4+): a compatdb rule that gives swtor_RC2.exe its
   # driver's DXGI tree (a rule naming an exe applies after the exe=* ones, whatever the line
   # order), and the wrapper's switch. Off, env is the same as without the setting.
-  if dx12_on && ! dx12_driver_ok; then
+  if [ "$(setting dx12)" = on ] && ! dx12_supported; then
+    local os_v
+    os_v=$(macos_version | LC_ALL=C tr -cd 'A-Za-z0-9._-')
+    dx12_env="
+# DirectX 12 is on in Settings, but requires macOS $MACOS_DX12_MIN or later (this Mac runs ${os_v:-unknown}): the game starts as swtor.exe
+SWTOR_DX12_FALLBACK=\"requires macOS $MACOS_DX12_MIN or later (this Mac runs ${os_v:-unknown}): starting swtor.exe\""
+  elif dx12_on && ! dx12_driver_ok; then
     dx12_env="
 # DirectX 12 is on in Settings, but driver $(setting dx12driver) is not ready: the game starts as swtor.exe"
   elif dx12_on; then
@@ -1716,8 +1786,8 @@ SWTOR_ON_MAC_VERSION=$VERSION
 SWTOR_APP_DIR="$SOM"
 SWTOR_UPDATE_FEED="$FEED_URL"
 SWTOR_UPDATE_CHECK=$upd
-# the settings set chosen (development builds keep one per renderer: dx9, dx12); the wrapper
-# names in wine.log the one the game ran with
+# the settings set chosen (one per renderer: dx9, dx12); the wrapper names in wine.log the one
+# the game ran with
 SWTOR_SETTINGS_SET=$(settings_set)
 
 # When the Wine session's start had to end leftover Wine processes: did macOS end the last
@@ -2006,7 +2076,7 @@ cmd_rehook() {
   # (A write that fails leaves the file as it was, and the next check tries again.)
   # (the lock released whatever fails; taken meanwhile by a change: busy, as above)
   # (read again with the lock, and written only from that read)
-  if [ -z "$DRY" ] && [ "$CHANNEL" = dev ] && [ -f "$SETTINGS" ] && ! has_two_sets; then
+  if [ -z "$DRY" ] && [ -f "$SETTINGS" ] && ! has_two_sets; then
     # (SWTOR_ON_MAC_TEST_MIGRATE: in a sandbox, a test's command run right here, to stage a
     # change of the file or the lock since the read above)
     if [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_TEST_MIGRATE:-}" ]; then eval "$SWTOR_ON_MAC_TEST_MIGRATE"; fi
@@ -2193,31 +2263,68 @@ begin_upgrade() {
 # back if the install fails or is cancelled before d3d9.dll is in place (on_install_exit); after
 # that the three are this version's and stay. A first install has none; over another engine
 # rollback_upgrade brings the old engine back first, with the same bridge. The engine's
-# d3dx9_43.dll (install_d3dx9) waits there too, until the install has finished (D3DX9_SAVED):
-# a failed or cancelled install leaves the one it found.
+# d3dx9_43.dll (install_d3dx9), its DXGI trees (dxgi/dxmt with Mullion and .mullion, dxgi/gptk,
+# and any external/gptk-import) and env wait there too, until the install has finished
+# (D3DX9_SAVED, DXMT_SAVED): a failed or cancelled same-engine reinstall leaves the drivers and
+# env it found, never a mix or a dangling library path.
 D9MT_FILES="engine/lib/wine/x86_64-unix/winemetal.so engine/lib/wine/x86_64-windows/winemetal.dll prefix/drive_c/windows/system32/d3d9.dll"
 D3DX9_FILE=engine/lib/wine/x86_64-windows/d3dx9_43.dll
+DXGI_BACKUP_DIRS="engine/lib/wine/dxgi/dxmt engine/lib/wine/dxgi/gptk engine/lib/external/gptk-import"
 backup_d9mt() {
-  local f b="$SOM/d9mt-backup"
+  local f d b="$SOM/d9mt-backup"
   run rm -rf "$b"
   for f in $D9MT_FILES $D3DX9_FILE; do
     [ -f "$SOM/$f" ] || continue
     run mkdir -p "$b/${f%/*}"
     run cp -c -p "$SOM/$f" "$b/$f"
   done
-  D9MT_SAVED=1 D3DX9_SAVED=1
+  for d in $DXGI_BACKUP_DIRS; do
+    [ -d "$SOM/$d" ] || continue
+    run mkdir -p "$b/${d%/*}"
+    run cp -c -R -P -p "$SOM/$d" "$b/$d"
+  done
+  if [ -f "$SOM/env" ]; then
+    run mkdir -p "$b"
+    run cp -c -p "$SOM/env" "$b/env"
+  fi
+  D9MT_SAVED=1 D3DX9_SAVED=1 DXMT_SAVED=1
 }
 
 # restore_d9mt: the backup goes back if this run finished it (else it only goes): d9mt's files
-# while D9MT_SAVED, d3dx9_43.dll while D3DX9_SAVED. It never stops the shell: it runs in
-# on_install_exit, before the lock is released.
+# while D9MT_SAVED, d3dx9_43.dll while D3DX9_SAVED, and the DXGI trees (dxmt, gptk, gptk-import)
+# and env while DXMT_SAVED. It never stops the shell: it runs in on_install_exit, before the lock
+# is released.
 restore_d9mt() {
-  local b="$SOM/d9mt-backup" f
+  local b="$SOM/d9mt-backup" f d
   for f in $D9MT_FILES $D3DX9_FILE; do
     if [ "$f" = "$D3DX9_FILE" ]; then [ -n "${D3DX9_SAVED:-}" ] || continue; else [ -n "${D9MT_SAVED:-}" ] || continue; fi
     [ -f "$b/$f" ] && [ -d "$SOM/${f%/*}" ] || continue
     if mv -f "$b/$f" "$SOM/$f"; then log "rolled back $f" || true; else log "could not roll back $f" || true; fi
   done
+  if [ -n "${DXMT_SAVED:-}" ]; then
+    for d in $DXGI_BACKUP_DIRS; do
+      [ -d "$b/$d" ] && [ -d "$SOM/${d%/*}" ] || continue
+      rm -rf "$SOM/$d.failed" || true
+      if [ -e "$SOM/$d" ]; then
+        if mv "$SOM/$d" "$SOM/$d.failed" && mv "$b/$d" "$SOM/$d"; then
+          rm -rf "$SOM/$d.failed" || true
+          log "rolled back $d" || true
+        else
+          if [ ! -e "$SOM/$d" ] && [ -d "$SOM/$d.failed" ]; then
+            mv "$SOM/$d.failed" "$SOM/$d" || true
+          fi
+          log "could not roll back $d" || true
+        fi
+      elif mv "$b/$d" "$SOM/$d"; then
+        log "rolled back $d" || true
+      else
+        log "could not roll back $d" || true
+      fi
+    done
+    if [ -f "$b/env" ]; then
+      if mv -f "$b/env" "$SOM/env"; then log "rolled back env" || true; else log "could not roll back env" || true; fi
+    fi
+  fi
   rm -rf "$b" || true
 }
 
@@ -2301,7 +2408,7 @@ cmd_fetch_engine() {
 }
 
 cmd_install() {
-  CREATED="" MOVED="" WRAPPER_PHASE="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED=""
+  CREATED="" MOVED="" WRAPPER_PHASE="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED="" DXMT_SAVED=""
   [ -f "$MANIFEST" ] || FIRST_INSTALL=1
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/install.log"; fi
   log "---- install $VERSION (d9mt $D9MT_VERSION, engine $ENGINE_ID $ENGINE_NAME) root=${ROOT:-/} dry=${DRY:-0} force=${FORCE:-0}"
@@ -2324,8 +2431,8 @@ cmd_install() {
   backup_d9mt
   begin_upgrade
   install_engine
-  # DirectX 12's Mullion (development builds). Without it in place the game starts as swtor.exe
-  # (write_env), so a failed download or check is a warning, not a failed install.
+  # DirectX 12's Mullion (bundled in Resources/mullion). Without it in place the game starts as
+  # swtor.exe (write_env), so a failed install or check is a warning, not a failed install.
   w=$(mullion_wanted)
   if ! ( install_mullion "$w" ) | awk '{ sub(/^@error /, "@warn "); print; fflush() }'; then
     [ "$w" != on ] || warn "$MULLION_TITLE is not installed, so DirectX 12 starts the game as swtor.exe (DirectX 9). Reinstall to try again."
@@ -2349,7 +2456,7 @@ cmd_install() {
   remove_agent_files
   [ -n "$DRY" ] || rm -rf "$CACHE/downloads"
   remove_dev_leftovers
-  D3DX9_SAVED=""   # (done: a later exit rolls back nothing of these)
+  D3DX9_SAVED="" DXMT_SAVED=""   # (done: a later exit rolls back nothing of these)
   if [ -d "$SOM/d9mt-backup" ]; then run rm -rf "$SOM/d9mt-backup" || true; fi
   log "install complete"
   echo "@done SWTOR on Mac $VERSION is installed. Press Play SWTOR, or start SWTOR from the official app as usual."

@@ -60,9 +60,10 @@ final class GameSettings {
   var loaded: Bool { !values.isEmpty }
   var installed: Bool { values["installed"] == "yes" }
   var running: Bool { values["running"] == "yes" }
-  // DirectX 12's set of settings in effect (development builds keep one per renderer, som.sh
-  // settings_set), and whether a setting is one that doesn't work with DirectX 12 (dx9_only),
-  // greyed out while that set is in effect
+  // DirectX 12's set of settings in effect (one per renderer, som.sh settings_set), whether this
+  // Mac's macOS supports DirectX 12 (26.4+, som.sh dx12_supported), and whether a setting is one
+  // that doesn't work with DirectX 12 (dx9_only), greyed out while that set is in effect
+  var dx12Supported: Bool { values["dx12_supported"] == "yes" }
   var dx12Set: Bool { values["settings_set"] == "dx12" }
   func dx9Only(_ key: String) -> Bool {
     dx12Set && (values["dx9_only"] ?? "").split(separator: " ").contains { $0 == key }
@@ -108,7 +109,7 @@ final class GameSettings {
     Binding(get: { self.values["fpslimit"] ?? "off" }, set: { self.set("fpslimit", $0) })
   }
 
-  // DirectX 12 (experimental, development builds): its driver (som.sh DX12_DRIVERS)
+  // DirectX 12 (experimental, macOS 26.4+): its driver (som.sh DX12_DRIVERS)
   static let dx12Drivers: [(String, String)] = [
     ("mullion", "Mullion"),
     ("mullion-mtl3", "Mullion (Metal 3)"),
@@ -120,7 +121,7 @@ final class GameSettings {
     Binding(get: { self.values["dx12driver"] ?? "mullion" }, set: { self.set("dx12driver", $0) })
   }
 
-  // DirectX 12 Frame Rate Limit (development builds): Mullion's d3d12.preferredMaxFrameRate
+  // DirectX 12 Frame Rate Limit: Mullion's d3d12.preferredMaxFrameRate
   // (som.sh dx12fps, the Frame Rate Limit's values)
   var dx12FpsLimit: Binding<String> {
     Binding(get: { self.values["dx12fps"] ?? "off" }, set: { self.set("dx12fps", $0) })
@@ -329,43 +330,50 @@ struct SettingsView: View {
         }
         .dx9Only(settings.dx9Only("memory"))
       }
-      #if SWTOR_DEV
-      // development builds only: Broadsword's DirectX 12 client instead of swtor.exe (som.sh dx12)
-      Section {
-        Toggle(isOn: settings.toggle("dx12")) {
-          Text("DirectX 12 (experimental)")
-          Text(settings.running
-               ? gameRunningNote
-               : "Starts Broadsword's DirectX 12 client (swtor_RC2.exe) instead of the DirectX 9 one. "
-                 + "DirectX 12 and DirectX 9 each keep their own settings: turning this on or off "
-                 + "switches to the other set. The ones that don't work with DirectX 12 are greyed out "
-                 + "while it is on.")
+      // Broadsword's DirectX 12 client instead of swtor.exe (som.sh dx12; macOS 26.4 or later)
+      if settings.loaded && !settings.dx12Supported {
+        Section {
+          LabeledContent("DirectX 12 (experimental)") {
+            Text("Requires macOS 26.4 or later")
+              .foregroundStyle(.secondary)
+          }
         }
-        Picker(selection: settings.dx12Driver) {
-          ForEach(GameSettings.dx12Drivers, id: \.0) { value, title in Text(title).tag(value) }
-        } label: {
-          Text("DirectX 12 Driver")
+      } else if settings.dx12Supported {
+        Section {
+          Toggle(isOn: settings.toggle("dx12")) {
+            Text("DirectX 12 (experimental)")
+            Text(settings.running
+                 ? gameRunningNote
+                 : "Starts Broadsword's DirectX 12 client (swtor_RC2.exe) instead of the DirectX 9 one. "
+                   + "DirectX 12 and DirectX 9 each keep their own settings: turning this on or off "
+                   + "switches to the other set. The ones that don't work with DirectX 12 are greyed out "
+                   + "while it is on.")
+          }
+          Picker(selection: settings.dx12Driver) {
+            ForEach(GameSettings.dx12Drivers, id: \.0) { value, title in Text(title).tag(value) }
+          } label: {
+            Text("DirectX 12 Driver")
+          }
+          .disabled(settings.values["dx12"] != "on")
+          Picker(selection: settings.dx12FpsLimit) {
+            ForEach(GameSettings.fpsLimits, id: \.0) { value, title in Text(title).tag(value) }
+          } label: {
+            Text("DirectX 12 Frame Rate Limit")
+            Text("With a Mullion driver: Mullion keeps the DirectX 12 client at or below this rate. "
+                 + "Off: no limit from Mullion.")
+          }
+          .disabled(settings.values["dx12"] != "on"
+                    || !(settings.values["dx12driver"] ?? "mullion").hasPrefix("mullion"))
+          Toggle(isOn: settings.toggle("dx12fit")) {
+            Text("Fit the game window to the screen at each start")
+            Text("The DirectX 12 client opens where it last was, and keeps a window macOS once made smaller. "
+                 + "On: each start from Play SWTOR gives it the whole screen it was on, below the menu bar. "
+                 + "Off: it keeps the size you gave it.")
+          }
+          .disabled(settings.values["dx12"] != "on")
         }
-        .disabled(settings.values["dx12"] != "on")
-        Picker(selection: settings.dx12FpsLimit) {
-          ForEach(GameSettings.fpsLimits, id: \.0) { value, title in Text(title).tag(value) }
-        } label: {
-          Text("DirectX 12 Frame Rate Limit")
-          Text("With a Mullion driver: Mullion keeps the DirectX 12 client at or below this rate. "
-               + "Off: no limit from Mullion.")
-        }
-        .disabled(settings.values["dx12"] != "on"
-                  || !(settings.values["dx12driver"] ?? "mullion").hasPrefix("mullion"))
-        Toggle(isOn: settings.toggle("dx12fit")) {
-          Text("Fit the game window to the screen at each start")
-          Text("The DirectX 12 client opens where it last was, and keeps a window macOS once made smaller. "
-               + "On: each start from Play SWTOR gives it the whole screen it was on, below the menu bar. "
-               + "Off: it keeps the size you gave it.")
-        }
-        .disabled(settings.values["dx12"] != "on")
+        .disabled(settings.running)
       }
-      .disabled(settings.running)
-      #endif
 
     case .game:
       Section {

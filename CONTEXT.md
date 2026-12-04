@@ -24,8 +24,8 @@ about 30 seconds later (README, *Known issues*; docs/how-it-works.md).
 **DirectX 12 client**
 `swtor_RC2.exe`, Broadsword's DirectX 12 build of the game, which the patcher puts next to
 `swtor.exe` in `retailclient`. Only the Windows launcher can start it; SWTOR on Mac starts it in
-place of `swtor.exe` with the experimental DirectX 12 setting of development builds
-(docs/settings.md).
+place of `swtor.exe` with the experimental DirectX 12 setting (macOS 26.4 and later; off by
+default) (docs/settings.md; [ADR 0009](docs/adr/0009-dx12-in-releases-and-bundled-mullion.md)).
 _Avoid_: “DX12 exe”, “RC2”.
 
 **Broadsword's Wine folder**
@@ -131,15 +131,16 @@ The Direct3D 9 to Metal driver the game draws with, Jan Drlý's fork of neo773's
 `prebuilt/d9mt`; README, *Credits and licenses*).
 
 **Mullion**
-The Direct3D 12 driver the DirectX 12 client (`swtor_RC2.exe`) runs on by default in development
-builds: [dttdrv/mullion](https://github.com/dttdrv/mullion) as my fork,
-[jdrly/mullion](https://github.com/jdrly/mullion), builds it, installed over the engine's `dxmt`
-tree only while the setting wants it (`src/som.sh`, `MULLION_*` and `install_mullion`;
-docs/how-it-works.md, *What it changes*).
+The Direct3D 12 driver the DirectX 12 client (`swtor_RC2.exe`) runs on by default (macOS 26.4 and
+later): [dttdrv/mullion](https://github.com/dttdrv/mullion) as my fork,
+[jdrly/mullion](https://github.com/jdrly/mullion), builds it, bundled and signed inside the app
+(`Contents/Resources/mullion/`) and installed over the engine's `dxmt` tree only while the setting
+wants it (`build.sh`; `src/som.sh`, `MULLION_*` and `install_mullion`; docs/how-it-works.md,
+*What it changes*; [ADR 0009](docs/adr/0009-dx12-in-releases-and-bundled-mullion.md)).
 _Avoid_: “DXMT” for it (DXMT is what Mullion is built on, and the engine's own tree).
 
 **Mullion pin**
-The fork's build a development build installs: `MULLION_COMMIT` and its `swtor-builds` asset,
+The fork's build `build.sh` bundles into the app: `MULLION_COMMIT` and its `swtor-builds` asset,
 pinned by size and sha256 in `src/som.sh`, checked against the fork's CI by
 `scripts/check-mullion-pin.sh` (docs/building.md, *Mullion pin*).
 
@@ -171,8 +172,8 @@ keys type something else (docs/settings.md).
 **Debug Logging**
 The Troubleshooting setting that makes d9mt and the Mac driver log in detail (`STATS`, `PACE`,
 `THREADCPU`, `RAWMOUSE` lines) for the next game start; it costs a little performance (docs/settings.md;
-docs/logs-and-debugging.md). For DirectX 12 on Mullion (development builds) it also turns on
-Mullion's session header, `STATS` and `DIAG MEM` lines.
+docs/logs-and-debugging.md). For DirectX 12 on Mullion it also turns on Mullion's session header,
+`STATS` and `DIAG MEM` lines.
 
 **Collect Logs**
 *SWTOR on Mac > Collect Logs…*: a zip for bug reports, `SWTOR-on-Mac-logs-<date>.zip`, with
@@ -196,10 +197,11 @@ compile waits, memory, the GPU's failures, d9mt's pipeline state cache), for d9m
 (docs/logs-and-debugging.md).
 
 **Settings set**
-Development builds keep a set of settings for each renderer, DirectX 9's and DirectX 12's, and
-*DirectX 12 (experimental)* picks the one in effect. Some settings are global, and the DirectX 9
-only ones are off and greyed out in DirectX 12's set (docs/settings.md, *DirectX 12*; `src/som.sh`,
-`SETTINGS_GLOBAL`, `SETTINGS_DX9_ONLY`).
+SWTOR on Mac keeps a set of settings for each renderer, DirectX 9's and DirectX 12's, in one
+`settings.conf`, and *DirectX 12 (experimental)* picks the one in effect (on macOS 26.4 and later;
+below 26.4, DirectX 9's set applies). Some settings are global, and the DirectX 9 only ones are off
+and greyed out in DirectX 12's set (docs/settings.md, *DirectX 12*; `src/som.sh`,
+`SETTINGS_GLOBAL`, `SETTINGS_DX9_ONLY`; [ADR 0009](docs/adr/0009-dx12-in-releases-and-bundled-mullion.md)).
 
 **Renderer**
 What a session drew with, as the session report names it: DirectX 9 on d9mt, or the DirectX 12

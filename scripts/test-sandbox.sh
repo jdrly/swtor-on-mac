@@ -538,18 +538,20 @@ ntdll_was_known() {
   cmp -s "$1" "$WM/ntdll.so.stock" || macho_same "$1" "$WM/ntdll.so" || macho_same "$1" "$2/Contents/Resources/wine/ntdll.so"
 }
 # settings_kept <an older version's settings.conf> <this version's>: this version's holds exactly
-# the older one's lines (each as often, the order aside), less flushcap (a setting 0.1.10 retired)
-# and any development build's DirectX 12 set lines (dx12.* and its comments, which a release build
-# doesn't write), and each setting the older one lacks at its default (hudpos=topcenter,
+# the older one's lines (each as often, the order aside; comments normalized), less flushcap (a
+# setting 0.1.10 retired), and each setting the older one lacks at its default (hudpos=topcenter,
 # fpslimit=off, fpsbattery=off, nativefs=off, dx12=off, dx12driver=mullion, dx12fps=off,
-# dx12fit=on), and no key twice (som.sh's setting reads the last one)
+# dx12fit=on, plus the DirectX 12 set's dx12.hud and dx12.hudpos seeded from the DirectX 9 set),
+# and no key twice (som.sh's setting reads the last one)
 settings_kept() {
-  local old=$1 new=$2 want got d
-  want=$({ grep -v -e '^flushcap=' -e '^dx12\.' -e '^# the DirectX 12 set' -e "^# aren't global or DX9 only" "$old"
-    for d in hudpos=topcenter fpslimit=off fpsbattery=off nativefs=off dx12=off dx12driver=mullion dx12fps=off dx12fit=on; do
+  local old=$1 new=$2 want got d h hp
+  h=$(sed -n 's/^hud=//p' "$old" | tail -1); h=${h:-off}
+  hp=$(sed -n 's/^hudpos=//p' "$old" | tail -1); hp=${hp:-topcenter}
+  want=$({ grep -v -e '^#' -e '^flushcap=' "$old"
+    for d in hudpos=topcenter fpslimit=off fpsbattery=off nativefs=off dx12=off dx12driver=mullion dx12fps=off dx12fit=on "dx12.hud=$h" "dx12.hudpos=$hp"; do
       grep -q "^${d%%=*}=" "$old" || echo "$d"
     done; } | sort)
-  got=$(sort "$new")
+  got=$(grep -v '^#' "$new" | sort)
   [ -n "$got" ] && [ "$want" = "$got" ] && [ -z "$(sed -n 's/^\([^#=][^=]*\)=.*/\1/p' "$new" | sort | uniq -d)" ]
 }
 # the engine's Mac driver, all three files: the app's build (app) or the engine's own (stock)
@@ -2009,10 +2011,10 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
   # (settings.conf: this version writes every setting it knows, so the ones $PREVV does not know,
   # hudpos, fpslimit, fpsbattery, nativefs, dx12, dx12driver, dx12fps and dx12fit, come in with
   # their defaults, and flushcap, which 0.1.7 to 0.1.9 wrote, goes)
-  check "over $PREVV: settings.conf unchanged but for settings new since $PREVV (hudpos=topcenter, fpslimit=off, fpsbattery=off, nativefs=off, dx12=off, dx12driver=mullion, dx12fps=off, dx12fit=on) and no flushcap, dxvk.conf unchanged" eval 'diff <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" "$SANDBOX/prev-settings.conf") <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" -e "^dx12\\." "$SOM/settings.conf") >/dev/null && { [ "$CHANNEL" != dev ] || grep -qx "dx12.hud=$(sed -n "s/^hud=//p" "$SOM/settings.conf")" "$SOM/settings.conf"; } && grep -qx hudpos=topcenter "$SOM/settings.conf" && grep -qx fpslimit=off "$SOM/settings.conf" && grep -qx fpsbattery=off "$SOM/settings.conf" && ! grep -q "^flushcap=" "$SOM/settings.conf" && grep -qx nativefs=off "$SOM/settings.conf" && grep -qx dx12=off "$SOM/settings.conf" && grep -qx dx12driver=mullion "$SOM/settings.conf" && grep -qx dx12fps=off "$SOM/settings.conf" && grep -qx dx12fit=on "$SOM/settings.conf" && cmp -s "$SANDBOX/prev-dxvk.conf" "$SOM/dxvk.conf"'
+  check "over $PREVV: settings.conf unchanged but for settings new since $PREVV (hudpos=topcenter, fpslimit=off, fpsbattery=off, nativefs=off, dx12=off, dx12driver=mullion, dx12fps=off, dx12fit=on) and no flushcap, dxvk.conf unchanged" eval 'diff <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" "$SANDBOX/prev-settings.conf") <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" -e "^dx12\\." "$SOM/settings.conf") >/dev/null && grep -qx "dx12.hud=$(sed -n "s/^hud=//p" "$SOM/settings.conf")" "$SOM/settings.conf" && grep -qx hudpos=topcenter "$SOM/settings.conf" && grep -qx fpslimit=off "$SOM/settings.conf" && grep -qx fpsbattery=off "$SOM/settings.conf" && ! grep -q "^flushcap=" "$SOM/settings.conf" && grep -qx nativefs=off "$SOM/settings.conf" && grep -qx dx12=off "$SOM/settings.conf" && grep -qx dx12driver=mullion "$SOM/settings.conf" && grep -qx dx12fps=off "$SOM/settings.conf" && grep -qx dx12fit=on "$SOM/settings.conf" && cmp -s "$SANDBOX/prev-dxvk.conf" "$SOM/dxvk.conf"'
   check "over $PREVV: EmulateModeset=y for the prefix ($PREVV had: $prev_emu)" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
   check "over $PREVV: Native fullscreen off: NativeFullscreen=n for swtor.exe, SWTOR_NATIVE_FULLSCREEN=0" eval 'reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\Mac Driver" "\"NativeFullscreen\"=\"n\"" && [ "$(envv SWTOR_NATIVE_FULLSCREEN)" = 0 ]'
-  check "over $PREVV: env: the state cache line, the Frame Rate Limit lines (off), the btm-check lines$([ "$CHANNEL" = dev ] && echo " and the A/B include") added, no Fewer GPU Batches line, the rest as before (versions aside)" eval 'diff <(envnorm "$SANDBOX/prev-env") <(envnorm "$SOM/env") >"$SANDBOX/prev-env.diff" && [ "$(envv D9MT_STATE_CACHE)" = "$SANDBOX/usercache/d9mt/state" ] && [ "$(envv SWTOR_FPS_LIMIT)/$(envv SWTOR_FPS_LIMIT_BATTERY)/$(envv SWTOR_FLUSH_CAP)" = "0/0/<unset>" ] && [ "$(envv SWTOR_SOM_SH)/$(envv SWTOR_ON_MAC_ROOT)" = "$SOMSH/$SANDBOX" ] && { [ "$CHANNEL" != dev ] || [ "$(envv SWTOR_SETTINGS_SET)" = dx9 ]; }'
+  check "over $PREVV: env: the state cache line, the Frame Rate Limit lines (off), the btm-check lines$([ "$CHANNEL" = dev ] && echo " and the A/B include") added, no Fewer GPU Batches line, the rest as before (versions aside)" eval 'diff <(envnorm "$SANDBOX/prev-env") <(envnorm "$SOM/env") >"$SANDBOX/prev-env.diff" && [ "$(envv D9MT_STATE_CACHE)" = "$SANDBOX/usercache/d9mt/state" ] && [ "$(envv SWTOR_FPS_LIMIT)/$(envv SWTOR_FPS_LIMIT_BATTERY)/$(envv SWTOR_FLUSH_CAP)" = "0/0/<unset>" ] && [ "$(envv SWTOR_SOM_SH)/$(envv SWTOR_ON_MAC_ROOT)" = "$SOMSH/$SANDBOX" ] && [ "$(envv SWTOR_SETTINGS_SET)" = dx9 ]'
   check "over $PREVV: no Wine left running" test -z "$(sandbox_wine)"
   [ "$CHANNEL" != dev ] || "$APP/Contents/Resources/d9mt-ab.sh" pfv >/dev/null
 
@@ -2113,7 +2115,7 @@ elif [ "$CHANNEL" = release ]; then
   echo "== 16 skipped: no development build at $DEV_APP (DEV_APP)"
 fi
 
-echo "== 17. DirectX 12 (development builds, experimental): settings, env, user.reg and the wrapper's swtor_RC2.exe start on a planted install (scripts/fixtures/dx12.sh), and the game found by that name"
+echo "== 17. DirectX 12 (experimental, macOS 26.4+): settings, env, user.reg and the wrapper's swtor_RC2.exe start on a planted install (scripts/fixtures/dx12.sh), and the game found by that name"
 # shellcheck source=scripts/fixtures/dx12.sh
 . scripts/fixtures/dx12.sh
 # (fx_dx12 ends with Mullion's switches at the game's start, fx_dx12_mullion_start)
@@ -2133,7 +2135,7 @@ check "dx12: and a swtor_RC2.exe program" test "$(is_game - /Games/SWTOR/retailc
 kill "$g" "$g1" 2>/dev/null || true
 rm -rf "$SANDBOX/usertmp/winetemp-9-8-7-5"
 
-echo "== 17b. DirectX 12 on Mullion: my fork's build (a stand-in) installed over the engine's real dxmt tree and put back, v0.5-alpha.3's tree switched, d9mt's bridge untouched, a wrong download, VERSION or tree refused (scripts/fixtures/dx12-mullion.sh)"
+echo "== 17b. DirectX 12 on Mullion: bundled Mullion (a stand-in) installed over the engine's real dxmt tree and put back, v0.5-alpha.3's tree switched, d9mt's bridge untouched, a wrong bundle, VERSION or tree refused (scripts/fixtures/dx12-mullion.sh)"
 fx_dx12_mullion "$APP" "$SANDBOX/dx12-mullion"
 
 echo "== 17c. DirectX 12: D3DMetal from a Game Porting Toolkit image (som.sh dx12-gptk; made-up images, a planted engine, no Wine)"

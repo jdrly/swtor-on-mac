@@ -45,7 +45,7 @@ fx_settings_sets() {
   cp "$res/som.sh" "$res/dxvk.conf" "$res/wine-wrapper.sh" "$d/dev/"
   cp "$res/d9mt/VERSION" "$d/dev/d9mt/"
   chmod 755 "$d/dev/som.sh"
-  printf 'version=0.0.0-fx.1\nchannel=dev\n' >"$d/dev/app.properties"
+  printf 'version=0.0.0-fx.1\nchannel=release\n' >"$d/dev/app.properties"
   # (D3DMetal as the DirectX 12 driver: it comes with the engine, no Mullion to install)
   # the planted install (manifest, this version's engine, the prefix's user.reg as Install
   # writes it), and an earlier version's settings.conf: one set, Jan's DirectX 9 choices
@@ -148,8 +148,13 @@ REG
   # 6. a switch off Mullion that fails after Mullion went: settings.conf (DirectX 12 on, on
   # Mullion) and user.reg as they were, and env doesn't start the game on the missing Mullion
   sed -i.bak 's/^dx12driver=gptk$/dx12driver=mullion/' "$FX_SS_SOM/settings.conf" && rm -f "$FX_SS_SOM/settings.conf.bak"
-  mkdir -p "$FX_SS_SOM/engine/lib/wine/dxgi/dxmt"
-  printf '%s\nfx\n' "$(sed -n 's/^MULLION_SHA256=//p' "$d/dev/som.sh" | tr -d '"')" >"$FX_SS_SOM/engine/lib/wine/dxgi/dxmt/.mullion"
+  local mfiles f mid
+  mfiles=$(sed -n '/^MULLION_FILES="/,/"$/p' "$d/dev/som.sh" | tr -d '"' | sed 's/^MULLION_FILES=//')
+  mkdir -p "$d/dev/mullion/x86_64-windows" "$d/dev/mullion/x86_64-unix" "$FX_SS_SOM/engine/lib/wine/dxgi/dxmt"
+  for f in $mfiles; do echo "stand-in $f" >"$d/dev/mullion/$f"; done
+  printf 'v0.5-alpha.3-1-g1111111\ncommit: %s\ncodegen: airconv 103\n' "$(sed -n 's/^MULLION_COMMIT=//p' "$d/dev/som.sh")" >"$d/dev/mullion/VERSION"
+  mid="bundle-$(for f in VERSION $mfiles; do printf '%s  %s\n' "$(shasum -a 256 "$d/dev/mullion/$f" | cut -d' ' -f1)" "$f"; done | shasum -a 256 | cut -d' ' -f1)"
+  printf '%s\nfx\n' "$mid" >"$FX_SS_SOM/engine/lib/wine/dxgi/dxmt/.mullion"
   fx_ss_som set dx12 on
   check "settings-sets: (planted: DirectX 12 on Mullion, env starts it) ($FX_RC)" eval '[ "$FX_RC" = 0 ] && grep -qx SWTOR_DX12_DRIVER=mullion "$FX_SS_SOM/env"'
   cp "$FX_SS_SOM/settings.conf" "$d/settings.before"; cp "$FX_SS_SOM/prefix/user.reg" "$d/user.reg.before"
@@ -224,4 +229,8 @@ REG
   printf 'SWTOR on Mac 0.0.0-fx.1: engine cx26 cx-26.3.0-8, d9mt abc1234, started 2026-11-26 10:00:00\nSWTOR on Mac settings: debug-logging=off hud=off game-mode=off native-fullscreen=off\nSWTOR on Mac settings set: DirectX 9'"'"'s (DirectX 12 is on, but swtor.exe runs: fell back)\n' >"$d/wine.log"
   "$res/session-report.sh" "$d/wine.log" >"$d/report.txt" 2>&1 || true
   check "settings-sets: the session report shows the set a session ran with, a fallback said" grep -qE "^  Settings set +DirectX 9's \(DirectX 12 is on, but swtor.exe runs: fell back\)$" "$d/report.txt"
+  # 9. macOS below 26.4: even with dx12=on in settings.conf, settings_set is dx9 and dx12_supported=no
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_ss_som settings
+  check "settings-sets: macOS 26.3 with dx12=on: settings_set is dx9 and dx12_supported=no ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && piped -qx settings_set=dx9 "$d/out.txt" && piped -qx dx12_supported=no "$d/out.txt" && piped -qx hud=on "$d/out.txt"'
 }
