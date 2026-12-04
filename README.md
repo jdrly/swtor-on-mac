@@ -349,6 +349,7 @@ flowchart LR
   ulog["macOS unified log<br/>GPU errors, 2 hours; btm-check, 7 days"] --> cl
   llogs["The official launcher's logs"] --> cl
   gset["The game's client_settings.ini in the app's prefix<br/>its [Renderer] section only"] --> cl
+  gset12["The DirectX 12 client's client_settings_DX12.ini<br/>its [Renderer] section only"] --> cl
   cl["collect-logs.sh<br/>redaction, then a leak check"] --> zip["SWTOR-on-Mac-logs-date.zip"]
 ```
 
@@ -477,6 +478,7 @@ checks the files and the source tree against the build's receipt. No workflow bu
 | Component | Source | sha256 |
 |---|---|---|
 | Wine engine `cx-26.3.0-8`, CrossOver 26.3 with Wine 11.0, x86_64 WoW64 | [jdrly/wine-engine cx-26.3.0-8](https://github.com/jdrly/wine-engine/releases/download/cx-26.3.0-8/wine-cx-26.3.0-8-macos-x86_64.tar.xz) | `1976c3310a1f8be2f8e9a46fcb524f77b4316df3d281d94af2c8542bef60456d` |
+| Mullion `f52b91e`, my fork's build, bundled in the app (installed when DirectX 12 is on with a Mullion driver on macOS 26.4+) | [jdrly/mullion swtor-builds](https://github.com/jdrly/mullion/releases/download/swtor-builds/mullion-swtor-f52b91e0ea32712a335efdc1c775e8e5715cbb62.tar.xz) | `0a2ff0825591750f1f911c944a6e52c5683f95a8a0960186b6f56c491f9eccc2` |
 | Sparkle 2.10.0, bundled | [sparkle-project/Sparkle](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.0) | `c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c` |
 | d9mt `b195bc2`, bundled in `prebuilt/d9mt` | [jdrly/d9mt](https://github.com/jdrly/d9mt/tree/b195bc22afcb3733ef8718922575f7364f668bdc) | see `prebuilt/d9mt` |
 | Wine sources for the Mac driver and `ntdll.so`, athei/wine `d23b397` | [athei/wine](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0), codeload tar.gz; the same archive in [jdrly/wine-engine](https://github.com/jdrly/wine-engine/releases/download/cx-26.3.0-8/wine-d23b39774528237cafe49f9a073286f854b779c0-source.tar.gz) | `7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e` |

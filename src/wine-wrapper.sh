@@ -160,22 +160,27 @@ session_conditions() {
       (("used" in s) && ("total" in s) ? s["used"] " MB used of " s["total"] " MB" : "unknown") }')
   echo "power ${ps:-unknown}, energy mode ${em:-unknown}, thermal warnings ${th:-unknown}, memory ${mem:-pressure unknown, swap unknown}"
 }
-# d9mt_files: the first 12 hex digits of the SHA-256 of d9mt's d3d9.dll in the prefix and its
-# bridge in the engine (what ran, whatever the version label says)
-d9mt_files() {
+# file_hashes <file>...: each file's name and the first 12 hex digits of its SHA-256 (what ran,
+# whatever the version label says), or "missing"
+file_hashes() {
   local f h out=""
-  for f in "$SWTOR_PREFIX/drive_c/windows/system32/d3d9.dll" "$SWTOR_ENGINE/lib/wine/x86_64-unix/winemetal.so"; do
+  for f in "$@"; do
     h=$(/usr/bin/shasum -a 256 "$f" 2>/dev/null | cut -c1-12)
     out="$out${out:+, }${f##*/} ${h:-missing}"
   done
   echo "$out"
 }
+# d9mt_files: d9mt's d3d9.dll in the prefix and its bridge in the engine
+d9mt_files() { file_hashes "$SWTOR_PREFIX/drive_c/windows/system32/d3d9.dll" "$SWTOR_ENGINE/lib/wine/x86_64-unix/winemetal.so"; }
+# driver_files: DirectX 12 on Mullion: the d3d12.dll and the bridge of the engine's dxmt tree,
+# where Mullion is installed (swtor_RC2.exe loads neither of d9mt's files)
+driver_files() { file_hashes "$SWTOR_ENGINE/lib/wine/dxgi/dxmt/x86_64-windows/d3d12.dll" "$SWTOR_ENGINE/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so"; }
 
-# session_diag: session_conditions and d9mt_files, each in a process group of its own, both
-# bounded by one deadline of SWTOR_DIAG_TIMEOUT s (default 2; they take about 70 ms): what isn't
-# done by then is "unknown", its group is ended (TERM, KILL 0.2 s later) and waited for, so a
-# stalled pmset, sysctl or file read never holds the game's start longer, and nothing of it stays.
-# Sets diag_conditions and diag_files.
+# session_diag <d9mt_files|driver_files>: session_conditions and that one, each in a process
+# group of its own, both bounded by one deadline of SWTOR_DIAG_TIMEOUT s (default 2; they take
+# about 70 ms): what isn't done by then is "unknown", its group is ended (TERM, KILL 0.2 s later)
+# and waited for, so a stalled pmset, sysctl or file read never holds the game's start longer,
+# and nothing of it stays. Sets diag_conditions and diag_files.
 session_diag() {
   local d pc pf i=0 n
   diag_conditions=unknown diag_files=unknown
@@ -183,7 +188,7 @@ session_diag() {
   n=$((${SWTOR_DIAG_TIMEOUT:-2} * 20))
   set -m
   session_conditions </dev/null >"$d/c" 2>/dev/null & pc=$!
-  d9mt_files </dev/null >"$d/f" 2>/dev/null & pf=$!
+  "$1" </dev/null >"$d/f" 2>/dev/null & pf=$!
   set +m
   while { kill -0 "$pc" || kill -0 "$pf"; } 2>/dev/null && [ "$i" -lt "$n" ]; do sleep 0.05; i=$((i + 1)); done
   kill -TERM -- "-$pc" "-$pf" 2>/dev/null && sleep 0.2
@@ -193,6 +198,89 @@ session_diag() {
   [ ! -s "$d/c" ] || diag_conditions=$(cat "$d/c")
   [ ! -s "$d/f" ] || diag_files=$(cat "$d/f")
   rm -rf "$d"
+}
+
+# DirectX 12 (Settings, experimental, macOS 26.4+; env has SWTOR_DX12=1): the game's command with
+# Broadsword's DirectX 12 client, swtor_RC2.exe from the same folder, in place of swtor.exe, every
+# other argument as it was. The launcher's path to swtor.exe is a Unix path, or a Windows one
+# (C:\...: found through the prefix's dosdevices). Below macOS 26.4 or without swtor_RC2.exe
+# there, swtor.exe as always, and one line in hold.log (only the program's name: the path holds
+# the user's home). Sets game_args (the command to run), game_exe and dx12_note for wine.log.
+dx12_swap() {
+  local a f done="" os_ver maj min
+  game_args=() game_exe=swtor.exe dx12_note=""
+  # macOS 26.4 floor: Mullion's feature level 12_0 needs placement sparse resources (26.4+);
+  # below that, fall back to swtor.exe (DirectX 9) and log why
+  if [ -n "${SWTOR_ON_MAC_ROOT:-}" ] && [ -n "${SWTOR_ON_MAC_MACOS_VERSION:-}" ]; then
+    os_ver=$SWTOR_ON_MAC_MACOS_VERSION
+  else
+    os_ver=$(sw_vers -productVersion 2>/dev/null || echo unknown)
+  fi
+  os_ver=$(printf '%s' "$os_ver" | LC_ALL=C tr -cd 'A-Za-z0-9._-')
+  IFS=. read -r maj min _ <<<"$os_ver"
+  case "$maj" in ''|*[!0-9]*) maj=0 ;; esac
+  case "${min:-0}" in ''|*[!0-9]*) min=0 ;; esac
+  if ! { [ "$maj" -gt 26 ] || { [ "$maj" -eq 26 ] && [ "${min:-0}" -ge 4 ]; }; }; then
+    game_args=("$@")
+    dx12_note="requires macOS 26.4 or later (this Mac runs ${os_ver:-unknown}): starting swtor.exe"
+    printf '%s [wrapper %d] DirectX 12: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" $$ "$dx12_note" >>"$LOG_DIR/hold.log" 2>/dev/null
+    return 0
+  fi
+  for a in "$@"; do
+    if [ -z "$done" ]; then
+      case "$a" in
+        swtor.exe|*/swtor.exe|*\\swtor.exe)
+          done=1
+          f="${a%swtor.exe}swtor_RC2.exe"
+          case "$f" in
+            [A-Za-z]:*) f="$SWTOR_PREFIX/dosdevices/$(printf '%s' "${f%%:*}" | tr 'A-Z' 'a-z'):${f#?:}" ;;
+          esac
+          if [ -f "${f//\\//}" ]; then
+            a="${a%swtor.exe}swtor_RC2.exe" game_exe=swtor_RC2.exe
+          else
+            dx12_note="swtor_RC2.exe not found next to swtor.exe: starting swtor.exe"
+            printf '%s [wrapper %d] DirectX 12: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" $$ "$dx12_note" >>"$LOG_DIR/hold.log" 2>/dev/null
+          fi ;;
+      esac
+    fi
+    game_args[${#game_args[@]}]=$a
+  done
+  [ "$game_exe" = swtor_RC2.exe ] || return 0
+  # the DirectX 12 set's Metal HUD (env's MTL_HUD_* lines are the DirectX 9 set's, for swtor.exe),
+  # unless a development build's d9mt-ab.env (read by $CONF) explicitly set MTL_HUD_ENABLED
+  if [ -n "${SWTOR_DX12_HUD:-}" ] && ! {
+    [ -n "${SWTOR_APP_DIR:-}" ] && [ -f "$SWTOR_APP_DIR/d9mt-ab.env" ] &&
+    grep -qF 'd9mt-ab.env' "$CONF" 2>/dev/null &&
+    grep -qE '^[[:space:]]*(export[[:space:]]+)?MTL_HUD_ENABLED=' "$SWTOR_APP_DIR/d9mt-ab.env" 2>/dev/null
+  }; then
+    if [ "$SWTOR_DX12_HUD" = 1 ]; then export MTL_HUD_ENABLED=1 MTL_HUD_ALIGNMENT="${SWTOR_DX12_HUD_POS:-topcenter}"
+    else unset MTL_HUD_ENABLED MTL_HUD_ALIGNMENT; fi
+  fi
+  # Wine's builtin d3d9 for it, not d9mt: Wine asks WINEDLLOVERRIDES before the registry's
+  # AppDefaults\swtor_RC2.exe, and env gives every process d3d9=n,b
+  export WINEDLLOVERRIDES="d3d9=b"
+  # the driver's switches, for this start only
+  case "$SWTOR_DX12_DRIVER" in
+    gptk-mtl3) export D3DM_MTL4=0 ;;
+    mullion*)
+      # Mullion's logs (swtor_RC2_<dll>.log), its flight record (swtor_RC2.exe.flight, when
+      # the GPU removes the device) and its trace log (mullion.log and mullion.prev.log, only
+      # with a MULLION_TRACE_* switch set by hand) in the log folder, which Collect Logs bundles
+      # through its redaction and leak check. (The trace's shader files go into a shaders/
+      # folder there, which it doesn't read: the game's own shaders stay out of a bundle.)
+      export MULLION_LOG_PATH="$LOG_DIR" MULLION_DIAG_PATH="$LOG_DIR" MULLION_TRACE_DIR="$LOG_DIR"
+      [ "$SWTOR_DX12_DRIVER" != mullion-mtl3 ] || export MULLION_D3D12_METAL4=0
+      # Debug Logging (on: env has D9MT_PROFILE, as for the settings line): my fork's diagnostic
+      # switches, off by default there: the session header, a STATS line each second, HITCH and
+      # COMPILE lines for a frame of MULLION_HITCH_MS (its default, 50) or longer, and a DIAG MEM
+      # line every 5 s
+      [ -z "$D9MT_PROFILE" ] || export MULLION_SESSION_HEADER=1 MULLION_STATS=1 MULLION_MEMSTATS=1 ;;
+  esac
+  # D3DMetal imported by som.sh dx12-gptk: ntdll loads the import's libd3dshared, the one the
+  # gptk tree's links name, not lib/external's (which every other process keeps loading)
+  [ -z "${SWTOR_DX12_LIBD3DSHARED:-}" ] || export CX_APPLEGPTK_LIBD3DSHARED_PATH="$SWTOR_DX12_LIBD3DSHARED"
+  # (the DXGI tree as compatdb's swtor-dx12 rule in env names it)
+  dx12_note="swtor_RC2.exe, driver ${SWTOR_DX12_DRIVER:-?} (dxgi=$(printf '%s\n' "$WINE_COMPATDB" | sed -n 's/^name=swtor-dx12;exe=swtor_RC2\.exe;dxgi=//p'))${D3DM_MTL4:+, D3DM_MTL4=$D3DM_MTL4}${MULLION_D3D12_METAL4:+, MULLION_D3D12_METAL4=$MULLION_D3D12_METAL4}${MULLION_SESSION_HEADER:+, MULLION_SESSION_HEADER=$MULLION_SESSION_HEADER}${MULLION_STATS:+, MULLION_STATS=$MULLION_STATS}${MULLION_MEMSTATS:+, MULLION_MEMSTATS=$MULLION_MEMSTATS}${MULLION_CONFIG:+, MULLION_CONFIG=$MULLION_CONFIG}${SWTOR_DX12_DRIVER_VERSION:+, $SWTOR_DX12_DRIVER_VERSION}"
 }
 
 # wine.log is written anew at every game start: keep the last 4 sessions' as wine.log.1 (the
@@ -251,17 +339,32 @@ if [ -n "$SWTOR_ENGINE" ]; then
   esac
   case " $* " in
     *swtor.exe*)
+      # DirectX 12: the command from here on is game_args (swtor_RC2.exe if it is there)
+      game_exe=swtor.exe dx12_note=""
+      if [ "$SWTOR_DX12" = 1 ]; then
+        dx12_swap "$@"; set -- "${game_args[@]}"
+      elif [ -n "${SWTOR_DX12_FALLBACK:-}" ]; then
+        dx12_note="$SWTOR_DX12_FALLBACK"
+        printf '%s [wrapper %d] DirectX 12: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" $$ "$dx12_note" >>"$LOG_DIR/hold.log" 2>/dev/null
+      fi
       # Debug Logging: Wine debug channels for the game only (RAWMOUSE, THREADCPU lines)
       [ -z "$SWTOR_GAME_WINEDEBUG" ] || export WINEDEBUG="$SWTOR_GAME_WINEDEBUG"
-      # Native fullscreen: the driver's NATIVEFS lines (after Debug Logging's channels)
-      native_fullscreen
-      fps_limit
+      # Native fullscreen: the driver's NATIVEFS lines (after Debug Logging's channels); it and
+      # d9mt's frame cap are DirectX 9 settings: not for swtor_RC2.exe, whose set has them off
+      # (Game Mode below too)
+      nf_note=off fps_note=""
+      if [ "$game_exe" != swtor_RC2.exe ]; then
+        native_fullscreen
+        fps_limit
+      else
+        SWTOR_GAMEMODE_APP="" SWTOR_NATIVE_FULLSCREEN=0
+      fi
       game_lang "$@"
       # The engine's d3dx9 (the app's build): a value set again unchanged leaves the effect
       # parameter clean, so the next commit doesn't rerun its preshaders or upload it again
       export WINE_D3DX9_SKIP_EQUAL_SETS=1
       # (and the locale the game gets: a German one once failed where English worked)
-      { date; env | grep -E '^(WINE|DYLD_|SWTOR_|DXVK_|MTL_|D9MT_|LANG=|LC_)' | sort
+      { date; env | grep -E '^(WINE|DYLD_|SWTOR_|DXVK_|MTL_|D9MT_|D3DM_|MULLION_|LANG=|LC_)' | sort
         echo "game language (from the launcher): $game_lang"; } > "$LOG_DIR/effective-env.txt"
       # Is there a newer SWTOR on Mac? At most once a day, in a detached process (the game
       # does not wait for it; offline it just fails).
@@ -272,8 +375,11 @@ if [ -n "$SWTOR_ENGINE" ]; then
       # the launcher quits (~30 s after starting the game).
       # SWTOR_LOG_FILTER set: keep the game's Wine/d9mt output in wine.log.
       if [ -n "$SWTOR_LOG_FILTER" ]; then
+        # the files whose hashes wine.log names: d9mt's, or Mullion's for swtor_RC2.exe on it
+        files=d9mt_files
+        case "$game_exe $SWTOR_DX12_DRIVER" in "swtor_RC2.exe mullion"*) files=driver_files ;; esac
         # (before stderr goes to wine.log: the job control's messages, if any, go nowhere)
-        session_diag 2>/dev/null
+        session_diag "$files" 2>/dev/null
         rotate_wine_log
         exec >/dev/null 2>"$LOG_DIR/wine.log"
         # what this session runs on (session-report.sh shows it)
@@ -282,15 +388,26 @@ if [ -n "$SWTOR_ENGINE" ]; then
         [ -z "$SWTOR_D9MT_AB" ] || echo "SWTOR on Mac d9mt-ab: $SWTOR_D9MT_AB" >&2
         # the Frame Rate Limit, if one is set (d9mt's own "frame cap" line follows)
         [ -z "$fps_note" ] || echo "SWTOR on Mac frame rate limit: $fps_note" >&2
+        # DirectX 12, if on: the client and its driver, or why swtor.exe runs instead
+        [ -z "$dx12_note" ] || echo "SWTOR on Mac DirectX 12: $dx12_note" >&2
         # Native fullscreen, on or off, always (the driver's own "NATIVEFS: on" proves it read
         # the option)
         echo "SWTOR on Mac native fullscreen: $nf_note" >&2
         # the game's language and locale (after those: the A/B switches stay the second line)
         echo "SWTOR on Mac game language: $game_lang, LANG=${LANG:-}" >&2
-        # the settings, power and thermal state at the start, and the d9mt files' hashes
+        # the settings, power and thermal state at the start, and the files' hashes ("d9mt
+        # files:", or "driver files:" on Mullion, as session-report.sh reads them)
         echo "SWTOR on Mac settings: $(session_settings)" >&2
         echo "SWTOR on Mac conditions: $diag_conditions" >&2
-        echo "SWTOR on Mac d9mt files: $diag_files" >&2
+        echo "SWTOR on Mac ${files%_files} files: $diag_files" >&2
+        # the settings set this game start runs with (development builds keep one per
+        # renderer): the DirectX 12 client's, or swtor.exe's, DirectX 9's, also when DirectX 12
+        # is chosen but falls back to it
+        case "${SWTOR_SETTINGS_SET:-}:$game_exe" in
+          dx12:swtor_RC2.exe) echo "SWTOR on Mac settings set: DirectX 12's" >&2 ;;
+          dx12:*) echo "SWTOR on Mac settings set: DirectX 9's (DirectX 12 is on, but swtor.exe runs: fell back)" >&2 ;;
+          dx9:*) echo "SWTOR on Mac settings set: DirectX 9's" >&2 ;;
+        esac
       else
         exec >/dev/null 2>/dev/null
       fi
@@ -304,7 +421,8 @@ if [ -n "$SWTOR_ENGINE" ]; then
       #   lib/wine/x86_64-unix/wine, ntdll uses the links only while WINEDLLPATH is set (to a
       #   harmless value: Wine's own lib/wine), and the first process of a wine command gets
       #   the name "wine": that is the game, unless the command is start.exe /exec <game>,
-      #   whose child gets "swtor.exe". The other name must not point at the bundle.
+      #   whose child gets the game's name (swtor.exe, or swtor_RC2.exe for DirectX 12). The
+      #   other names must not point at the bundle.
       #   CrossOver 24 (0.0.x): the loader is bin/wine-preloader, the game always swtor.exe.
       gm_exe="$SWTOR_GAMEMODE_APP/Contents/MacOS/swtor.exe"
       if [ -f "$SWTOR_ENGINE/bin/wine-preloader" ]; then
@@ -312,15 +430,17 @@ if [ -n "$SWTOR_ENGINE" ]; then
       else
         gm_pre="$SWTOR_ENGINE/lib/wine/x86_64-unix/wine" gm_dllpath="$SWTOR_ENGINE/lib/wine"
         case " $* " in
-          *" start.exe "*|*[/\\]start.exe" "*|*" start "*) gm_name=swtor.exe gm_other=wine ;;
-          *) gm_name=wine gm_other=swtor.exe ;;
+          *" start.exe "*|*[/\\]start.exe" "*|*" start "*) gm_name=$game_exe ;;
+          *) gm_name=wine ;;
         esac
+        gm_other=""
+        for gm_n in wine swtor.exe swtor_RC2.exe; do [ "$gm_n" = "$gm_name" ] || gm_other="$gm_other $gm_n"; done
       fi
       if [ -n "$SWTOR_GAMEMODE_APP" ] && cmp -s "$gm_pre" "$gm_exe" 2>/dev/null; then
         gm_m=$(stat -f '%Fm' "$gm_pre")
         gm_dir="$(getconf DARWIN_USER_TEMP_DIR)winetemp-$(stat -f '%i-%z' "$gm_pre")-${gm_m%.*}-$((10#${gm_m#*.}))"
         if mkdir -p -m 700 "$gm_dir" && ln -sf "$gm_exe" "$gm_dir/$gm_name" 2>>"$LOG_DIR/gamemode.log"; then
-          if [ -n "$gm_other" ] && [ -L "$gm_dir/$gm_other" ]; then rm -f "$gm_dir/$gm_other"; fi
+          for gm_n in $gm_other; do if [ -L "$gm_dir/$gm_n" ]; then rm -f "$gm_dir/$gm_n"; fi; done
           if [ -n "$gm_dllpath" ]; then
             export WINEDLLPATH="$gm_dllpath"
             echo "WINEDLLPATH=$WINEDLLPATH   (Game Mode)" >>"$LOG_DIR/effective-env.txt"

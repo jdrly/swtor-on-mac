@@ -6,9 +6,9 @@
 #   som.sh uninstall   revert everything (the official install goes back to stock)
 #   som.sh settings    KEY=VALUE lines: the settings (Settings window) and whether they can change
 #   som.sh set K V     change one setting (retina, hud, gamemode, vsync, debug, physkeys,
-#                      rawmouse, fpsbattery, nativefs: on/off; memory: auto/low/medium/high/ultra/unlimited;
+#                      rawmouse, fpsbattery, nativefs, dx12: on/off; memory: auto/low/medium/high/ultra/unlimited;
 #                      updates: on/off; mousespeed: one of MOUSE_SPEEDS; hudpos: one of
-#                      HUD_POSITIONS; fpslimit: one of FPS_LIMITS)
+#                      HUD_POSITIONS; fpslimit: one of FPS_LIMITS; dx12driver: one of DX12_DRIVERS)
 #   som.sh rehook      the app's check when it opens (and before Play SWTOR): hook the wrapper
 #                      back in if a launcher update replaced it; nothing runs while the app
 #                      is closed (no launchd job, no login item)
@@ -21,6 +21,10 @@
 #   som.sh btm-check [window]  the times macOS ended what the launcher left running because it
 #                      is off in Login Items > App Background Activity, in the
 #                      last <window> (24h): exit 0 found, 1 none, 2 the log could not be read
+#   som.sh dx12-gptk <dmg>  development builds: D3DMetal for the DirectX 12 client from a Game
+#                      Porting Toolkit disk image the user downloaded from Apple (gptk_import)
+#   som.sh fit-window <screen>...  development builds: Play SWTOR's fit of the DirectX 12
+#                      client's saved window to its screen (cmd_fit_window)
 #
 # Environment:
 #   SWTOR_ON_MAC_ROOT=/abs/dir  sandbox for tests: the official install, the app's own files,
@@ -98,6 +102,40 @@ name=swtor-on-mac;exe=*;dxgi=wined3d'
 # template libraries in $SOM/frameworks): an install over it upgrades the prefix and removes
 # both once it has gone through (upgrade_from_old_engine).
 OLD_ENGINE_SHA256=203f9e9fd6c2cc77e6525d798a434ced326145db34a356355e05659d3445fd1c
+# Mullion, the DirectX 12 driver (install_mullion): a build of my fork, jdrly/mullion, that its
+# SWTOR workflow published to the swtor-builds pre-release, pinned by commit, size and sha256 (the
+# Mullion pin; scripts/check-mullion-pin.sh checks it against the fork's CI). build.sh fetches,
+# verifies and bundles it into Contents/Resources/mullion/ (signed and notarized with the app);
+# install_mullion installs it into the engine's dxmt tree from there when DirectX 12 is on with a
+# Mullion driver (no runtime download). Its source is this block: commit, name, URL, size, sha256
+# and the files taken from it change together.
+MULLION_COMMIT=f52b91e0ea32712a335efdc1c775e8e5715cbb62
+MULLION_TITLE="Mullion (jdrly/mullion f52b91e)"
+# shellcheck disable=SC2034 # (read by build.sh and scripts/check-mullion-pin.sh)
+MULLION_URL=https://github.com/jdrly/mullion/releases/download/swtor-builds/mullion-swtor-f52b91e0ea32712a335efdc1c775e8e5715cbb62.tar.xz
+# shellcheck disable=SC2034 # (read by scripts/check-mullion-pin.sh)
+MULLION_API_URL=https://api.github.com/repos/jdrly/mullion/releases/assets/775314774
+# shellcheck disable=SC2034 # (read by scripts/check-mullion-pin.sh)
+MULLION_SIZE=9207612
+# shellcheck disable=SC2034 # (read by build.sh and scripts/check-mullion-pin.sh)
+MULLION_SHA256=0a2ff0825591750f1f911c944a6e52c5683f95a8a0960186b6f56c491f9eccc2
+# what of it goes into the engine's dxmt tree (lib/wine/dxgi/dxmt), as the archive has them
+# (x86_64 only: the engine is x86_64, and Mullion has no 32-bit build)
+MULLION_FILES="x86_64-windows/d3d10core.dll x86_64-windows/d3d11.dll x86_64-windows/d3d12.dll
+x86_64-windows/d3d12core.dll x86_64-windows/dxgi.dll x86_64-windows/winemetal.dll
+x86_64-unix/winemetal.so"
+# Files an earlier Mullion pin put into that tree that this one doesn't have (Mullion
+# v0.5-alpha.3's NVIDIA shims; the engine has none there either): removed when Mullion is
+# installed or taken out
+MULLION_OLD_FILES="x86_64-windows/nvapi64.dll x86_64-windows/nvngx.dll"
+# The engine's own files of that tree which Mullion replaces (<path>:<sha256>), and its
+# x86_64-unix/winemetal.so, a link to the main tree's file, which is d9mt's bridge after install:
+# it is replaced, never written through
+ENGINE_DXMT_FILES="x86_64-windows/d3d10core.dll:833d26971abc8661efc8b5cc18548c70ce8e482e4ea4b1d3f69a367612264d26
+x86_64-windows/d3d11.dll:7ca382af0eb32d8a432f6efb14d594fefb45673663be1f7e6682254bff885c47
+x86_64-windows/dxgi.dll:fc58aae0aba511a1ec4d2417e5bba6adb888bb14315d0f59cccdfd27f670d544
+x86_64-windows/winemetal.dll:514245d533c750599614311a792c45ed600aef52948571d98c0fc70fd3df16e0"
+ENGINE_DXMT_LINK=../../../x86_64-unix/winemetal.so
 
 # --- Paths
 ROOT="${SWTOR_ON_MAC_ROOT:-}"
@@ -187,13 +225,12 @@ put() {
     return
   fi
   log "+ write $1"
-  cat >"$1.new.$$"
-  chmod "$2" "$1.new.$$"
-  mv -f "$1.new.$$" "$1"
+  # (chained: where set -e doesn't hold, a failed step still fails it, and nothing is renamed)
+  cat >"$1.new.$$" && chmod "$2" "$1.new.$$" && mv -f "$1.new.$$" "$1"
 }
 
-# copy_atomic <src> <dst> <mode>
-copy_atomic() { run cp "$1" "$2.new.$$"; run chmod "$3" "$2.new.$$"; run mv -f "$2.new.$$" "$2"; }
+# copy_atomic <src> <dst> <mode> (chained as put is)
+copy_atomic() { run cp "$1" "$2.new.$$" && run chmod "$3" "$2.new.$$" && run mv -f "$2.new.$$" "$2"; }
 
 sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
 is_macho() { [ -f "$1" ] && file -b "$1" 2>/dev/null | grep -q '^Mach-O'; }
@@ -238,7 +275,7 @@ wrapper_state() {
 #             launcher, waiting for its last Wine calls; Broadsword's, never ended, keeps
 #             nothing from going ahead
 #   launcher  the official launcher (anything else in its app)
-#   game      the game, swtor.exe (any engine)
+#   game      the game, swtor.exe or its DirectX 12 client swtor_RC2.exe (any engine)
 #   wine      a wineserver of Broadsword's Wine: a Wine session of it is running
 #   bswine    any other process of Broadsword's Wine (without its wineserver: a leftover,
 #             e.g. of a game start while the hook was not active)
@@ -264,7 +301,7 @@ proc_list() {
         (t != "" && index(exe, t)) }
     exe == a "Contents/MacOS/mac_wine" { print "helper", pid, prog; next }
     index(prog, a) || index(exe, a) || (ours && prog ~ /\/Star Wars - The Old Republic Launcher$/) { print "launcher", pid, prog; next }
-    ours && (tolower(prog) ~ /[\/\\]swtor\.exe$/ || tolower(exe) ~ /\/swtor\.exe$/) { print "game", pid, prog; next }
+    ours && (tolower(prog) ~ /[\/\\]swtor(_rc2)?\.exe$/ || tolower(exe) ~ /\/swtor(_rc2)?\.exe$/) { print "game", pid, prog; next }
     index(exe, w) && exe ~ /\/wineserver$/ { print "wine", pid, prog; next }
     index(exe, w) { print "bswine", pid, prog; next }
     exe == s { print "session", pid, prog; next }
@@ -333,6 +370,32 @@ winetemp_tag() {
 
 rosetta_ok() { /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; }
 
+# macos_version: macOS's productVersion (in a sandbox, SWTOR_ON_MAC_MACOS_VERSION may stand in
+# for it so tests can exercise the DirectX 12 macOS floor)
+macos_version() {
+  if [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_MACOS_VERSION:-}" ]; then
+    echo "$SWTOR_ON_MAC_MACOS_VERSION"
+  else
+    sw_vers -productVersion 2>/dev/null || echo unknown
+  fi
+}
+
+# dx12_supported: DirectX 12 (Mullion feature level 12_0, placement sparse resources) requires
+# macOS 26.4 or later. DirectX 9 stays on macOS 26.0+.
+MACOS_DX12_MIN=26.4
+dx12_supported() {
+  local v maj min
+  v=$(macos_version)
+  case "$v" in
+    [0-9]*) ;;
+    *) return 1 ;;
+  esac
+  IFS=. read -r maj min _ <<<"$v"
+  case "$maj" in ''|*[!0-9]*) return 1 ;; esac
+  case "${min:-0}" in ''|*[!0-9]*) min=0 ;; esac
+  [ "$maj" -gt 26 ] || { [ "$maj" -eq 26 ] && [ "${min:-0}" -ge 4 ]; }
+}
+
 status() {
   local s l b
   echo "version=$VERSION"
@@ -348,12 +411,18 @@ status() {
   echo "official_wine_path=$BS_WINE"
   echo "rosetta=$(rosetta_ok && echo yes || echo no)"
   echo "arch=$(uname -m)"
-  echo "macos=$(sw_vers -productVersion 2>/dev/null || echo unknown)"
+  echo "macos=$(macos_version)"
+  echo "dx12_supported=$(dx12_supported && echo yes || echo no)"
   s=$(wrapper_state)
   echo "wrapper=$s"
   if [ -f "$MANIFEST" ]; then
     echo "installed=yes"
     echo "installed_version=$(json_get "$MANIFEST" version)"
+    # whether Install wrote the files of the settings sets, and whether the installed env starts
+    # DirectX 12: Play waits for Update or Reinstall while that env runs on files without the
+    # sets (sets_installed)
+    echo "settings_sets=$(sets_installed && echo yes || echo no)"
+    echo "dx12=$(grep -qx 'SWTOR_DX12=1' "$SOM/env" 2>/dev/null && echo on || echo off)"
     echo "installed_d9mt=$(json_get "$MANIFEST" d9mt)"
     # the engine in place (an install from 0.0.x: CrossOver 24.0.7 until Reinstall upgrades it)
     echo "installed_engine=$(json_get "$MANIFEST" engine)"
@@ -402,20 +471,31 @@ status() {
 #               of its own); the wrapper turns on the driver's nativefs debug channel for the game
 #               from SWTOR_NATIVE_FULLSCREEN=1 in the env file (its NATIVEFS: lines). Off by
 #               default; Settings shows it in every build
+#   dx12        "DirectX 12 (experimental)", macOS 26.4 or later (dx12_on): the wrapper starts
+#               Broadsword's DirectX 12 client, swtor_RC2.exe, instead of swtor.exe
+#   dx12driver  its driver, one of DX12_DRIVERS: mullion (bundled Mullion, Metal 4 where macOS
+#               has it), mullion-mtl3 (Mullion on Metal 3, MULLION_D3D12_METAL4=0), gptk (Apple's
+#               D3DMetal from the engine) or gptk-mtl3 (D3DMetal on Metal 3, D3DM_MTL4=0)
+#   dx12fps     "DirectX 12 Frame Rate Limit": off or one of FPS_LIMITS; with a Mullion driver,
+#               Mullion's d3d12.preferredMaxFrameRate in env's MULLION_CONFIG
+#   dx12fit     "Fit the game window to the screen at each start", on by default: Play SWTOR runs
+#               fit-window (cmd_fit_window) before it opens the launcher; nothing in env
 # With physkeys, rawmouse or nativefs on, the engine's Mac driver is the app's patched build
 # (Resources/wine/), else the engine's own (install_winemac).
 # A key that left this list is read nowhere, and write_settings leaves it out of the file: flushcap
 # ("Fewer GPU Batches", 0.1.7 to 0.1.9; d9mt's swtor profile caps flushes itself since d9mt #222,
 # so the app never sets D9MT_FLUSH_CAP)
-SETTING_KEYS="retina hud gamemode vsync debug memory updates physkeys rawmouse mousespeed hudpos fpslimit fpsbattery nativefs"
+SETTING_KEYS="retina hud gamemode vsync debug memory updates physkeys rawmouse mousespeed hudpos fpslimit fpsbattery nativefs dx12 dx12driver dx12fps dx12fit"
 MOUSE_SPEEDS="0.5 0.75 1 1.25 1.5 1.75 2 2.5 3"
 HUD_POSITIONS="topleft topcenter topright centerleft centered centerright bottomleft bottomcenter bottomright"
 FPS_LIMITS="off 30 40 45 60"
+DX12_DRIVERS="mullion mullion-mtl3 gptk gptk-mtl3"
 setting_default() {
   case "$1" in
-    retina|gamemode|vsync|updates|rawmouse) echo on ;;
+    retina|gamemode|vsync|updates|rawmouse|dx12fit) echo on ;;
     debug) if [ "$CHANNEL" = dev ]; then echo on; else echo off; fi ;;
-    hud|physkeys|fpslimit|fpsbattery|nativefs) echo off ;;
+    hud|physkeys|fpslimit|fpsbattery|nativefs|dx12|dx12fps) echo off ;;
+    dx12driver) echo mullion ;;
     memory) echo auto ;;
     mousespeed) echo 1 ;;
     hudpos) echo topcenter ;;
@@ -428,31 +508,116 @@ setting_valid() { # <key> <value>
   case "$1:$2" in
     retina:on|retina:off|hud:on|hud:off|gamemode:on|gamemode:off|vsync:on|vsync:off) return 0 ;;
     debug:on|debug:off|updates:on|updates:off|physkeys:on|physkeys:off) return 0 ;;
-    rawmouse:on|rawmouse:off|fpsbattery:on|fpsbattery:off) return 0 ;;
-    nativefs:on|nativefs:off) return 0 ;;
+    rawmouse:on|rawmouse:off|fpsbattery:on|fpsbattery:off|dx12:on|dx12:off) return 0 ;;
+    nativefs:on|nativefs:off|dx12fit:on|dx12fit:off) return 0 ;;
     memory:auto|memory:low|memory:medium|memory:high|memory:ultra|memory:unlimited) return 0 ;;
     mousespeed:*) in_list "$2" "$MOUSE_SPEEDS" && return 0 ;;
     hudpos:*) in_list "$2" "$HUD_POSITIONS" && return 0 ;;
-    fpslimit:*) in_list "$2" "$FPS_LIMITS" && return 0 ;;
+    fpslimit:*|dx12fps:*) in_list "$2" "$FPS_LIMITS" && return 0 ;;
+    dx12driver:*) in_list "$2" "$DX12_DRIVERS" && return 0 ;;
   esac
   return 1
 }
-setting() { # <key>: its value, or the default
+# Settings per renderer (development builds): DirectX 9 and DirectX 12 each keep a set of their
+# own, and the dx12 switch picks the one in effect; turning it on or off swaps the whole set.
+#   global       the same for both: Debug Logging, the update check, and the DirectX 12
+#                settings themselves (only the DirectX 12 set reads its driver, frame limit and
+#                window fit)
+#   DX9 only     d9mt's settings, and the ones that don't work with the DirectX 12 client (Jan's
+#                list, 2026-11-26): off in the DirectX 12 set, which doesn't keep them, and
+#                greyed out in Settings while it is in effect
+#   the rest     per renderer: hud, hudpos (Retina mode is global: Wine's Mac driver reads it
+#                for the whole prefix, not per program)
+# settings.conf keeps the DirectX 9 set as before (key=value, which a release build reads as
+# its own) and the DirectX 12 set's as dx12.<key>=value. A DirectX 12 set not written yet starts
+# as the DirectX 9 set (a file of an earlier version), its DX9-only settings off.
+SETTINGS_GLOBAL="debug updates retina dx12 dx12driver dx12fps dx12fit"
+SETTINGS_DX9_ONLY="gamemode vsync memory physkeys rawmouse mousespeed fpslimit fpsbattery nativefs"
+# load_settings: settings.conf read once, into SETTINGS_TEXT, which every setting this command
+# reads comes from; status 1 if it is there but the read failed. settings.conf is written only
+# from a read that succeeded (at som.sh's start, and again under the lock before a change), so a
+# read error never turns into defaults written over it.
+load_settings() {
+  SETTINGS_TEXT=""
+  [ -e "$SETTINGS" ] || return 0
+  SETTINGS_TEXT=$(cat "$SETTINGS" 2>/dev/null) || return 1
+}
+SETTINGS_ERROR="Settings can't be read: $SETTINGS. Fix its permissions, then try again."
+# has_two_sets: settings.conf (as read) has the DirectX 12 set's lines
+has_two_sets() { printf '%s\n' "$SETTINGS_TEXT" | grep -q '^dx12\.'; }
+# stored <name>: the value settings.conf has for <key> or dx12.<key>, if it is a valid one
+stored() {
   local v
-  v=$(sed -n "s/^$1=//p" "$SETTINGS" 2>/dev/null | tail -1)
-  if setting_valid "$1" "$v"; then echo "$v"; else setting_default "$1"; fi
+  # (the name compared as it is: no pattern; the last line of it counts)
+  v=$(printf '%s\n' "$SETTINGS_TEXT" | awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }')
+  if setting_valid "${1#dx12.}" "$v"; then echo "$v"; fi
+}
+# off_value <key>: a DX9-only setting's value in the DirectX 12 set (what does nothing)
+off_value() {
+  case "$1" in memory) echo auto ;; mousespeed) echo 1 ;; *) echo off ;; esac
+}
+# set_value <dx9|dx12> <key>: that set's value: the DirectX 12 set's own (a global setting's,
+# or a DX9-only one's off value), else the DirectX 9 set's, else the default
+set_value() {
+  local v=""
+  if [ "$1" = dx12 ] && ! in_list "$2" "$SETTINGS_GLOBAL"; then
+    if in_list "$2" "$SETTINGS_DX9_ONLY"; then off_value "$2"; return; fi
+    v=$(stored "dx12.$2")
+  fi
+  [ -n "$v" ] || v=$(stored "$2")
+  [ -n "$v" ] || v=$(setting_default "$2")
+  echo "$v"
+}
+# sets_installed: Install (or Update) of a build with the settings sets wrote the wrapper, env and
+# the prefix's values (the manifest's settings_sets); before, they are an earlier build's, which
+# start swtor_RC2.exe with the DirectX 9 set's values whatever the window shows
+sets_installed() { [ "$(json_get "$MANIFEST" settings_sets)" = yes ]; }
+# settings_set: the set chosen in Settings, dx12 with DirectX 12 on (macOS 26.4+), else dx9
+settings_set() { if dx12_supported && [ "$(set_value dx9 dx12)" = on ]; then echo dx12; else echo dx9; fi; }
+# The files made from the settings hold both sets where they differ: env's game settings,
+# dxvk.conf and the prefix's values for every program and for swtor.exe are the DirectX 9 set's;
+# swtor_RC2.exe's values (dx12_reg) and env's DirectX 12 lines are the DirectX 12 set's. So the
+# wrapper runs the set of the client that actually starts: swtor.exe, also when DirectX 12 falls
+# back to it (no swtor_RC2.exe, no driver, macOS below 26.4), with the DirectX 9 set.
+setting() { set_value dx9 "$1"; }   # <key>: the DirectX 9 set's value (a global one's too)
+# shown <key>: its value in the set chosen in Settings (what the window shows and set changes)
+shown() { if in_list "$1" "$SETTINGS_GLOBAL"; then set_value dx9 "$1"; else set_value "$(settings_set)" "$1"; fi; }
+
+# Is DirectX 12 in effect? Needs macOS 26.4 or later (dx12_supported): below that, a carried-over
+# dx12=on in settings.conf falls back cleanly to DirectX 9 (swtor.exe).
+dx12_on() { dx12_supported && [ "$(setting dx12)" = on ]; }
+# Is the chosen DirectX 12 driver there to run? (D3DMetal comes with the engine)
+dx12_driver_ok() {
+  case "$(setting dx12driver)" in
+    gptk*) return 0 ;;
+    mullion*) mullion_ready ;;
+    *) return 1 ;;
+  esac
 }
 
-write_settings() { # [<key> <value>]: settings.conf with every key, one of them changed
-  local k v
-  for k in $SETTING_KEYS; do
-    v=$(setting "$k")
-    if [ "$k" = "${1:-}" ]; then v=$2; fi
-    echo "$k=$v"
-  done | {
+# write_settings [<key> <value>]: settings.conf with every key of both sets, one of them changed
+# in the set in effect (a global one in the DirectX 9 set's lines, which hold them)
+write_settings() {
+  local k v in=dx9 text
+  if [ -n "${1:-}" ] && ! in_list "$1" "$SETTINGS_GLOBAL"; then in=$(settings_set); fi
+  text=$({
     echo "# SWTOR on Mac settings (change them in the app: SWTOR on Mac > Settings…)"
-    cat
-  } | put "$SETTINGS" 644
+    for k in $SETTING_KEYS; do
+      v=$(set_value dx9 "$k")
+      if [ "$k" = "${1:-}" ] && [ "$in" = dx9 ]; then v=$2; fi
+      echo "$k=$v"
+    done
+    echo "# the DirectX 12 set: its own values of the settings above that"
+    echo "# aren't global or DX9 only, in effect while dx12=on"
+    for k in $SETTING_KEYS; do
+      in_list "$k" "$SETTINGS_GLOBAL $SETTINGS_DX9_ONLY" && continue
+      v=$(set_value dx12 "$k")
+      if [ "$k" = "${1:-}" ] && [ "$in" = dx12 ]; then v=$2; fi
+      echo "dx12.$k=$v"
+    done
+  })
+  printf '%s\n' "$text" | put "$SETTINGS" 644 || return 1
+  SETTINGS_TEXT=$text
 }
 
 # A development build's first install (and Reinstall) turns Debug Logging on once per dev
@@ -473,7 +638,12 @@ settings() {
   local k
   echo "installed=$([ -f "$MANIFEST" ] && echo yes || echo no)"
   if running_now; then echo "running=yes"; else echo "running=no"; fi
-  for k in $SETTING_KEYS; do echo "$k=$(setting "$k")"; done
+  for k in $SETTING_KEYS; do echo "$k=$(shown "$k")"; done
+  # the set chosen (dx9, or dx12: DirectX 12 on), whether this macOS supports DirectX 12 (26.4+),
+  # and the settings that don't work with DirectX 12 (Settings greys them out while its set is chosen)
+  echo "dx12_supported=$(dx12_supported && echo yes || echo no)"
+  echo "settings_set=$(settings_set)"
+  echo "dx9_only=$SETTINGS_DX9_ONLY"
 }
 
 # set_reg <key> <name> <value>: a REG_SZ value in HKCU, written straight into the prefix's
@@ -504,9 +674,63 @@ set_reg() {
   mv -f "$reg.new.$$" "$reg"
 }
 
+# DirectX 12's per-program Wine settings, straight in the prefix's user.reg (no Wine may run, as
+# for set_reg). With dx12_on, swtor_RC2.exe gets the DirectX 12 set's values (the mouse-look
+# fix, game keys by position, raw mouse-look and its speed and native fullscreen: DX9 only, so
+# off; ThreadCpuStats) and Wine's builtin d3d9, so d9mt and its Metal bridge stay out of the Direct3D 12 process.
+# Otherwise every AppDefaults\swtor_RC2.exe key goes. (The DllOverrides value only counts without a d3d9 entry in
+# WINEDLLOVERRIDES, which Wine asks first: env has d3d9=n,b for every process, so the wrapper
+# also sets WINEDLLOVERRIDES=d3d9=b for swtor_RC2.exe. That one is what keeps d9mt out.)
+dx12_reg() {
+  local reg="$SOM/prefix/user.reg" k='Software\\Wine\\AppDefaults\\swtor_RC2.exe'
+  if [ -n "$DRY" ]; then echo "[dry-run] DirectX 12's Wine settings for swtor_RC2.exe: $(dx12_on && echo written || echo removed) in $reg"; return; fi
+  if dx12_on; then
+    set_reg "$k\\\\X11 Driver" GrabPointer n
+    set_reg "$k\\\\Mac Driver" PhysicalKeyboard "$([ "$(set_value dx12 physkeys)" = on ] && echo y || echo n)"
+    set_reg "$k\\\\Mac Driver" RawMouseWhenCursorHidden "$([ "$(set_value dx12 rawmouse)" = on ] && echo y || echo n)"
+    set_reg "$k\\\\Mac Driver" RawMouseGameControllerScale "$(set_value dx12 mousespeed)"
+    set_reg "$k\\\\Mac Driver" NativeFullscreen "$([ "$(set_value dx12 nativefs)" = on ] && echo y || echo n)"
+    set_reg "$k\\\\Mac Driver" ThreadCpuStats y
+    set_reg "$k\\\\DllOverrides" d3d9 builtin
+  elif [ -f "$reg" ] && grep -qiF "[$k" "$reg"; then
+    log "+ removing $k from $reg"
+    # every section of that key or below it, up to the next section header, with the blank
+    # line before it (blank lines wait for the next line to say whether they stay)
+    K="[$k" awk 'BEGIN { k = tolower(ENVIRON["K"]) }
+      index($0, "[") == 1 { h = tolower($0); c = substr(h, length(k) + 1, 1); drop = substr(h, 1, length(k)) == k && (c == "]" || c == "\\")
+        if (!drop) { printf "%s", blank; print }
+        blank = ""; next }
+      drop { next }
+      $0 == "" { blank = blank "\n"; next }
+      { printf "%s", blank; blank = ""; print }
+      END { printf "%s", blank }' "$reg" >"$reg.new.$$"
+    mv -f "$reg.new.$$" "$reg"
+  fi
+}
+
+# The end of a settings change: if it failed after its copy was made, settings.conf,
+# dxvk.conf and user.reg as they were, and env made again from them, for the drivers the engine
+# has now (a failed switch may have removed Mullion already: env then doesn't start it)
+on_set_exit() {
+  local st=$? f
+  set +e
+  [ -z "$DRY" ] || return $st
+  if [ $st -ne 0 ] && [ -n "${SET_COPIED:-}" ]; then
+    for f in settings.conf dxvk.conf prefix/user.reg; do
+      [ ! -f "$SET_KEPT/${f##*/}" ] || mv -f "$SET_KEPT/${f##*/}" "$SOM/$f"
+    done
+    # (from the settings put back, read again; unread, env stays as it is)
+    load_settings && ( set -e; write_env >/dev/null )
+    log "set failed (status $st): settings.conf, dxvk.conf and user.reg as they were, env made from them"
+  fi
+  rm -rf "$SET_KEPT"
+  rmdir "$SOM/.lock" 2>/dev/null || true
+}
+
 cmd_set() {
   local key="${1:-}" value="${2:-}"
   setting_valid "$key" "$value" || { echo "@error Unknown setting: $key=$value"; exit 2; }
+  case "$key" in dx12|dx12driver|dx12fps|dx12fit) dx12_supported || die "DirectX 12 requires macOS $MACOS_DX12_MIN or later." ;; esac
   [ -f "$MANIFEST" ] || die "SWTOR on Mac is not installed."
   # an install from 0.0.x runs on its own engine until Reinstall upgrades it: settings written
   # for this version's engine would break it
@@ -514,13 +738,46 @@ cmd_set() {
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/install.log"; fi
   log "---- set $key=$value"
   case "$key" in
-    retina|physkeys|rawmouse|mousespeed|nativefs)
+    retina|physkeys|rawmouse|mousespeed|nativefs|dx12|dx12driver)
       # Wine keeps the registry in its wineserver and writes it back on exit
       end_leftovers
       ! running_now || die "Quit the SWTOR launcher and the game to change $([ "$key" = retina ] && echo "Retina mode" || echo "this setting")." ;;
   esac
   lock
-  trap 'rmdir "$SOM/.lock" 2>/dev/null || true' EXIT
+  SET_KEPT="$SOM/set-before.new"
+  trap on_set_exit EXIT
+  # (read again with the lock: a change that finished since som.sh started is kept)
+  load_settings || die "$SETTINGS_ERROR"
+  # (with the lock: the DirectX 12 switch can't change meanwhile)
+  if [ "$(settings_set)" = dx12 ] && in_list "$key" "$SETTINGS_DX9_ONLY"; then
+    die "This setting doesn't work with DirectX 12. Turn DirectX 12 off to change it (it keeps its value for DirectX 9)."
+  fi
+  # an earlier build's install runs its own wrapper and files, which don't know the DirectX 12
+  # set (sets_installed)
+  if ! sets_installed && { [ "$key" = dx12 ] || { [ "$(settings_set)" = dx12 ] && ! in_list "$key" "$SETTINGS_GLOBAL"; }; }; then
+    if [ "$(json_get "$MANIFEST" version)" != "$VERSION" ]; then
+      die "SWTOR on Mac $(json_get "$MANIFEST" version) is installed. Click Update to $VERSION first, then change DirectX 12's settings."
+    fi
+    die "The installed SWTOR on Mac is an earlier build of $VERSION. Click Reinstall first, then change DirectX 12's settings."
+  fi
+  # a copy of the files a change rewrites (settings.conf, dxvk.conf, the prefix's user.reg), put
+  # back if it fails half way: the window, the next game start and the registry
+  # never disagree about the set (on_set_exit)
+  if [ -z "$DRY" ]; then
+    rm -rf "$SET_KEPT"
+    mkdir "$SET_KEPT" || die "Could not keep a copy of the settings in $SET_KEPT."
+    for f in settings.conf dxvk.conf prefix/user.reg; do
+      [ ! -f "$SOM/$f" ] || cp -p "$SOM/$f" "$SET_KEPT/${f##*/}" || die "Could not keep a copy of $SOM/$f."
+    done
+    SET_COPIED=1
+  fi
+  # (a setting of the DirectX 12 set changes only its lines and env's DirectX 12 ones)
+  if [ "$(settings_set)" = dx12 ] && ! in_list "$key" "$SETTINGS_GLOBAL"; then
+    write_settings "$key" "$value"
+    write_env >/dev/null
+    echo "@done $key=$value (DirectX 12). It takes effect the next time the game starts."
+    return 0
+  fi
   case "$key" in
     retina) set_reg 'Software\\Wine\\Mac Driver' RetinaMode "$([ "$value" = on ] && echo y || echo n)" ;;
     physkeys)
@@ -533,8 +790,11 @@ cmd_set() {
     nativefs)
       install_winemac "$(winemac_wanted nativefs "$value")"
       set_reg 'Software\\Wine\\AppDefaults\\swtor.exe\\Mac Driver' NativeFullscreen "$([ "$value" = on ] && echo y || echo n)" ;;
+    dx12|dx12driver) install_mullion "$(mullion_wanted "$key" "$value")" ;;
   esac
   write_settings "$key" "$value"
+  # (swtor_RC2.exe's values: the DirectX 12 set's, from the settings just written)
+  case "$key" in physkeys|rawmouse|mousespeed|nativefs|dx12) dx12_reg ;; esac
   write_env >/dev/null
   write_dxvk_conf
   echo "@done $key=$value. It takes effect the next time the game starts."
@@ -601,7 +861,7 @@ backup_foreign() {
 # (the engine through GitHub's API, Accept: application/octet-stream: the same file at another
 # signed address, which gets around a damaged copy on the way). An attempt that stops early (a
 # dropped connection, a stall: under 10 KB/s for a minute) is resumed where it stopped; one
-# that brought something else than the file (more than its size, or not an xz archive: a
+# that brought something else than the file (more than its size, or not an archive: a
 # captive portal's or a proxy's page) starts over. Each attempt is logged (curl's status, the
 # HTTP code, the size; the first bytes if they are not an archive; the checksum), and the
 # message says what went wrong, with what arrived, and what to do. (curl alone reports success
@@ -610,7 +870,8 @@ backup_foreign() {
 # for the next try.
 FETCH_TRIES=4
 FETCH_SECOND_TRIES=2
-is_xz() { [ "$(head -c 6 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = fd377a585a00 ]; }
+# is_archive <file>: it starts as an xz archive (the engine and Mullion) does
+is_archive() { [ "$(head -c 6 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = fd377a585a00 ]; }
 mb() { echo $((($1 + 524288) / 1048576)); }
 thousands() { echo "$1" | sed -e :a -e 's/^\([0-9]\{1,\}\)\([0-9]\{3\}\)/\1,\2/;ta'; }   # 234978748 -> 234,978,748
 
@@ -626,7 +887,7 @@ fetch_source() {
     # a partial download is resumed only if it is the start of the archive
     if [ -f "$f.part" ]; then
       GOT=$(stat -f %z "$f.part")
-      if [ "$GOT" -gt "$size" ] || ! is_xz "$f.part"; then
+      if [ "$GOT" -gt "$size" ] || ! is_archive "$f.part"; then
         log "attempt $try: the partial download ($GOT bytes) is not the start of the file; starting over"
         rm -f "$f.part"
       elif [ "$GOT" -eq "$size" ]; then
@@ -658,14 +919,14 @@ fetch_source() {
       # server said the file isn't there (HTTP 4xx)
       case "$http" in 4??) break ;; esac
     else
-      [ "$GOT" -lt "$size" ] && is_xz "$f.part" || break   # complete, or not the file: judged below
+      [ "$GOT" -lt "$size" ] && is_archive "$f.part" || break   # complete, or not the file: judged below
     fi
     [ "$try" -eq "$tries" ] || sleep 2
   done
   rm -f "$info"
   if [ ! -s "$f.part" ]; then
     rm -f "$f.part"; OUT=empty
-  elif ! is_xz "$f.part"; then
+  elif ! is_archive "$f.part"; then
     START=$(head -c 200 "$f.part" | LC_ALL=C tr -c '[:print:]' ' ' | tr -s ' ')
     log "not the file: $GOT bytes starting with: $START"
     rm -f "$f.part"
@@ -740,15 +1001,32 @@ winetemp_link() {
 }
 # The Game Mode links of the engine in place (symlinks only: ntdll's own entries are hard
 # links): "wine" (the game as the first process of the wrapper's wine command) or "swtor.exe"
-# (started through start.exe; CrossOver 24 always), see the wrapper
+# (started through start.exe; CrossOver 24 always; swtor_RC2.exe for DirectX 12), see the wrapper
 remove_gamemode_link() {
   local pre n l
   pre=$(engine_loader "$ENG")
   [ -f "$pre" ] || return 0
-  for n in swtor.exe wine; do
+  for n in swtor.exe swtor_RC2.exe wine; do
     l=$(winetemp_link "$pre" "$n")
     if [ -L "$l" ]; then run rm -f "$l"; say "Removed the Game Mode link $l"; fi
   done
+}
+
+# engine_dxgi_ok <engine dir>: the unpacked engine keeps both DXGI trees the DirectX 12 drivers
+# use (dxmt with its stock files and winemetal.so link; gptk with its D3D12 shim and link to
+# lib/external/libd3dshared.dylib, both links resolving to existing files)
+ENGINE_GPTK_LINK=../../../../external/libd3dshared.dylib
+engine_dxgi_ok() {
+  local t="$1/lib/wine/dxgi" e f sha
+  for e in $ENGINE_DXMT_FILES; do
+    f=${e%%:*} sha=${e#*:}
+    [ -f "$t/dxmt/$f" ] && [ "$(sha256 "$t/dxmt/$f")" = "$sha" ] || return 1
+  done
+  [ "$(readlink "$t/dxmt/x86_64-unix/winemetal.so" 2>/dev/null)" = "$ENGINE_DXMT_LINK" ] &&
+    [ -f "$t/dxmt/x86_64-unix/winemetal.so" ] || return 1
+  [ -f "$t/gptk/x86_64-windows/d3d12.dll" ] &&
+    [ "$(readlink "$t/gptk/x86_64-unix/d3d12.so" 2>/dev/null)" = "$ENGINE_GPTK_LINK" ] &&
+    [ -f "$t/gptk/x86_64-unix/d3d12.so" ]
 }
 
 install_engine() {
@@ -763,7 +1041,8 @@ install_engine() {
     run tar -xJf "$FETCHED" -C "$dst.new" --strip-components 1 wine
     if [ -z "$DRY" ]; then
       [ "$(sha256 "$dst.new/lib/wine/x86_64-unix/wine")" = "$ENGINE_LOADER_SHA256" ] &&
-        [ "$(sha256 "$dst.new/lib/wine/x86_64-unix/ntdll.so")" = "$ENGINE_NTDLL_SHA256" ] ||
+        [ "$(sha256 "$dst.new/lib/wine/x86_64-unix/ntdll.so")" = "$ENGINE_NTDLL_SHA256" ] &&
+        engine_dxgi_ok "$dst.new" ||
         die "The unpacked Wine engine does not match the expected build."
       # its SDK (headers, Wine's conformance tests, man pages) is not needed to run it
       rm -rf "$dst.new/include" "$dst.new/lib/wine/tests" "$dst.new/share/man"
@@ -790,6 +1069,7 @@ install_engine() {
   install_ntdll
   install_d3dx9
   install_winemac "$(winemac_wanted)"
+  gptk_restore
 }
 
 # The engine's ntdll.so (the unix side of ntdll, which every Wine process of the engine loads):
@@ -849,7 +1129,10 @@ install_d3dx9() {
 # of their options; <key> about to be set to <value>), else off
 winemac_wanted() {
   local pk rm nf
-  pk=$(setting physkeys) rm=$(setting rawmouse) nf=$(setting nativefs)
+  # (the DirectX 9 set's: these are DX9-only settings, off in the DirectX 12 set, and the app's
+  # driver with its options off in the prefix does what the engine's own does, so switching
+  # renderers leaves the driver as it is)
+  pk=$(set_value dx9 physkeys) rm=$(set_value dx9 rawmouse) nf=$(set_value dx9 nativefs)
   case "${1:-}" in physkeys) pk=$2 ;; rawmouse) rm=$2 ;; nativefs) nf=$2 ;; esac
   if [ "$pk" = on ] || [ "$rm" = on ] || [ "$nf" = on ]; then echo on; else echo off; fi
 }
@@ -902,6 +1185,316 @@ install_winemac() {
     plutil -replace winemac -string "$([ "$1" = on ] && echo app || echo stock)" "$MANIFEST"
     plutil -replace winemac_sha256 -string "$(sha256 "$w/x86_64-unix/winemac.so")" "$MANIFEST"
   fi
+}
+
+# mullion_wanted [<key> <value>]: on if the engine's dxmt tree should be Mullion's (macOS 26.4+,
+# DirectX 12 on, a Mullion driver; <key> about to be set to <value>), else off
+mullion_wanted() {
+  local x d
+  dx12_supported || { echo off; return; }
+  x=$(setting dx12) d=$(setting dx12driver)
+  case "${1:-}" in dx12) x=$2 ;; dx12driver) d=$2 ;; esac
+  case "$x:$d" in on:mullion*) echo on ;; *) echo off ;; esac
+}
+# mullion_id: the mark recorded in $ENG/lib/wine/dxgi/dxmt/.mullion (line 1) for this app's
+# bundled Mullion: "bundle-<sha256>" over VERSION and every file in MULLION_FILES (covering the
+# signed winemetal.so bytes too, so legacy pre-bundle marks, re-signed bundles and local dev
+# overrides all get installed cleanly).
+mullion_id() {
+  local src="$RES/mullion" f h
+  for f in VERSION $MULLION_FILES; do
+    [ -f "$src/$f" ] || return 1
+  done
+  h=$(for f in VERSION $MULLION_FILES; do printf '%s  %s\n' "$(sha256 "$src/$f")" "$f"; done | shasum -a 256 | cut -d' ' -f1)
+  [ -n "$h" ] || return 1
+  echo "bundle-$h"
+}
+# mullion_ready: the dxmt tree has this app's bundled Mullion, every file of it in place (its
+# mark, written last: mullion_id, then the build as its VERSION names it)
+mullion_ready() {
+  local want got
+  want=$(mullion_id) || return 1
+  got=$(sed -n 1p "$ENG/lib/wine/dxgi/dxmt/.mullion" 2>/dev/null)
+  [ -n "$want" ] && [ "$got" = "$want" ]
+}
+# mullion_version: the installed build, for wine.log (SWTOR_DX12_DRIVER_VERSION)
+mullion_version() {
+  local v title="$MULLION_TITLE"
+  [ ! -f "$RES/mullion/LOCAL" ] || title="Mullion (local build)"
+  v=$(sed -n 2p "$ENG/lib/wine/dxgi/dxmt/.mullion" 2>/dev/null)
+  echo "$title${v:+, $v}"
+}
+
+# install_mullion <on|off>: the engine's dxmt tree, which only the DirectX 12 rule for
+# swtor_RC2.exe gives a process (write_env; the rule for every other process says wined3d). On:
+# Mullion's files bundled in Resources/mullion/ (build.sh verified and signed them; VERSION must
+# name MULLION_COMMIT unless it is a local dev build with LOCAL), the files of an earlier pin it
+# doesn't have gone (MULLION_OLD_FILES), the engine's own kept next to them as <name>.stock,
+# checked by sha256, and the tree's winemetal.so link replaced by Mullion's file, so d9mt's
+# bridge in the main tree stays as it is.
+# Off: the engine's own files back, Mullion's extra ones gone and the link back; nothing to do
+# when the tree never had Mullion. The mark (.mullion) goes first and comes last, so a tree that
+# is half done is never taken for Mullion's (mullion_ready). Fails with die, also where set -e
+# doesn't hold: Install runs it in a subshell and goes on without Mullion (cmd_install).
+install_mullion() {
+  local t="$ENG/lib/wine/dxgi/dxmt" src="$RES/mullion" e f sha mode v id changed=""
+  if [ -n "$DRY" ]; then echo "[dry-run] engine's dxmt tree: $([ "$1" = on ] && echo "$MULLION_TITLE" || echo "the engine's own")"; return 0; fi
+  if [ "$1" != on ]; then
+    # the mark first, and an env that no longer starts the game on Mullion (also when a try
+    # before stopped after the mark), so a restore that stops halfway never leaves the game on a
+    # mixed tree
+    if [ -e "$t/.mullion" ] || grep -q '^SWTOR_DX12_DRIVER=mullion' "$SOM/env" 2>/dev/null; then
+      run rm -f "$t/.mullion" || die "Could not change $t."
+      write_env >/dev/null || die "Could not write $SOM/env."
+      changed=1
+    fi
+    for e in $ENGINE_DXMT_FILES; do
+      f=${e%%:*}
+      [ -f "$t/$f.stock" ] && ! cmp -s "$t/$f.stock" "$t/$f" || continue
+      copy_atomic "$t/$f.stock" "$t/$f" 644 || die "Could not put the engine's $f back in $t."
+      changed=1
+    done
+    # (Mullion's own files, this pin's and an earlier one's: not the engine's, and not the
+    # link, put back below)
+    for f in $MULLION_FILES $MULLION_OLD_FILES; do
+      # shellcheck disable=SC2086 # (the list's lines as words)
+      case " $(printf '%s ' $ENGINE_DXMT_FILES)x86_64-unix/winemetal.so: " in *" $f:"*) continue ;; esac
+      if [ -e "$t/$f" ]; then run rm -f "$t/$f" || die "Could not remove $t/$f."; changed=1; fi
+    done
+    f="$t/x86_64-unix/winemetal.so"
+    if [ -d "${f%/*}" ] && [ "$(readlink "$f" 2>/dev/null)" != "$ENGINE_DXMT_LINK" ]; then
+      { run ln -s "$ENGINE_DXMT_LINK" "$f.new.$$" && run mv -f "$f.new.$$" "$f"; } || die "Could not put the link $f back."
+      changed=1
+    fi
+    [ -z "$changed" ] || say "The engine's DXMT tree is the engine's own again (no Mullion)"
+    return 0
+  fi
+  if mullion_ready; then say "The engine has $MULLION_TITLE (DirectX 12)"; return 0; fi
+  [ -d "$t/x86_64-windows" ] || die "The Wine engine has no DXMT tree ($t). Reinstall SWTOR on Mac."
+  for f in $MULLION_FILES VERSION; do
+    [ -f "$src/$f" ] || die "This app has no $MULLION_TITLE file ($src/$f); nothing was changed in the engine."
+  done
+  if [ ! -f "$src/LOCAL" ]; then
+    # the fork's build of the pinned commit, as its VERSION says (commit: <40 hex>)
+    v=$(sed -n 's/^commit: //p' "$src/VERSION" 2>/dev/null)
+    [ "$v" = "$MULLION_COMMIT" ] ||
+      die "$MULLION_TITLE's bundle is a build of another commit (${v:-its VERSION names none}); nothing was changed in the engine."
+  fi
+  # the engine's own files, kept once (a .stock is never made from another file than the engine's)
+  for e in $ENGINE_DXMT_FILES; do
+    f=${e%%:*} sha=${e#*:}
+    if [ ! -f "$t/$f.stock" ]; then
+      [ "$(sha256 "$t/$f")" = "$sha" ] ||
+        die "The Wine engine's DXMT tree ($f) is not the expected build, so $MULLION_TITLE is not installed. Reinstall SWTOR on Mac."
+      run cp -p "$t/$f" "$t/$f.stock" || die "Could not keep a copy of $t/$f."
+    fi
+    [ "$(sha256 "$t/$f.stock")" = "$sha" ] ||
+      die "The Wine engine's copy of its $f ($f.stock) is damaged, so $MULLION_TITLE is not installed. Uninstall SWTOR on Mac and install it again."
+  done
+  say "Installing $MULLION_TITLE (DirectX 12) into the engine's DXMT tree"
+  # (and the build wine.log names: VERSION's git describe line and AIR codegen, in characters
+  # env can hold between quotes)
+  v="$(sed -n 1p "$src/VERSION"), codegen $(sed -n 's/^codegen: //p' "$src/VERSION")"
+  v=$(printf '%s' "$v" | LC_ALL=C tr -cd 'A-Za-z0-9 ,._+-')
+  id=$(mullion_id) || die "Could not fingerprint $MULLION_TITLE's bundle ($src)."
+  run rm -f "$t/.mullion" || die "Could not change $t."
+  for f in $MULLION_FILES; do
+    case "$f" in *.so) mode=755 ;; *) mode=644 ;; esac
+    # (a new name, then a rename: the link is replaced, d9mt's bridge behind it is not touched)
+    copy_atomic "$src/$f" "$t/$f" "$mode" || die "Could not install $f into $t."
+  done
+  for f in $MULLION_OLD_FILES; do
+    [ ! -e "$t/$f" ] || run rm -f "$t/$f" || die "Could not remove $t/$f."
+  done
+  printf '%s\n%s\n' "$id" "$v" | put "$t/.mullion" 644 || die "Could not write $t/.mullion."
+}
+
+# --- D3DMetal from a Game Porting Toolkit (development builds, the DirectX 12 client)
+# The engine's D3DMetal is its gptk DXGI tree (lib/wine/dxgi/gptk: Apple's PE shims in
+# x86_64-windows, links to lib/external/libd3dshared.dylib in x86_64-unix) with lib/external's
+# libd3dshared.dylib and D3DMetal.framework; only swtor_RC2.exe gets that tree (write_env's
+# compatdb rule). som.sh dx12-gptk <dmg> puts a D3DMetal from Apple's Game Porting Toolkit there,
+# from the disk image the user downloaded from Apple: the app never downloads, bundles or uploads
+# Apple's files. lib/external's pair stays the engine's, because CrossOver's ntdll loads that
+# libd3dshared.dylib into every Wine process, the launcher and the DirectX 9 game too (its
+# init_non_native_support, CW HACK 22434). The imported pair goes to a folder of its own
+# (GPTK_IMPORT), the tree's links point there, and the wrapper gives the swtor_RC2.exe start
+# CX_APPLEGPTK_LIBD3DSHARED_PATH to it (SWTOR_DX12_LIBD3DSHARED in env), so that process loads one
+# libd3dshared. The tree's own shims stay as <name>.stock. Install (also Reinstall, and a release
+# build over a development build) puts the engine's own back; Uninstall removes the engine.
+GPTK_TREE="$ENG/lib/wine/dxgi/gptk"
+GPTK_IMPORT="$ENG/lib/external/gptk-import"
+# The layout cmd_dx12_gptk knows, Game Porting Toolkit 4.0 beta 3's: the downloaded image holds
+# "Evaluation environment for Windows games <version>.dmg", whose redist/lib has
+# external/libd3dshared.dylib, external/D3DMetal.framework (both signed by Apple) and one shim
+# per line below, wine/x86_64-windows/<name>.dll and wine/x86_64-unix/<name>.so. Beta 3 added
+# d3d12core; nvngx-on-metalfx is the shim this engine (like CrossOver) has as nvngx, the rename
+# Apple's Read Me gives to turn MetalFX on. The shims are Windows DLLs, which no Apple signature
+# covers, so each must be beta 3's by its sha256 (BCD1210/soju's scripts/get-gptk.sh at bd0d1e3,
+# taken from Apple's image). Any other set of shims, or another build of one, is refused. A test
+# sandbox (SWTOR_ON_MAC_ROOT) may name its own list in SWTOR_ON_MAC_GPTK_SHIMS.
+GPTK_SHIMS_SHA256="d3d10:78c2cd82697dde7081bae72c0ebd82eb41131e7c80b1f99d16ca5f54e5e962e1
+d3d11:39b05a887598697d46225f998354c41582d12b3d35fceb4509df9b2386a10b2e
+d3d12:3174fac027d3ff10971645ac41b665cd53949c87d6d2d7d53b0073bf4bb36981
+d3d12core:8fee579ce538f5a56de72d8ff64dec9d2f018496358069a0216f29a9330ff7fd
+dxgi:d53d9ea91935f0de126ba528264fc4c9b4dfea8bfe43f3f1256bd3e8963d67ee
+nvapi64:de4872e71e6b3f54775b3e564cc487d984c52fec6711bfee250228843ba762d0
+nvngx-on-metalfx:2e522873d2dec412c29f73096f1c1dc6bd8016dc40fd76fbeddd2eb7e226d3cb"
+[ -z "$ROOT" ] || GPTK_SHIMS_SHA256="${SWTOR_ON_MAC_GPTK_SHIMS:-$GPTK_SHIMS_SHA256}"
+GPTK_SHIMS=$(printf '%s\n' "$GPTK_SHIMS_SHA256" | sed 's/:.*//' | tr '\n' ' ')
+gptk_target() { if [ "$1" = nvngx-on-metalfx ]; then echo nvngx; else echo "$1"; fi; }
+# gptk_link <target> <link>: the link replaced in one step (never missing in between)
+gptk_link() { run ln -s "$1" "$2.new.$$" && run mv -f "$2.new.$$" "$2"; }
+# gptk_names <dir> <extension>: what the folder holds, one name a line, sorted, the extension
+# left out (anything else stays as it is, and so doesn't match)
+gptk_names() { ls -A "$1" 2>/dev/null | sed "s/\\.$2\$//" | LC_ALL=C sort; }
+gptk_signed() { codesign --verify --strict ${2:+--deep} -R '=anchor apple' "$1" >/dev/null 2>&1; }
+
+# gptk_restore: the engine's own D3DMetal again (nothing to do without an import). The import's
+# record goes in before the tree changes, so this also undoes an import that stopped halfway.
+# Every step returns on failure by itself (an import's EXIT trap calls this where set -e doesn't
+# act), and the import and its record go last, so a failed restore can be run again (Reinstall).
+gptk_restore() {
+  local f n
+  [ -d "$GPTK_IMPORT" ] || [ -d "$GPTK_IMPORT.new" ] || return 0
+  if [ -n "$DRY" ]; then echo "[dry-run] the engine's own D3DMetal again"; return 0; fi
+  # an interrupted copy, backup or link (<name>.new.<pid>)
+  for f in "$GPTK_TREE"/x86_64-windows/*.new.* "$GPTK_TREE"/x86_64-unix/*.new.*; do
+    if [ -e "$f" ] || [ -L "$f" ]; then run rm -f "$f" || return 1; fi
+  done
+  for n in $(sed -n 's/^added=//p' "$GPTK_IMPORT/IMPORTED" 2>/dev/null); do
+    run rm -f "$GPTK_TREE/x86_64-windows/$n.dll" "$GPTK_TREE/x86_64-unix/$n.so" || return 1
+  done
+  for f in "$GPTK_TREE"/x86_64-windows/*.dll.stock; do
+    if [ -f "$f" ]; then run mv -f "$f" "${f%.stock}" || return 1; fi
+  done
+  for f in "$GPTK_TREE"/x86_64-unix/*.so; do
+    case "$(readlink "$f" 2>/dev/null || true)" in
+      */gptk-import/*) gptk_link ../../../../external/libd3dshared.dylib "$f" || return 1 ;;
+    esac
+  done
+  run rm -rf "$GPTK_IMPORT" "$GPTK_IMPORT.new" || return 1
+  say "D3DMetal: the engine's own again"
+}
+
+# gptk_version: the D3DMetal the gptk tree has, for wine.log (SWTOR_DX12_DRIVER_VERSION)
+gptk_version() {
+  local v
+  if [ -f "$GPTK_IMPORT/IMPORTED" ]; then
+    echo "D3DMetal $(sed -n 's/^version=//p' "$GPTK_IMPORT/IMPORTED") (imported: $(sed -n 's/^image=//p' "$GPTK_IMPORT/IMPORTED"))"
+  else
+    v=$(json_get "$ENG/lib/external/D3DMetal.framework/Versions/A/Resources/Info.plist" CFBundleShortVersionString | tr -cd 'A-Za-z0-9._-')
+    echo "D3DMetal ${v:-unknown} (the engine's)"
+  fi
+}
+
+# Disk images attached by gptk_import, the last one first, detached when it ends
+GPTK_MOUNTS=""
+gptk_attach() { # <image> <mount point>
+  # (noted first: a failed attach leaves the folder to remove)
+  GPTK_MOUNTS="$2
+$GPTK_MOUNTS"
+  mkdir -p "$2"
+  # (no -quiet, and the terminal stays its input: an image with Apple's licence agreement shows it
+  # and asks there)
+  hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$2" "$1" ||
+    die "Could not open $(basename "$1") (if it showed Apple's licence agreement, run this again in Terminal and agree). Nothing was changed."
+}
+gptk_detach() {
+  local m
+  printf '%s' "$GPTK_MOUNTS" | while IFS= read -r m; do
+    [ -n "$m" ] || continue
+    hdiutil detach -quiet "$m" 2>/dev/null || hdiutil detach -quiet -force "$m" 2>/dev/null || true
+    rmdir "$m" 2>/dev/null || true
+  done
+  GPTK_MOUNTS=""
+}
+
+# som.sh dx12-gptk <dmg>: D3DMetal from that Game Porting Toolkit image into the engine's gptk
+# tree; an image of another layout is refused before anything changes
+cmd_dx12_gptk() {
+  local dmg="${1:-}" v img lib fw ver id n t f e added="" want
+  [ "$CHANNEL" = dev ] || die "Importing D3DMetal is for development builds of SWTOR on Mac only."
+  [ -n "$dmg" ] && [ -f "$dmg" ] || die "Usage: som.sh dx12-gptk <the Game Porting Toolkit .dmg from Apple>"
+  [ -f "$MANIFEST" ] || die "SWTOR on Mac is not installed."
+  engine_current || die "Click Reinstall to update SWTOR on Mac to $VERSION (with its new Wine engine) first."
+  [ -f "$GPTK_TREE/x86_64-windows/d3d12.dll" ] && [ -d "$GPTK_TREE/x86_64-unix" ] ||
+    die "The Wine engine has no D3DMetal tree ($GPTK_TREE). Uninstall SWTOR on Mac and install it again."
+  if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/install.log"; fi
+  # (the image's name only: its path names the user's folders)
+  log "---- dx12-gptk ${dmg##*/}"
+  # the game's files are about to change
+  check_not_running
+  lock
+  GPTK_TMP="" GPTK_CHANGING=""
+  # (an import that stops once it has begun to change the engine puts the engine's own D3DMetal
+  # back, and env with it: never half an import, nor env naming files that are gone)
+  trap 'gptk_detach; [ -z "$GPTK_TMP" ] || rmdir "$GPTK_TMP" 2>/dev/null || true
+    [ -z "$GPTK_CHANGING" ] || ( gptk_restore && write_env >/dev/null ) || true
+    rmdir "$SOM/.lock" 2>/dev/null || true' EXIT
+  GPTK_TMP=$(mktemp -d "${TMPDIR:-/tmp}/som-gptk.XXXXXX")
+
+  gptk_attach "$dmg" "$GPTK_TMP/outer"
+  v="$GPTK_TMP/outer"
+  img=${dmg##*/}
+  # the download holds the evaluation environment's image; that image itself is taken too
+  if [ ! -d "$v/redist/lib" ]; then
+    set -- "$v"/Evaluation\ environment\ for\ Windows\ games\ *.dmg
+    [ $# = 1 ] && [ -f "$1" ] ||
+      die "${dmg##*/} is not a Game Porting Toolkit image this version knows: no single \"Evaluation environment for Windows games\" image at its top. Nothing was changed."
+    img=${1##*/}
+    gptk_attach "$1" "$GPTK_TMP/inner"
+    v="$GPTK_TMP/inner"
+  fi
+  img=$(printf '%s' "${img%.dmg}" | tr -cd 'A-Za-z0-9 ._()-')
+  lib="$v/redist/lib"
+  fw="$lib/external/D3DMetal.framework"
+  unknown() { die "$img is not a Game Porting Toolkit layout this version knows ($1). Nothing was changed."; }
+  [ -f "$lib/external/libd3dshared.dylib" ] && [ -f "$fw/Versions/A/D3DMetal" ] && [ -f "$fw/Versions/A/Resources/Info.plist" ] ||
+    unknown "no redist/lib/external with libd3dshared.dylib and D3DMetal.framework"
+  want=$(printf '%s\n' $GPTK_SHIMS | LC_ALL=C sort)
+  [ "$(gptk_names "$lib/wine/x86_64-windows" dll)" = "$want" ] ||
+    unknown "redist/lib/wine/x86_64-windows has $(gptk_names "$lib/wine/x86_64-windows" dll | tr '\n' ' ')where it should have $(echo $want)"
+  [ "$(gptk_names "$lib/wine/x86_64-unix" so)" = "$want" ] ||
+    unknown "redist/lib/wine/x86_64-unix has $(gptk_names "$lib/wine/x86_64-unix" so | tr '\n' ' ')where it should have $(echo $want)"
+  for e in $GPTK_SHIMS_SHA256; do
+    n=${e%%:*}
+    [ "$(sha256 "$lib/wine/x86_64-windows/$n.dll")" = "${e#*:}" ] || unknown "$n.dll is not beta 3's build"
+  done
+  id=$(json_get "$fw/Versions/A/Resources/Info.plist" CFBundleIdentifier)
+  ver=$(json_get "$fw/Versions/A/Resources/Info.plist" CFBundleShortVersionString)
+  [ "$id" = com.apple.D3DMetal ] || unknown "D3DMetal.framework's identifier is \"$id\""
+  case "$ver" in ''|*[!A-Za-z0-9._-]*) unknown "D3DMetal.framework's version is \"$ver\"" ;; esac
+  gptk_signed "$lib/external/libd3dshared.dylib" && gptk_signed "$fw" deep ||
+    die "$img: libd3dshared.dylib or D3DMetal.framework is not signed by Apple. Nothing was changed."
+  if [ -n "$DRY" ]; then echo "[dry-run] D3DMetal $ver from $img into $GPTK_TREE and $GPTK_IMPORT"; return 0; fi
+
+  say "Importing D3DMetal $ver from $img"
+  GPTK_CHANGING=1
+  gptk_restore
+  for n in $GPTK_SHIMS; do
+    t=$(gptk_target "$n")
+    [ -e "$GPTK_TREE/x86_64-windows/$t.dll" ] || added="$added${added:+ }$t"
+  done
+  run mkdir -p "$GPTK_IMPORT.new"
+  run ditto "$lib/external/libd3dshared.dylib" "$GPTK_IMPORT.new/libd3dshared.dylib"
+  run ditto "$fw" "$GPTK_IMPORT.new/D3DMetal.framework"
+  gptk_signed "$GPTK_IMPORT.new/libd3dshared.dylib" && gptk_signed "$GPTK_IMPORT.new/D3DMetal.framework" deep ||
+    die "The copy of D3DMetal in the engine does not verify. Nothing in the engine's D3DMetal tree was changed."
+  printf 'version=%s\nimage=%s\nadded=%s\n' "$ver" "$img" "$added" | put "$GPTK_IMPORT.new/IMPORTED" 644
+  run mv "$GPTK_IMPORT.new" "$GPTK_IMPORT"
+  for n in $GPTK_SHIMS; do
+    t=$(gptk_target "$n")
+    f="$GPTK_TREE/x86_64-windows/$t.dll"
+    # (the backup complete before it counts: gptk_restore puts every .stock back)
+    if [ -f "$f" ] && [ ! -f "$f.stock" ]; then run cp -p "$f" "$f.stock.new.$$"; run mv -f "$f.stock.new.$$" "$f.stock"; fi
+    copy_atomic "$lib/wine/x86_64-windows/$n.dll" "$f" 644
+    gptk_link ../../../../external/gptk-import/libd3dshared.dylib "$GPTK_TREE/x86_64-unix/$t.so"
+  done
+  # (with DirectX 12 on: the version for wine.log, the import's libd3dshared for the game)
+  write_env >/dev/null
+  GPTK_CHANGING=""
+  echo "@done D3DMetal $ver ($img) is in the engine for the DirectX 12 client. Reinstall puts the engine's own back."
 }
 
 # wine <args...> with SWTOR on Mac's engine and prefix (output goes to the log). The engine is
@@ -970,6 +1563,7 @@ install_prefix() {
     wine_do reg add 'HKCU\Software\Wine\AppDefaults\swtor.exe\DllOverrides' /v d3d9 /t REG_SZ /d native,builtin /f ||
     { stop_wine; die "Wine could not write the settings (details in $LOGS/install.log)."; }
   stop_wine
+  dx12_reg
 
   # Game settings (graphics, UI layouts, key bindings) the official setup already has:
   # this engine runs as Wine user "crossover", so a new prefix starts with a clone of them.
@@ -1042,7 +1636,7 @@ EOF
 }
 
 write_env() {
-  local gm hud dbg upd fps notify_log="" ab=""
+  local gm hud dbg upd fps notify_log="" ab="" dx12_rule="" dx12_env="" tree drv="" mcfg=""
   say "Writing the settings file $SOM/env"
   gm="SWTOR_GAMEMODE_APP=\"$SOM/gamemode/SWTOR.app\""
   [ "$(setting gamemode)" = on ] || gm="#$gm   (Game Mode is off in Settings)"
@@ -1093,6 +1687,51 @@ SWTOR_ON_MAC_ROOT=\"$ROOT\""
 # shows them), until it resets them
 [ ! -f \"$SOM/d9mt-ab.env\" ] || . \"$SOM/d9mt-ab.env\""
   fi
+  # DirectX 12 (experimental, macOS 26.4+): a compatdb rule that gives swtor_RC2.exe its
+  # driver's DXGI tree (a rule naming an exe applies after the exe=* ones, whatever the line
+  # order), and the wrapper's switch. Off, env is the same as without the setting.
+  if [ "$(setting dx12)" = on ] && ! dx12_supported; then
+    local os_v
+    os_v=$(macos_version | LC_ALL=C tr -cd 'A-Za-z0-9._-')
+    dx12_env="
+# DirectX 12 is on in Settings, but requires macOS $MACOS_DX12_MIN or later (this Mac runs ${os_v:-unknown}): the game starts as swtor.exe
+SWTOR_DX12_FALLBACK=\"requires macOS $MACOS_DX12_MIN or later (this Mac runs ${os_v:-unknown}): starting swtor.exe\""
+  elif dx12_on && ! dx12_driver_ok; then
+    dx12_env="
+# DirectX 12 is on in Settings, but driver $(setting dx12driver) is not ready: the game starts as swtor.exe"
+  elif dx12_on; then
+    case "$(setting dx12driver)" in
+      gptk*) tree=gptk
+        drv="
+# the D3DMetal in its DXGI tree, which wine.log names
+SWTOR_DX12_DRIVER_VERSION=\"$(gptk_version)\""
+        # D3DMetal from som.sh dx12-gptk: the wrapper has the game's ntdll load the import's
+        # libd3dshared (the one the tree's links name), not lib/external's
+        [ ! -f "$GPTK_IMPORT/IMPORTED" ] || drv="$drv
+SWTOR_DX12_LIBD3DSHARED=\"$GPTK_IMPORT/libd3dshared.dylib\"" ;;
+      mullion*) tree=dxmt
+        # Mullion's options for the client (option=value pairs, ; between them, all in the one
+        # MULLION_CONFIG line): the DirectX 12 Frame Rate Limit, if one is set
+        [ "$(setting dx12fps)" = off ] || mcfg="${mcfg:+$mcfg;}d3d12.preferredMaxFrameRate=$(setting dx12fps)"
+        [ -z "$mcfg" ] || drv="
+# Mullion's options (Settings: DirectX 12 Frame Rate Limit)
+MULLION_CONFIG=\"$mcfg\"" ;;
+    esac
+    dx12_rule="
+name=swtor-dx12;exe=swtor_RC2.exe;dxgi=$tree"
+    dx12_env="
+# DirectX 12 (experimental, Settings): the wrapper starts swtor_RC2.exe instead of swtor.exe,
+# on this driver (compatdb's swtor-dx12 rule above names its DXGI tree)
+SWTOR_DX12=1
+SWTOR_DX12_DRIVER=$(setting dx12driver)$drv
+# the DirectX 12 set's Metal HUD for swtor_RC2.exe (the lines above are the DirectX 9 set's,
+# which swtor.exe gets, also when DirectX 12 falls back to it)
+SWTOR_DX12_HUD=$([ "$(set_value dx12 hud)" = on ] && echo 1 || echo 0)
+SWTOR_DX12_HUD_POS=$(set_value dx12 hudpos)"
+    # (the driver's build, which wine.log names)
+    [ "$tree" != dxmt ] || dx12_env="$dx12_env
+SWTOR_DX12_DRIVER_VERSION=\"$(mullion_version)\""
+  fi
   put "$SOM/env" 644 <<EOF
 # SWTOR on Mac $VERSION: settings the Wine wrapper in Broadsword's Wine folder reads at every
 # Wine start. Made from settings.conf by the installer and the app's Settings window, which
@@ -1109,7 +1748,7 @@ SWTOR_ENGINE_NAME=$ENGINE_NAME
 SWTOR_PREFIX="$SOM/prefix"
 SWTOR_D9MT=$D9MT_VERSION
 # the engine's compatdb: DXGI on wined3d for every process (no D3DMetal, no DXMT winemetal)
-WINE_COMPATDB='$ENGINE_COMPATDB'
+WINE_COMPATDB='$ENGINE_COMPATDB$dx12_rule'$dx12_env
 # macOS Game Mode: the game runs from a bundle copy of the engine's loader
 $gm
 SWTOR_LOG_DIR="$LOGS"
@@ -1147,6 +1786,9 @@ SWTOR_ON_MAC_VERSION=$VERSION
 SWTOR_APP_DIR="$SOM"
 SWTOR_UPDATE_FEED="$FEED_URL"
 SWTOR_UPDATE_CHECK=$upd
+# the settings set chosen (one per renderer: dx9, dx12); the wrapper names in wine.log the one
+# the game ran with
+SWTOR_SETTINGS_SET=$(settings_set)
 
 # When the Wine session's start had to end leftover Wine processes: did macOS end the last
 # session because the launcher is not allowed in the background? (this app's som.sh btm-check;
@@ -1264,6 +1906,7 @@ write_manifest() {
   "previous_wrapper": "$WRAPPER_STATE",
   "bin_real_created": $([ "$BIN_REAL_EXISTED" = false ] && echo true || echo false),
   "settings_user": "$user",
+  "settings_sets": "yes",
   "original_preloaders_sha256": {$pre
   },
   "helpers": ["setsid-exec", "hold-launcher"],
@@ -1303,7 +1946,8 @@ restore_game_settings() {
   # anything to copy? (ContextError.ini aside)
   for item in "$src"/* "$src"/.[!.]*; do
     [ -e "$item" ] || continue
-    [ "${item##*/}" = ContextError.ini ] && continue
+    # (and a write of som.sh fit-window's that didn't finish)
+    case "${item##*/}" in ContextError.ini|client_settings_DX12.ini.new.*) continue ;; esac
     if ! diff -r -q "$item" "$dst/${item##*/}" >/dev/null 2>&1; then changed=1; break; fi
   done
   if [ -z "$changed" ]; then say "Game settings are the same in both prefixes"; return 0; fi
@@ -1316,7 +1960,8 @@ restore_game_settings() {
   run mkdir -p "$dst"
   for item in "$src"/* "$src"/.[!.]*; do
     [ -e "$item" ] || continue
-    [ "${item##*/}" = ContextError.ini ] && continue
+    # (and a write of som.sh fit-window's that didn't finish)
+    case "${item##*/}" in ContextError.ini|client_settings_DX12.ini.new.*) continue ;; esac
     if [ -d "$item" ]; then
       run mkdir -p "$dst/${item##*/}"
       run cp -c -R -p "$item/." "$dst/${item##*/}/"
@@ -1419,12 +2064,32 @@ rehook_leave() {
 }
 
 cmd_rehook() {
-  local b h leave
+  local b h leave rc=0
   SETTLE="${SWTOR_ON_MAC_SETTLE:-20}"
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/rehook.log"; fi
   log "---- rehook $VERSION"
   [ -f "$MANIFEST" ] || { log "SWTOR on Mac is not installed; nothing to do"; echo "@done not installed"; return 0; }
   [ ! -d "$SOM/.lock" ] || { log "an install, uninstall or settings change is running; leaving it alone"; echo "@notice busy"; return 0; }
+  # settings.conf of one set (an earlier version's, or a release build's rewrite): both sets, the
+  # DirectX 12 one seeded from it. Only settings.conf: Update writes env, the prefix and the
+  # wrapper for this version (an earlier version's install can't change DirectX 12's set before).
+  # (A write that fails leaves the file as it was, and the next check tries again.)
+  # (the lock released whatever fails; taken meanwhile by a change: busy, as above)
+  # (read again with the lock, and written only from that read)
+  if [ -z "$DRY" ] && [ -f "$SETTINGS" ] && ! has_two_sets; then
+    # (SWTOR_ON_MAC_TEST_MIGRATE: in a sandbox, a test's command run right here, to stage a
+    # change of the file or the lock since the read above)
+    if [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_TEST_MIGRATE:-}" ]; then eval "$SWTOR_ON_MAC_TEST_MIGRATE"; fi
+    mkdir "$SOM/.lock" 2>/dev/null || { log "a settings change just started; leaving it alone"; echo "@notice busy"; return 0; }
+    # (a read that fails: the lock released, then the check stops there, the hook untouched)
+    ( load_settings || exit 3
+      if ! has_two_sets; then
+        log "settings: a set for each renderer from now on (DirectX 12's from the settings there were)"
+        write_settings || log "settings: could not write both sets now (the next check tries again)"
+      fi ) >/dev/null 2>&1 || rc=$?
+    rmdir "$SOM/.lock" 2>/dev/null || true
+    [ "$rc" != 3 ] || die "$SETTINGS_ERROR"
+  fi
   rehook_inspect
   if [ -z "$REDO$NEED$OTHER$ODD" ]; then log "state:$STATES; the wrapper is in place"; echo "@done in place"; return 0; fi
   leave=$(rehook_leave "before the lock")
@@ -1561,13 +2226,14 @@ cmd_btm_check() {
 # files and the Wine options in it stay), then rebuilds the Game Mode bundle, env and wrapper as
 # every install does. What it replaces waits in $SOM/upgrade-backup until the install has gone
 # through, and goes back if it fails: 0.0.x's engine (moved), its env, dxvk.conf, settings.conf,
-# dev-defaults and Game Mode bundle (copies), and the prefix as it was, an APFS clone (no extra disk space)
+# dev-defaults, Game Mode bundle and manifest (copies: what it says, settings_sets among it,
+# stays what is installed), and the prefix as it was, an APFS clone (no extra disk space)
 # made only while the prefix is small: it holds Wine's own files, the game settings and d9mt's
 # folder, not the game, which lives in Broadsword's folder (else the prefix stays as it is; 0.0.x
 # can take a prefix back from Wine 11, tested). After success the old engine and its libraries
 # go.
 UPGRADE_PREFIX_MAX_KB=1048576
-UPGRADE_FILES="env dxvk.conf settings.conf dev-defaults gamemode"
+UPGRADE_FILES="env dxvk.conf settings.conf dev-defaults gamemode install-manifest.json"
 begin_upgrade() {
   local kb f
   UPGRADE=""
@@ -1597,31 +2263,68 @@ begin_upgrade() {
 # back if the install fails or is cancelled before d3d9.dll is in place (on_install_exit); after
 # that the three are this version's and stay. A first install has none; over another engine
 # rollback_upgrade brings the old engine back first, with the same bridge. The engine's
-# d3dx9_43.dll (install_d3dx9) waits there too, until the install has finished (D3DX9_SAVED):
-# a failed or cancelled install leaves the one it found.
+# d3dx9_43.dll (install_d3dx9), its DXGI trees (dxgi/dxmt with Mullion and .mullion, dxgi/gptk,
+# and any external/gptk-import) and env wait there too, until the install has finished
+# (D3DX9_SAVED, DXMT_SAVED): a failed or cancelled same-engine reinstall leaves the drivers and
+# env it found, never a mix or a dangling library path.
 D9MT_FILES="engine/lib/wine/x86_64-unix/winemetal.so engine/lib/wine/x86_64-windows/winemetal.dll prefix/drive_c/windows/system32/d3d9.dll"
 D3DX9_FILE=engine/lib/wine/x86_64-windows/d3dx9_43.dll
+DXGI_BACKUP_DIRS="engine/lib/wine/dxgi/dxmt engine/lib/wine/dxgi/gptk engine/lib/external/gptk-import"
 backup_d9mt() {
-  local f b="$SOM/d9mt-backup"
+  local f d b="$SOM/d9mt-backup"
   run rm -rf "$b"
   for f in $D9MT_FILES $D3DX9_FILE; do
     [ -f "$SOM/$f" ] || continue
     run mkdir -p "$b/${f%/*}"
     run cp -c -p "$SOM/$f" "$b/$f"
   done
-  D9MT_SAVED=1 D3DX9_SAVED=1
+  for d in $DXGI_BACKUP_DIRS; do
+    [ -d "$SOM/$d" ] || continue
+    run mkdir -p "$b/${d%/*}"
+    run cp -c -R -P -p "$SOM/$d" "$b/$d"
+  done
+  if [ -f "$SOM/env" ]; then
+    run mkdir -p "$b"
+    run cp -c -p "$SOM/env" "$b/env"
+  fi
+  D9MT_SAVED=1 D3DX9_SAVED=1 DXMT_SAVED=1
 }
 
 # restore_d9mt: the backup goes back if this run finished it (else it only goes): d9mt's files
-# while D9MT_SAVED, d3dx9_43.dll while D3DX9_SAVED. It never stops the shell: it runs in
-# on_install_exit, before the lock is released.
+# while D9MT_SAVED, d3dx9_43.dll while D3DX9_SAVED, and the DXGI trees (dxmt, gptk, gptk-import)
+# and env while DXMT_SAVED. It never stops the shell: it runs in on_install_exit, before the lock
+# is released.
 restore_d9mt() {
-  local b="$SOM/d9mt-backup" f
+  local b="$SOM/d9mt-backup" f d
   for f in $D9MT_FILES $D3DX9_FILE; do
     if [ "$f" = "$D3DX9_FILE" ]; then [ -n "${D3DX9_SAVED:-}" ] || continue; else [ -n "${D9MT_SAVED:-}" ] || continue; fi
     [ -f "$b/$f" ] && [ -d "$SOM/${f%/*}" ] || continue
     if mv -f "$b/$f" "$SOM/$f"; then log "rolled back $f" || true; else log "could not roll back $f" || true; fi
   done
+  if [ -n "${DXMT_SAVED:-}" ]; then
+    for d in $DXGI_BACKUP_DIRS; do
+      [ -d "$b/$d" ] && [ -d "$SOM/${d%/*}" ] || continue
+      rm -rf "$SOM/$d.failed" || true
+      if [ -e "$SOM/$d" ]; then
+        if mv "$SOM/$d" "$SOM/$d.failed" && mv "$b/$d" "$SOM/$d"; then
+          rm -rf "$SOM/$d.failed" || true
+          log "rolled back $d" || true
+        else
+          if [ ! -e "$SOM/$d" ] && [ -d "$SOM/$d.failed" ]; then
+            mv "$SOM/$d.failed" "$SOM/$d" || true
+          fi
+          log "could not roll back $d" || true
+        fi
+      elif mv "$b/$d" "$SOM/$d"; then
+        log "rolled back $d" || true
+      else
+        log "could not roll back $d" || true
+      fi
+    done
+    if [ -f "$b/env" ]; then
+      if mv -f "$b/env" "$SOM/env"; then log "rolled back env" || true; else log "could not roll back env" || true; fi
+    fi
+  fi
   rm -rf "$b" || true
 }
 
@@ -1705,7 +2408,7 @@ cmd_fetch_engine() {
 }
 
 cmd_install() {
-  CREATED="" MOVED="" WRAPPER_PHASE="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED=""
+  CREATED="" MOVED="" WRAPPER_PHASE="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED="" DXMT_SAVED=""
   [ -f "$MANIFEST" ] || FIRST_INSTALL=1
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/install.log"; fi
   log "---- install $VERSION (d9mt $D9MT_VERSION, engine $ENGINE_ID $ENGINE_NAME) root=${ROOT:-/} dry=${DRY:-0} force=${FORCE:-0}"
@@ -1713,10 +2416,12 @@ cmd_install() {
   step "Checking your Mac"
   preflight
   check_wrapper install
-  local avail
+  local avail w
   avail=$(df -k "$H" | awk 'NR == 2 { print $4 }')
   [ "${avail:-0}" -gt 2000000 ] || die "Not enough free disk space (SWTOR on Mac needs about 2 GB)."
   lock
+  # (read again with the lock, before the exit trap that removes what a first install made)
+  load_settings || { [ -n "$DRY" ] || rmdir "$SOM/.lock" 2>/dev/null || true; die "$SETTINGS_ERROR"; }
   trap on_install_exit EXIT
   trap 'exit 143' TERM INT HUP   # Cancel in the app: roll back through the EXIT trap
   # an older version's launchd job: stopped before anything changes (dies if it can't be)
@@ -1726,6 +2431,12 @@ cmd_install() {
   backup_d9mt
   begin_upgrade
   install_engine
+  # DirectX 12's Mullion (bundled in Resources/mullion). Without it in place the game starts as
+  # swtor.exe (write_env), so a failed install or check is a warning, not a failed install.
+  w=$(mullion_wanted)
+  if ! ( install_mullion "$w" ) | awk '{ sub(/^@error /, "@warn "); print; fflush() }'; then
+    [ "$w" != on ] || warn "$MULLION_TITLE is not installed, so DirectX 12 starts the game as swtor.exe (DirectX 9). Reinstall to try again."
+  fi
   phase 2
   step "Wine prefix and d9mt"
   install_prefix
@@ -1745,7 +2456,7 @@ cmd_install() {
   remove_agent_files
   [ -n "$DRY" ] || rm -rf "$CACHE/downloads"
   remove_dev_leftovers
-  D3DX9_SAVED=""   # (done: a later exit rolls back nothing of these)
+  D3DX9_SAVED="" DXMT_SAVED=""   # (done: a later exit rolls back nothing of these)
   if [ -d "$SOM/d9mt-backup" ]; then run rm -rf "$SOM/d9mt-backup" || true; fi
   log "install complete"
   echo "@done SWTOR on Mac $VERSION is installed. Press Play SWTOR, or start SWTOR from the official app as usual."
@@ -1835,6 +2546,152 @@ cmd_uninstall() {
   echo "@done SWTOR on Mac is removed. The official SWTOR app runs as it came from Broadsword. Logs stay in $LOGS."
 }
 
+# som.sh fit-window <screen>...: Play SWTOR, right before it opens the launcher (development
+# builds, DirectX 12 on, Settings' "Fit the game window to the screen at each start" on).
+# swtor_RC2.exe saves its window's place and size (WindowX, WindowY, Width, Height in [Renderer]
+# of client_settings_DX12.ini) at every move or resize while it runs, and opens there, so a
+# window macOS once made smaller (fitted under the menu bar, moved to another display, tiled)
+# stays that small. This gives it the visible area of the screen that holds its saved centre,
+# or of the main screen if none does (a display unplugged). Each <screen> is eight numbers,
+# x,y,w,h,fx,fy,fw,fh in Wine's points (x right, y down from the top of the main screen, as Wine's
+# Mac driver counts its monitors): the screen's frame, then the client area that fills its
+# visible frame below a title bar; the main screen first. Wine's pixels are points × 2 with
+# Retina mode. All four keys are written, a missing one added at the end of [Renderer]; every
+# other line stays byte for byte. No file, no [Renderer] section, no screen, a read that failed:
+# nothing written. The first write keeps the game's own file as backup/client_settings_DX12.ini
+# in the app's folder (outside the prefix's settings, which Uninstall copies back). Started from
+# Broadsword's launcher alone, the game opens as it saved it. One line in rehook.log, numbers
+# only; always status 0 (Play goes on).
+cmd_fit_window() {
+  local rc=0
+  if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/rehook.log"; fi
+  [ -f "$MANIFEST" ] || { echo "@done not installed"; return 0; }
+  # (under the lock, as a settings change: one fit at a time, none while an install, uninstall
+  # or settings change runs; the settings read again with it)
+  if [ -z "$DRY" ]; then
+    # (the lock this run takes is released once, by the EXIT trap, however the run ends; while it
+    # takes it, a signal is held until the run knows whether the lock is its own, then ends it.
+    # mkdir and rmdir themselves ignore the signals, a whole process group's included: a mkdir
+    # that made the lock always says so, and the release always happens)
+    FIT_LOCKED="" FIT_SIG=""
+    trap 'trap "" TERM INT HUP; [ -z "$FIT_LOCKED" ] || rmdir "$SOM/.lock" 2>/dev/null || true' EXIT
+    trap 'FIT_SIG=1' TERM INT HUP
+    ( trap '' TERM INT HUP; exec mkdir "$SOM/.lock" ) 2>/dev/null && FIT_LOCKED=1
+    # (SWTOR_ON_MAC_TEST_FIT: in a sandbox, a test's command run right here, the lock just taken)
+    if [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_TEST_FIT:-}" ]; then eval "$SWTOR_ON_MAC_TEST_FIT"; fi
+    trap 'exit 2' TERM INT HUP
+    [ -z "$FIT_SIG" ] || exit 2
+    [ -n "$FIT_LOCKED" ] || { log "fit-window: an install, uninstall or settings change is running; left alone"; echo "@notice busy"; return 0; }
+  fi
+  ( load_settings || exit 3; fit_window "$@" ) || rc=$?
+  if [ "$rc" = 3 ]; then log "fit-window: settings.conf can't be read; left alone"; echo "@done not read"; fi
+  return 0
+}
+# fit_window <screen>...: cmd_fit_window's work, with the lock held. The helpers' own log lines
+# (paths, which hold the user's name) go nowhere; the one line it logs has numbers only.
+fit_window() {
+  local ini="$SOM/prefix/drive_c/users/crossover/$GAME_SETTINGS_REL/client_settings_DX12.ini"
+  local bak="$SOM/backup/client_settings_DX12.ini" s=1 nonl="" tmp note rc=0 mode
+  if ! dx12_on || [ "$(setting dx12fit)" != on ]; then echo "@done off"; return 0; fi
+  if [ ! -f "$ini" ]; then log "fit-window: no client_settings_DX12.ini yet"; echo "@done no file"; return 0; fi
+  [ "$(setting retina)" != on ] || s=2
+  [ -z "$(tail -c 1 "$ini" 2>/dev/null)" ] || nonl=1
+  tmp=$(mktemp "${TMPDIR:-/tmp}/som-fit.XXXXXX") || { echo "@done not written"; return 0; }
+  # (exit 0: the new file in $tmp; 3: fitted already; 4: no [Renderer] section; 5: no screen;
+  # awk's own 2: the file couldn't be read)
+  note=$(LC_ALL=C awk -v s="$s" -v nonl="$nonl" -v out="$tmp" -v screens="$*" '
+    function num(v) { return v ~ /^-?[0-9]+(\.[0-9]+)?$/ }
+    function px(v) { v *= s; return v < 0 ? -int(-v + 0.5) : int(v + 0.5) }
+    function body(l) { sub(/\r$/, "", l); return l }
+    function key(l) { l = body(l); sub(/^[ \t]+/, "", l); sub(/[ \t]*=.*/, "", l); return l }
+    function val(l) { l = body(l); sub(/^[^=]*=[ \t]*/, "", l); sub(/[ \t]+$/, "", l); return l }
+    { line[++nl] = $0 }
+    END {
+      ns = split(screens, arg, " ")
+      for (i = 1; i <= ns; i++) {
+        if (split(arg[i], f, ",") != 8) continue
+        ok = 1; for (j = 1; j <= 8; j++) if (!num(f[j])) ok = 0
+        if (!ok) continue
+        n++; for (j = 1; j <= 8; j++) scr[n, j] = f[j] + 0
+      }
+      for (i = 1; i <= nl; i++) {
+        b = body(line[i])
+        if (b ~ /^[ \t]*\[/) { in_r = (b ~ /^[ \t]*\[Renderer\][ \t]*$/); if (in_r) { found = 1; hdr = i } }
+        if (in_r) last = i
+        if (in_r && index(b, "=")) {
+          k = key(line[i])
+          if (k ~ /^(WindowX|WindowY|Width|Height)$/) { at[i] = k; seen[k] = 1; v = val(line[i]); if (num(v)) old[k] = v + 0 }
+        }
+      }
+      if (!found) exit 4
+      if (!n) exit 5
+      pick = 1
+      if (("WindowX" in old) && ("WindowY" in old) && ("Width" in old) && ("Height" in old)) {
+        cx = old["WindowX"] + old["Width"] / 2; cy = old["WindowY"] + old["Height"] / 2
+        for (i = n; i >= 1; i--)
+          if (cx >= px(scr[i, 1]) && cx < px(scr[i, 1]) + px(scr[i, 3]) && cy >= px(scr[i, 2]) && cy < px(scr[i, 2]) + px(scr[i, 4])) pick = i
+      }
+      new["WindowX"] = px(scr[pick, 5]); new["WindowY"] = px(scr[pick, 6])
+      new["Width"] = px(scr[pick, 7]); new["Height"] = px(scr[pick, 8])
+      same = 1
+      for (k in new) if (!(k in seen) || !(k in old) || old[k] != new[k]) same = 0
+      for (i in at) if (val(line[i]) != new[at[i]] "") same = 0
+      was = sprintf("%s,%s %sx%s", ("WindowX" in old) ? old["WindowX"] : "?", ("WindowY" in old) ? old["WindowY"] : "?",
+        ("Width" in old) ? old["Width"] : "?", ("Height" in old) ? old["Height"] : "?")
+      now = sprintf("screen %d of %d: %d,%d %dx%d", pick, n, new["WindowX"], new["WindowY"], new["Width"], new["Height"])
+      if (same) { print "fitted already (" now ")"; exit 3 }
+      eol = (line[hdr] ~ /\r$/) ? "\r" : ""
+      for (i = 1; i <= nl; i++) {
+        l = line[i]
+        if (i in at) { p = body(l); sub(/=.*/, "=", p); l = p " " new[at[i]] ((l ~ /\r$/) ? "\r" : "") }
+        add = ""
+        if (i == last)
+          for (j = 1; j <= 4; j++) {
+            k = (j == 1 ? "WindowX" : j == 2 ? "WindowY" : j == 3 ? "Width" : "Height")
+            if (!(k in seen)) add = add k " = " new[k] eol "\n"
+          }
+        # (the missing keys after the last line of the section; when that line ends the file
+        # without a line end, before it, which keeps it, or after it if it is the header, the
+        # last key then without a line end)
+        if (i == nl && nonl) {
+          if (i == hdr && add != "") { sub(/\n$/, "", add); printf "%s\n%s", l, add > out }
+          else printf "%s%s", add, l > out
+          continue
+        }
+        printf "%s\n%s", l, add > out
+      }
+      print "fitted to " now " (was " was ")"
+    }' "$ini" 2>/dev/null) || rc=$?
+  case $rc in
+    0)
+      mode=$(stat -c %a "$ini" 2>/dev/null || stat -f %Lp "$ini" 2>/dev/null)
+      # (a copy of the game's own file first, once, in the app's folder, with its mode; then the
+      # new file in its place in one step, with the mode it had; put's per-attempt file beside it
+      # removed if that failed)
+      if [ -n "$mode" ] && [ -s "$tmp" ] &&
+         ( LOGFILE=/dev/null; [ -e "$bak" ] || { run mkdir -p "$SOM/backup" && copy_atomic "$ini" "$bak" "$mode"; } ) &&
+         ( LOGFILE=/dev/null; put "$ini" "$mode" <"$tmp" ); then
+        log "fit-window: $note"; echo "@done fitted"
+      else
+        rm -f "$ini.new.$$" "$bak.new.$$"
+        log "fit-window: client_settings_DX12.ini could not be written"; echo "@done not written"
+      fi ;;
+    3) log "fit-window: $note"; echo "@done fitted already" ;;
+    4) log "fit-window: no [Renderer] section in client_settings_DX12.ini"; echo "@done no section" ;;
+    5) log "fit-window: no screen given"; echo "@done no screen" ;;
+    *) log "fit-window: client_settings_DX12.ini could not be read"; echo "@done not read" ;;
+  esac
+  rm -f "$tmp"
+  return 0
+}
+
+# A settings.conf that is there but can't be read: every command refuses before it changes or
+# guesses anything from it, so nothing writes defaults over it. Status says so first (its other
+# lines don't read settings.conf), and the window shows it in place of Play.
+if ! load_settings; then
+  if [ "${1:-}" = status ]; then echo "settings_error=$SETTINGS_ERROR"; else echo "@error $SETTINGS_ERROR"; exit 1; fi
+fi
+
 case "${1:-}" in
   status) status ;;
   install) cmd_install ;;
@@ -1845,5 +2702,7 @@ case "${1:-}" in
   end-leftovers) cmd_end_leftovers ;;
   fetch-engine) cmd_fetch_engine ;;
   btm-check) cmd_btm_check "${2:-}" ;;
+  dx12-gptk) cmd_dx12_gptk "${2:-}" ;;
+  fit-window) shift; cmd_fit_window "$@" ;;
   *) sed -n '2,/^# Environment/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2 ;;
 esac

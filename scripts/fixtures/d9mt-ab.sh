@@ -3,7 +3,7 @@
 # reads d9mt-ab.env as a development build's does, in a sandbox root of its own, without the app,
 # Wine or a game start. The checks read what the game would get, by sourcing that env. Fixture
 # group d9mt-ab (scripts/test-fixtures.sh only) covers the air-legacy switch and its own caches,
-# and flush-cap-off;
+# flush-cap-off and Mullion's switches;
 # the other switches are checked by scripts/test-sandbox.sh's section 4d on an installed
 # development build. Sourced; check and its counters come from lib.sh.
 
@@ -66,6 +66,30 @@ fx_d9mt_ab() {
   fx_ab flush-cap-off
   check "d9mt-ab: flush-cap-off: the game gets D9MT_FLUSH_CAP=0 ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && [ "$(fx_ab_env D9MT_FLUSH_CAP)/$(fx_ab_env SWTOR_D9MT_AB)" = 0/flush-cap-off ]'
+
+  # Mullion's switches: the two safety switches on (off in the pinned build), and the MSAA
+  # compression the pinned build has off turned on, each one's variable, named together
+  fx_ab mullion-guard-static mullion-check-ranges mullion-msaa-compress
+  check "d9mt-ab: Mullion's switches: the game gets each one's variable, and they are named ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && [ "$(fx_ab_env MULLION_D3D12_GUARD_STATIC_RANGES)/$(fx_ab_env MULLION_D3D12_CHECK_RANGES)/$(fx_ab_env MULLION_TEX_MSAA_COMPRESSION)" = 1/1/1 ] && [ "$(fx_ab_env SWTOR_D9MT_AB)" = "mullion-guard-static mullion-check-ranges mullion-msaa-compress" ]'
+  fx_ab mullion-check-ranges
+  check "d9mt-ab: mullion-check-ranges alone: the others unset again, the build's defaults ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && [ "$(fx_ab_env MULLION_D3D12_GUARD_STATIC_RANGES)/$(fx_ab_env MULLION_D3D12_CHECK_RANGES)/$(fx_ab_env MULLION_TEX_MSAA_COMPRESSION)" = "<unset>/1/<unset>" ]'
+  # the allocator wait's switches: the fork removed MULLION_D3D12_RESET_WAITS (fork #50), so
+  # both the old mullion-reset-waits and mullion-reset-waits-off are refused, the switches kept
+  fx_ab mullion-reset-waits
+  check "d9mt-ab: the old mullion-reset-waits is refused ($FX_RC)" \
+    eval '[ "$FX_RC" != 0 ] && grep -q "^Unknown switch: mullion-reset-waits$" "$FX_AB_D/out.txt"'
+  fx_ab mullion-reset-waits-off
+  check "d9mt-ab: mullion-reset-waits-off is refused, the fork has no MULLION_D3D12_RESET_WAITS any more, and the switches stay ($FX_RC)" \
+    eval '[ "$FX_RC" != 0 ] && grep -q "^Unknown switch: mullion-reset-waits-off$" "$FX_AB_D/out.txt" && [ "$(fx_ab_env SWTOR_D9MT_AB)" = mullion-check-ranges ] && [ "$(fx_ab_env MULLION_D3D12_RESET_WAITS)" = "<unset>" ]'
+  # the present thread, on in the pinned build: mullion-present-off turns it off, and only it
+  fx_ab mullion-present-off
+  check "d9mt-ab: mullion-present-off: MULLION_PRESENT_THREAD=0, named, the safety switches unset ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && [ "$(fx_ab_env MULLION_PRESENT_THREAD)" = 0 ] && [ "$(fx_ab_env SWTOR_D9MT_AB)" = mullion-present-off ] && [ "$(fx_ab_env MULLION_D3D12_CHECK_RANGES)" = "<unset>" ]'
+  fx_ab mullion-check-ranges
+  check "d9mt-ab: without mullion-present-off: no MULLION_PRESENT_THREAD, the build's default ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && [ "$(fx_ab_env MULLION_PRESENT_THREAD)" = "<unset>" ]'
 
   fx_ab air-legacy
   fx_ab reset

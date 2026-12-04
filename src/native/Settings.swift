@@ -60,10 +60,24 @@ final class GameSettings {
   var loaded: Bool { !values.isEmpty }
   var installed: Bool { values["installed"] == "yes" }
   var running: Bool { values["running"] == "yes" }
+  // DirectX 12's set of settings in effect (one per renderer, som.sh settings_set), whether this
+  // Mac's macOS supports DirectX 12 (26.4+, som.sh dx12_supported), and whether a setting is one
+  // that doesn't work with DirectX 12 (dx9_only), greyed out while that set is in effect
+  var dx12Supported: Bool { values["dx12_supported"] == "yes" }
+  var dx12Set: Bool { values["settings_set"] == "dx12" }
+  func dx9Only(_ key: String) -> Bool {
+    dx12Set && (values["dx9_only"] ?? "").split(separator: " ").contains { $0 == key }
+  }
+  static let dx9OnlyNote = "Doesn't work with DirectX 12. Turn DirectX 12 off to change it: it keeps its value for DirectX 9."
 
   func reload() {
+    Task { await load() }
+  }
+
+  // som.sh settings, into values (the set chosen; a change waits for it, see set)
+  private func load() async {
     nonDigitLayout = NumberRow.nonDigitLayout()
-    Task {
+    do {
       let output = await Installer.capture(script: script, arguments: ["settings"])
       var parsed: [String: String] = [:]
       for line in output.split(separator: "\n") {
@@ -95,6 +109,24 @@ final class GameSettings {
     Binding(get: { self.values["fpslimit"] ?? "off" }, set: { self.set("fpslimit", $0) })
   }
 
+  // DirectX 12 (experimental, macOS 26.4+): its driver (som.sh DX12_DRIVERS)
+  static let dx12Drivers: [(String, String)] = [
+    ("mullion", "Mullion"),
+    ("mullion-mtl3", "Mullion (Metal 3)"),
+    ("gptk", "D3DMetal"),
+    ("gptk-mtl3", "D3DMetal (Metal 3)"),
+  ]
+
+  var dx12Driver: Binding<String> {
+    Binding(get: { self.values["dx12driver"] ?? "mullion" }, set: { self.set("dx12driver", $0) })
+  }
+
+  // DirectX 12 Frame Rate Limit: Mullion's d3d12.preferredMaxFrameRate
+  // (som.sh dx12fps, the Frame Rate Limit's values)
+  var dx12FpsLimit: Binding<String> {
+    Binding(get: { self.values["dx12fps"] ?? "off" }, set: { self.set("dx12fps", $0) })
+  }
+
   // Mouse-Look Speed: a factor on the macOS pointer's speed (som.sh MOUSE_SPEEDS)
   static let mouseSpeeds = ["0.5", "0.75", "1", "1.25", "1.5", "1.75", "2", "2.5", "3"]
 
@@ -122,14 +154,16 @@ final class GameSettings {
     let script = script
     Task {
       let output = await Installer.capture(script: script, arguments: ["set", key, value])
-      saving = false
       if !output.contains("@done ") {
         values[key] = previous
         if key == "updates" { updates?.automaticChecks = previous != "off" }
         error = output.split(separator: "\n").first { $0.hasPrefix("@error ") }.map { String($0.dropFirst(7)) }
           ?? "The setting could not be saved."
       }
-      reload()
+      // (the window takes the next change only once it shows what som.sh saved: after the
+      // DirectX 12 switch, the other set)
+      await load()
+      saving = false
     }
   }
 }
@@ -200,6 +234,9 @@ struct SettingsView: View {
     } detail: {
       Form {
         sections(for: selectedPane)
+          // (one change at a time, and the next only once the window shows the set it left:
+          // DirectX 12 on or off switches every value)
+          .disabled(settings.saving)
           .disabled(!settings.loaded || !settings.installed)
         notes(for: selectedPane)
       }
@@ -260,6 +297,7 @@ struct SettingsView: View {
           Text("Waits for the display between frames: no tearing in borderless windowed mode, frame "
                + "rate capped at the display's refresh rate.")
         }
+        .dx9Only(settings.dx9Only("vsync"))
       }
       Section {
         Picker(selection: settings.fpsLimit) {
@@ -272,11 +310,13 @@ struct SettingsView: View {
                + "45 keep the load even but show frames unevenly on a 60 Hz display; 40 is even on "
                + "a 120 Hz ProMotion display. 60 limits only with Vsync off or on a faster display.")
         }
+        .dx9Only(settings.dx9Only("fpslimit"))
         Toggle(isOn: settings.toggle("fpsbattery")) {
           Text("Only on battery")
           Text("Limits the frame rate only if your Mac runs on battery when the game starts.")
         }
         .disabled((settings.values["fpslimit"] ?? "off") == "off")
+        .dx9Only(settings.dx9Only("fpsbattery"))
       }
       Section {
         Picker(selection: settings.memory) {
@@ -288,6 +328,51 @@ struct SettingsView: View {
                + "headroom and want sharper textures in busy places; lower it if macOS runs short "
                + "of memory. Unlimited is for comparisons.")
         }
+        .dx9Only(settings.dx9Only("memory"))
+      }
+      // Broadsword's DirectX 12 client instead of swtor.exe (som.sh dx12; macOS 26.4 or later)
+      if settings.loaded && !settings.dx12Supported {
+        Section {
+          LabeledContent("DirectX 12 (experimental)") {
+            Text("Requires macOS 26.4 or later")
+              .foregroundStyle(.secondary)
+          }
+        }
+      } else if settings.dx12Supported {
+        Section {
+          Toggle(isOn: settings.toggle("dx12")) {
+            Text("DirectX 12 (experimental)")
+            Text(settings.running
+                 ? gameRunningNote
+                 : "Starts Broadsword's DirectX 12 client (swtor_RC2.exe) instead of the DirectX 9 one. "
+                   + "DirectX 12 and DirectX 9 each keep their own settings: turning this on or off "
+                   + "switches to the other set. The ones that don't work with DirectX 12 are greyed out "
+                   + "while it is on.")
+          }
+          Picker(selection: settings.dx12Driver) {
+            ForEach(GameSettings.dx12Drivers, id: \.0) { value, title in Text(title).tag(value) }
+          } label: {
+            Text("DirectX 12 Driver")
+          }
+          .disabled(settings.values["dx12"] != "on")
+          Picker(selection: settings.dx12FpsLimit) {
+            ForEach(GameSettings.fpsLimits, id: \.0) { value, title in Text(title).tag(value) }
+          } label: {
+            Text("DirectX 12 Frame Rate Limit")
+            Text("With a Mullion driver: Mullion keeps the DirectX 12 client at or below this rate. "
+                 + "Off: no limit from Mullion.")
+          }
+          .disabled(settings.values["dx12"] != "on"
+                    || !(settings.values["dx12driver"] ?? "mullion").hasPrefix("mullion"))
+          Toggle(isOn: settings.toggle("dx12fit")) {
+            Text("Fit the game window to the screen at each start")
+            Text("The DirectX 12 client opens where it last was, and keeps a window macOS once made smaller. "
+                 + "On: each start from Play SWTOR gives it the whole screen it was on, below the menu bar. "
+                 + "Off: it keeps the size you gave it.")
+          }
+          .disabled(settings.values["dx12"] != "on")
+        }
+        .disabled(settings.running)
       }
 
     case .game:
@@ -297,6 +382,7 @@ struct SettingsView: View {
           Text("While the game is in full screen, macOS gives it priority on the CPU and GPU and "
                + "lowers the latency of Bluetooth controllers and headphones.")
         }
+        .dx9Only(settings.dx9Only("gamemode"))
         // Native fullscreen (som.sh nativefs), off by default: players opt in
         Toggle(isOn: settings.toggle("nativefs")) {
           Text("Native fullscreen (own Space)")
@@ -307,6 +393,7 @@ struct SettingsView: View {
                  + "drawn, so leave this off if you record or stream it from this Mac. From the "
                  + "next game start.")
         }
+        .dx9Only(settings.dx9Only("nativefs"))
         .disabled(settings.running)
         Toggle(isOn: settings.toggle("hud")) {
           Text("Show Metal HUD")
@@ -335,8 +422,9 @@ struct SettingsView: View {
                  + "in chat still uses your layout.")
         }
         .disabled(settings.running)
+        .dx9Only(settings.dx9Only("physkeys"))
       } footer: {
-        if let layout = settings.nonDigitLayout, settings.values["physkeys"] != "on" {
+        if let layout = settings.nonDigitLayout, settings.values["physkeys"] != "on", !settings.dx9Only("physkeys") {
           Label("Your keyboard layout (\(layout.name)) types \(layout.keys) on the number row: "
                 + "turn this on to have 1–0 in the game.", systemImage: "keyboard")
             .font(.callout)
@@ -357,6 +445,7 @@ struct SettingsView: View {
                  + "behavior.")
         }
         .disabled(settings.running)
+        .dx9Only(settings.dx9Only("rawmouse"))
         Picker(selection: settings.mouseSpeed) {
           ForEach(GameSettings.mouseSpeeds, id: \.self) { speed in
             Text(speed == "1" ? "1× (as fast as the pointer)" : "\(speed)×").tag(speed)
@@ -369,6 +458,7 @@ struct SettingsView: View {
                  + "in System Settings. The game's own mouse sensitivity applies on top.")
         }
         .disabled(settings.running || settings.values["rawmouse"] != "on")
+        .dx9Only(settings.dx9Only("mousespeed"))
       }
 
     case .playButton:
@@ -449,5 +539,13 @@ struct SidebarBrand: View {
     }
     .padding(.horizontal, 18)
     .padding(.bottom, 14)
+  }
+}
+
+extension View {
+  // A setting that doesn't work with DirectX 12, while DirectX 12's set is in effect: greyed out,
+  // with the reason as its tooltip (GameSettings.dx9Only)
+  func dx9Only(_ off: Bool) -> some View {
+    disabled(off).help(off ? GameSettings.dx9OnlyNote : "")
   }
 }

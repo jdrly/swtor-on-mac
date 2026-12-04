@@ -12,6 +12,8 @@
 #   Contents/Resources/wine-wrapper.sh the wrapper template installed into Broadsword's Wine
 #   Contents/Resources/helpers/        hold-launcher, setsid-exec (universal)
 #   Contents/Resources/d9mt/           prebuilt d9mt (scripts/build-d9mt.sh)
+#   Contents/Resources/mullion/        pinned Mullion (DirectX 12 driver, src/som.sh MULLION_*;
+#                                      SWTOR_ON_MAC_MULLION_DIR for local development builds)
 #   Contents/Resources/wine/           Wine's Mac driver with the PhysicalKeyboard and raw
 #                                      mouse-look options: winemac.so, x86_64-windows/ and
 #                                      i386-windows/winemac.drv (scripts/build-winemac.sh,
@@ -30,6 +32,11 @@
 #
 #   ./build.sh                 build into dist/, ad-hoc signed
 #   ./build.sh --install       also copy the app to /Applications
+#
+# SWTOR_ON_MAC_COMPILE_ONLY=1 compiles the window (src/native) for the channel of
+# SWTOR_ON_MAC_VERSION into .cache/compile-check and stops, without optimizing and with dist/ left
+# as it is. Checks uses it to compile a development build's #if SWTOR_DEV code next to the
+# release build.
 #
 # Signing for distribution (Developer ID, hardened runtime, notarization) is
 # scripts/release.sh, which re-signs a copy of dist/ inside out.
@@ -81,15 +88,19 @@ SPARKLE_URL=https://github.com/sparkle-project/Sparkle/releases/download/$SPARKL
 SPARKLE_SHA256=c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c
 
 fetch() { # url sha256 -> prints path of the verified download
-  local url=$1 sha=$2 dir="$CACHE/$2" file
+  local url=$1 sha=$2 dir="$CACHE/$2" file got
   file="$dir/$(basename "$url")"
   if [ ! -f "$file" ]; then
-    mkdir -p "$dir"
+    mkdir -p "$dir" || return 1
     echo "Downloading $url" >&2
-    curl -fL --progress-bar -o "$file.part" "$url"
-    mv "$file.part" "$file"
+    curl -fL --progress-bar -o "$file.part" "$url" || { rm -f "$file.part"; return 1; }
+    got=$(shasum -a 256 "$file.part" | cut -d' ' -f1) || { rm -f "$file.part"; return 1; }
+    [ "$got" = "$sha" ] || { echo "SHA-256 mismatch for $url (expected $sha, got ${got:-none})" >&2; rm -f "$file.part"; return 1; }
+    mv "$file.part" "$file" || return 1
+  else
+    got=$(shasum -a 256 "$file" | cut -d' ' -f1) || return 1
+    [ "$got" = "$sha" ] || { echo "SHA-256 mismatch for $file (expected $sha, got ${got:-none})" >&2; return 1; }
   fi
-  echo "$sha  $file" | shasum -a 256 -c --quiet >&2
   echo "$file"
 }
 
@@ -143,6 +154,55 @@ if [ ! -d "$SPARKLE/Sparkle.framework" ]; then
   rm -rf "$SPARKLE" && mv "$SPARKLE.part" "$SPARKLE"
 fi
 
+# The window's compiler flags. Development builds compile their dev-only UI (badge, About line,
+# Settings texts and settings) in with SWTOR_DEV; a release binary has none of it.
+dev_flags=(); [ "$CHANNEL" = release ] || dev_flags=(-D SWTOR_DEV)
+swift_flags=(-parse-as-library ${dev_flags[@]+"${dev_flags[@]}"} -target "arm64-apple-macos$MACOS_MIN" -F "$SPARKLE" -framework Sparkle
+  -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
+if [ -n "${SWTOR_ON_MAC_COMPILE_ONLY:-}" ]; then
+  rm -rf "$CACHE/compile-check" && mkdir -p "$CACHE/compile-check"
+  swiftc "${swift_flags[@]}" -o "$CACHE/compile-check/SWTORonMac" src/native/*.swift
+  echo "The window compiles ($CHANNEL channel, $APP_VERSION)"
+  exit 0
+fi
+
+# Mullion (DirectX 12 driver, pinned in src/som.sh MULLION_*): downloaded and sha256-verified
+# here into .cache/, then bundled into Contents/Resources/mullion/ so the app is self-contained
+# and signed/notarized as a unit. SWTOR_ON_MAC_MULLION_DIR points a development build at a local
+# Mullion tree (refused for release builds).
+MULLION_COMMIT="$(sed -n 's/^MULLION_COMMIT=//p' src/som.sh)"
+MULLION_URL="$(sed -n 's/^MULLION_URL=//p' src/som.sh)"
+MULLION_SHA256="$(sed -n 's/^MULLION_SHA256=//p' src/som.sh)"
+MULLION_FILES="$(sed -n '/^MULLION_FILES="/,/"$/p' src/som.sh | tr -d '"' | sed 's/^MULLION_FILES=//')"
+[ -n "$MULLION_COMMIT" ] && [ -n "$MULLION_URL" ] && [ -n "$MULLION_SHA256" ] && [ -n "$MULLION_FILES" ] ||
+  { echo "src/som.sh is missing MULLION_* pin lines" >&2; exit 1; }
+MULLION_LOCAL=""
+if [ -n "${SWTOR_ON_MAC_MULLION_DIR:-}" ]; then
+  [ "$CHANNEL" != release ] || { echo "SWTOR_ON_MAC_MULLION_DIR is for development builds only" >&2; exit 1; }
+  [ -d "$SWTOR_ON_MAC_MULLION_DIR" ] || { echo "Missing SWTOR_ON_MAC_MULLION_DIR: $SWTOR_ON_MAC_MULLION_DIR" >&2; exit 1; }
+  MULLION="$SWTOR_ON_MAC_MULLION_DIR"
+  MULLION_LOCAL=1
+  echo "Using local Mullion from $MULLION (development build)"
+else
+  MULLION="$CACHE/mullion-$MULLION_COMMIT"
+  mullion_txz=$(fetch "$MULLION_URL" "$MULLION_SHA256")
+  rm -rf "$MULLION.part" && mkdir -p "$MULLION.part"
+  tar -xJf "$mullion_txz" -C "$MULLION.part"
+  rm -rf "$MULLION" && mv "$MULLION.part" "$MULLION"
+fi
+for f in $MULLION_FILES VERSION; do
+  [ -f "$MULLION/$f" ] || { echo "Missing $MULLION/$f (Mullion)" >&2; exit 1; }
+done
+if [ -z "$MULLION_LOCAL" ]; then
+  mullion_ver_commit="$(sed -n 's/^commit: //p' "$MULLION/VERSION" 2>/dev/null)"
+  [ "$mullion_ver_commit" = "$MULLION_COMMIT" ] ||
+    { echo "Mullion VERSION commit (${mullion_ver_commit:-none}) does not match MULLION_COMMIT ($MULLION_COMMIT)" >&2; exit 1; }
+  for f in LICENSE LICENSE-LLVM.txt SOURCE; do
+    [ -f "$MULLION/$f" ] || { echo "Missing $MULLION/$f (Mullion licenses)" >&2; exit 1; }
+  done
+  [ -d "$MULLION/licenses" ] || { echo "Missing $MULLION/licenses (Mullion licenses)" >&2; exit 1; }
+fi
+
 echo "Assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -157,12 +217,7 @@ printf 'APPL????' >"$APP/Contents/PkgInfo"
 
 NB="$CACHE/native-build"
 rm -rf "$NB" && mkdir -p "$NB"
-# Development builds compile their dev-only UI (badge, About line, Settings texts) in with
-# SWTOR_DEV; a release binary has none of it.
-dev_flags=(); [ "$CHANNEL" = release ] || dev_flags=(-D SWTOR_DEV)
-swiftc -parse-as-library -O ${dev_flags[@]+"${dev_flags[@]}"} -target "arm64-apple-macos$MACOS_MIN" -F "$SPARKLE" -framework Sparkle \
-  -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
-  -o "$APP/Contents/MacOS/SWTORonMac" src/native/*.swift
+swiftc -O "${swift_flags[@]}" -o "$APP/Contents/MacOS/SWTORonMac" src/native/*.swift
 # Sparkle without its XPC services (they are only for sandboxed apps); its license ships with it.
 mkdir -p "$APP/Contents/Frameworks"
 ditto "$SPARKLE/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
@@ -194,6 +249,19 @@ install -m 644 "$D9/d3d9.dll" "$R/d9mt/d3d9.dll"
 install -m 644 "$D9/winemetal.dll" "$R/d9mt/winemetal.dll"
 install -m 755 "$D9/winemetal.so" "$R/d9mt/winemetal.so"
 install -m 644 "$D9/VERSION" "$R/d9mt/VERSION"
+
+# Mullion (DirectX 12 driver, macOS 26.4+): installed into the engine's dxgi/dxmt tree when
+# DirectX 12 is on with a Mullion driver (som.sh install_mullion)
+mkdir -p "$R/mullion/x86_64-windows" "$R/mullion/x86_64-unix"
+for f in $MULLION_FILES; do
+  case "$f" in *.so) mode=755 ;; *) mode=644 ;; esac
+  install -m "$mode" "$MULLION/$f" "$R/mullion/$f"
+done
+install -m 644 "$MULLION/VERSION" "$R/mullion/VERSION"
+if [ -n "$MULLION_LOCAL" ]; then
+  # shellcheck disable=SC2086 # (MULLION_FILES holds paths)
+  ( cd "$R/mullion" && shasum -a 256 VERSION $MULLION_FILES | shasum -a 256 | cut -d' ' -f1 ) >"$R/mullion/LOCAL"
+fi
 
 # Wine's Mac driver with the PhysicalKeyboard and raw mouse-look options; the installer puts
 # it into its engine copy while "Game keys by keyboard position" or "Raw mouse-look" is on
@@ -229,6 +297,11 @@ for p in $NTDLL_PATCHES; do cp "patches/$p.patch" "$L/ntdll/"; done
 mkdir -p "$L/d3dx9"
 cp "$DX/COPYING.LIB" "$DX/LICENSE" "$DX/VERSION" "$L/d3dx9/"
 for p in $D3DX9_PATCHES; do cp "patches/$p.patch" "$L/d3dx9/"; done
+mkdir -p "$L/mullion"
+for f in LICENSE LICENSE-LLVM.txt SOURCE VERSION; do
+  [ ! -f "$MULLION/$f" ] || cp "$MULLION/$f" "$L/mullion/"
+done
+[ ! -d "$MULLION/licenses" ] || cp -R "$MULLION/licenses" "$L/mullion/"
 cat >"$L/README.txt" <<EOF
 SWTOR on Mac $APP_VERSION - licenses
 
@@ -241,6 +314,12 @@ d3d9.dll is zlib/libpng (d9mt/LICENSE); the winemetal bridge (winemetal.so, wine
 is derived from DXMT and licensed LGPL-2.1-or-later (d9mt/bridge/). Its complete source is
 https://github.com/jdrly/d9mt/tree/$(cat "$D9/VERSION")/bridge. Other components and their
 licenses: d9mt/THIRD_PARTY_NOTICES.md and d9mt/LICENSES/.
+
+Mullion (${MULLION_COMMIT:0:7}), https://github.com/jdrly/mullion (fork of dttdrv/mullion, built
+on DXMT, with LLVM and llvm-mingw's MinGW-w64 runtime): LGPL-2.1-or-later (DXMT's code from
+releases up to v0.80 also MIT; LLVM Apache-2.0 WITH LLVM-exception; MinGW-w64 runtime ZPL-2.1 /
+BSD / LGPL / public domain), see mullion/LICENSE, mullion/LICENSE-LLVM.txt, mullion/licenses/
+and mullion/SOURCE.
 
 Sparkle $SPARKLE_VERSION (app updates), https://sparkle-project.org: MIT-style license, see
 sparkle/LICENSE.
@@ -295,7 +374,8 @@ if tree=$(git -C "$ROOT" rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null); then
 else
   SOURCE=unknown
 fi
-printf 'app %s\nd9mt %s\nengine %s\nwinemac %s\nntdll %s\nd3dx9 %s\nsparkle %s\nsdk %s\nsource %s\n' "$APP_VERSION" "$(cat "$D9/VERSION")" \
+printf 'app %s\nd9mt %s\nmullion %s\nengine %s\nwinemac %s\nntdll %s\nd3dx9 %s\nsparkle %s\nsdk %s\nsource %s\n' "$APP_VERSION" "$(cat "$D9/VERSION")" \
+  "$([ -n "$MULLION_LOCAL" ] && echo "local-$(cut -c1-12 "$R/mullion/LOCAL")" || echo "${MULLION_COMMIT:0:7}")" \
   "$(sed -n 's/^ENGINE_NAME=//p' src/som.sh)" \
   "$(for p in $WINEMAC_PATCHES; do printf '%s %s ' "${p#winemac-}" "$(shasum -a 256 "patches/$p.patch" | cut -c1-12)"; done | sed 's/ $//')" \
   "$(for p in $NTDLL_PATCHES; do printf '%s %s ' "${p#ntdll-}" "$(shasum -a 256 "patches/$p.patch" | cut -c1-12)"; done | sed 's/ $//')" \
@@ -317,6 +397,7 @@ xattr -cr "$APP"
 # Ad-hoc signatures (Developer ID: scripts/release.sh). The helpers keep their own signature
 # when the installer copies them into Broadsword's Wine folder.
 for h in "$R/helpers/"*; do codesign --force --sign - "$h"; done
+codesign --force --sign - "$R/mullion/x86_64-unix/winemetal.so"
 # Sparkle without its XPC services no longer matches its own signature (release.sh signs it
 # for real, in the same order).
 fw="$APP/Contents/Frameworks/Sparkle.framework"

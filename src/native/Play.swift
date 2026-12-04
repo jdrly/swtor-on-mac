@@ -46,6 +46,12 @@ extension Installer {
   nonisolated static func playAction(status: [String: String], working: Bool, launcher: Bool, game: Bool) -> PlayAction {
     if working { return .unavailable("Wait until SWTOR on Mac has finished.") }
     guard !status.isEmpty else { return .unavailable("Checking this Mac…") }
+    // settings.conf som.sh can't read: every som.sh command refuses, so only Show goes on
+    if let error = status["settings_error"] {
+      let busy = status["busy"] ?? ""
+      if game || launcher || busy == "launcher" || busy == "game" { return .show(game: game || busy == "game") }
+      return .unavailable(error)
+    }
     guard let url = officialAppURL(status) else {
       return .unavailable("The official SWTOR app was not found. Install it from swtor.com.")
     }
@@ -58,7 +64,21 @@ extension Installer {
     let busy = status["busy"] ?? ""
     if game { return .show(game: true) }
     if launcher || busy == "launcher" || busy == "game" { return .show(game: busy == "game") }
+    if let reason = launchBlocked(status) { return .unavailable(reason) }
     return .launch(url)
+  }
+
+  // Why a new game start must wait, if it must: the installed env starts DirectX 12 on an earlier
+  // build's wrapper and files, which don't have DirectX 12's settings (Update or Reinstall writes
+  // them; som.sh status's dx12 and settings_sets). Showing a running launcher or game still works.
+  // A settings.conf som.sh can't read blocks it too (som.sh refuses every command then).
+  nonisolated static func launchBlocked(_ status: [String: String]) -> String? {
+    if let error = status["settings_error"] { return error }
+    guard status["dx12"] == "on", status["settings_sets"] != "yes" else { return nil }
+    let installed = status["installed_version"] ?? ""
+    return installed != status["version"]
+      ? "DirectX 12 is on, and SWTOR on Mac \(installed) is installed. Click Update first."
+      : "DirectX 12 is on, and the installed SWTOR on Mac is an earlier build. Click Reinstall first."
   }
 
   // The sandbox's root (SWTOR_ON_MAC_ROOT; som.sh reports its real path), or nil.
@@ -104,7 +124,8 @@ extension Installer {
     return (apps.first { !isGame($0) }, apps.first(where: { isGame($0) }))
   }
 
-  // The game: its Game Mode bundle, or a swtor.exe program. Launch Services knows the game by
+  // The game: its Game Mode bundle, or a swtor.exe program (or swtor_RC2.exe, its DirectX 12
+  // client). Launch Services knows the game by
   // the path CrossOver starts it from, winetemp-<...>/wine: a link to the Game Mode copy of the
   // engine's loader (.../SWTOR.app/Contents/MacOS/swtor.exe), with no bundle id. Wine rewrites
   // the process's argv[0] to the game's path (.../retailclient/swtor.exe), with Game Mode off too.
@@ -121,7 +142,8 @@ extension Installer {
 
   // (a Unix or a Windows path)
   nonisolated static func isSwtorExe(_ path: String) -> Bool {
-    path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last?.lowercased() == "swtor.exe"
+    let name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last?.lowercased()
+    return name == "swtor.exe" || name == "swtor_rc2.exe"
   }
 
   // the file a path ends up at, links resolved
@@ -209,6 +231,8 @@ extension Installer {
     return action
   }
 
+  nonisolated static let busyMessage =
+    "SWTOR on Mac is changing its settings or its install right now. Press Play SWTOR again in a moment."
   nonisolated static let changingMessage =
     "SWTOR's launcher is changing its Wine right now. Wait until it has finished, then press Play SWTOR again."
 
@@ -218,6 +242,11 @@ extension Installer {
                                         launcher: Bool, game: Bool) -> PlayAction {
     let action = playAction(status: status, working: working, launcher: launcher, game: game)
     if answer == "@notice changing", case .unavailable = action { return .unavailable(changingMessage) }
+    // (an install, uninstall or settings change runs, a switch of DirectX 12 among them: the game
+    // waits for its files)
+    if answer == "@notice busy" { return .unavailable(busyMessage) }
+    // (settings.conf became unreadable since the last status: som.sh refused the check)
+    if answer.hasPrefix("@error Settings can't be read"), case .launch = action { return .unavailable(String(answer.dropFirst(7))) }
     return action
   }
 
@@ -243,9 +272,37 @@ extension Installer {
     }
   }
 
+  // DirectX 12's game window (Settings: "Fit the game window to the screen at each start", som.sh
+  // fit-window): each screen as Wine's Mac driver counts its monitors (points, x right and y down
+  // from the top of the main screen, the menu bar's, which comes first), eight numbers
+  // x,y,w,h,fx,fy,fw,fh: its frame, then the client area that fills its visible frame (no menu
+  // bar or Dock) below a title bar of that height.
+  nonisolated static func dx12WindowFit(screens: [(frame: NSRect, visible: NSRect)], titleBar: CGFloat) -> [String] {
+    guard let top = screens.first?.frame.maxY else { return [] }
+    let n = { (v: CGFloat) in String(format: "%.2f", Double(v)) }
+    return screens.map { s in
+      [s.frame.minX, top - s.frame.maxY, s.frame.width, s.frame.height,
+       s.visible.minX, top - s.visible.maxY + titleBar, s.visible.width, s.visible.height - titleBar]
+        .map(n).joined(separator: ",")
+    }
+  }
+
+  // som.sh fit-window, before the launcher opens (DirectX 12 on; som.sh checks the setting): the
+  // client writes its settings file only while it runs, so the window it opens with is this one
+  private func fitDX12Window() {
+    guard status["dx12"] == "on" else { return }
+    let content = NSRect(x: 0, y: 0, width: 100, height: 100)
+    let titleBar = NSWindow.frameRect(forContentRect: content, styleMask: [.titled, .closable, .miniaturizable, .resizable]).height
+      - content.height
+    let screens = Installer.dx12WindowFit(screens: NSScreen.screens.map { (frame: $0.frame, visible: $0.visibleFrame) },
+                                          titleBar: titleBar)
+    _ = Installer.runScript(["fit-window"] + screens)
+  }
+
   private func launch(_ url: URL, then: @escaping (String?) -> Void) {
     guard !launching else { return }
     launching = true
+    fitDX12Window()
     launchID += 1
     let id = launchID
     let configuration = NSWorkspace.OpenConfiguration()
@@ -282,6 +339,8 @@ extension Installer {
   private func showSWTOR(then: @escaping (String?) -> Void) {
     let running = Installer.runningSWTOR(status)
     guard let app = running.game ?? running.launcher else {
+      // (it ended meanwhile: a new start, which waits as Play's does)
+      if let reason = Installer.launchBlocked(status) { then(reason); return }
       if let url = Installer.officialAppURL(status) { launch(url, then: then) } else { refresh() }
       return
     }

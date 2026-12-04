@@ -20,7 +20,9 @@
 # crash-reports/: macOS's crash, hang and spin reports of the last 7 days for the game, Wine, the
 # official launcher and SWTOR on Mac (see crash_reports), so nobody has to look for them.
 # game-graphics-settings.txt: the [Renderer] section of the game's client_settings.ini in the
-# app's prefix (see renderer_settings; its main settings also in system-info.txt). Never the
+# app's prefix (see renderer_settings; its main settings also in system-info.txt), and
+# game-graphics-settings-dx12.txt: the same of the DirectX 12 client's client_settings_DX12.ini.
+# Never the
 # game's command line (the launcher passes the account name and session on it), nor anything
 # else from the Wine prefixes. launcher-logs/: the official launcher's own logs (the end of
 # large ones), with the game's command line, its account names, session tokens and ids, the
@@ -298,12 +300,16 @@ crash_reports() {
 # the settings folder: [Game] holds paths, the other files and their names have the account and
 # character names. Only "key = value" lines, a key of letters, digits and _, a value of
 # letters, digits, spaces and . _ : + - (numbers, true/false, a vendor's name); a line of
-# another form is left out and counted. → $work/renderer ("Key = Value" lines), or a note on
-# why there is none in $work/renderer-none.
-GAME_SETTINGS="$SOM/prefix/drive_c/users/crossover/AppData/Local/SWTOR/swtor/settings/client_settings.ini"
+# another form is left out and counted. The DirectX 12 client (swtor_RC2.exe) keeps its own,
+# client_settings_DX12.ini beside it (its resolution in DX12_RenderWidth and DX12_RenderHeight),
+# read by the same rules.
+#   renderer_settings <ini> <tag>  → $work/renderer<tag> ("Key = Value" lines), or a note on why
+#                                    there is none in $work/renderer<tag>-none
+GAME_SETTINGS_DIR="$SOM/prefix/drive_c/users/crossover/AppData/Local/SWTOR/swtor/settings"
 renderer_settings() {
-  if [ ! -f "$GAME_SETTINGS" ]; then
-    echo "none (no client_settings.ini in the app's prefix)" >"$work/renderer-none"; return 0
+  local ini="$1" r="$work/renderer$2"
+  if [ ! -f "$ini" ]; then
+    echo "none (no ${ini##*/} in the app's prefix)" >"$r-none"; return 0
   fi
   LC_ALL=C awk '
     { sub(/\r$/, "") }
@@ -315,8 +321,8 @@ renderer_settings() {
       print k " = " v; next
     }
     { other++ }
-    END { if (other) print "(" other " lines of another form left out)"; exit !found }' "$GAME_SETTINGS" >"$work/renderer" ||
-    { rm -f "$work/renderer"; echo "none (no [Renderer] section in client_settings.ini)" >"$work/renderer-none"; }
+    END { if (other) print "(" other " lines of another form left out)"; exit !found }' "$ini" >"$r" ||
+    { rm -f "$r"; echo "none (no [Renderer] section in ${ini##*/})" >"$r-none"; }
 }
 
 # GPU errors: macOS's unified log of the last GPU_HOURS hours (the game's wine.log is written
@@ -350,7 +356,7 @@ gpu_errors() {  # → stdout; the count's line also into $work/gpu-summary
     return 0
   fi
   "$UNIFIED_LOG" show --last "${GPU_HOURS}h" --style compact --predicate 'process != "log" AND (eventMessage CONTAINS "IOGPUMetalError"
-    OR ((process BEGINSWITH "wine" OR process == "swtor.exe") AND (messageType == error OR messageType == fault)
+    OR ((process BEGINSWITH "wine" OR process == "swtor.exe" OR process == "swtor_RC2.exe") AND (messageType == error OR messageType == fault)
       AND (sender CONTAINS[c] "metal" OR sender CONTAINS[c] "IOGPU" OR sender CONTAINS[c] "AGX"))
     OR (process == "kernel" AND sender BEGINSWITH "AGX"))' </dev/null >"$work/gpu-log" 2>/dev/null &
   pid=$!
@@ -373,7 +379,7 @@ gpu_errors() {  # → stdout; the count's line also into $work/gpu-summary
   LC_ALL=C awk -v lines="$GPU_LINES" -v mlines="$METAL_LINES" -v st="$st" -v timedout="$timedout" \
       -v summary="$work/gpu-summary" -v mdbfull="$work/gpu-mdbfull" '
     !/^[0-9][0-9][0-9][0-9]-/ { next }
-    { name = $4; sub(/\[.*/, "", name); ours = name ~ /^wine/ || name == "swtor.exe" }
+    { name = $4; sub(/\[.*/, "", name); ours = name ~ /^wine/ || name == "swtor.exe" || name == "swtor_RC2.exe" }
     name == "kernel" {
       sender = $5; if (sender !~ /^\([A-Za-z0-9_.-]+\)$/) sender = "(AGX)"
       body = $0; for (i = 1; i <= 5; i++) sub(/^[^ ]+ +/, "", body); body = tolower(body)
@@ -426,6 +432,7 @@ gpu_errors() {  # → stdout; the count's line also into $work/gpu-summary
 #                                         and the game's uptime and thread names
 #   swtor.exe_*.diag, wine*_*.diag        the event, limit and duration lines (not another app's
 #                                         Wine's, report_ours)
+# (swtor.exe's: also swtor_RC2.exe's, the DirectX 12 client's)
 # No other names: every line of an extract (but the GPU event's) must have one of the forms in
 # sys_forms, Apple's lines in these reports with their numbers in number places; any other line is
 # replaced by a note. A form's identity places (a process, a service, a kext, a thread's or queue's
@@ -441,7 +448,7 @@ SYS_FILE_MAX=20000000
 SYS_THREADS=200
 # The processes whose names are kept: macOS's display server, login and kernel, the game, Wine's
 # and the app's (exact names, as macOS writes them)
-SYS_IDS="WindowServer loginwindow kernel_task swtor.exe wine wine64 wine-preloader wine64-preloader wineserver winedevice.exe SWTORonMac"
+SYS_IDS="WindowServer loginwindow kernel_task swtor.exe swtor_RC2.exe wine wine64 wine-preloader wine64-preloader wineserver winedevice.exe SWTORonMac"
 # The thread and queue names that are kept (exact): WindowServer's and loginwindow's (Apple's),
 # the game's, Wine's and d9mt's, as in real reports; com.apple.coreanimation's display, frame-info
 # and cursor threads per display are matched in sys_resolve
@@ -709,9 +716,9 @@ system_reports() {  # → $work/sys/<name in the zip>, $work/sys-index, $work/sy
     echo "not read (no access to $SYS_DIAG)" >"$work/sys-summary"; return 0
   fi
   # (newest first; equal times by name, in C order, in every locale)
-  find "$SYS_DIAG" -maxdepth 1 -type f \( -name 'gpuEvent-swtor.exe-*' -o -name 'gpuEvent-wine*' -o -name 'WindowServer*.ips' \
+  find "$SYS_DIAG" -maxdepth 1 -type f \( -name 'gpuEvent-swtor.exe-*' -o -name 'gpuEvent-swtor_RC2.exe-*' -o -name 'gpuEvent-wine*' -o -name 'WindowServer*.ips' \
     -o -name '*.userspace_watchdog_timeout.spin' -o -name 'panic-full-*.panic' \
-    -o \( \( -name 'swtor.exe_*' -o -name 'wine*_*' \) -name '*.diag' \) \) -mmin "-$mins" \
+    -o \( \( -name 'swtor.exe_*' -o -name 'swtor_RC2.exe_*' -o -name 'wine*_*' \) -name '*.diag' \) \) -mmin "-$mins" \
     -exec stat -f '%m %z %N' {} + 2>/dev/null | LC_ALL=C sort -k1,1rn -k3 >"$w/list"
   while read -r _ s f; do
     base=${f##*/}
@@ -858,8 +865,10 @@ for f in "$LAUNCHER_LOGS"/*.log; do
 done
 for f in env settings.conf dxvk.conf install-manifest.json d9mt-ab.env; do add "$SOM/$f"; done
 add "$RES/VERSIONS"
-renderer_settings
+renderer_settings "$GAME_SETTINGS_DIR/client_settings.ini" ""
 [ ! -f "$work/renderer" ] || { echo "[Renderer]"; cat "$work/renderer"; } | redact >"$out/game-graphics-settings.txt"
+renderer_settings "$GAME_SETTINGS_DIR/client_settings_DX12.ini" -dx12
+[ ! -f "$work/renderer-dx12" ] || { echo "[Renderer]"; cat "$work/renderer-dx12"; } | redact >"$out/game-graphics-settings-dx12.txt"
 # the last game session in short (Resources/session-report.sh: frame rate, hitches, compile
 # waits, memory, d9mt's render-pass statistics)
 if [ -f "$LOGS/wine.log" ] && [ -x "$RES/session-report.sh" ]; then
@@ -969,6 +978,15 @@ d3dx9_kind() {
     $1 == "vm.swapusage:" { for (i = 2; i + 2 <= NF; i++) if ($(i + 1) == "=" && $(i + 2) ~ /^[0-9.]+[KMG]?$/) s[$i] = mb($(i + 2)) }
     END { printf "pressure %s%s, swap %s\n", (p == "" ? "unknown" : p), (f == "" ? "" : " (" f " % free)"),
       (("used" in s) && ("total" in s) ? s["used"] " MB used of " s["total"] " MB" : "unknown") }')"
+  # (SWTOR on Mac keeps a set of settings per renderer: settings.conf's dx12.* lines are
+  # DirectX 12's, the others DirectX 9's; the one chosen now, for the next game start, and each
+  # wine.log names the set its game start ran with, "SWTOR on Mac settings set:". Matches som.sh
+  # and Settings.swift: DirectX 12 requires macOS 26.4 or later.)
+  macos_ver=""
+  [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_MACOS_VERSION:-}" ] && macos_ver="$SWTOR_ON_MAC_MACOS_VERSION"
+  [ -n "$macos_ver" ] || macos_ver=$(sw_vers -productVersion 2>/dev/null || true)
+  dx12_ok=$(awk -v v="$macos_ver" 'BEGIN { split(v, a, "."); print (a[1] ~ /^[0-9]+$/ && (a[1]+0 > 26 || (a[1]+0 == 26 && a[2] ~ /^[0-9]+$/ && a[2]+0 >= 4))) ? 1 : 0 }')
+  echo "Settings set chosen now (the next game start; each wine.log names its own): $([ -f "$SOM/settings.conf" ] && awk -F= -v ok="$dx12_ok" '$1 == "dx12" { v = $2 } END { print (ok && v == "on" ? "DirectX 12'"'"'s" : "DirectX 9'"'"'s") }' "$SOM/settings.conf" 2>/dev/null || echo unknown)"
   echo "Rosetta: $([ -e /Library/Apple/usr/libexec/oah/libRosettaRuntime ] && echo installed || echo "not installed")"
   echo "Power: $(pmset -g ps 2>/dev/null | sed -n "1s/.*'\(.*\)'.*/\1/p")$(pmset -g 2>/dev/null | awk '($1 == "lowpowermode" || $1 == "powermode") && $2 == 1 { print ", Low Power Mode" } $1 == "powermode" && $2 == 2 { print ", High Power Mode" }')"
   # (now; each game start's own is in its wine.log, "SWTOR on Mac conditions:")
@@ -1012,6 +1030,15 @@ d3dx9_kind() {
         for (i = 1; i <= n; i++) printf "%s%s=%s", (i > 1 ? ", " : ""), k[i], (tolower(k[i]) in v ? v[tolower(k[i])] : "missing") }' "$work/renderer")"
   else
     echo "Game graphics settings: $(cat "$work/renderer-none")"
+  fi
+  # ...and the DirectX 12 client's (swtor_RC2.exe), with its resolution first
+  if [ -f "$work/renderer-dx12" ]; then
+    echo "Game graphics settings, DirectX 12 (client_settings_DX12.ini [Renderer], all of it in game-graphics-settings-dx12.txt): $(LC_ALL=C awk -F ' = ' '
+      { v[tolower($1)] = $2 }
+      END { n = split("DX12_RenderWidth DX12_RenderHeight GraphicsQuality ShaderSet doShadows EnableBloom EnableSSAO AntiAliasingLevel Width Height FullScreen D3DFullScreen", k, " ")
+        for (i = 1; i <= n; i++) printf "%s%s=%s", (i > 1 ? ", " : ""), k[i], (tolower(k[i]) in v ? v[tolower(k[i])] : "missing") }' "$work/renderer-dx12")"
+  else
+    echo "Game graphics settings, DirectX 12: $(cat "$work/renderer-dx12-none")"
   fi
   echo
   echo "Broadsword's Wine (bin, bin-real):"

@@ -59,7 +59,8 @@ codegen guard of the d9mt build (group `air-codegen`: `scripts/air-codegen-guard
 that script records, so the group fails while that id is missing or is 0.1.7's), development
 builds' `d9mt-ab.sh air-legacy` on a planted install (group `d9mt-ab`: the game gets
 `D9MT_AIR_LEGACY=1` with a shader cache and pipeline archives of its own, kept from start to
-start, and `flush-cap-off` gives it `D9MT_FLUSH_CAP=0`), Settings' Fewer GPU Batches gone (group
+start, `flush-cap-off` gives it `D9MT_FLUSH_CAP=0`, and the variables of Mullion's switches, those that turn one on and those that turn one
+off, with the old `mullion-reset-waits` and `mullion-reset-waits-off` refused), Settings' Fewer GPU Batches gone (group
 `flushcap`: on a planted install whose `settings.conf` has `flushcap=on`, `som.sh settings`
 doesn't list it, `set flushcap` is refused, another setting's change drops it from
 `settings.conf` and `env`, and the wrapper sets no `D9MT_FLUSH_CAP`), the release receipt (group `release-receipt`: `scripts/release-receipt.sh` on a planted
@@ -72,6 +73,35 @@ x86_64 probe started behind dead exception ports faults once, through the packag
 `hold-launcher`'s x86_64 slice it gets past the fault with no Rosetta error, and an unhandled
 fault still ends it by `SIGSEGV`; the control, the probe itself in `hold-launcher`'s place, must
 fail with Rosetta's `failed to send exception`; needs clang and Rosetta, skipped without them),
+the settings kept per renderer (group `settings-sets`: on a planted
+install, an earlier version's `settings.conf` seeding both sets; DirectX 12 on and off swapping
+the values shown, each set keeping its own, Retina one value for both, `swtor_RC2.exe`'s and
+`env`'s DirectX 12 lines DirectX 12's; a DirectX 9-only setting refused while DirectX 12's set is
+in effect; a change failing half way put back, a switch off Mullion leaving no `env` that starts
+it, a failed copy leaving no lock; the hook check writing only `settings.conf`, and an earlier
+version's install refusing DirectX 12's set until Update; a reader of 0.1.9 getting the DirectX 9
+set; macOS 26.3 staying on `dx9`; the set in the session report. Settings greying out the DirectX 9-only rows is checked on
+the Mac, by hand), DirectX 12 settings, the macOS 26.4 floor and engine-update `dxmt`/`gptk`
+preservation (group `dx12`: release and development builds on macOS 26.4+ and 27.0, refusal and
+DirectX 9 fallback on macOS 26.3, window fitting, and engine unpack/reinstall keeping `dxgi/dxmt`
+and `dxgi/gptk` intact without touching d9mt's bridge), bundled Mullion for DirectX 12 (group `dx12-mullion`: `som.sh set` on a
+planted install with the engine's real `dxmt` tree, downloaded once into `.cache/`, and
+stand-in bundled `Resources/mullion/` trees in the layout of my fork's builds: Mullion installed
+without downloading, `env` naming the build from its `VERSION`, the
+engine's files kept as `.stock` and put back byte for byte, d9mt's bridge behind the tree's
+`winemetal.so` link untouched, a tree left by Mullion v0.5-alpha.3 switched to the fork's build
+or put back with its NVIDIA shims gone, a missing bundled file, a bundle whose `VERSION` names
+another commit or another engine's tree refused with nothing changed, a local dev override (`LOCAL`), `env` without
+DirectX 12 while Mullion isn't in place, and Native fullscreen kept from `swtor_RC2.exe`
+(DirectX 9 only: refused while DirectX 12 is on, `swtor.exe`'s `NativeFullscreen` its own and
+`swtor_RC2.exe`'s off, with a control giving it the DirectX 9 value that fails)), the Mullion pin check (group `mullion-pin`:
+`scripts/check-mullion-pin.sh` with a stand-in `gh` and planted answers, a commit without a green
+push run failing), development builds' D3DMetal import (group
+`dx12-gptk`: `som.sh dx12-gptk` on made-up Game Porting Toolkit images, real disk images made
+with `hdiutil`, into a planted engine, with a stand-in `codesign`: beta 3's layout imported, the
+`.stock` copies and `lib/external` kept, `env` naming the import; another layout, shim, hash or
+signature refused with nothing changed; an import that fails halfway puts the engine's own files
+and `env` back, and a `gptk_restore` that can't finish keeps the import for the next try),
 and the suite's `orphan_as`. That helper starts a stand-in with a rewritten argv[0], as Wine 11 shows its
 processes. The argv[0] reaches the rewriting shell in the environment, never on its command line:
 a game path there (section 2c's) makes that shell look like the game to `swtor-running.sh` and

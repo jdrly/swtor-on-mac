@@ -11,7 +11,8 @@
 # Reinstall changes over it (d9mt's d3d9.dll in the prefix and the env lines, nothing in the
 # engine), and the previous release's Reinstall over this one. A release build then goes on from
 # a development build (section 16, with DEV_APP): its A/B switches and test caches removed, the
-# rest kept, and uninstall to stock.
+# rest kept, and uninstall to stock. Section 17: DirectX 12 (development builds) on a planted
+# install, and the game found as swtor_RC2.exe; 17b: Mullion over the engine's dxmt tree.
 #
 #   scripts/test-sandbox.sh [path/to/SWTOR on Mac.app]
 #
@@ -537,16 +538,20 @@ ntdll_was_known() {
   cmp -s "$1" "$WM/ntdll.so.stock" || macho_same "$1" "$WM/ntdll.so" || macho_same "$1" "$2/Contents/Resources/wine/ntdll.so"
 }
 # settings_kept <an older version's settings.conf> <this version's>: this version's holds exactly
-# the older one's lines (each as often, the order aside), less flushcap (a setting 0.1.10 retired),
-# and each setting the older one lacks at its default (hudpos=topcenter, fpslimit=off,
-# fpsbattery=off, nativefs=off), and no key twice (som.sh's setting reads the last one)
+# the older one's lines (each as often, the order aside; comments normalized), less flushcap (a
+# setting 0.1.10 retired), and each setting the older one lacks at its default (hudpos=topcenter,
+# fpslimit=off, fpsbattery=off, nativefs=off, dx12=off, dx12driver=mullion, dx12fps=off,
+# dx12fit=on, plus the DirectX 12 set's dx12.hud and dx12.hudpos seeded from the DirectX 9 set),
+# and no key twice (som.sh's setting reads the last one)
 settings_kept() {
-  local old=$1 new=$2 want got d
-  want=$({ grep -v '^flushcap=' "$old"
-    for d in hudpos=topcenter fpslimit=off fpsbattery=off nativefs=off; do
+  local old=$1 new=$2 want got d h hp
+  h=$(sed -n 's/^hud=//p' "$old" | tail -1); h=${h:-off}
+  hp=$(sed -n 's/^hudpos=//p' "$old" | tail -1); hp=${hp:-topcenter}
+  want=$({ grep -v -e '^#' -e '^flushcap=' "$old"
+    for d in hudpos=topcenter fpslimit=off fpsbattery=off nativefs=off dx12=off dx12driver=mullion dx12fps=off dx12fit=on "dx12.hud=$h" "dx12.hudpos=$hp"; do
       grep -q "^${d%%=*}=" "$old" || echo "$d"
     done; } | sort)
-  got=$(sort "$new")
+  got=$(grep -v '^#' "$new" | sort)
   [ -n "$got" ] && [ "$want" = "$got" ] && [ -z "$(sed -n 's/^\([^#=][^=]*\)=.*/\1/p' "$new" | sort | uniq -d)" ]
 }
 # the engine's Mac driver, all three files: the app's build (app) or the engine's own (stock)
@@ -1959,7 +1964,7 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
     sed -e "s/$a/V/g; s/$b/V/g" -e 's/^SWTOR_D9MT=.*/SWTOR_D9MT=H/' "$1" |
       { if [ "$CHANNEL" = dev ]; then sed 's/^SWTOR_UPDATE_CHECK=.*/SWTOR_UPDATE_CHECK=X/'; else cat; fi; } |
       grep -v -e '^#' -e '^$' -e '^D9MT_STATE_CACHE=' -e 'd9mt-ab\.env' -e '^SWTOR_FPS_LIMIT=' -e '^SWTOR_FPS_LIMIT_BATTERY=' \
-        -e '^SWTOR_FLUSH_CAP=' -e '^SWTOR_NATIVE_FULLSCREEN=' -e '^SWTOR_SOM_SH=' -e '^SWTOR_ON_MAC_ROOT='
+        -e '^SWTOR_FLUSH_CAP=' -e '^SWTOR_NATIVE_FULLSCREEN=' -e '^SWTOR_SOM_SH=' -e '^SWTOR_ON_MAC_ROOT=' -e '^SWTOR_SETTINGS_SET='
   }
   echo SWTOR_ON_MAC_VERSION=0.1.5 >"$SANDBOX/envnorm-short"; echo SWTOR_ON_MAC_VERSION=0.1.5.1 >"$SANDBOX/envnorm-long"
   check "env comparison: 0.1.5 and 0.1.5.1 come out alike, either one as this version" eval '( PREVV=0.1.5 APPV=0.1.5.1; diff <(envnorm "$SANDBOX/envnorm-short") <(envnorm "$SANDBOX/envnorm-long") ) >/dev/null && ( PREVV=0.1.5.1 APPV=0.1.5; diff <(envnorm "$SANDBOX/envnorm-short") <(envnorm "$SANDBOX/envnorm-long") ) >/dev/null'
@@ -2004,12 +2009,12 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
     check "over $PREVV: winemetal.dll byte for byte $PREVV's" cmp -s "$PREV_APP/Contents/Resources/d9mt/winemetal.dll" "$SOM/engine/lib/wine/x86_64-windows/winemetal.dll"
   fi
   # (settings.conf: this version writes every setting it knows, so the ones $PREVV does not know,
-  # hudpos, fpslimit, fpsbattery and nativefs, come in with their defaults, and flushcap, which
-  # 0.1.7 to 0.1.9 wrote, goes)
-  check "over $PREVV: settings.conf unchanged but for settings new since $PREVV (hudpos=topcenter, fpslimit=off, fpsbattery=off, nativefs=off) and no flushcap, dxvk.conf unchanged" eval 'diff <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" "$SANDBOX/prev-settings.conf") <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^nativefs=" "$SOM/settings.conf") >/dev/null && grep -qx hudpos=topcenter "$SOM/settings.conf" && grep -qx fpslimit=off "$SOM/settings.conf" && grep -qx fpsbattery=off "$SOM/settings.conf" && ! grep -q "^flushcap=" "$SOM/settings.conf" && grep -qx nativefs=off "$SOM/settings.conf" && cmp -s "$SANDBOX/prev-dxvk.conf" "$SOM/dxvk.conf"'
+  # hudpos, fpslimit, fpsbattery, nativefs, dx12, dx12driver, dx12fps and dx12fit, come in with
+  # their defaults, and flushcap, which 0.1.7 to 0.1.9 wrote, goes)
+  check "over $PREVV: settings.conf unchanged but for settings new since $PREVV (hudpos=topcenter, fpslimit=off, fpsbattery=off, nativefs=off, dx12=off, dx12driver=mullion, dx12fps=off, dx12fit=on) and no flushcap, dxvk.conf unchanged" eval 'diff <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" "$SANDBOX/prev-settings.conf") <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" -e "^dx12\\." "$SOM/settings.conf") >/dev/null && grep -qx "dx12.hud=$(sed -n "s/^hud=//p" "$SOM/settings.conf")" "$SOM/settings.conf" && grep -qx hudpos=topcenter "$SOM/settings.conf" && grep -qx fpslimit=off "$SOM/settings.conf" && grep -qx fpsbattery=off "$SOM/settings.conf" && ! grep -q "^flushcap=" "$SOM/settings.conf" && grep -qx nativefs=off "$SOM/settings.conf" && grep -qx dx12=off "$SOM/settings.conf" && grep -qx dx12driver=mullion "$SOM/settings.conf" && grep -qx dx12fps=off "$SOM/settings.conf" && grep -qx dx12fit=on "$SOM/settings.conf" && cmp -s "$SANDBOX/prev-dxvk.conf" "$SOM/dxvk.conf"'
   check "over $PREVV: EmulateModeset=y for the prefix ($PREVV had: $prev_emu)" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
   check "over $PREVV: Native fullscreen off: NativeFullscreen=n for swtor.exe, SWTOR_NATIVE_FULLSCREEN=0" eval 'reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\Mac Driver" "\"NativeFullscreen\"=\"n\"" && [ "$(envv SWTOR_NATIVE_FULLSCREEN)" = 0 ]'
-  check "over $PREVV: env: the state cache line, the Frame Rate Limit lines (off), the btm-check lines$([ "$CHANNEL" = dev ] && echo " and the A/B include") added, no Fewer GPU Batches line, the rest as before (versions aside)" eval 'diff <(envnorm "$SANDBOX/prev-env") <(envnorm "$SOM/env") >"$SANDBOX/prev-env.diff" && [ "$(envv D9MT_STATE_CACHE)" = "$SANDBOX/usercache/d9mt/state" ] && [ "$(envv SWTOR_FPS_LIMIT)/$(envv SWTOR_FPS_LIMIT_BATTERY)/$(envv SWTOR_FLUSH_CAP)" = "0/0/<unset>" ] && [ "$(envv SWTOR_SOM_SH)/$(envv SWTOR_ON_MAC_ROOT)" = "$SOMSH/$SANDBOX" ]'
+  check "over $PREVV: env: the state cache line, the Frame Rate Limit lines (off), the btm-check lines$([ "$CHANNEL" = dev ] && echo " and the A/B include") added, no Fewer GPU Batches line, the rest as before (versions aside)" eval 'diff <(envnorm "$SANDBOX/prev-env") <(envnorm "$SOM/env") >"$SANDBOX/prev-env.diff" && [ "$(envv D9MT_STATE_CACHE)" = "$SANDBOX/usercache/d9mt/state" ] && [ "$(envv SWTOR_FPS_LIMIT)/$(envv SWTOR_FPS_LIMIT_BATTERY)/$(envv SWTOR_FLUSH_CAP)" = "0/0/<unset>" ] && [ "$(envv SWTOR_SOM_SH)/$(envv SWTOR_ON_MAC_ROOT)" = "$SOMSH/$SANDBOX" ] && [ "$(envv SWTOR_SETTINGS_SET)" = dx9 ]'
   check "over $PREVV: no Wine left running" test -z "$(sandbox_wine)"
   [ "$CHANNEL" != dev ] || "$APP/Contents/Resources/d9mt-ab.sh" pfv >/dev/null
 
@@ -2109,6 +2114,34 @@ if [ "$CHANNEL" = release ] && [ -x "$DEV_APP/Contents/Resources/som.sh" ] && [ 
 elif [ "$CHANNEL" = release ]; then
   echo "== 16 skipped: no development build at $DEV_APP (DEV_APP)"
 fi
+
+echo "== 17. DirectX 12 (experimental, macOS 26.4+): settings, env, user.reg and the wrapper's swtor_RC2.exe start on a planted install (scripts/fixtures/dx12.sh), and the game found by that name"
+# shellcheck source=scripts/fixtures/dx12.sh
+. scripts/fixtures/dx12.sh
+# (fx_dx12 ends with Mullion's switches at the game's start, fx_dx12_mullion_start)
+# shellcheck source=scripts/fixtures/dx12-mullion.sh
+. scripts/fixtures/dx12-mullion.sh
+fx_dx12 "$APP" "$SANDBOX/dx12"
+# the game running as swtor_RC2.exe: install, uninstall and the registry settings wait for it,
+# and the window takes it for the game
+mkdir -p "$SANDBOX/decoy" "$SANDBOX/usertmp/winetemp-9-8-7-5"
+cp "$SANDBOX/fake" "$SANDBOX/decoy/game-dx12"
+cp "$SANDBOX/fake" "$SANDBOX/usertmp/winetemp-9-8-7-5/wine2"
+g=$(orphan_as 'C:\Program Files\SWTOR\retailclient\swtor_RC2.exe' "$SANDBOX/decoy/game-dx12")
+g1=$(orphan_as '/Games/SWTOR/retailclient/swtor_RC2.exe' "$SANDBOX/usertmp/winetemp-9-8-7-5/wine2"); sleep 0.3
+check "dx12: the game as swtor_RC2.exe: status busy=game ($(st busy))" test "$(st busy)" = game
+check "dx12: the window takes a winetemp loader whose argv[0] is swtor_RC2.exe for the game" test "$(is_game - "$SANDBOX/usertmp/winetemp-9-8-7-5/wine2" "$g1")" = game
+check "dx12: and a swtor_RC2.exe program" test "$(is_game - /Games/SWTOR/retailclient/swtor_RC2.exe 0)" = game
+kill "$g" "$g1" 2>/dev/null || true
+rm -rf "$SANDBOX/usertmp/winetemp-9-8-7-5"
+
+echo "== 17b. DirectX 12 on Mullion: bundled Mullion (a stand-in) installed over the engine's real dxmt tree and put back, v0.5-alpha.3's tree switched, d9mt's bridge untouched, a wrong bundle, VERSION or tree refused (scripts/fixtures/dx12-mullion.sh)"
+fx_dx12_mullion "$APP" "$SANDBOX/dx12-mullion"
+
+echo "== 17c. DirectX 12: D3DMetal from a Game Porting Toolkit image (som.sh dx12-gptk; made-up images, a planted engine, no Wine)"
+# shellcheck source=scripts/fixtures/dx12-gptk.sh
+. scripts/fixtures/dx12-gptk.sh
+fx_dx12_gptk "$APP" "$SANDBOX/dx12-gptk"
 
 cleanup_wine
 check "end: no Wine process of the sandbox" test -z "$(sandbox_wine)"

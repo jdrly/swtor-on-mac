@@ -43,8 +43,10 @@
   window resizes from inside AppKit's layout pass; its window opens on the main display, so it
   runs only on CI (the Checks workflow, on macOS 27 and 26).
 - `.github/workflows/checks.yml` lints the scripts and builds the app on GitHub's `xcode-27`
-  image (macOS 27 with Xcode 27, a public preview; there is no `macos-27` label). No workflow
-  signs, notarizes or builds a release.
+  image (macOS 27 with Xcode 27, a public preview; there is no `macos-27` label). On a pull
+  request into `dx12` it also compiles a development build's window
+  (`SWTOR_ON_MAC_COMPILE_ONLY=1`, which stops after the compile), whose `#if SWTOR_DEV` code the
+  release build leaves out. No workflow signs, notarizes or builds a release.
 
 - `scripts/build-winemac.sh` builds Wine's Mac driver (`winemac.so`, x86_64, and its PE sides
   `x86_64-windows/` and `i386-windows/winemac.drv`) from the sources the engine is built from
@@ -184,6 +186,14 @@ creates the GitHub pre-release `v<version>` with the DMG and `release-notes/<ver
 no feed. The other modes refuse dev versions. `build.sh` stops on any version that isn't
 `X.Y.Z`, `X.Y.Z.W` or `X.Y.Z-dev.N` with N from 1, in numbers without leading zeros.
 
+Local development builds are numbered with the next release (for example `0.1.11-dev.909` while
+`0.1.10` is the latest release), and stay on my Mac:
+`SWTOR_ON_MAC_VERSION=0.1.11-dev.909 ./build.sh --install`, then *Update to 0.1.11-dev.909* in the
+app. No `scripts/release.sh`. Its CFBundleVersion, `0.1.10.1909`, sorts above `0.1.10` and below
+`0.1.11` (historically, `0.1.10-dev.909` mapped to `0.1.9.1909` over `0.1.9`).
+To test a local Mullion build in a development build, pass `SWTOR_ON_MAC_MULLION_DIR=/path/to/mullion`
+(refused for release builds).
+
 `./build.sh && scripts/release.sh` also does everything in one go (sign, notarize, feed, a draft
 release with the DMG, the deltas and the feed), without the gates above.
 
@@ -297,3 +307,25 @@ path's drawable kept until the GPU is done with it (#26), the PSO key changes (#
 the state cache's mapping version 4), the state cache journal (#35), and fixed-function and
 argument-table fixes (#37, #38). Issue and pull request numbers are in
 [jdrly/d9mt](https://github.com/jdrly/d9mt).
+
+## Mullion pin
+
+`build.sh` downloads Mullion, the DirectX 12 driver, from my fork
+[jdrly/mullion](https://github.com/jdrly/mullion) and bundles it into
+`Contents/Resources/mullion/` (signed and notarized with the app; `SWTOR_ON_MAC_MULLION_DIR`
+overrides it for local development builds and is refused for release builds). The fork's SWTOR
+workflow builds every commit pushed to the `swtor-on-mac` branch and publishes it to the
+`swtor-builds` pre-release as `mullion-swtor-<commit>.tar.xz`, with a `VERSION` file (the
+`git describe` line, `commit:`, `codegen:`, the toolchain and the run). The pin is the
+`MULLION_*` block of `src/som.sh`: `MULLION_COMMIT`, `MULLION_TITLE`, `MULLION_URL`,
+`MULLION_API_URL`, `MULLION_SIZE` and `MULLION_SHA256` (the workflow's summary prints them), plus
+`MULLION_FILES` when the archive's files change. A new pin is a pull request of its own, with the
+notices line in `THIRD_PARTY_NOTICES.md` and the README's *Pinned components*.
+
+`scripts/check-mullion-pin.sh` checks it: the URL and title name the commit, the commit is on
+the fork's `swtor-on-mac`, the asset at `MULLION_API_URL` has that name, size and sha256, and the
+fork's SWTOR workflow has a green push run of exactly that commit. The Checks workflow runs it on
+every pull request. Its exit statuses are the d9mt pin's. Both `build.sh` and `som.sh` also refuse
+a pinned bundle whose `VERSION` names another commit than `MULLION_COMMIT`.
+
+This branch pins the fork's `f52b91e`.

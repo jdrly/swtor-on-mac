@@ -8,8 +8,9 @@
 # read on this Mac's own sysctl; Collect Logs on planted logs: one zip with every kept game start side by side,
 # each start's first lines kept when its log is cut, and no account name, home folder or path in
 # what this adds; the game's graphics settings, only client_settings.ini's [Renderer] section,
-# and one line when there is no section or no file; the display limit the app passes and memory
-# now, each with its line when it is missing. Needs neither the official app nor Wine.
+# and one line when there is no section or no file; the same of the DirectX 12 client's
+# client_settings_DX12.ini; the display limit the app passes and memory now, each with its line
+# when it is missing. Needs neither the official app nor Wine.
 # Sourced; check, piped and the counters come from lib.sh.
 #
 #   fx_field_kit <app> <wine-wrapper.sh> <folder>
@@ -233,7 +234,7 @@ warn:  STATS t=40 /' "$R/b.log" >"$R/b-hidden.log"
 
   # 6. The wrapper's lines, its functions on stand-ins: no path, no home folder
   local fns="$R/wrapper-fns.sh" pm="$R/pmset" sc="$R/sysctl" pfx="$R/prefix" eng="$R/engine" line
-  sed -n '/^session_settings() {/,/^}/p; /^session_conditions() {/,/^}/p; /^d9mt_files() {/,/^}/p; /^session_diag() {/,/^}/p' "$wrapper" >"$fns"
+  sed -n '/^session_settings() {/,/^}/p; /^session_conditions() {/,/^}/p; /^file_hashes() {/,/^}/p; /^d9mt_files() {/p; /^session_diag() {/,/^}/p' "$wrapper" >"$fns"
   cat >"$pm" <<'PM'
 #!/bin/bash
 case "$*" in
@@ -282,8 +283,8 @@ SC
   line=$(env -i PATH=/usr/bin:/bin HOME="$HOME" LANG=de_DE.UTF-8 SWTOR_PMSET="$pm" /bin/bash -c '. "$1"; session_conditions' - "$fns" 2>&1)
   check "wrapper: the conditions line from this Mac's sysctl ($line)" eval 'printf "%s\n" "$line" | piped -E ", memory pressure (normal|warning|critical) \([0-9]+ % free\), swap [0-9]+ MB used of [0-9]+ MB$"'
   check "wrapper: the d9mt files' hashes, a missing one named" fk_in "$R/wrapper-lines.txt" "^d3d9\.dll $(printf d9mt | /usr/bin/shasum -a 256 | cut -c1-12), winemetal\.so missing$"
-  check "wrapper: the lines go into wine.log after the language" eval 'grep -A4 "SWTOR on Mac game language:" "$wrapper" | piped "SWTOR on Mac settings: \$(session_settings)" && grep -A4 "SWTOR on Mac game language:" "$wrapper" | piped "SWTOR on Mac d9mt files: \$diag_files"'
-  check "wrapper: the bounded probes run before wine.log takes stderr" eval 'grep -B3 "rotate_wine_log\$" "$wrapper" | piped "session_diag 2>/dev/null"'
+  check "wrapper: the lines go into wine.log after the language" eval 'grep -A4 "SWTOR on Mac game language:" "$wrapper" | piped "SWTOR on Mac settings: \$(session_settings)" && grep -A5 "SWTOR on Mac game language:" "$wrapper" | piped "SWTOR on Mac \${files%_files} files: \$diag_files"'
+  check "wrapper: the bounded probes run before wine.log takes stderr" eval 'grep -B3 "rotate_wine_log\$" "$wrapper" | piped "session_diag \"\$files\" 2>/dev/null"'
   # a pmset that hangs, ignores TERM and has a child: the probes end at the deadline, as
   # unknown, the d9mt files still hashed, nothing of the stand-in left
   cat >"$R/slow-pmset" <<'PM'
@@ -301,7 +302,7 @@ PM
   local t0 t1 left=""
   t0=$(date +%s)
   line=$(env -i PATH=/usr/bin:/bin HOME="$HOME" SWTOR_PMSET="$R/slow-pmset" SWTOR_SYSCTL="$sc" SWTOR_DIAG_TIMEOUT=1 SWTOR_PREFIX="$pfx" SWTOR_ENGINE="$eng" \
-    /bin/bash -c '. "$1"; session_diag 2>/dev/null; echo "$diag_conditions|$diag_files"' - "$fns" 2>&1)
+    /bin/bash -c '. "$1"; session_diag d9mt_files 2>/dev/null; echo "$diag_conditions|$diag_files"' - "$fns" 2>&1)
   t1=$(date +%s)
   sleep 0.3
   for p in $(cat "$R/slow.pids" 2>/dev/null); do kill -0 "$p" 2>/dev/null && left="$left $p"; done
@@ -325,7 +326,7 @@ SL
   chmod 755 "$R/sleep-log-bin/sleep"; rm -f "$R/slow.pids" "$R/sleeps.txt"
   local asked
   env -i PATH="$R/sleep-log-bin:/usr/bin:/bin" FK_SLEEP_LOG="$R/sleeps.txt" HOME="$HOME" SWTOR_PMSET="$R/slow-pmset" SWTOR_SYSCTL="$sc" SWTOR_DIAG_TIMEOUT=1 SWTOR_PREFIX="$pfx" SWTOR_ENGINE="$eng" \
-    /bin/bash -c '. "$1"; session_diag 2>/dev/null' - "$fns" >/dev/null 2>&1
+    /bin/bash -c '. "$1"; session_diag d9mt_files 2>/dev/null' - "$fns" >/dev/null 2>&1
   sleep 0.3
   for p in $(cat "$R/slow.pids" 2>/dev/null); do kill -0 "$p" 2>/dev/null && kill -KILL "$p" 2>/dev/null; done
   asked=$(awk '{ s += $1 } END { printf "%.2f", s }' "$R/sleeps.txt" 2>/dev/null)
@@ -334,12 +335,12 @@ SL
   in_budget=$(awk -v s="${asked:-0}" 'BEGIN { print (s >= 1.1 && s <= 1.3) ? "yes" : "no" }')
   check "wrapper: a hanging pmset: the waits asked for add up to the deadline (${asked:-none} s for 1 s + 0.2 s)" eval '[ -s "$R/sleeps.txt" ] && [ "$in_budget" = yes ]'
   line=$(env -i PATH=/usr/bin:/bin HOME="$HOME" SWTOR_PMSET="$pm" SWTOR_SYSCTL="$sc" SWTOR_PREFIX="$pfx" SWTOR_ENGINE="$eng" \
-    /bin/bash -c '. "$1"; session_diag 2>/dev/null; echo "$diag_conditions|$diag_files"' - "$fns" 2>&1)
+    /bin/bash -c '. "$1"; session_diag d9mt_files 2>/dev/null; echo "$diag_conditions|$diag_files"' - "$fns" 2>&1)
   check "wrapper: the probes within the deadline give their lines" eval '[ "$line" = "power Battery Power, energy mode low power, thermal warnings CPU_Speed_Limit = 80, memory pressure warning (23 % free), swap 1536 MB used of 3072 MB|d3d9.dll $(printf d9mt | /usr/bin/shasum -a 256 | cut -c1-12), winemetal.so missing" ]'
   # a sysctl that hangs (the slow stand-in in its place): the same deadline
   rm -f "$R/slow.pids"; t0=$(date +%s)
   line=$(env -i PATH=/usr/bin:/bin HOME="$HOME" SWTOR_PMSET="$pm" SWTOR_SYSCTL="$R/slow-pmset" SWTOR_DIAG_TIMEOUT=1 SWTOR_PREFIX="$pfx" SWTOR_ENGINE="$eng" \
-    /bin/bash -c '. "$1"; session_diag 2>/dev/null; echo "$diag_conditions|$diag_files"' - "$fns" 2>&1)
+    /bin/bash -c '. "$1"; session_diag d9mt_files 2>/dev/null; echo "$diag_conditions|$diag_files"' - "$fns" 2>&1)
   t1=$(date +%s); sleep 0.3; left=""
   for p in $(cat "$R/slow.pids" 2>/dev/null); do kill -0 "$p" 2>/dev/null && left="$left $p"; done
   [ -z "$left" ] || kill -KILL $left 2>/dev/null
@@ -364,6 +365,12 @@ SL
     'InfoGraphicsVendor = Apple '"$acct" 'FkOdd = C:\users\crossover\FkOddSentinel' '' \
     '[Game]' 'MoviesFolder = C:\users\crossover\Videos\FkMoviesSentinel' 'SwtorRegKey = FkRegKeySentinel' >"$gsi"
   : >"$gs/${acct}_Account.ini"; : >"$gs/he4000_Fkcharsentinel_PlayerGUIState.ini"; : >"$gs/GUIProfiles/FkGuiSentinel.xml"
+  # the DirectX 12 client's own client_settings_DX12.ini beside it, by the same rules: its
+  # resolution in DX12_RenderWidth/Height, a path value, an account name and a [Game] section
+  local gsd="$gs/client_settings_DX12.ini"
+  printf '%s\r\n' '[Renderer]' 'DX12_RenderWidth = 2560' 'DX12_RenderHeight = 1440' 'GraphicsQuality = 2' \
+    'Width = 1920' 'Height = 1080' 'InfoGraphicsVendor = Apple '"$acct" 'FkOdd = C:\users\crossover\FkDx12OddSentinel' '' \
+    '[Game]' 'SwtorRegKey = FkDx12RegKeySentinel' >"$gsd"
   { fk_head 0.1.7-dev.2 1111111 "2026-11-01 19:00:00"
     LC_ALL=C awk 'BEGIN { for (t = 1; t <= 9000; t++) printf "warn:  STATS t=%d fps=60.0 ms=16.7/17.0/17.5 slow33=0 slow50=0 | rp=1.0 skip=0.0 cb=1.0 draws=1500 | ld=0.0 clr=0.0 ldDc=0.0 st=0.0 stDc=0.0 rsv=0.0 restore=0.0 savedMiB=0.0 attMs=0.1 clrFold=0.0 clrPass=0.0 | sh=0 pso=0 wait=0/0.0ms | allocMiB=100 att=on%400s\n", t, "" }'
   } >"$L/wine.log.3"
@@ -385,8 +392,12 @@ SL
   check "collect: the game's graphics settings: [Renderer] alone, redacted, the line of another form counted" eval '[ "$(cat "$zd/game-graphics-settings.txt")" = "$(printf "%s\n" "[Renderer]" "GraphicsQuality = 3" "ShaderSet = 2" "doShadows = true" "EnableBloom = false" "EnableSSAO = true" "AntiAliasingLevel = 4" "Width = 1728" "Height = 1117" "FullScreen = true" "InfoGraphicsVendor = Apple ACCOUNT" "(1 lines of another form left out)")" ]'
   check "collect: nothing else of the settings folder: no [Game], no other file or its name" eval '! LC_ALL=C grep -r -q -e FkOddSentinel -e FkMoviesSentinel -e FkRegKeySentinel -e MoviesFolder -e SwtorRegKey -e "\[Game\]" -e Fkcharsentinel -e FkGuiSentinel -e PlayerGUIState "$zd" && [ "$(cd "$zd" && find . -name "*.ini" -o -name "*.xml" -o -name GUIProfiles)" = "" ]'
   check "collect: system info names the main graphics settings, a missing one as missing" fk_in "$zd/system-info.txt" '^Game graphics settings \(client_settings\.ini \[Renderer\], all of it in game-graphics-settings\.txt\): GraphicsQuality=3, ShaderSet=2, doShadows=true, EnableBloom=false, EnableSSAO=true, AntiAliasingLevel=4, Width=1728, Height=1117, FullScreen=true, D3DFullScreen=missing$'
+  check "collect: the DirectX 12 client's graphics settings: [Renderer] alone, redacted, the line of another form counted" eval '[ "$(cat "$zd/game-graphics-settings-dx12.txt")" = "$(printf "%s\n" "[Renderer]" "DX12_RenderWidth = 2560" "DX12_RenderHeight = 1440" "GraphicsQuality = 2" "Width = 1920" "Height = 1080" "InfoGraphicsVendor = Apple ACCOUNT" "(1 lines of another form left out)")" ]'
+  check "collect: nothing else of client_settings_DX12.ini" eval '! LC_ALL=C grep -r -q -e FkDx12OddSentinel -e FkDx12RegKeySentinel "$zd"'
+  check "collect: system info names the DirectX 12 client's main graphics settings, its resolution first" fk_in "$zd/system-info.txt" '^Game graphics settings, DirectX 12 \(client_settings_DX12\.ini \[Renderer\], all of it in game-graphics-settings-dx12\.txt\): DX12_RenderWidth=2560, DX12_RenderHeight=1440, GraphicsQuality=2, ShaderSet=missing, doShadows=missing, EnableBloom=missing, EnableSSAO=missing, AntiAliasingLevel=missing, Width=1920, Height=1080, FullScreen=missing, D3DFullScreen=missing$'
   rm -f "$L/wine.log.3" "$L/wine.log.2" "$L/wine.log.1"; mkdir -p "$R/zip1"
   printf '%s\r\n' '[Game]' 'SwtorRegKey = FkRegKeySentinel' >"$gsi"
+  printf '%s\r\n' '[Game]' 'SwtorRegKey = FkDx12RegKeySentinel' >"$gsd"
   # (the last start now one whose display limit changed: its whole line through the redaction)
   cp "$R/limit-changed.log" "$L/wine.log"
   z=$(FK_SYSCTL_MISSING=1 SWTOR_SYSCTL="$sc" SWTOR_ON_MAC_GPU_TIMEOUT=5 SWTOR_ON_MAC_BTM_TIMEOUT=5 "$app/Contents/Resources/collect-logs.sh" "$R/zip1" 2>>"$R/collect.err" || true)
@@ -395,10 +406,13 @@ SL
   check "collect: a Mac without the pressure level: unknown, swap still read" eval 'unzip -p "$z" "*/system-info.txt" | piped -x "Memory now (sysctl): pressure unknown, swap 1536 MB used of 3072 MB"'
   check "collect: a display limit that changed, whole after the redaction" eval 'unzip -p "$z" "*/session-report.txt" | piped -E "^  Display limit +30 fps \(macOS; it changed while the game ran: 60, 30; energy mode low power\)$"'
   check "collect: no [Renderer] section: one line, no settings file" eval '[ -f "$z" ] && ! unzip -l "$z" | piped game-graphics-settings && unzip -p "$z" "*/system-info.txt" | piped -x "Game graphics settings: none (no \[Renderer\] section in client_settings.ini)"'
+  check "collect: no [Renderer] section in client_settings_DX12.ini: one line" eval '[ -f "$z" ] && unzip -p "$z" "*/system-info.txt" | piped -x "Game graphics settings, DirectX 12: none (no \[Renderer\] section in client_settings_DX12.ini)"'
+  rm -f "$gsd"
   rm -f "$gsi"; mkdir -p "$R/zip2"
   z=$(SWTOR_SCREEN_LIMIT="30 33.3 33.3
 junk" SWTOR_ON_MAC_GPU_TIMEOUT=5 SWTOR_ON_MAC_BTM_TIMEOUT=5 "$app/Contents/Resources/collect-logs.sh" "$R/zip2" 2>>"$R/collect.err" || true)
   check "collect: no client_settings.ini: one line, the zip still made" eval '[ -f "$z" ] && ! unzip -l "$z" | piped game-graphics-settings && unzip -p "$z" "*/system-info.txt" | piped -x "Game graphics settings: none (no client_settings.ini in the app.s prefix)"'
+  check "collect: no client_settings_DX12.ini: one line" eval '[ -f "$z" ] && unzip -p "$z" "*/system-info.txt" | piped -x "Game graphics settings, DirectX 12: none (no client_settings_DX12.ini in the app.s prefix)"'
   check "collect: a display limit with more than its one line: not used" eval 'unzip -p "$z" "*/system-info.txt" | piped -x "Display limit now: not known (not in the form the app passes)"'
   check "collect: this Mac's sysctl: memory now read" eval 'unzip -p "$z" "*/system-info.txt" | piped -E "^Memory now \(sysctl\): pressure (normal|warning|critical) \([0-9]+ % free\), swap [0-9]+ MB used of [0-9]+ MB$"'
 }

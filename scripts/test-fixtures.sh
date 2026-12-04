@@ -7,7 +7,9 @@
 #   scripts/test-fixtures.sh [path/to/SWTOR on Mac.app] [group...]
 #
 # Groups (default: all): session-report (the suite's section 6f: the packaged session-report.sh on
-# a sample log); field-kit (what a before/after field test reads: session-report.sh's
+# a sample log); session-report-dx12 (session-report.sh on a DirectX 12 session: a copy of my
+# Mullion fork's sample log, its present thread's lines, D3DMetal, d9mt's GPU lines, different
+# renderers side by side; only here); field-kit (what a before/after field test reads: session-report.sh's
 # measurement, interval, missing percentiles and A/B/A, the wrapper's lines at a game start,
 # Collect Logs' comparison of the kept starts and the game's graphics settings, the display limit
 # and memory (stand-ins, and this Mac's sysctl); only here); job-sandbox (the suite's end under a job runner, on planted sandboxes, with copies
@@ -21,13 +23,26 @@
 # ones; only here: the real /Library/Logs/DiagnosticReports is never read); d9mt-pin
 # (scripts/check-d9mt-pin.sh on planted trees with a stand-in gh: a pin passes only on d9mt's
 # main with a green Checks run, and no answer from GitHub is "no verdict", never a pass or a
-# fail; only here); air-codegen (scripts/air-codegen-guard.sh on planted air-codegen-id.txt
+# fail; only here); mullion-pin (scripts/check-mullion-pin.sh the same way: the Mullion pin
+# passes only on the fork's swtor-on-mac with its pinned asset and a green push run of its SWTOR
+# workflow; only here); air-codegen (scripts/air-codegen-guard.sh on planted air-codegen-id.txt
 # files, and through scripts/build-d9mt.sh --check-air-codegen with the id that script records:
 # the d9mt build passes only on the recorded AIR codegen id or a lineage of this release; only
 # here); d9mt-ab (development builds' scripts/d9mt-ab.sh on a planted install: the
 # air-legacy switch gives the game D9MT_AIR_LEGACY=1 with a shader cache and pipeline archives of
-# its own, kept from start to start; only here, the suite's section 4d checks the other
-# switches); nativefs (Native fullscreen: som.sh set nativefs as a dry run on a planted install,
+# its own, kept from start to start, and Mullion's switches their variables; only here,
+# the suite's section 4d checks the other switches); dx12 (DirectX 12, development builds: what som.sh writes into env and the prefix's
+# user.reg as a development and as a release build, and the wrapper's swtor_RC2.exe start on a
+# planted install with a stand-in engine; also the suite's section 17); dx12-mullion
+# (development builds' Mullion for DirectX 12, som.sh set on a planted
+# install with the engine's real dxmt tree, downloaded once into .cache, and stand-ins of my
+# fork's archives: installed, named in env from its VERSION, the engine's files kept and put
+# back, d9mt's bridge untouched, v0.5-alpha.3's tree switched to the fork's build, a wrong
+# download, a VERSION of another commit or another engine's tree refused, env without
+# DirectX 12 while Mullion isn't in place, swtor_RC2.exe's NativeFullscreen following
+# Native fullscreen, with a control that fails; also the suite's section 17b); dx12-gptk
+# (development builds' som.sh dx12-gptk: D3DMetal from made-up Game Porting Toolkit images into a planted engine, the wrong ones
+# refused, and gptk_restore; also the suite's section 17c); nativefs (Native fullscreen: som.sh set nativefs as a dry run on a planted install,
 # the app's Mac driver even with the other driver settings off, with a control that fails; the
 # wrapper's nativefs channel and lines; the session report's block on made-up logs; the Mac
 # driver's decision with scripts/test-nativefs-decide.sh (needs clang); Settings' Game pane shows
@@ -64,6 +79,8 @@ REPO="$PWD"
 pass=0 fail=0
 # shellcheck source=scripts/fixtures/session-report.sh
 . scripts/fixtures/session-report.sh
+# shellcheck source=scripts/fixtures/session-report-dx12.sh
+. scripts/fixtures/session-report-dx12.sh
 # shellcheck source=scripts/fixtures/job-sandbox.sh
 . scripts/fixtures/job-sandbox.sh
 # shellcheck source=scripts/fixtures/orphan.sh
@@ -82,12 +99,22 @@ pass=0 fail=0
 . scripts/fixtures/field-kit.sh
 # shellcheck source=scripts/fixtures/d9mt-pin.sh
 . scripts/fixtures/d9mt-pin.sh
+# shellcheck source=scripts/fixtures/mullion-pin.sh
+. scripts/fixtures/mullion-pin.sh
 # shellcheck source=scripts/fixtures/air-codegen.sh
 . scripts/fixtures/air-codegen.sh
 # shellcheck source=scripts/fixtures/d9mt-ab.sh
 . scripts/fixtures/d9mt-ab.sh
+# shellcheck source=scripts/fixtures/dx12.sh
+. scripts/fixtures/dx12.sh
+# shellcheck source=scripts/fixtures/dx12-mullion.sh
+. scripts/fixtures/dx12-mullion.sh
+# shellcheck source=scripts/fixtures/dx12-gptk.sh
+. scripts/fixtures/dx12-gptk.sh
 # shellcheck source=scripts/fixtures/nativefs.sh
 . scripts/fixtures/nativefs.sh
+# shellcheck source=scripts/fixtures/settings-sets.sh
+. scripts/fixtures/settings-sets.sh
 # shellcheck source=scripts/fixtures/flushcap.sh
 . scripts/fixtures/flushcap.sh
 # shellcheck source=scripts/fixtures/release-receipt.sh
@@ -100,7 +127,7 @@ APP="dist/SWTOR on Mac.app"
 if [ $# -gt 0 ] && [ -d "$1" ]; then APP=$1; shift; fi
 APP="$(cd "$APP" 2>/dev/null && pwd)" || { echo "no app at $APP; run ./build.sh" >&2; exit 1; }
 [ -x "$APP/Contents/Resources/session-report.sh" ] || { echo "no session-report.sh in $APP" >&2; exit 1; }
-FX_ALL="session-report field-kit job-sandbox orphan-as is-launcher eval-exit bridge system-reports d9mt-pin air-codegen d9mt-ab nativefs flushcap release-receipt version-table exception-ports self"
+FX_ALL="session-report session-report-dx12 field-kit job-sandbox orphan-as is-launcher eval-exit bridge system-reports d9mt-pin mullion-pin air-codegen d9mt-ab nativefs flushcap release-receipt version-table exception-ports dx12 dx12-mullion dx12-gptk settings-sets self"
 FX_GROUPS="${*:-$FX_ALL}"
 for g in $FX_GROUPS; do
   case " $FX_ALL " in *" $g "*) ;; *) echo "unknown group $g (groups: $FX_ALL)" >&2; exit 2 ;; esac
@@ -124,12 +151,18 @@ for p in wine wine64 wineserver wineboot open osascript; do
   chmod 755 "$ROOT/stand-ins/$p"
 done
 export HOME="$ROOT/home" SWTOR_ON_MAC_ROOT="$ROOT/root" PATH="$ROOT/stand-ins:$PATH"
+# On Linux (no sw_vers), default the sandbox macOS version to 26.4 so DirectX 12 fixtures run;
+# on macOS, sw_vers is used directly. The floor checks override SWTOR_ON_MAC_MACOS_VERSION explicitly.
+if ! command -v sw_vers >/dev/null 2>&1; then
+  export SWTOR_ON_MAC_MACOS_VERSION="${SWTOR_ON_MAC_MACOS_VERSION:-26.4}"
+fi
 unset SWTOR_ON_MAC_DRY_RUN SWTOR_ON_MAC_FORCE
 
 for g in $FX_GROUPS; do
   echo "== $g"
   case $g in
     session-report) fx_session_report "$APP/Contents/Resources/session-report.sh" "$ROOT/session-report" ;;
+    session-report-dx12) fx_session_report_dx12 "$APP/Contents/Resources/session-report.sh" "$REPO/scripts/fixtures/mullion-session.log" "$ROOT/session-report-dx12" ;;
     field-kit) fx_field_kit "$APP" "$APP/Contents/Resources/wine-wrapper.sh" "$ROOT/field-kit" ;;
     job-sandbox) fx_job_sandbox "$ROOT/job-sandbox" ;;
     orphan-as) fx_orphan_as "$ROOT/orphan-as" ;;
@@ -138,8 +171,13 @@ for g in $FX_GROUPS; do
     bridge) fx_bridge "$APP" "$ROOT/bridge" ;;
     system-reports) fx_system_reports "$APP/Contents/Resources/collect-logs.sh" "$ROOT/system-reports" ;;
     d9mt-pin) fx_d9mt_pin "$REPO/scripts/check-d9mt-pin.sh" "$REPO" "$ROOT/d9mt-pin" ;;
+    mullion-pin) fx_mullion_pin "$REPO/scripts/check-mullion-pin.sh" "$REPO" "$ROOT/mullion-pin" ;;
     air-codegen) fx_air_codegen "$REPO/scripts/air-codegen-guard.sh" "$REPO/scripts/build-d9mt.sh" "$ROOT/air-codegen" ;;
     d9mt-ab) fx_d9mt_ab "$REPO/scripts/d9mt-ab.sh" "$ROOT/d9mt-ab" ;;
+    dx12) fx_dx12 "$APP" "$ROOT/dx12" ;;
+    dx12-mullion) fx_dx12_mullion "$APP" "$ROOT/dx12-mullion" ;;
+    dx12-gptk) fx_dx12_gptk "$APP" "$ROOT/dx12-gptk" ;;
+    settings-sets) FX_SS_REPO=$REPO fx_settings_sets "$APP" "$ROOT/settings-sets" ;;
     nativefs) fx_nativefs "$APP" "$APP/Contents/Resources/wine-wrapper.sh" "$ROOT/nativefs" "$REPO/scripts/test-nativefs-decide.sh" "$REPO/src/native/Settings.swift" ;;
     flushcap) fx_flushcap "$APP" "$APP/Contents/Resources/wine-wrapper.sh" "$ROOT/flushcap" ;;
     release-receipt) fx_release_receipt "$REPO/scripts/release-receipt.sh" "$REPO/build.sh" "$APP" "$ROOT/release-receipt" ;;

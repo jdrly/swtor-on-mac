@@ -43,7 +43,11 @@ section (folder paths), the per-account and per-character files, or their names.
 `system-info.txt` names the main ones as the file has them (`GraphicsQuality`, `ShaderSet`,
 `doShadows`, `EnableBloom`, `EnableSSAO`, `AntiAliasingLevel`, `Width`, `Height`, `FullScreen`,
 `D3DFullScreen`; *missing* when the file doesn't have one), or says *none* and why when there is
-no `client_settings.ini` or no `[Renderer]` section. Your home folder, user name, account
+no `client_settings.ini` or no `[Renderer]` section. The DirectX 12 client (`swtor_RC2.exe`)
+keeps its own settings in `client_settings_DX12.ini` beside it, and the same goes for that file:
+its `[Renderer]` section in `game-graphics-settings-dx12.txt`, by the same rules, and a
+*DirectX 12* line in `system-info.txt` with its resolution (`DX12_RenderWidth`,
+`DX12_RenderHeight`) first. Your home folder, user name, account
 names and e-mail addresses are replaced, serial numbers and device identifiers are left out,
 and the game's command line (the launcher passes the account on it) is never included. Your
 Mac's name is replaced too, and in the launcher's logs its IP and MAC addresses, the launcher's
@@ -51,6 +55,14 @@ machine and session ids and session tokens. Last, a leak check: a file that stil
 those names, a home folder or a token is left out of the zip, and `left-out.txt` names it. Turn on
 **Settings > Debug Logging** only when asked: it makes the logs much more detailed for the next
 game start, at some cost in performance, so turn it off again afterwards.
+
+**DirectX 12 on Mullion.** Mullion writes into the same folder, so its files
+go into the zip, redacted and leak-checked like the others: `swtor_RC2_d3d12.log` and
+`swtor_RC2_dxgi.log` (its log lines), `swtor_RC2.exe.flight` (the flight record: the last events
+of every thread, written when the GPU removes the device, a command buffer doesn't complete or
+the game crashes) and, only with a `MULLION_TRACE_*` switch set by hand, its trace log
+`mullion.log`, with the start before it as `mullion.prev.log`. A trace's shader files go into a
+`shaders/` folder there, which Collect Logs doesn't read: they are the game's own shaders.
 
 `system-reports/` has extracts of macOS's own reports in `/Library/Logs/DiagnosticReports` of the
 last 48 hours (or since the game's last start, if that is longer). They tell "the Mac froze and
@@ -92,19 +104,33 @@ Logging**, start the game, play the part that misbehaves, quit, then use **Colle
 includes the session report below). Turn Debug Logging off again afterwards: it costs a little
 performance. A setting you choose is kept through updates and Reinstall.
 
+**DirectX 12 on Mullion.** With Debug Logging on, the DirectX 12 client also
+gets my fork's `MULLION_SESSION_HEADER=1`, `MULLION_STATS=1` and `MULLION_MEMSTATS=1`: a
+`Mullion: session` header and `STATS`, `HITCH`, `COMPILE` and `DIAG MEM` lines in d9mt's form, in `wine.log` and in Mullion's own
+`swtor_RC2_d3d12.log` (the fork's `docs/swtor/README.md` lists every line). The session report
+below reads them as it reads d9mt's, and says which renderer a session ran on. What these
+switches cost on DirectX 12 has not been measured.
+
 **Session report.** `"/Applications/SWTOR on Mac.app/Contents/Resources/session-report.sh"`
 (`scripts/session-report.sh`) sums up the last game session from
 `~/Library/Logs/SWTOR on Mac/wine.log`:
+- **Renderer**: `DirectX 9 on d9mt <commit>`, or for the DirectX 12 client (development
+  builds; the wrapper's `SWTOR on Mac DirectX 12:` line) `DirectX 12 on Mullion <version>
+  (jdrly/mullion), Apple<N>, Metal 4 on|off, feature level, macOS (build)` from Mullion's
+  `Mullion: session` and `Mullion: mac` header (the wrapper's line when the header is missing),
+  or `DirectX 12 on D3DMetal <version>`, which logs no numbers;
 - the app version, Wine engine and d9mt the session ran on (0.1.0-dev.1 and later: the
   wrapper's first line in `wine.log`; also in `effective-env.txt`, and Collect Logs'
   `system-info.txt` names the engine in place); (0.1.7 and later) when it started, the
-  SHA-256 of the d9mt files that ran, the app's settings (Debug Logging, the HUD, Game Mode,
+  SHA-256 of the d9mt files that ran (DirectX 12 on Mullion: of the `d3d12.dll` and
+  `winemetal.so` in the engine's `dxmt` tree, the wrapper's `driver files:` line in place of
+  `d9mt files:`), the app's settings (Debug Logging, the HUD, Game Mode,
   d9mt's and DXVK's environment, paths left out), and the power source, energy mode and
   macOS's thermal warnings at the start; (after 0.1.9) macOS's memory pressure level, free
   percentage and swap in use at the start too;
-- **Measurement**: every frame time in the log comes from d9mt's profiling, which Debug
-  Logging turns on, so it is *instrumented*, not ordinary play's; with Debug Logging off the
-  log has no frame times (the Metal HUD shows them);
+- **Measurement**: every frame time in the log comes from d9mt's profiling or Mullion's
+  `MULLION_STATS`, which Debug Logging turns on, so it is *instrumented*, not ordinary play's;
+  with Debug Logging off the log has no frame times (the Metal HUD shows them);
 - **Data**: what is left out or lost (a missing start of the log, STATS windows of 2 s or
   more, lines d9mt's limiter suppressed, a second device, a short interval);
 - the display limit (d9mt's `SCREEN-INFO` line; since d9mt `6f577b3` it can appear with Debug
@@ -123,14 +149,41 @@ performance. A setting you choose is kept through updates and Reinstall.
   session's 99th percentile frame time and the true 1% low (the slowest 1% of frames) are
   reported as *missing*;
 - frames over 33 ms and 50 ms;
-- hitches, split into d9mt's and the game's, and d9mt's top causes;
+- hitches, split into the driver's and the game's, and the driver's top causes: a hitch is
+  the driver's when at least half of it was spent in the driver (d9mt's `inD9mtMs` plus its
+  render thread's `renderWait`; Mullion's `inDriverMs`, which already holds its `pipelineWait`);
 - the frame rate, frame times and hitches count only the seconds the game window showed the
   game (visible on the active Space and not minimized: d9mt's `MtlPresenter: ... visibility`
   and `window minimized, throttling Present` lines), leaving out
   1 s around each change: d9mt slows Present down while the window is hidden (Cmd-Tab, another
   Space, minimized). The hidden seconds get a line of their own (`window hidden or switching`),
-  and `with the hidden seconds` gives the average over every second, as earlier reports did;
-- compile waits and the memory peak;
+  and `with the hidden seconds` gives the average over every second, as earlier reports did.
+  Mullion writes d9mt's visibility line since my fork's window lines (fork #24, its build
+  `v0.5-alpha.3-174` and later), so the same holds for it. An older Mullion build logs no
+  visibility: every second counts as shown, `--mark` finds no mark, and **Data** says so;
+- compile waits and the memory peak; with Mullion also the process footprint and the swap in
+  use at their peaks (`DIAG MEM`);
+- when the log has them, the GPU's failures: GPU errors (`D9MT-GPU-ERROR`,
+  `MULLION-GPU-ERROR`: how many, and the first one's error), stuck command buffers
+  (`D9MT-GPU-HUNG`: d9mt ended the game; `MULLION-GPU-HUNG`: Mullion went on waiting), d9mt's
+  canary (`D9MT-GPU-LOST`: command buffers that didn't run to their end), and Mullion's removed
+  device (`MULLION-DEVICE-REMOVED`: the reason and the cause), failed shaders
+  (`MULLION-SHADER-TOTALS`) and pipelines made after the first Present
+  (`MULLION-PIPELINE-TOTALS`);
+- with Mullion, its presents: whether its present thread took the drawables
+  (`Mullion: present thread=1`, or `=0` with `MULLION_PRESENT_THREAD=0`), the frames that thread
+  dropped and its longest wait for a drawable (`Mullion: present dropped=`), and how often macOS
+  held a drawable 50 ms or more, with the longest logged wait (`mullion: nextDrawable blocked`,
+  as at a switch away from the game's Space; the count includes the lines its limiter left out,
+  which carry no time, so a longer wait among them isn't seen);
+- with Mullion, the command allocator resets with lists still in flight, which hand their
+  recording to the queues (fork #50: the resets and their lists from `STATS`'s `RESETINFLIGHT`
+  section, and the allocators from `MULLION-RESET-IN-FLIGHT`), the interval its presents are
+  paced by (the last `Mullion: present pacing` line, fork #51: the game's interval, or
+  `MULLION_SYNC_INTERVAL`'s if one is set; since fork #55 also the cap, `MULLION_FPS_CAP`'s
+  timer over `d3d12.preferredMaxFrameRate`, the path, `pace duration` or `pace wait`, the time
+  between the deadlines the game's thread waits for, and display sync), and what multisampled textures got (the
+  `Mullion: textures` line);
 - render passes and the attachment traffic d9mt saved, and (0.0.6 and later) the
   render thread's CPU time in that optimization and the clears per frame, to tell its cost
   apart from compile waits (a cold shader cache);
@@ -163,7 +216,12 @@ the drift between the two A arms and B against their mean (in percentage points 
 percentage; no relative change from a mean of 0), which is no significance test. It gives
 numbers only when every arm names its build, both d9mt files' hashes and settings (0.1.7 and later; not "unknown" or "missing"), has
 instrumented frame times and the whole `--mark` interval, and the first and the last ran the
-same build, d9mt files, switches and settings; else it names what is missing.
+same build, d9mt files, switches and settings; else it names what is missing. DirectX 12 arms
+on Mullion need the wrapper's `driver files:` line in place of `d9mt files:`. A Mullion build
+before my fork's window lines (fork #24) logs no visibility, so its arms have no mark, no
+interval and no A/B/A numbers. Sessions on
+different renderers (d9mt, Mullion, D3DMetal) still go side by side, under a first line that
+says so, and never as an A/B/A.
 `--skip <s>` leaves out the first seconds (loading). `--mark <s>` counts `<s>` seconds of
 elapsed time (STATS `t`) from 5 s after the last return to the game window: stand at the
 spot, Cmd-Tab away and back once (the mark), then wait. Lost STATS lines don't move it; they
