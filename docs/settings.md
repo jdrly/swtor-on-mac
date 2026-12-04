@@ -125,12 +125,15 @@ messages. With the setting on:
   game's Space, holding the button turns the camera again. Mission Control isn't covered: macOS
   doesn't tell apps it opened.
 
-## DirectX 12 (experimental, development builds)
+## DirectX 12 (experimental, macOS 26.4 or later)
 
-Development builds have three more settings at the end of the Graphics pane, to try Broadsword's
-DirectX 12 client (`swtor_RC2.exe`, which the patcher puts next to `swtor.exe`). A release build
-neither shows nor applies them: `som.sh set dx12` refuses there, and a `dx12=on` left in
-`settings.conf` by a development build does nothing.
+The Graphics pane has four experimental settings at the end to try Broadsword's DirectX 12 client
+(`swtor_RC2.exe`, which the patcher puts next to `swtor.exe`). They are off by default in every
+build and require **macOS 26.4 or later** (Mullion's feature level `12_0` needs tiled resources
+tier 2 / placement sparse resources, added in macOS 26.4; DirectX 9 stays on macOS 26.0+). On
+macOS 26.0–26.3, Settings hides the controls with a note explaining why, `som.sh set dx12*`
+refuses naming macOS 26.4, and any carried-over `dx12=on` falls back cleanly to DirectX 9
+(`swtor.exe` and its settings set) and logs why.
 
 DirectX 9 and DirectX 12 each keep their own settings ([ADR 0008](adr/0008-settings-per-renderer.md)).
 Turning *DirectX 12 (experimental)* on or off switches the window to the other set at once. The
@@ -146,18 +149,17 @@ set:`, *fell back* for a fallback), and so do the session report's *Settings set
 | DirectX 9 only | d9mt's: Vsync, Frame Rate Limit, Only on battery, Video Memory Profile | off and greyed out (d9mt doesn't run with the DirectX 12 client), the DirectX 9 values kept |
 | DirectX 9 only, by Jan's test | Game Mode, Native fullscreen, Game keys by keyboard position, Raw mouse-look, Mouse-Look Speed | off and greyed out: the code would apply them to `swtor_RC2.exe` too, but they didn't work with the DirectX 12 client in Jan's tests (2026-11-26) |
 
-`settings.conf` keeps the DirectX 9 set as before (`key=value`, which a release build reads as its
-own) and DirectX 12's as `dx12.<key>=value`. A file of one set (an earlier version's) gets both at
-the hook check when the app opens or before Play: DirectX 12's starts as the settings it finds,
-its DirectX 9-only ones off. That check writes `settings.conf` only. Update (or Reinstall, over an
-earlier build of the same version) writes `env`, `swtor_RC2.exe`'s values and the wrapper, and
-records `settings_sets` in the install manifest. Until then the earlier install runs as it did,
-DirectX 12's set and the switch can't change, and while its `env` starts DirectX 12, *Play SWTOR*
-asks for Update or Reinstall first (*Show* still works). A `settings.conf` that is there but can't
-be read stops every `som.sh` command with one line, before it changes anything, and the window
-shows that line in place of its actions (Show still works for a launcher or game that runs).
-`settings.conf` is only ever written from a read of it that succeeded. A release build that changes
-a setting writes its own keys only, and DirectX 12's set then starts again from the DirectX 9 one.
+`settings.conf` keeps the DirectX 9 set as before (`key=value`, which earlier releases read as
+their own) and DirectX 12's as `dx12.<key>=value`. A file of one set (an earlier version's) gets
+both at the hook check when the app opens or before Play: DirectX 12's starts as the settings it
+finds, its DirectX 9-only ones off. That check writes `settings.conf` only. Update (or Reinstall,
+over an earlier build of the same version) writes `env`, `swtor_RC2.exe`'s values and the wrapper,
+and records `settings_sets` in the install manifest. Until then the earlier install runs as it
+did, DirectX 12's set and the switch can't change, and while its `env` starts DirectX 12, *Play
+SWTOR* asks for Update or Reinstall first (*Show* still works). A `settings.conf` that is there
+but can't be read stops every `som.sh` command with one line, before it changes anything, and the
+window shows that line in place of its actions (Show still works for a launcher or game that
+runs). `settings.conf` is only ever written from a read of it that succeeded.
 The files made from the settings hold both sets: `swtor.exe`'s values in the prefix, Retina mode,
 `env`'s game settings and `dxvk.conf` are DirectX 9's; `swtor_RC2.exe`'s values and `env`'s
 `SWTOR_DX12_HUD` lines are DirectX 12's. A change that fails half way puts `settings.conf`,
@@ -176,13 +178,13 @@ With the setting on:
   Mullion, `dxgi=gptk` for D3DMetal: the DirectX 12 client gets that DXGI tree, every other
   process keeps wined3d. A rule that names an exe applies after the `exe=*` rules, whatever the
   line order;
-- with a Mullion driver, the setting downloads my fork's build of Mullion (`MULLION_*` in
-  `som.sh`: commit `f52b91e`, 9 MB, checked against its pinned sha256, its `VERSION` against the
-  pinned commit) and installs it over the engine's
+- with a Mullion driver, the setting installs the bundled Mullion build from
+  `Contents/Resources/mullion/` (`MULLION_*` in `som.sh`: commit `f52b91e`, signed and notarized
+  with the app; `VERSION` checked against `MULLION_COMMIT`) over the engine's
   `dxgi/dxmt` tree, the engine's own files kept as `<name>.stock` (see [What it
-  changes](how-it-works.md#what-it-changes)). A download or tree that isn't the expected one is
-  refused with the reason, and the setting stays as it was. Another driver, the setting off, or a
-  release build's Reinstall puts the engine's own tree back. If Reinstall can't install Mullion,
+  changes](how-it-works.md#what-it-changes)). A bundle or tree that isn't the expected one is
+  refused with the reason, and the setting stays as it was. Another driver or turning the setting
+  off puts the engine's own tree back. If Reinstall can't install Mullion,
   it says so and goes on: `env` then leaves DirectX 12 out, with a line saying why, and the game
   starts as `swtor.exe`. Mullion's logs (`swtor_RC2_<dll>.log`), its flight record
   (`swtor_RC2.exe.flight`, written when the GPU removes the device) and its trace log

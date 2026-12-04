@@ -200,15 +200,32 @@ session_diag() {
   rm -rf "$d"
 }
 
-# DirectX 12 (Settings, development builds; env has SWTOR_DX12=1): the game's command with
+# DirectX 12 (Settings, experimental, macOS 26.4+; env has SWTOR_DX12=1): the game's command with
 # Broadsword's DirectX 12 client, swtor_RC2.exe from the same folder, in place of swtor.exe, every
 # other argument as it was. The launcher's path to swtor.exe is a Unix path, or a Windows one
-# (C:\...: found through the prefix's dosdevices). Without swtor_RC2.exe there, swtor.exe as
-# always, and one line in hold.log (only the program's name: the path holds the user's home).
-# Sets game_args (the command to run), game_exe and dx12_note for wine.log.
+# (C:\...: found through the prefix's dosdevices). Below macOS 26.4 or without swtor_RC2.exe
+# there, swtor.exe as always, and one line in hold.log (only the program's name: the path holds
+# the user's home). Sets game_args (the command to run), game_exe and dx12_note for wine.log.
 dx12_swap() {
-  local a f done=""
+  local a f done="" os_ver maj min
   game_args=() game_exe=swtor.exe dx12_note=""
+  # macOS 26.4 floor: Mullion's feature level 12_0 needs placement sparse resources (26.4+);
+  # below that, fall back to swtor.exe (DirectX 9) and log why
+  if [ -n "${SWTOR_ON_MAC_ROOT:-}" ] && [ -n "${SWTOR_ON_MAC_MACOS_VERSION:-}" ]; then
+    os_ver=$SWTOR_ON_MAC_MACOS_VERSION
+  else
+    os_ver=$(sw_vers -productVersion 2>/dev/null || echo unknown)
+  fi
+  os_ver=$(printf '%s' "$os_ver" | LC_ALL=C tr -cd 'A-Za-z0-9._-')
+  IFS=. read -r maj min _ <<<"$os_ver"
+  case "$maj" in ''|*[!0-9]*) maj=0 ;; esac
+  case "${min:-0}" in ''|*[!0-9]*) min=0 ;; esac
+  if ! { [ "$maj" -gt 26 ] || { [ "$maj" -eq 26 ] && [ "${min:-0}" -ge 4 ]; }; }; then
+    game_args=("$@")
+    dx12_note="requires macOS 26.4 or later (this Mac runs ${os_ver:-unknown}): starting swtor.exe"
+    printf '%s [wrapper %d] DirectX 12: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" $$ "$dx12_note" >>"$LOG_DIR/hold.log" 2>/dev/null
+    return 0
+  fi
   for a in "$@"; do
     if [ -z "$done" ]; then
       case "$a" in
@@ -229,8 +246,13 @@ dx12_swap() {
     game_args[${#game_args[@]}]=$a
   done
   [ "$game_exe" = swtor_RC2.exe ] || return 0
-  # the DirectX 12 set's Metal HUD (env's MTL_HUD_* lines are the DirectX 9 set's, for swtor.exe)
-  if [ -n "${SWTOR_DX12_HUD:-}" ]; then
+  # the DirectX 12 set's Metal HUD (env's MTL_HUD_* lines are the DirectX 9 set's, for swtor.exe),
+  # unless a development build's d9mt-ab.env (read by $CONF) explicitly set MTL_HUD_ENABLED
+  if [ -n "${SWTOR_DX12_HUD:-}" ] && ! {
+    [ -n "${SWTOR_APP_DIR:-}" ] && [ -f "$SWTOR_APP_DIR/d9mt-ab.env" ] &&
+    grep -qF 'd9mt-ab.env' "$CONF" 2>/dev/null &&
+    grep -qE '^[[:space:]]*(export[[:space:]]+)?MTL_HUD_ENABLED=' "$SWTOR_APP_DIR/d9mt-ab.env" 2>/dev/null
+  }; then
     if [ "$SWTOR_DX12_HUD" = 1 ]; then export MTL_HUD_ENABLED=1 MTL_HUD_ALIGNMENT="${SWTOR_DX12_HUD_POS:-topcenter}"
     else unset MTL_HUD_ENABLED MTL_HUD_ALIGNMENT; fi
   fi
@@ -319,7 +341,12 @@ if [ -n "$SWTOR_ENGINE" ]; then
     *swtor.exe*)
       # DirectX 12: the command from here on is game_args (swtor_RC2.exe if it is there)
       game_exe=swtor.exe dx12_note=""
-      if [ "$SWTOR_DX12" = 1 ]; then dx12_swap "$@"; set -- "${game_args[@]}"; fi
+      if [ "$SWTOR_DX12" = 1 ]; then
+        dx12_swap "$@"; set -- "${game_args[@]}"
+      elif [ -n "${SWTOR_DX12_FALLBACK:-}" ]; then
+        dx12_note="$SWTOR_DX12_FALLBACK"
+        printf '%s [wrapper %d] DirectX 12: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" $$ "$dx12_note" >>"$LOG_DIR/hold.log" 2>/dev/null
+      fi
       # Debug Logging: Wine debug channels for the game only (RAWMOUSE, THREADCPU lines)
       [ -z "$SWTOR_GAME_WINEDEBUG" ] || export WINEDEBUG="$SWTOR_GAME_WINEDEBUG"
       # Native fullscreen: the driver's NATIVEFS lines (after Debug Logging's channels); it and

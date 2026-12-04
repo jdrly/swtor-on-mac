@@ -1,9 +1,11 @@
 # shellcheck shell=bash
-# DirectX 12 (experimental, development builds) on a planted install: the app's som.sh as a
+# DirectX 12 (experimental, macOS 26.4+) on a planted install: the app's som.sh as a
 # development and as a release build (a copy with its app.properties) writes settings.conf, env
 # and the prefix's user.reg, and the app's wrapper, reading that env, starts a stand-in engine
-# whose bin/wine records the command and the environment it got. No Wine, no game, no official
-# app. Fixture group dx12 (scripts/test-fixtures.sh) and scripts/test-sandbox.sh's section 17.
+# whose bin/wine records the command and the environment it got. Also covers the macOS 26.4
+# floor (26.3 refuses and falls back to DirectX 9; 26.4 and 27.0 work) and engine-update
+# preservation of the dxgi/dxmt and dxgi/gptk trees. No Wine, no game, no official app.
+# Fixture group dx12 (scripts/test-fixtures.sh) and scripts/test-sandbox.sh's section 17.
 # Sourced; check and its counters come from lib.sh.
 
 # fx_dx12_res <dev|release>: the app's som.sh and the files it reads, with an app.properties of
@@ -13,6 +15,7 @@ fx_dx12_res() {
   mkdir -p "$r/d9mt"
   cp "$res/som.sh" "$res/dxvk.conf" "$res/wine-wrapper.sh" "$r/"
   cp "$res/d9mt/VERSION" "$r/d9mt/"
+  [ ! -d "$res/mullion" ] || cp -R "$res/mullion" "$r/"
   chmod 755 "$r/som.sh"
   printf 'version=0.0.0-fx.1\nchannel=%s\n' "$1" >"$r/app.properties"
 }
@@ -212,25 +215,67 @@ STUB
   fx_dx12_game "$win"
   check "dx12: off again: swtor.exe's command byte for byte" cmp -s "$FX_DX12_W/args" "$d/args.off"
 
-  # A release build: no DirectX 12, whatever settings.conf says
-  fx_dx12_som release set dx12 on
-  check "dx12: release build: set dx12 refused, settings.conf unchanged ($FX_RC)" \
-    eval '[ "$FX_RC" = 1 ] && grep -q "^@error DirectX 12 is in development builds only" "$d/out.txt" && grep -qx dx12=off "$FX_DX12_SOM/settings.conf"'
+  # Release build on macOS 26.4+: DirectX 12 works in release builds too (off by default, experimental)
+  SWTOR_ON_MAC_MACOS_VERSION=26.4 fx_dx12_som release set dx12 on
+  check "dx12: release build on macOS 26.4: set dx12 on succeeds, env gets SWTOR_DX12=1 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -qx dx12=on "$FX_DX12_SOM/settings.conf" && [ "$(fx_dx12_env SWTOR_DX12)" = 1 ]'
+  SWTOR_ON_MAC_MACOS_VERSION=26.4 fx_dx12_game "$win"
+  check "dx12: release build on macOS 26.4: starts swtor_RC2.exe with d3d9=b" \
+    eval '[ "$(sed -n 1p "$FX_DX12_W/args")" = "C:\\swtor\\retailclient\\swtor_RC2.exe" ] && [ "$(fx_dx12_seen WINEDLLOVERRIDES)" = d3d9=b ]'
+  SWTOR_ON_MAC_MACOS_VERSION=27.0 fx_dx12_som release status
+  check "dx12: macOS 27.0: status reports dx12_supported=yes ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -qx dx12_supported=yes "$d/out.txt" && grep -qx macos=27.0 "$d/out.txt"'
+  SWTOR_ON_MAC_MACOS_VERSION=26.4 fx_dx12_som release settings
+  check "dx12: macOS 26.4: settings reports dx12_supported=yes, settings_set=dx12 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -qx dx12_supported=yes "$d/out.txt" && grep -qx settings_set=dx12 "$d/out.txt"'
+  SWTOR_ON_MAC_MACOS_VERSION=26.4 fx_dx12_som release set dx12 off
   # (a change of swtor.exe's values moves them in user.reg: after the byte-for-byte checks)
   fx_dx12_som dev set mousespeed 1.5
   fx_dx12_som dev set dx12 on
   check "dx12: Mouse-Look Speed 1.5 in the DirectX 9 set: swtor.exe gets it, swtor_RC2.exe the DirectX 12 set's 1 ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && grep -qx mousespeed=1.5 "$FX_DX12_SOM/settings.conf" && fx_dx12_reg "swtor.exe\\\\Mac Driver" "\"RawMouseGameControllerScale\"=\"1.5\"" && fx_dx12_reg "swtor_RC2.exe\\\\Mac Driver" "\"RawMouseGameControllerScale\"=\"1\""'
-  # a release build installed over it, dx12=on still in settings.conf
-  fx_dx12_som release set mousespeed 1
-  check "dx12: release build with a stale dx12=on: env without DirectX 12 ($FX_RC)" \
-    eval '[ "$FX_RC" = 0 ] && grep -qx dx12=on "$FX_DX12_SOM/settings.conf" && ! grep -q -e swtor-dx12 -e SWTOR_DX12 "$FX_DX12_SOM/env"'
-  check "dx12: release build: swtor_RC2.exe's keys removed from user.reg, swtor.exe's kept" \
+
+  # macOS 26.4 floor: below 26.4 (e.g. 26.3), DirectX 12 is unsupported and carried-over dx12=on
+  # falls back cleanly to DirectX 9 (swtor.exe + DX9 settings set)
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release status
+  check "dx12 floor: macOS 26.3: status reports dx12_supported=no, macos=26.3 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -qx dx12_supported=no "$d/out.txt" && grep -qx macos=26.3 "$d/out.txt"'
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release settings
+  check "dx12 floor: macOS 26.3 with carried-over dx12=on: settings reports dx12_supported=no and settings_set=dx9 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -qx dx12_supported=no "$d/out.txt" && grep -qx settings_set=dx9 "$d/out.txt"'
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release set dx12 on
+  check "dx12 floor: macOS 26.3: set dx12 refused naming macOS 26.4 ($FX_RC)" \
+    eval '[ "$FX_RC" = 1 ] && grep -q "^@error DirectX 12 requires macOS 26.4 or later" "$d/out.txt"'
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release set dx12driver gptk
+  check "dx12 floor: macOS 26.3: set dx12driver refused naming macOS 26.4 ($FX_RC)" \
+    eval '[ "$FX_RC" = 1 ] && grep -q "^@error DirectX 12 requires macOS 26.4 or later" "$d/out.txt"'
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release set dx12fps 45
+  check "dx12 floor: macOS 26.3: set dx12fps refused naming macOS 26.4 ($FX_RC)" \
+    eval '[ "$FX_RC" = 1 ] && grep -q "^@error DirectX 12 requires macOS 26.4 or later" "$d/out.txt"'
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release set dx12fit off
+  check "dx12 floor: macOS 26.3: set dx12fit refused naming macOS 26.4 ($FX_RC)" \
+    eval '[ "$FX_RC" = 1 ] && grep -q "^@error DirectX 12 requires macOS 26.4 or later" "$d/out.txt"'
+  # Even if env still has SWTOR_DX12=1 from 26.4, the wrapper falls back to swtor.exe on 26.3
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_game "$win"
+  check "dx12 floor: stale SWTOR_DX12=1 in env on macOS 26.3: wrapper falls back to swtor.exe with DX9 set and logs why" \
+    eval 'cmp -s "$FX_DX12_W/args" "$d/args.off" && [ "$(fx_dx12_seen WINEDLLOVERRIDES)" = d3d9=n,b ] && [ "$(fx_dx12_seen MTL_HUD_ENABLED)" = 1 ] && grep -qx "SWTOR on Mac DirectX 12: requires macOS 26.4 or later (this Mac runs 26.3): starting swtor.exe" "$logs/wine.log" && grep -q "DirectX 12: requires macOS 26.4 or later (this Mac runs 26.3): starting swtor.exe$" "$logs/hold.log" && grep -qx "SWTOR on Mac settings set: DirectX 9'"'"'s (DirectX 12 is on, but swtor.exe runs: fell back)" "$logs/wine.log"'
+  # Rewriting env on macOS 26.3 with carried-over dx12=on: no SWTOR_DX12=1, no swtor-dx12, swtor_RC2.exe keys gone, wrapper still logs fallback
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release set mousespeed 1
+  check "dx12 floor: macOS 26.3 with carried-over dx12=on: env has no SWTOR_DX12=1 or swtor-dx12 rule, sets SWTOR_DX12_FALLBACK ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -qx dx12=on "$FX_DX12_SOM/settings.conf" && [ "$(fx_dx12_env SWTOR_DX12)" = "<unset>" ] && ! grep -q swtor-dx12 "$FX_DX12_SOM/env" && grep -q "requires macOS 26.4 or later (this Mac runs 26.3)" "$FX_DX12_SOM/env"'
+  check "dx12 floor: macOS 26.3: swtor_RC2.exe's keys removed from user.reg, swtor.exe's kept" \
     eval '! grep -qi "swtor_RC2" "$FX_DX12_SOM/prefix/user.reg" && fx_dx12_reg "swtor.exe\\\\DllOverrides" "\"d3d9\"=\"native,builtin\""'
-  fx_dx12_game "$win"
-  check "dx12: release build: swtor.exe's command byte for byte" cmp -s "$FX_DX12_W/args" "$d/args.off"
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_game "$win"
+  check "dx12 floor: macOS 26.3 with regenerated env: runs swtor.exe and logs why in wine.log and hold.log" \
+    eval 'cmp -s "$FX_DX12_W/args" "$d/args.off" && [ "$(fx_dx12_seen WINEDLLOVERRIDES)" = d3d9=n,b ] && grep -qx "SWTOR on Mac DirectX 12: requires macOS 26.4 or later (this Mac runs 26.3): starting swtor.exe" "$logs/wine.log" && grep -q "DirectX 12: requires macOS 26.4 or later (this Mac runs 26.3): starting swtor.exe$" "$logs/hold.log"'
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release fit-window "0.00,0.00,1920.00,1080.00,0.00,62.00,1920.00,1018.00"
+  check "dx12 floor: macOS 26.3: fit-window returns @done off ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && piped -qx "@done off" "$d/out.txt"'
+
   # Mullion's switches at the game's start, on this planted install (dx12-mullion.sh)
   fx_dx12_mullion_start "$d"
+  # Engine-update preservation of dxgi/dxmt and dxgi/gptk trees (Linux-runnable)
+  fx_dx12_engine_update "$d/engine-update"
 }
 
 # fx_dx12_fit <folder>: DirectX 12's game window (Settings: "Fit the game window to the screen at
@@ -248,7 +293,8 @@ fx_dx12_fit() {
   ini="$set/client_settings_DX12.ini"
   check "dx12 fit: on by default" grep -qx dx12fit=on "$FX_DX12_SOM/settings.conf"
   fx_dx12_som release set dx12fit off
-  check "dx12 fit: release build: set dx12fit refused ($FX_RC)" eval '[ "$FX_RC" = 1 ] && grep -qx dx12fit=on "$FX_DX12_SOM/settings.conf"'
+  check "dx12 fit: release build on macOS 26.4+: set dx12fit off succeeds ($FX_RC)" eval '[ "$FX_RC" = 0 ] && grep -qx dx12fit=off "$FX_DX12_SOM/settings.conf"'
+  fx_dx12_som release set dx12fit on
   # no settings file yet (the client's first start writes it): none made
   fx_dx12_som dev fit-window "$s1" "$s2"
   check "dx12 fit: no client_settings_DX12.ini: none written ($FX_RC)" eval '[ "$FX_RC" = 0 ] && [ ! -e "$ini" ] && piped -qx "@done no file" "$d/out.txt"'
@@ -388,4 +434,176 @@ fx_dx12_fit() {
   fi
   cp "$d/som.good" "$FX_DX12_D/dev/som.sh"
   rm -rf "$ini" "$FX_DX12_SOM/backup"
+}
+
+# fx_dx12_engine_update <folder>: engine-update preservation of lib/wine/dxgi/dxmt and
+# lib/wine/dxgi/gptk and their contents, without touching d9mt's bridge (PLAN-UNIFY step 4).
+# Exercises som.sh's install_engine, engine_dxgi_ok and install_mullion on a planted engine and
+# engine archive, completely Linux-runnable (no Wine, no 235 MB download).
+fx_dx12_engine_update() {
+  local d=$1 res="$FX_DX12_APP/Contents/Resources" root som eng r
+  local mfiles f s_loader s_ntdll s_d3dx9 s_wm s_wm64 s_wm32 s_d10 s_d11 s_dxgi s_wmdll
+  local c1=1111111111111111111111111111111111111111 c2=2222222222222222222222222222222222222222
+  local txz txz_sha txz_size bad_txz bad_sha bad_size
+  root="$d/root"
+  som="$root/home/Library/Application Support/SWTOR on Mac"
+  eng="$som/engine"
+  r="$d/res"
+  mkdir -p "$r/d9mt" "$r/wine/x86_64-windows" "$r/wine/i386-windows" \
+    "$r/mullion/x86_64-windows" "$r/mullion/x86_64-unix" "$som/prefix" "$som/backup"
+  cp "$res/som.sh" "$res/dxvk.conf" "$r/"
+  printf 'version=0.1.11\nchannel=release\n' >"$r/app.properties"
+  printf 'bridge-so-v1\n' >"$r/d9mt/winemetal.so"
+  printf 'bridge-dll-v1\n' >"$r/d9mt/winemetal.dll"
+  printf 'd9mt-v1\n' >"$r/d9mt/VERSION"
+  printf 'app-ntdll\n' >"$r/wine/ntdll.so"
+  printf 'app-d3dx9\n' >"$r/wine/x86_64-windows/d3dx9_43.dll"
+  printf 'app-winemac-so\n' >"$r/wine/winemac.so"
+  printf 'app-winemac-64\n' >"$r/wine/x86_64-windows/winemac.drv"
+  printf 'app-winemac-32\n' >"$r/wine/i386-windows/winemac.drv"
+  mfiles=$(sed -n '/^MULLION_FILES="/,/"$/p' "$r/som.sh" | tr -d '"' | sed 's/^MULLION_FILES=//')
+  for f in $mfiles; do printf 'mullion-%s-%s\n' "$c1" "$f" >"$r/mullion/$f"; done
+  printf 'v0.5-alpha.3-1-g%s\ncommit: %s\ncodegen: airconv 123\n' "${c1:0:7}" "$c1" >"$r/mullion/VERSION"
+
+  # Build a planted engine tree with both dxgi/dxmt and dxgi/gptk trees
+  local src="$d/eng-src/wine"
+  mkdir -p "$src/bin" "$src/lib/external" "$src/lib/wine/x86_64-unix" "$src/lib/wine/x86_64-windows" \
+    "$src/lib/wine/i386-windows" "$src/lib/wine/dxgi/dxmt/x86_64-windows" "$src/lib/wine/dxgi/dxmt/x86_64-unix" \
+    "$src/lib/wine/dxgi/gptk/x86_64-windows" "$src/lib/wine/dxgi/gptk/x86_64-unix"
+  printf '#!/bin/sh\necho wine-11.0\n' >"$src/bin/wine"; chmod 755 "$src/bin/wine"
+  printf 'stock-loader\n' >"$src/lib/wine/x86_64-unix/wine"
+  printf 'stock-ntdll\n' >"$src/lib/wine/x86_64-unix/ntdll.so"
+  printf 'stock-winemac-so\n' >"$src/lib/wine/x86_64-unix/winemac.so"
+  printf 'stock-winemac-64\n' >"$src/lib/wine/x86_64-windows/winemac.drv"
+  printf 'stock-winemac-32\n' >"$src/lib/wine/i386-windows/winemac.drv"
+  printf 'stock-d3dx9\n' >"$src/lib/wine/x86_64-windows/d3dx9_43.dll"
+  printf 'stock-bridge-so\n' >"$src/lib/wine/x86_64-unix/winemetal.so"
+  printf 'stock-bridge-dll\n' >"$src/lib/wine/x86_64-windows/winemetal.dll"
+  printf 'stock-d3d10core\n' >"$src/lib/wine/dxgi/dxmt/x86_64-windows/d3d10core.dll"
+  printf 'stock-d3d11\n' >"$src/lib/wine/dxgi/dxmt/x86_64-windows/d3d11.dll"
+  printf 'stock-dxgi\n' >"$src/lib/wine/dxgi/dxmt/x86_64-windows/dxgi.dll"
+  printf 'stock-dxmt-wm\n' >"$src/lib/wine/dxgi/dxmt/x86_64-windows/winemetal.dll"
+  ln -s ../../../x86_64-unix/winemetal.so "$src/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so"
+  printf 'stock-gptk-d3d12\n' >"$src/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll"
+  printf 'stock-gptk-dxgi\n' >"$src/lib/wine/dxgi/gptk/x86_64-windows/dxgi.dll"
+  printf 'stock-libd3dshared\n' >"$src/lib/external/libd3dshared.dylib"
+  ln -s ../../../../external/libd3dshared.dylib "$src/lib/wine/dxgi/gptk/x86_64-unix/d3d12.so"
+  ln -s ../../../../external/libd3dshared.dylib "$src/lib/wine/dxgi/gptk/x86_64-unix/dxgi.so"
+
+  txz="$d/engine-planted.tar.xz"
+  tar -cJf "$txz" -C "$d/eng-src" wine
+  txz_sha=$(shasum -a 256 "$txz" | cut -d' ' -f1)
+  txz_size=$(wc -c <"$txz" | tr -d ' ')
+  s_loader=$(shasum -a 256 "$src/lib/wine/x86_64-unix/wine" | cut -d' ' -f1)
+  s_ntdll=$(shasum -a 256 "$src/lib/wine/x86_64-unix/ntdll.so" | cut -d' ' -f1)
+  s_d3dx9=$(shasum -a 256 "$src/lib/wine/x86_64-windows/d3dx9_43.dll" | cut -d' ' -f1)
+  s_wm=$(shasum -a 256 "$src/lib/wine/x86_64-unix/winemac.so" | cut -d' ' -f1)
+  s_wm64=$(shasum -a 256 "$src/lib/wine/x86_64-windows/winemac.drv" | cut -d' ' -f1)
+  s_wm32=$(shasum -a 256 "$src/lib/wine/i386-windows/winemac.drv" | cut -d' ' -f1)
+  s_d10=$(shasum -a 256 "$src/lib/wine/dxgi/dxmt/x86_64-windows/d3d10core.dll" | cut -d' ' -f1)
+  s_d11=$(shasum -a 256 "$src/lib/wine/dxgi/dxmt/x86_64-windows/d3d11.dll" | cut -d' ' -f1)
+  s_dxgi=$(shasum -a 256 "$src/lib/wine/dxgi/dxmt/x86_64-windows/dxgi.dll" | cut -d' ' -f1)
+  s_wmdll=$(shasum -a 256 "$src/lib/wine/dxgi/dxmt/x86_64-windows/winemetal.dll" | cut -d' ' -f1)
+
+  # Helper that sources som.sh's functions (stopping before its command dispatch) and runs a snippet
+  sed '/^if ! load_settings; then$/,$d' "$r/som.sh" >"$r/som-lib.sh"
+  sed -i.bak \
+    -e "s|^ENGINE_URL=.*|ENGINE_URL=https://example.invalid/${txz##*/}|" \
+    -e "s|^ENGINE_API_URL=.*|ENGINE_API_URL=|" \
+    -e "s|^ENGINE_SIZE=.*|ENGINE_SIZE=$txz_size|" \
+    -e "s|^ENGINE_SHA256=.*|ENGINE_SHA256=$txz_sha|" \
+    -e "s|^ENGINE_LOADER_SHA256=.*|ENGINE_LOADER_SHA256=$s_loader|" \
+    -e "s|^ENGINE_NTDLL_SHA256=.*|ENGINE_NTDLL_SHA256=$s_ntdll|" \
+    -e "s|^ENGINE_D3DX9_SHA256=.*|ENGINE_D3DX9_SHA256=$s_d3dx9|" \
+    -e "s|^ENGINE_WINEMAC_SHA256=.*|ENGINE_WINEMAC_SHA256=$s_wm|" \
+    -e "s|^ENGINE_WINEMAC_PE64_SHA256=.*|ENGINE_WINEMAC_PE64_SHA256=$s_wm64|" \
+    -e "s|^ENGINE_WINEMAC_PE32_SHA256=.*|ENGINE_WINEMAC_PE32_SHA256=$s_wm32|" \
+    -e "s|^MULLION_COMMIT=.*|MULLION_COMMIT=$c1|" \
+    -e "s|^MULLION_SHA256=.*|MULLION_SHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|" \
+    -e "s|x86_64-windows/d3d10core.dll:[0-9a-f]*|x86_64-windows/d3d10core.dll:$s_d10|" \
+    -e "s|x86_64-windows/d3d11.dll:[0-9a-f]*|x86_64-windows/d3d11.dll:$s_d11|" \
+    -e "s|x86_64-windows/dxgi.dll:[0-9a-f]*|x86_64-windows/dxgi.dll:$s_dxgi|" \
+    -e "s|x86_64-windows/winemetal.dll:[0-9a-f]*|x86_64-windows/winemetal.dll:$s_wmdll|" \
+    "$r/som-lib.sh"
+
+  # Seed the cache with the planted engine archive so fetch uses it offline
+  mkdir -p "$root/home/Library/Caches/SWTOR on Mac/downloads"
+  cp "$txz" "$root/home/Library/Caches/SWTOR on Mac/downloads/${txz##*/}"
+  printf 'dx12=on\ndx12driver=mullion\nrawmouse=off\nphyskeys=off\nnativefs=off\n' >"$som/settings.conf"
+
+  # 1. Engine update (unpack over an older engine): keeps dxmt & gptk trees, applies d9mt bridge + bundled Mullion
+  mkdir -p "$eng"
+  echo "older-engine-sha" >"$eng/.som-source"
+  FX_RC=0
+  SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 /bin/bash -c '
+    set -euo pipefail; CREATED=""; RES="$1"; . "$RES/som-lib.sh"; RES="$1"; load_settings
+    install_engine; install_mullion "$(mullion_wanted)"
+  ' - "$r" >"$d/out1.txt" 2>&1 || FX_RC=$?
+  check "engine-update: fresh unpack keeps dxgi/dxmt and dxgi/gptk, installs d9mt bridge and bundled Mullion without touching d9mt bridge ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$r/d9mt/winemetal.so" "$eng/lib/wine/x86_64-unix/winemetal.so" && cmp -s "$r/d9mt/winemetal.dll" "$eng/lib/wine/x86_64-windows/winemetal.dll" && cmp -s "$r/mullion/x86_64-unix/winemetal.so" "$eng/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so" && cmp -s "$r/mullion/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d12.dll" && cmp -s "$src/lib/wine/dxgi/dxmt/x86_64-windows/d3d11.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d11.dll.stock" && cmp -s "$src/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" && [ "$(readlink "$eng/lib/wine/dxgi/gptk/x86_64-unix/d3d12.so")" = ../../../../external/libd3dshared.dylib ]'
+
+  # 2. Same-engine reinstall with updated d9mt bridge + updated Mullion pin + imported GPTK:
+  # d9mt bridge updates, Mullion upgrades cleanly, GPTK restores stock, neither clobbers the other
+  printf 'bridge-so-v2\n' >"$r/d9mt/winemetal.so"
+  printf 'bridge-dll-v2\n' >"$r/d9mt/winemetal.dll"
+  for f in $mfiles; do printf 'mullion-%s-%s\n' "$c2" "$f" >"$r/mullion/$f"; done
+  printf 'v0.5-alpha.3-2-g%s\ncommit: %s\ncodegen: airconv 124\n' "${c2:0:7}" "$c2" >"$r/mullion/VERSION"
+  sed -i.bak \
+    -e "s|^MULLION_COMMIT=.*|MULLION_COMMIT=$c2|" \
+    -e "s|^MULLION_SHA256=.*|MULLION_SHA256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|" \
+    "$r/som-lib.sh"
+  mkdir -p "$eng/lib/external/gptk-import"
+  printf 'version=4.0b3\nimage=test\nadded=d3d12core\n' >"$eng/lib/external/gptk-import/IMPORTED"
+  cp "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll.stock"
+  printf 'imported-gptk-d3d12\n' >"$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll"
+  printf 'imported-gptk-d3d12core\n' >"$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12core.dll"
+  ln -sf ../../../../external/gptk-import/libd3dshared.dylib "$eng/lib/wine/dxgi/gptk/x86_64-unix/d3d12.so"
+  FX_RC=0
+  SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 /bin/bash -c '
+    set -euo pipefail; CREATED=""; RES="$1"; . "$RES/som-lib.sh"; RES="$1"; load_settings
+    install_engine; install_mullion "$(mullion_wanted)"
+  ' - "$r" >"$d/out2.txt" 2>&1 || FX_RC=$?
+  check "engine-update: same-engine reinstall updates d9mt bridge, upgrades bundled Mullion, restores stock gptk, keeps dxmt .stock ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$r/d9mt/winemetal.so" "$eng/lib/wine/x86_64-unix/winemetal.so" && cmp -s "$r/mullion/x86_64-unix/winemetal.so" "$eng/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so" && cmp -s "$r/mullion/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d12.dll" && cmp -s "$src/lib/wine/dxgi/dxmt/x86_64-windows/d3d11.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d11.dll.stock" && cmp -s "$src/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" && [ ! -e "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12core.dll" ] && [ ! -e "$eng/lib/external/gptk-import" ] && [ "$(readlink "$eng/lib/wine/dxgi/gptk/x86_64-unix/d3d12.so")" = ../../../../external/libd3dshared.dylib ]'
+
+  # 3. Negative controls: engine archive missing dxgi/dxmt or dxgi/gptk is refused before replacing $ENG
+  local bad_src="$d/eng-bad"
+  cp -R "$d/eng-src" "$bad_src"
+  rm -f "$bad_src/wine/lib/wine/dxgi/dxmt/x86_64-windows/d3d11.dll"
+  bad_txz="$d/engine-nodxmt.tar.xz"
+  tar -cJf "$bad_txz" -C "$bad_src" wine
+  bad_sha=$(shasum -a 256 "$bad_txz" | cut -d' ' -f1)
+  bad_size=$(wc -c <"$bad_txz" | tr -d ' ')
+  cp "$bad_txz" "$root/home/Library/Caches/SWTOR on Mac/downloads/${bad_txz##*/}"
+  cp "$r/som-lib.sh" "$r/som-bad.sh"
+  sed -i.bak \
+    -e "s|^ENGINE_URL=.*|ENGINE_URL=https://example.invalid/${bad_txz##*/}|" \
+    -e "s|^ENGINE_SIZE=.*|ENGINE_SIZE=$bad_size|" \
+    -e "s|^ENGINE_SHA256=.*|ENGINE_SHA256=$bad_sha|" "$r/som-bad.sh"
+  FX_RC=0
+  SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 /bin/bash -c '
+    set -euo pipefail; CREATED=""; RES="$1"; . "$RES/som-bad.sh"; RES="$1"; load_settings; install_engine
+  ' - "$r" >"$d/out3.txt" 2>&1 || FX_RC=$?
+  check "engine-update: control: engine archive missing dxgi/dxmt file is refused, existing engine kept ($FX_RC)" \
+    eval '[ "$FX_RC" != 0 ] && grep -q "does not match the expected build" "$d/out3.txt" && cmp -s "$r/d9mt/winemetal.so" "$eng/lib/wine/x86_64-unix/winemetal.so" && cmp -s "$r/mullion/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d12.dll"'
+
+  rm -rf "$bad_src"
+  cp -R "$d/eng-src" "$bad_src"
+  rm -f "$bad_src/wine/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll"
+  bad_txz="$d/engine-nogptk.tar.xz"
+  tar -cJf "$bad_txz" -C "$bad_src" wine
+  bad_sha=$(shasum -a 256 "$bad_txz" | cut -d' ' -f1)
+  bad_size=$(wc -c <"$bad_txz" | tr -d ' ')
+  cp "$bad_txz" "$root/home/Library/Caches/SWTOR on Mac/downloads/${bad_txz##*/}"
+  cp "$r/som-lib.sh" "$r/som-bad.sh"
+  sed -i.bak \
+    -e "s|^ENGINE_URL=.*|ENGINE_URL=https://example.invalid/${bad_txz##*/}|" \
+    -e "s|^ENGINE_SIZE=.*|ENGINE_SIZE=$bad_size|" \
+    -e "s|^ENGINE_SHA256=.*|ENGINE_SHA256=$bad_sha|" "$r/som-bad.sh"
+  FX_RC=0
+  SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 /bin/bash -c '
+    set -euo pipefail; CREATED=""; RES="$1"; . "$RES/som-bad.sh"; RES="$1"; load_settings; install_engine
+  ' - "$r" >"$d/out4.txt" 2>&1 || FX_RC=$?
+  check "engine-update: control: engine archive missing dxgi/gptk file is refused, existing engine kept ($FX_RC)" \
+    eval '[ "$FX_RC" != 0 ] && grep -q "does not match the expected build" "$d/out4.txt" && cmp -s "$r/d9mt/winemetal.so" "$eng/lib/wine/x86_64-unix/winemetal.so" && cmp -s "$src/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll"'
 }

@@ -21,11 +21,11 @@ cloned once). Everything else lives in SWTOR on Mac's own folders:
     fix and the fault on a thread Wine didn't create, see [Building](building.md); the engine's own kept as `ntdll.so.stock`), SWTOR on Mac's build of its `d3dx9_43.dll` (`lib/wine/x86_64-windows`: cheaper effect calls and their counters, see [Building](building.md); the engine's own kept as `d3dx9_43.dll.stock`) (and, while *Game keys by keyboard position*, *Raw mouse-look* or *Native fullscreen* is on,
     SWTOR on Mac's build of its Mac driver, `winemac.so` and the PE sides
     `x86_64-windows/winemac.drv`, `i386-windows/winemac.drv`; the engine's own files are kept
-    as `<name>.stock`) (and, in a development build with DirectX 12 on a Mullion driver,
-    Mullion's files in its `lib/wine/dxgi/dxmt` tree: the engine's own kept as `<name>.stock`,
+    as `<name>.stock`) (and, with DirectX 12 on a Mullion driver on macOS 26.4+, the bundled
+    Mullion files in its `lib/wine/dxgi/dxmt` tree: the engine's own kept as `<name>.stock`,
     the tree's `winemetal.so` link to the main tree's file, d9mt's bridge, replaced by Mullion's
-    own file, and a `.mullion` mark; all of it goes back when the setting is off or a release
-    build installs) (and, after a development build's `som.sh dx12-gptk`, D3DMetal from the
+    own file, and a `.mullion` mark; all of it goes back when the setting is off) (and, after a
+    development build's `som.sh dx12-gptk`, D3DMetal from the
     user's own Game Porting Toolkit image: Apple's shims in the `lib/wine/dxgi/gptk` tree, the
     engine's own kept as `<name>.stock`, Apple's `libd3dshared.dylib` and `D3DMetal.framework`
     in `lib/external/gptk-import` with its record `IMPORTED`, and the tree's links pointing
@@ -37,20 +37,18 @@ cloned once). Everything else lives in SWTOR on Mac's own folders:
     engine's `d3dx9_43.dll`, put back if it fails or is cancelled at any step before the end
   - `prefix/` – the game's Wine prefix: an APFS clone of Broadsword's, updated for the engine,
     with d9mt's `d3d9.dll` in `system32` (Wine's own kept as `d3d9.dll.wine`) and the settings
-    in [Settings](settings.md); your existing game settings are taken over once. In a
-    development build with DirectX 12 on and *Fit the game window to the screen at each start*
-    on, *Play SWTOR* sets the four window keys of the game's `client_settings_DX12.ini`
+    in [Settings](settings.md); your existing game settings are taken over once. With DirectX 12
+    on (macOS 26.4+) and *Fit the game window to the screen at each start* on, *Play SWTOR* sets
+    the four window keys of the game's `client_settings_DX12.ini`
   - `gamemode/SWTOR.app` – the bundle that gets the game macOS Game Mode (a clone of the
     engine's loader and a link to its `ntdll.so`)
   - `settings.conf` – the Settings window's settings; `env` – what the wrapper applies,
     `dxvk.conf` – d9mt's options (both made from `settings.conf`)
   - `install-manifest.json` – what was changed, for Uninstall
   - `last-update-check`, `update-available` – the wrapper's daily update check
-  - `backup/` – only if you replaced another Wine wrapper: a copy of it; in a development build
-    also `client_settings_DX12.ini`, the game's own before the first window fit
-- `~/Library/Caches/SWTOR on Mac/downloads` – the engine downloads, only during an install; in
-  a development build also Mullion's archive, kept after a settings change until the next
-  install, so switching back to Mullion needs no new download
+  - `backup/` – only if you replaced another Wine wrapper: a copy of it; with DirectX 12 window
+    fitting also `client_settings_DX12.ini`, the game's own before the first window fit
+- `~/Library/Caches/SWTOR on Mac/downloads` – the engine downloads, only during an install
 - `winetemp-…/wine` (or `winetemp-…/swtor.exe`) in your per-user temporary folder
   (`$TMPDIR`) – the Game Mode link, made at each game start
 - `d9mt/` in your per-user cache folder (`$(getconf DARWIN_USER_CACHE_DIR)`) – d9mt's own
@@ -66,8 +64,8 @@ cloned once). Everything else lives in SWTOR on Mac's own folders:
   (d9mt warnings; the 4 starts before it as `wine.log.1` to `wine.log.4`), `hold.log`
   (also a line per Wine start that is not the game: its time, the command's first word and who
   started it; and a line when the game ends: how long it ran, its exit code or signal, its
-  language), `launch-env.txt`, `effective-env.txt`; in a development build with DirectX 12 on
-  Mullion also Mullion's `swtor_RC2_d3d12.log`, `swtor_RC2_dxgi.log`, `swtor_RC2.exe.flight`
+  language), `launch-env.txt`, `effective-env.txt`; with DirectX 12 on Mullion also Mullion's
+  `swtor_RC2_d3d12.log`, `swtor_RC2_dxgi.log`, `swtor_RC2.exe.flight`
   and, with a trace switch set by hand, `mullion.log`, `mullion.prev.log` and `shaders/`
 
 ## The wrapper and the Wine session
@@ -145,10 +143,10 @@ Wine, and macOS leaves the game (a foreground app) and the Wine session running.
 - with Native fullscreen on (`SWTOR_NATIVE_FULLSCREEN=1`), adds `warn+nativefs` to the game's
   `WINEDEBUG` (the Mac driver's `NATIVEFS:` lines, game only, with and without Debug Logging),
   and names the setting, on or off, in `wine.log`;
-- in a development build with *DirectX 12 (experimental)* on, starts the DirectX 12 client,
+- with *DirectX 12 (experimental)* on (macOS 26.4 or later), starts the DirectX 12 client,
   `swtor_RC2.exe`, in place of `swtor.exe`, with Wine's builtin `d3d9` and a compatdb rule that
-  gives it its driver: Mullion (by default, in the DXMT tree) or D3DMetal
-  ([Settings](settings.md#directx-12-experimental-development-builds)). The
+  gives it its driver: Mullion (by default, bundled in the app and installed into the DXMT tree)
+  or D3DMetal ([Settings](settings.md#directx-12-experimental-macos-264-or-later)). The
   game is then `swtor_RC2.exe` for everything above, for Install's and the settings' check that
   the game isn't running, and for the window.
 

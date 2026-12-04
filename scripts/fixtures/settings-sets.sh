@@ -45,7 +45,7 @@ fx_settings_sets() {
   cp "$res/som.sh" "$res/dxvk.conf" "$res/wine-wrapper.sh" "$d/dev/"
   cp "$res/d9mt/VERSION" "$d/dev/d9mt/"
   chmod 755 "$d/dev/som.sh"
-  printf 'version=0.0.0-fx.1\nchannel=dev\n' >"$d/dev/app.properties"
+  printf 'version=0.0.0-fx.1\nchannel=release\n' >"$d/dev/app.properties"
   # (D3DMetal as the DirectX 12 driver: it comes with the engine, no Mullion to install)
   # the planted install (manifest, this version's engine, the prefix's user.reg as Install
   # writes it), and an earlier version's settings.conf: one set, Jan's DirectX 9 choices
@@ -224,4 +224,8 @@ REG
   printf 'SWTOR on Mac 0.0.0-fx.1: engine cx26 cx-26.3.0-8, d9mt abc1234, started 2026-11-26 10:00:00\nSWTOR on Mac settings: debug-logging=off hud=off game-mode=off native-fullscreen=off\nSWTOR on Mac settings set: DirectX 9'"'"'s (DirectX 12 is on, but swtor.exe runs: fell back)\n' >"$d/wine.log"
   "$res/session-report.sh" "$d/wine.log" >"$d/report.txt" 2>&1 || true
   check "settings-sets: the session report shows the set a session ran with, a fallback said" grep -qE "^  Settings set +DirectX 9's \(DirectX 12 is on, but swtor.exe runs: fell back\)$" "$d/report.txt"
+  # 9. macOS below 26.4: even with dx12=on in settings.conf, settings_set is dx9 and dx12_supported=no
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_ss_som settings
+  check "settings-sets: macOS 26.3 with dx12=on: settings_set is dx9 and dx12_supported=no ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && piped -qx settings_set=dx9 "$d/out.txt" && piped -qx dx12_supported=no "$d/out.txt" && piped -qx hud=on "$d/out.txt"'
 }

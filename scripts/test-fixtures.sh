@@ -151,6 +151,11 @@ for p in wine wine64 wineserver wineboot open osascript; do
   chmod 755 "$ROOT/stand-ins/$p"
 done
 export HOME="$ROOT/home" SWTOR_ON_MAC_ROOT="$ROOT/root" PATH="$ROOT/stand-ins:$PATH"
+# On Linux (no sw_vers), default the sandbox macOS version to 26.4 so DirectX 12 fixtures run;
+# on macOS, sw_vers is used directly. The floor checks override SWTOR_ON_MAC_MACOS_VERSION explicitly.
+if ! command -v sw_vers >/dev/null 2>&1; then
+  export SWTOR_ON_MAC_MACOS_VERSION="${SWTOR_ON_MAC_MACOS_VERSION:-26.4}"
+fi
 unset SWTOR_ON_MAC_DRY_RUN SWTOR_ON_MAC_FORCE
 
 for g in $FX_GROUPS; do
