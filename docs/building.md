@@ -83,7 +83,31 @@
   sources come from `.cache/`, a local copy (`WINE_SRC_CACHE`; the commit is on no branch of
   athei/wine any more) or codeload. The build is reproducible.
 
-`prebuilt/` holds the d9mt binaries, the Mac driver and `ntdll.so`, so `build.sh` works from a fresh clone. Build outputs
+- `scripts/build-d3dx9.sh` builds Wine's `d3dx9_43.dll` (the x86_64 PE side; no process of the
+  game loads the i386 one) from the same sources with `patches/d3dx9-fixed-copies.patch`,
+  `d3dx9-clean-constant-tables.patch`, `d3dx9-counters.patch` and `d3dx9-equal-sets.patch`, in
+  that order, into
+  `prebuilt/d3dx9`. The first copies parameter values and shader constants of the common sizes
+  inline instead of calling `memcpy`; the second skips a shader's constant walk when nothing it
+  reads changed since its last upload (the walk would upload nothing); the third adds a
+  `D3DX9-COUNTERS` line a second with the effect calls' counts, written only when
+  `WINE_D3DX9_COUNTERS=1` is set (a development build can put it in `d9mt-ab.env`); the fourth,
+  with `WINE_D3DX9_SKIP_EQUAL_SETS=1` (the wrapper sets it for the game), leaves a parameter
+  clean when a setter writes the value it already holds. Without that variable none of them
+  changes what reaches the device or the state manager; with it, a commit after such a set
+  doesn't upload values the device already holds. It builds on Linux x86_64, not on a Mac:
+  the DLL has no unix side, and the engine's PE side was built with llvm-mingw 20261006, whose
+  Linux release the script pins (configure finds its `x86_64-w64-mingw32-gcc` and builds for the
+  MSVC target, `-g -O2`, as the engine's). It needs a C compiler, make, flex, bison 3, python3,
+  curl and xz. Together with it comes an unpatched build: `scripts/d3dx9-compare.py` checks that
+  one against the engine's own `d3dx9_43.dll` (exports, imports and the code of every function
+  the same: the instructions with their immediates and offsets, each address they use named by
+  the symbol it falls in, a switch table by where its entries branch) and that the patches change only the functions they name and
+  add only the imports of the counters (`GetEnvironmentVariableA`, `QueryPerformanceCounter`,
+  `QueryPerformanceFrequency`). The build paths are mapped and the link time stamp is 0, so the
+  build is reproducible (the DLL without its debug info).
+
+`prebuilt/` holds the d9mt binaries, the Mac driver, `ntdll.so` and `d3dx9_43.dll`, so `build.sh` works from a fresh clone. Build outputs
 (`dist/`, `release/`) are not committed; DMGs, deltas and `appcast.xml` are release assets.
 
 ## Releasing
@@ -124,7 +148,7 @@ finished.
      `Assets.car` (actool's output isn't reproducible) and what the version PR changed.
    - Against the last release's published app: a file differs only where the commits between the
      two releases changed it or what it is built from. The files from `prebuilt/` (d9mt, the Mac
-     driver, `ntdll.so`) are the committed ones byte for byte, Mach-O files up to their
+     driver, `ntdll.so`, `d3dx9_43.dll`) are the committed ones byte for byte, Mach-O files up to their
      signature, and each changed script is its source at the squash commit.
 
    A file added, removed or changed anywhere else stops the release. The first comparison shows
@@ -159,7 +183,8 @@ before it creates the pre-release; so does the one-go `scripts/release.sh` below
 Development builds (`APP_VERSION` `X.Y.Z-dev.N`, on the `dev` branch):
 `./build.sh && scripts/release.sh --dev`. It signs, notarizes and staples the DMG, then
 creates the GitHub pre-release `v<version>` with the DMG and `release-notes/<version>.md`, and
-no feed. The other modes refuse dev versions.
+no feed. The other modes refuse dev versions. `build.sh` stops on any version that isn't
+`X.Y.Z`, `X.Y.Z.W` or `X.Y.Z-dev.N` with N from 1, in numbers without leading zeros.
 
 DirectX 12 development builds come from the `dx12` branch, numbered with the next release of the
 DirectX 9 line (0.1.10 while 0.1.9 is the latest release), and stay on my Mac:
@@ -180,28 +205,40 @@ request, the version PR's included. A pin older than d9mt's CI (before `45fcedb`
 passes with a note. Exit status 1 means the pin fails; 2 means GitHub didn't answer or d9mt's run
 hasn't finished, which is no verdict: run it again.
 
-## Mullion pin
+`main` pins d9mt `b195bc2`, d9mt main after jdrly/d9mt#222: the driver `main` builds for 0.1.10.
+Since `9b64581` it adds:
 
-Development builds download Mullion, the DirectX 12 driver, from my fork
-[jdrly/mullion](https://github.com/jdrly/mullion): its SWTOR workflow builds every commit pushed
-to the `swtor-on-mac` branch and publishes it to the `swtor-builds` pre-release as
-`mullion-swtor-<commit>.tar.xz`, with a `VERSION` file (the `git describe` line, `commit:`,
-`codegen:`, the toolchain and the run). The pin is the `MULLION_*` block of `src/som.sh`:
-`MULLION_COMMIT`, `MULLION_TITLE`, `MULLION_URL`, `MULLION_API_URL`, `MULLION_SIZE` and
-`MULLION_SHA256` (the workflow's summary prints them), plus `MULLION_FILES` when the archive's
-files change. A new pin is a pull request of its own, with the notices line in
-`THIRD_PARTY_NOTICES.md` and the README's *Pinned components*.
+- an app profile of SWTOR's own, which an exe named `swtor.exe` selects (d9mt ADR-0008), #212.
+  Every other exe selects the generic one; `D9MT_APP_PROFILE=swtor` or `generic` overrides the
+  exe's choice, for tests and A/Bs. Five fields of the profile differ for SWTOR, and each has a
+  0/1 environment override:
+  - static buffers mapped directly on every memory profile, `D9MT_STATIC_BUFFERS_DIRECT`, #218;
+  - a depth/stencil clear drawn in a viewport inside the open pass, `D9MT_INPASS_CLEAR`, #219;
+  - the open pass kept across a visit that only clears other targets,
+    `D9MT_KEEP_PASS_OVER_CLEAR_VISIT`, #220;
+  - a pixel shader's Metal library made when a draw or the state cache's prewarm first asks for
+    it, instead of at the shader's creation (C5; its SM3-to-IR step still starts at creation),
+    `D9MT_PS_PREFETCH=1` gives the old behaviour, #221;
+  - flushes capped at strong hints (C4), `D9MT_FLUSH_CAP=0` turns the cap off, #222. Settings'
+    *Fewer GPU Batches*, which set the same cap, is gone in 0.1.10 (docs/settings.md);
+- a sampler's `D3DSAMP_MIPMAPLODBIAS` applied on Apple10 GPUs (M5), which every Mac dropped;
+  `D9MT_SAMPLER_LOD_BIAS=0` turns it off, #215;
+- a Lock that syncs the CS thread for queued draws even when an older GPU use retires during the
+  check, #217;
+- a TIMESTAMPFREQ query's `GetData` that stays `S_OK` on the first call, #213;
+- `SCREEN-INFO` in an ordinary log, without Debug Logging, #211, and the texture kind warning
+  naming the bound texture's size, mip levels and format, #210;
+- `D9MT_RT_SAMPLE`, off unless set: a sampler of the render thread's time by module, #216;
+- a STATS counter of the Locks that wait and the hash suite's `unlimited` memory profile, #214,
+  and the GPU gates' bench set, #207.
 
-`scripts/check-mullion-pin.sh` checks it: the URL and title name the commit, the commit is on
-the fork's `swtor-on-mac`, the asset at `MULLION_API_URL` has that name, size and sha256, and the
-fork's SWTOR workflow has a green push run of exactly that commit. The Checks workflow runs it on
-every pull request. Its exit statuses are the d9mt pin's. At install, `som.sh` also refuses an
-archive whose `VERSION` names another commit than `MULLION_COMMIT`.
+None of them changes the AIR codegen: the bridge reports `25fc2491…` with no lineage, as 0.1.8's
+and 0.1.9's did, so players keep the shaders 0.1.8 compiled. #221 and #222 change only the driver
+(`d3d9.dll`). #215 changes the bridge's Metal side
+(`winemetal_unix.c`, `winemetal.h`), which is outside the id; `winemetal.dll` is byte for byte
+0.1.9's.
 
-`dx12` pins the fork's `f52b91e`.
-
-`main` pins d9mt `9b64581`, d9mt main after jdrly/d9mt#206: the driver of 0.1.9. Since `f5439a6`
-it adds:
+`9b64581`, d9mt main after jdrly/d9mt#206, was the driver of 0.1.9. Since `f5439a6` it added:
 
 - Metal's pipeline archive written at the bridge's DLL detach, before Wine's exit kill, instead
   of only from `atexit` inside it, so a session's archive loads at the next start; and Metal's
@@ -268,3 +305,23 @@ path's drawable kept until the GPU is done with it (#26), the PSO key changes (#
 the state cache's mapping version 4), the state cache journal (#35), and fixed-function and
 argument-table fixes (#37, #38). Issue and pull request numbers are in
 [jdrly/d9mt](https://github.com/jdrly/d9mt).
+
+## Mullion pin
+
+Development builds download Mullion, the DirectX 12 driver, from my fork
+[jdrly/mullion](https://github.com/jdrly/mullion): its SWTOR workflow builds every commit pushed
+to the `swtor-on-mac` branch and publishes it to the `swtor-builds` pre-release as
+`mullion-swtor-<commit>.tar.xz`, with a `VERSION` file (the `git describe` line, `commit:`,
+`codegen:`, the toolchain and the run). The pin is the `MULLION_*` block of `src/som.sh`:
+`MULLION_COMMIT`, `MULLION_TITLE`, `MULLION_URL`, `MULLION_API_URL`, `MULLION_SIZE` and
+`MULLION_SHA256` (the workflow's summary prints them), plus `MULLION_FILES` when the archive's
+files change. A new pin is a pull request of its own, with the notices line in
+`THIRD_PARTY_NOTICES.md` and the README's *Pinned components*.
+
+`scripts/check-mullion-pin.sh` checks it: the URL and title name the commit, the commit is on
+the fork's `swtor-on-mac`, the asset at `MULLION_API_URL` has that name, size and sha256, and the
+fork's SWTOR workflow has a green push run of exactly that commit. The Checks workflow runs it on
+every pull request. Its exit statuses are the d9mt pin's. At install, `som.sh` also refuses an
+archive whose `VERSION` names another commit than `MULLION_COMMIT`.
+
+`dx12` pins the fork's `f52b91e`.

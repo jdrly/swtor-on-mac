@@ -18,7 +18,7 @@ cloned once). Everything else lives in SWTOR on Mac's own folders:
 - `~/Library/Application Support/SWTOR on Mac/`
   - `engine/` – the Wine engine (self-contained: its libraries are inside it), with d9mt's
     winemetal bridge, SWTOR on Mac's build of its `ntdll.so` (`lib/wine/x86_64-unix`: the msync
-    fix and the fault on a thread Wine didn't create, see [Building](building.md); the engine's own kept as `ntdll.so.stock`) (and, while *Game keys by keyboard position*, *Raw mouse-look* or *Native fullscreen* is on,
+    fix and the fault on a thread Wine didn't create, see [Building](building.md); the engine's own kept as `ntdll.so.stock`), SWTOR on Mac's build of its `d3dx9_43.dll` (`lib/wine/x86_64-windows`: cheaper effect calls and their counters, see [Building](building.md); the engine's own kept as `d3dx9_43.dll.stock`) (and, while *Game keys by keyboard position*, *Raw mouse-look* or *Native fullscreen* is on,
     SWTOR on Mac's build of its Mac driver, `winemac.so` and the PE sides
     `x86_64-windows/winemac.drv`, `i386-windows/winemac.drv`; the engine's own files are kept
     as `<name>.stock`) (and, in a development build with DirectX 12 on a Mullion driver,
@@ -31,7 +31,10 @@ cloned once). Everything else lives in SWTOR on Mac's own folders:
     in `lib/external/gptk-import` with its record `IMPORTED`, and the tree's links pointing
     there; every install puts the engine's own back)
   - `frameworks/` – only in installs of 0.0.x: the old engine's libraries (removed by the
-    Reinstall that upgrades it); `upgrade-backup/` – only while that Reinstall runs
+    Reinstall that upgrades it); `upgrade-backup/` – only while that Reinstall runs;
+    `d9mt-backup/` – only while an install runs: d9mt's bridge and `d3d9.dll` as it found them,
+    put back together if it fails or is cancelled before the new ones are all in place, and the
+    engine's `d3dx9_43.dll`, put back if it fails or is cancelled at any step before the end
   - `prefix/` – the game's Wine prefix: an APFS clone of Broadsword's, updated for the engine,
     with d9mt's `d3d9.dll` in `system32` (Wine's own kept as `d3d9.dll.wine`) and the settings
     in [Settings](settings.md); your existing game settings are taken over once. In a
@@ -131,6 +134,9 @@ Wine, and macOS leaves the game (a foreground app) and the Wine session running.
   the name is `winetemp-…/wine` when the game is the first process of the command, or
   `winetemp-…/swtor.exe` when the command is `start.exe /exec …` (the wrapper picks by the
   command and logs it in `gamemode.log`);
+- sets `WINE_D3DX9_SKIP_EQUAL_SETS=1` for the engine's `d3dx9_43.dll` (SWTOR on Mac's
+  build): an effect parameter set again to the value it holds stays clean, so the next commit
+  doesn't rerun the shaders' preshaders or upload unchanged constants;
 - sets `WINE_COMPATDB` for the engine's compatdb (its per-process choice of Direct3D
   backends): DXGI stays on wined3d, so neither Apple's D3DMetal nor the DXMT tree with its own
   winemetal is used next to d9mt's bridge;
@@ -159,7 +165,10 @@ when it becomes active and when the launcher or the game quits.
 Fixed settings (`env` and the prefix's registry): `WINEMSYNC=1`, `WINEDEBUG=-all`,
 `WINEDLLOVERRIDES=d3d9=n,b` (also per app for `swtor.exe`), `D9MT_STATE_CACHE` (d9mt's
 pipeline state cache next to its other caches, see [What it changes](#what-it-changes)), `d3d9.allowOutOfRangeVsDefs = True`
-in d9mt's `dxvk.conf`, and `GrabPointer=n` for `swtor.exe` (no hitch when mouse-look starts).
+in d9mt's `dxvk.conf`, `GrabPointer=n` for `swtor.exe` (no hitch when mouse-look starts), and
+`EmulateModeset=y` for the prefix: when the game in fullscreen asks for a display mode other than
+the desktop's, Wine scales the game's window instead of switching the Mac's display mode, which
+left the game in a quarter of the screen with the mouse off.
 Vsync is on by default because SWTOR asks for none in borderless mode, which tears. The rest is
 in the Settings window ([Settings](settings.md)).
 

@@ -1,0 +1,120 @@
+Fixed-size copies: parameter values and shader constants copied without a call into the C
+runtime, for d3dx9_43 of the CrossOver 26.3 engine SWTOR on Mac uses (athei's wine-build
+cx-26.3.0-8, Wine 11.0). Part of SWTOR on Mac, https://github.com/jdrly/swtor-on-mac.
+
+The effect setters (SetValue, SetVector, SetVectorArray, SetMatrix and the matrix array
+setters through set_matrix) and the shader constant upload (regstore_set_values, inlined into
+set_constants) copy 4 to 64 bytes at a time with memcpy and a size known only at run time. In
+the PE build each of those copies is a call through the import table into ucrtbase. A game that
+sets parameters and commits its effects on every draw makes thousands of them a frame.
+d3dx_copy copies the common sizes (4, 8, 12, 16, 32, 48 and 64 bytes) with a size the compiler
+knows, so they are a few moves inline; any other size still goes to memcpy. The bytes copied
+are the same. No behaviour changes.
+
+This patch changes Wine's d3dx9 (dlls/d3dx9_36, which d3dx9_43 builds from), licensed under the
+GNU Lesser General Public License 2.1 or later (see the copyright headers of the files it
+changes); the patch and the d3dx9_43.dll built with it are under the same license. Changed by
+Jan Drlý, 2026-12. Applies to the sources that engine is built from (CodeWeavers' CrossOver 26.3
+with athei's patches):
+  https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0
+  (athei/wine@cx-26-patched, named in the release notes of athei/wine-build cx-26.3.0-8)
+Built by scripts/build-d3dx9.sh, which checks that the patches change only the functions they
+name (scripts/d3dx9-compare.py).
+
+--- a/dlls/d3dx9_36/d3dx9_private.h
++++ b/dlls/d3dx9_36/d3dx9_private.h
+@@ -309,6 +309,24 @@ static inline struct d3dx_top_level_parameter
+     return CONTAINING_RECORD(param, struct d3dx_top_level_parameter, param);
+ }
+ 
++/* memcpy for the copies of parameter values and shader constants. Most are 4 to 64 bytes
++ * with a size known only at run time, so each was a call into the C runtime; the common sizes
++ * are copied inline here. The same bytes as memcpy. */
++static FORCEINLINE void d3dx_copy(void *dst, const void *src, unsigned int size)
++{
++    switch (size)
++    {
++        case 4: __builtin_memcpy(dst, src, 4); return;
++        case 8: __builtin_memcpy(dst, src, 8); return;
++        case 12: __builtin_memcpy(dst, src, 12); return;
++        case 16: __builtin_memcpy(dst, src, 16); return;
++        case 32: __builtin_memcpy(dst, src, 32); return;
++        case 48: __builtin_memcpy(dst, src, 48); return;
++        case 64: __builtin_memcpy(dst, src, 64); return;
++        default: __builtin_memcpy(dst, src, size); return;
++    }
++}
++
+ static inline ULONG64 next_update_version(ULONG64 *version_counter)
+ {
+     return ++*version_counter;
+--- a/dlls/d3dx9_36/effect.c
++++ b/dlls/d3dx9_36/effect.c
+@@ -857,12 +857,12 @@ static void set_matrix(struct d3dx_parameter *param, const D3DXMATRIX *matrix, v
+     {
+         if (param->columns == 4)
+         {
+-            memcpy(dst_data, matrix->m, param->rows * 4 * sizeof(float));
++            d3dx_copy(dst_data, matrix->m, param->rows * 4 * sizeof(float));
+         }
+         else
+         {
+             for (i = 0; i < param->rows; ++i)
+-                memcpy((float *)dst_data + i * param->columns, matrix->m + i, param->columns * sizeof(float));
++                d3dx_copy((float *)dst_data + i * param->columns, matrix->m + i, param->columns * sizeof(float));
+         }
+         return;
+     }
+@@ -935,7 +935,7 @@ static HRESULT set_value(struct d3dx_parameter *param, const void *data, unsigne
+         case D3DXPT_INT:
+         case D3DXPT_FLOAT:
+             TRACE("Copy %u bytes.\n", bytes);
+-            memcpy(dst_data, data, bytes);
++            d3dx_copy(dst_data, data, bytes);
+             break;
+ 
+         case D3DXPT_STRING:
+@@ -2910,7 +2910,7 @@ static HRESULT WINAPI d3dx_effect_SetVector(ID3DXEffect *iface, D3DXHANDLE param
+                 }
+                 if (param->type == D3DXPT_FLOAT)
+                 {
+-                    memcpy(param_get_data_and_dirtify(effect, param, param->columns * sizeof(float), TRUE),
++                    d3dx_copy(param_get_data_and_dirtify(effect, param, param->columns * sizeof(float), TRUE),
+                             vector, param->columns * sizeof(float));
+                     return D3D_OK;
+                 }
+@@ -3001,12 +3001,12 @@ static HRESULT WINAPI d3dx_effect_SetVectorArray(ID3DXEffect *iface, D3DXHANDLE
+                 {
+                     if (param->columns == 4)
+                     {
+-                        memcpy(data, vector, count * 4 * sizeof(float));
++                        d3dx_copy(data, vector, count * 4 * sizeof(float));
+                     }
+                     else
+                     {
+                         for (i = 0; i < count; ++i)
+-                            memcpy((float *)data + param->columns * i, vector + i,
++                            d3dx_copy((float *)data + param->columns * i, vector + i,
+                                     param->columns * sizeof(float));
+                     }
+                     return D3D_OK;
+--- a/dlls/d3dx9_36/preshader.c
++++ b/dlls/d3dx9_36/preshader.c
+@@ -325,7 +325,7 @@ static void regstore_free_tables(struct d3dx_regstore *rs)
+     }
+ }
+ 
+-static void regstore_set_values(struct d3dx_regstore *rs, unsigned int table, const void *data,
++static FORCEINLINE void regstore_set_values(struct d3dx_regstore *rs, unsigned int table, const void *data,
+         unsigned int start_offset, unsigned int count)
+ {
+     BYTE *dst = rs->tables[table];
+@@ -335,7 +335,7 @@ static void regstore_set_values(struct d3dx_regstore *rs, unsigned int table, co
+     dst += start_offset * table_info[table].component_size;
+     size = count * table_info[table].component_size;
+     assert((src < dst && size <= dst - src) || (src > dst && size <= src - dst));
+-    memcpy(dst, src, size);
++    d3dx_copy(dst, src, size);
+ }
+ 
+ static double regstore_get_double(struct d3dx_regstore *rs, unsigned int table, unsigned int offset)

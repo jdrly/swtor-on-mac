@@ -76,7 +76,7 @@ Broadsword's `Wine/bin` changed). Install and Uninstall remove it since 0.1.4.
 **Engine**
 `engine/`: the Wine engine the game runs on, CrossOver 26.3 with Wine 11 (athei's build
 `cx-26.3.0-8`), downloaded at install time and pinned by size and sha256, with d9mt's winemetal
-bridge and SWTOR on Mac's builds of `ntdll.so` (and of the Mac driver, when a setting needs it)
+bridge and SWTOR on Mac's builds of `ntdll.so` and `d3dx9_43.dll` (and of the Mac driver, when a setting needs it)
 in place of the engine's own files, which are kept as `.stock` (docs/how-it-works.md, *What it changes*; README,
 *Pinned components*; `src/som.sh`; ADR-0001).
 _Avoid_: “Wine version” for the engine as a whole, “bottle”.
@@ -167,12 +167,6 @@ Space around them.
 **Game keys by keyboard position**
 The game sees every key by its position on a US keyboard (`PhysicalKeyboard=y`), for layouts whose
 keys type something else (docs/settings.md).
-
-**Fewer GPU Batches**
-The experimental Graphics setting that gives the game d9mt's flush cap (`D9MT_FLUSH_CAP=1`): a
-frame goes to the GPU in fewer command buffers, with fewer mid-frame submits. Off by default; for
-testers on Macs with less memory bandwidth (docs/settings.md).
-_Avoid_: “flush cap” in the window's text and release notes; it is fine in code and logs.
 
 **Debug Logging**
 The Troubleshooting setting that makes d9mt and the Mac driver log in detail (`STATS`, `PACE`,

@@ -3,7 +3,7 @@
 # reads d9mt-ab.env as a development build's does, in a sandbox root of its own, without the app,
 # Wine or a game start. The checks read what the game would get, by sourcing that env. Fixture
 # group d9mt-ab (scripts/test-fixtures.sh only) covers the air-legacy switch and its own caches,
-# and Mullion's switches;
+# flush-cap-off and Mullion's switches;
 # the other switches are checked by scripts/test-sandbox.sh's section 4d on an installed
 # development build. Sourced; check and its counters come from lib.sh.
 
@@ -61,6 +61,11 @@ fx_d9mt_ab() {
   fx_ab pfv
   check "d9mt-ab: pfv after air-legacy: no D9MT_AIR_LEGACY and d9mt's own caches again ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && [ "$(fx_ab_env D9MT_TEX_PFV)/$(fx_ab_env D9MT_AIR_LEGACY)/$(fx_ab_env D9MT_AIR_CACHE)/$(fx_ab_env D9MT_PSO_ARCHIVE_DIR)" = "1/<unset>/<unset>/<unset>" ]'
+
+  # (the A/B for d9mt #222, whose swtor profile caps flushes: the app itself never sets it)
+  fx_ab flush-cap-off
+  check "d9mt-ab: flush-cap-off: the game gets D9MT_FLUSH_CAP=0 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && [ "$(fx_ab_env D9MT_FLUSH_CAP)/$(fx_ab_env SWTOR_D9MT_AB)" = 0/flush-cap-off ]'
 
   # Mullion's switches: the two safety switches on (off in the pinned build), and the MSAA
   # compression the pinned build has off turned on, each one's variable, named together

@@ -57,13 +57,14 @@ the parts underneath it:
 - d9mt translates the game's Direct3D 9 calls to Metal. It compiles shaders for Metal and caches
   them on disk.
 - macOS gives the game Game Mode. Retina Mode, on by default, lets the game render at the
-  display's full resolution.
+  display's full resolution. Without it the game goes up to the resolution macOS shows the
+  display at, such as 1920 x 1080 on a 4K display at its default scaling.
 - The game gets its own copy of Broadsword's Wine prefix, so your game settings come along and
   Broadsword's prefix stays as it was.
 
 The app itself is a small window with an Install button, a Play SWTOR button and a Settings
 window. Settings has Retina mode, vsync, a frame rate limit for heat and battery, the video memory
-d9mt reports to the game, an experimental switch for fewer GPU batches, Game Mode, the Metal HUD, game keys by keyboard position for non-US
+d9mt reports to the game, Game Mode, the Metal HUD, game keys by keyboard position for non-US
 layouts, raw mouse-look and its speed, debug logging and update checks.
 [docs/settings.md](docs/settings.md) explains each one.
 
@@ -78,37 +79,45 @@ Uninstall and every Settings pane.
 
 ## Current version
 
-The current release is [0.1.9](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.9),
-published on 20 November 2026. Every release lists its changes on the
+The current release is [0.1.10](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.10),
+published on 30 November 2026. Every release lists its changes on the
 [releases page](https://github.com/jdrly/swtor-on-mac/releases) and on
 [swonmac.com](https://swonmac.com).
 
-0.1.9 keeps 0.1.8's shader compiler (AIR codegen `25fc2491`, no lineage), so the shaders compiled
-with 0.1.8 stay in the cache and don't compile again after the update. Its graphics driver, d9mt
-[`9b64581`](https://github.com/jdrly/d9mt/tree/9b645818ef07383b1235afe6b06f3deefeafb9e6), brings:
+0.1.10 keeps the shader compiler of 0.1.8 and 0.1.9 (AIR codegen `25fc2491`, no lineage), so the
+shaders those versions compiled stay in the cache and don't compile again after the update. Its
+graphics driver, d9mt
+[`b195bc2`](https://github.com/jdrly/d9mt/tree/b195bc22afcb3733ef8718922575f7364f668bdc), is the
+first tuned for SWTOR itself: by default an exe named `swtor.exe` selects an app profile of its
+own ([jdrly/d9mt#212](https://github.com/jdrly/d9mt/pull/212)) and every other exe the generic one
+(`D9MT_APP_PROFILE` overrides the choice, for tests). Each field has a 0/1 override. The profile
+brings:
 
-- Metal's pipeline archive written when the game quits, before Wine ends the process, so the next
-  start loads it. The temporary file of about 9 MB that a quit could leave behind is cleaned up
-  ([jdrly/d9mt#196](https://github.com/jdrly/d9mt/pull/196)).
-- Indexed triangle fans drawn as triangle lists ([#197](https://github.com/jdrly/d9mt/pull/197)).
-  None showed up in the SWTOR logs checked, so the game shouldn't look different.
-- Counters and switches for the speed work, off unless a tester turns them on
-  ([#193](https://github.com/jdrly/d9mt/pull/193), [#201](https://github.com/jdrly/d9mt/pull/201),
-  [#202](https://github.com/jdrly/d9mt/pull/202), [#203](https://github.com/jdrly/d9mt/pull/203)).
+- More of each frame kept on the GPU: a depth/stencil clear drawn inside the open pass
+  ([#219](https://github.com/jdrly/d9mt/pull/219)), the open pass kept across a visit that only
+  clears other targets ([#220](https://github.com/jdrly/d9mt/pull/220)), and flushes capped at
+  strong hints ([#222](https://github.com/jdrly/d9mt/pull/222)).
+- A pixel shader's Metal library made when a draw or the state cache's prewarm first asks for it
+  ([#221](https://github.com/jdrly/d9mt/pull/221)).
+- Write-only static buffers (the DEFAULT pool, without `D3DUSAGE_DYNAMIC`) mapped directly on
+  every memory profile ([#218](https://github.com/jdrly/d9mt/pull/218)).
 
-The app gives the pointer back when *Raw mouse-look* is on and the game's window isn't on the
-active Space ([#124](https://github.com/jdrly/swtor-on-mac/pull/124)). The launcher's hook starts
-the game without the exception ports it inherited, so Rosetta hands a hardware exception to Wine
-instead of a port whose owner is gone, and the game no longer freezes there
-([#134](https://github.com/jdrly/swtor-on-mac/pull/134)). The update window sets its own size
-outside AppKit's layout pass, which removes the likely cause of an abort on macOS 26
-([#142](https://github.com/jdrly/swtor-on-mac/pull/142)); the update *to* 0.1.9 still runs in the
-older version's window. Collect Logs carries the game's graphics settings, the `[Renderer]` section
-of its `client_settings.ini` ([#143](https://github.com/jdrly/swtor-on-mac/pull/143)). The session report names
-PACE's rows for what they measure ([#128](https://github.com/jdrly/swtor-on-mac/pull/128)).
-Development builds get a *Native fullscreen (own Space)* setting
-([#127](https://github.com/jdrly/swtor-on-mac/pull/127)). Release builds show it only while it
-is on, so it can be turned off again.
+Every game gets a sampler's mip LOD bias on Apple10 GPUs (M5,
+[#215](https://github.com/jdrly/d9mt/pull/215)), `SCREEN-INFO` without Debug Logging
+([#211](https://github.com/jdrly/d9mt/pull/211)) and a Lock that syncs the CS thread for queued
+draws ([#217](https://github.com/jdrly/d9mt/pull/217)).
+
+The app ends the game when a fault hits a thread Wine didn't create, instead of hanging at 100 %
+CPU ([#148](https://github.com/jdrly/swtor-on-mac/pull/148)). A Reinstall over the same Wine engine
+that fails or is cancelled before d9mt's three new files are all in place puts the old bridge and
+`d3d9.dll` back; once all three are in, it keeps them
+([#159](https://github.com/jdrly/swtor-on-mac/pull/159)). Collect Logs says the frame rate macOS
+allows on the main screen when it collects, and how short memory is
+([#150](https://github.com/jdrly/swtor-on-mac/pull/150)), and leaves out Wine crash reports whose
+path names another app ([#155](https://github.com/jdrly/swtor-on-mac/pull/155)). *Native fullscreen (own Space)*
+shows in release builds, off by default ([#154](https://github.com/jdrly/swtor-on-mac/pull/154)).
+*Fewer GPU Batches* is gone from Settings: the SWTOR profile has the flush cap on by default
+(`D9MT_FLUSH_CAP=0` turns it off; [#162](https://github.com/jdrly/swtor-on-mac/pull/162)).
 
 [docs/building.md](docs/building.md#d9mt-pin) lists everything the pin brings.
 
@@ -226,8 +235,8 @@ it. If the problem stays after Uninstall, it isn't caused by SWTOR on Mac.
   second into the first mouse-look.
 - With *Game keys by keyboard position* on, keys follow US positions, so on Czech and German
   layouts the game swaps the names of Z and Y.
-- With *Native fullscreen (own Space)* on (development builds), the game isn't drawn while another
-  app is in front, so a recording or stream of it from the same Mac freezes at every Cmd-Tab.
+- With *Native fullscreen (own Space)* on, the game isn't drawn while another app is in front,
+  so a recording or stream of it from the same Mac freezes at every Cmd-Tab.
 - Retina Mode and the keyboard and mouse settings can only change while the launcher and the game
   are closed, because they live in Wine's registry.
 - If you open the Cartel Market right after closing it, the game sometimes ignores the press. It
@@ -263,7 +272,7 @@ flowchart TB
   end
   subgraph ours["~/Library/Application Support/SWTOR on Mac"]
     env["env, settings.conf, dxvk.conf"]
-    engine["engine/<br/>CrossOver 26.3, Wine 11, patched ntdll.so and winemac.so, winemetal bridge"]
+    engine["engine/<br/>CrossOver 26.3, Wine 11, patched ntdll.so, d3dx9_43.dll and winemac.so, winemetal bridge"]
     prefix["prefix/<br/>d9mt d3d9.dll in system32"]
   end
   app -- "Install" --> pre
@@ -354,16 +363,16 @@ flowchart LR
 | Helpers | `hold-launcher` starts the Wine session and runs the game; `setsid-exec` starts a program in a new session | [`src/helpers`](src/helpers) |
 | Wine engine | CrossOver 26.3 with Wine 11, built by athei, downloaded at install time from [jdrly/wine-engine](https://github.com/jdrly/wine-engine) | [ADR 0001](docs/adr/0001-one-engine-crossover-26-3.md), [ADR 0006](docs/adr/0006-engine-downloaded-from-jdrly-wine-engine.md) |
 | Graphics | d9mt's `d3d9.dll` and its `winemetal` bridge, Direct3D 9 to Metal | [`prebuilt/d9mt`](prebuilt/d9mt) |
-| Wine patches | SWTOR on Mac's builds of Wine's Mac driver and `ntdll.so` | [`patches`](patches), [`prebuilt`](prebuilt) |
+| Wine patches | SWTOR on Mac's builds of Wine's Mac driver, `ntdll.so` and `d3dx9_43.dll` | [`patches`](patches), [`prebuilt`](prebuilt) |
 | Updates | Sparkle 2.10.0, with an EdDSA-signed feed | [`build.sh`](build.sh) |
 | Collect Logs | The script behind the menu item | [`src/collect-logs.sh`](src/collect-logs.sh) |
 
-The engine's own `ntdll.so`, `winemac.so` and Wine's `d3d9.dll` stay in place next to SWTOR on
-Mac's builds as `.stock` and `.wine` copies.
+The engine's own `ntdll.so`, `d3dx9_43.dll`, `winemac.so` and Wine's `d3d9.dll` stay in place
+next to SWTOR on Mac's builds as `.stock` and `.wine` copies.
 
 ## Patches
 
-SWTOR on Mac builds two Wine components from the engine's own sources, athei/wine at
+SWTOR on Mac builds three Wine components from the engine's own sources, athei/wine at
 [`d23b397`](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0) (also
 as an [archive in jdrly/wine-engine](https://github.com/jdrly/wine-engine/releases/download/cx-26.3.0-8/wine-d23b39774528237cafe49f9a073286f854b779c0-source.tar.gz)),
 with these patches:
@@ -380,6 +389,22 @@ with these patches:
   its default action, so the process ends with that signal instead of hanging. It is
   OmniTroid/wine#8, ported to these sources. Wine's own threads take the same path as before.
   The `ntdll.so` built with both patches is always installed.
+- [`patches/d3dx9-fixed-copies.patch`](patches/d3dx9-fixed-copies.patch) and
+  [`patches/d3dx9-clean-constant-tables.patch`](patches/d3dx9-clean-constant-tables.patch) make
+  D3DX9's effect calls cheaper without changing what they do. The effect setters and the shader
+  constant store copy values of the common sizes inline instead of calling `memcpy`, and a
+  shader's constant walk is skipped when nothing it reads changed since its last upload, since
+  the walk would upload nothing. The device and the state manager get the same calls as before.
+- [`patches/d3dx9-counters.patch`](patches/d3dx9-counters.patch) writes one `D3DX9-COUNTERS`
+  line a second to `wine.log` with the counts of the effect calls, only while
+  `WINE_D3DX9_COUNTERS=1` is set. It is there to measure what the effects cost.
+- [`patches/d3dx9-equal-sets.patch`](patches/d3dx9-equal-sets.patch): with
+  `WINE_D3DX9_SKIP_EQUAL_SETS=1`, which the wrapper sets for the game only, an effect setter
+  that writes the value a parameter already holds leaves it clean, as Wine's `SetFloat` and
+  `SetInt` already do. A game that sets every parameter again at each effect phase then doesn't
+  rerun the shaders' preshaders or upload unchanged constants at the next commit. The device ends
+  up with the same values at every draw.
+  The `d3dx9_43.dll` (x86_64) built with all four is always installed.
 - [`patches/winemac-physical-keys.patch`](patches/winemac-physical-keys.patch) for *Game keys by
   keyboard position*. The game sees each key by its position on a US keyboard, while chat still
   types in your layout.
@@ -398,7 +423,8 @@ with these patches:
   its own and out again, without the size-move messages and waits of a stock transition.
 
 SWTOR on Mac installs the patched Mac driver only while *Game keys by keyboard position*, *Raw
-mouse-look* or *Native fullscreen (own Space)* is on. The build scripts, [`scripts/build-ntdll.sh`](scripts/build-ntdll.sh) and
+mouse-look* or *Native fullscreen (own Space)* is on. The build scripts, [`scripts/build-ntdll.sh`](scripts/build-ntdll.sh),
+[`scripts/build-d3dx9.sh`](scripts/build-d3dx9.sh) and
 [`scripts/build-winemac.sh`](scripts/build-winemac.sh), also build an unpatched copy. They check
 that it matches the engine's own file and that the patches change only the functions they target. Upstream Wine has no fix for the `SetCursorPos` mouse-look problem yet, so the mouse
 patches stay.
@@ -454,11 +480,11 @@ checks the files and the source tree against the build's receipt. No workflow bu
 | Wine engine `cx-26.3.0-8`, CrossOver 26.3 with Wine 11.0, x86_64 WoW64 | [jdrly/wine-engine cx-26.3.0-8](https://github.com/jdrly/wine-engine/releases/download/cx-26.3.0-8/wine-cx-26.3.0-8-macos-x86_64.tar.xz) | `1976c3310a1f8be2f8e9a46fcb524f77b4316df3d281d94af2c8542bef60456d` |
 | Mullion `f52b91e`, my fork's build, downloaded only by development builds with DirectX 12 on a Mullion driver | [jdrly/mullion swtor-builds](https://github.com/jdrly/mullion/releases/download/swtor-builds/mullion-swtor-f52b91e0ea32712a335efdc1c775e8e5715cbb62.tar.xz) | `0a2ff0825591750f1f911c944a6e52c5683f95a8a0960186b6f56c491f9eccc2` |
 | Sparkle 2.10.0, bundled | [sparkle-project/Sparkle](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.0) | `c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c` |
-| d9mt `9b64581`, bundled in `prebuilt/d9mt` | [jdrly/d9mt](https://github.com/jdrly/d9mt/tree/9b645818ef07383b1235afe6b06f3deefeafb9e6) | see `prebuilt/d9mt` |
+| d9mt `b195bc2`, bundled in `prebuilt/d9mt` | [jdrly/d9mt](https://github.com/jdrly/d9mt/tree/b195bc22afcb3733ef8718922575f7364f668bdc) | see `prebuilt/d9mt` |
 | Wine sources for the Mac driver and `ntdll.so`, athei/wine `d23b397` | [athei/wine](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0), codeload tar.gz; the same archive in [jdrly/wine-engine](https://github.com/jdrly/wine-engine/releases/download/cx-26.3.0-8/wine-d23b39774528237cafe49f9a073286f854b779c0-source.tar.gz) | `7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e` |
 | llvm-mingw 20261006, only to configure that build | [mstorsjo/llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261006) | `a7a19b11048e89372637d26279cdb7c430ed3cf8c1e224310421312bf986ebf6` |
 
-Release 0.1.9 was built from `main` with d9mt `9b64581`. Release 0.1.8 was built from `main` with d9mt `f5439a6`. Release 0.1.7.1 was built from `main` with d9mt `1d33ea4`, as was release 0.1.7. Release 0.1.6 was built from `main` with d9mt `b532e9c`. Release 0.1.5.1 was built from the
+Release 0.1.10 was built from `main` with d9mt `b195bc2`. Release 0.1.9 was built from `main` with d9mt `9b64581`. Release 0.1.8 was built from `main` with d9mt `f5439a6`. Release 0.1.7.1 was built from `main` with d9mt `1d33ea4`, as was release 0.1.7. Release 0.1.6 was built from `main` with d9mt `b532e9c`. Release 0.1.5.1 was built from the
 `release/0.1.5` branch with the d9mt build it shipped.
 
 ## Documentation

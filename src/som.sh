@@ -6,7 +6,7 @@
 #   som.sh uninstall   revert everything (the official install goes back to stock)
 #   som.sh settings    KEY=VALUE lines: the settings (Settings window) and whether they can change
 #   som.sh set K V     change one setting (retina, hud, gamemode, vsync, debug, physkeys,
-#                      rawmouse, fpsbattery, flushcap, nativefs, dx12: on/off; memory: auto/low/medium/high/ultra/unlimited;
+#                      rawmouse, fpsbattery, nativefs, dx12: on/off; memory: auto/low/medium/high/ultra/unlimited;
 #                      updates: on/off; mousespeed: one of MOUSE_SPEEDS; hudpos: one of
 #                      HUD_POSITIONS; fpslimit: one of FPS_LIMITS; dx12driver: one of DX12_DRIVERS)
 #   som.sh rehook      the app's check when it opens (and before Play SWTOR): hook the wrapper
@@ -89,6 +89,9 @@ ENGINE_NTDLL_SHA256=f1ca0f092c9435299bb06f2e6e9c92b52b4b0ab5016a42c1a4ce01ccc18c
 ENGINE_WINEMAC_SHA256=e0ed7ac7405c21ae5644370aec778ff333c8ef6c27e45e6dd739ee83ad422001
 ENGINE_WINEMAC_PE64_SHA256=eff4337246760e5752fe4bd19d729c860e8be0763f73f8787bb6543fcee9b43d
 ENGINE_WINEMAC_PE32_SHA256=2de18f69739238fa5c6e1c4e9def2c153a7d96dd8502019d39778dc47a103054
+# its d3dx9_43.dll (lib/wine/x86_64-windows): replaced by the app's build (Resources/wine/
+# x86_64-windows/d3dx9_43.dll, scripts/build-d3dx9.sh: counters and copies that cost less)
+ENGINE_D3DX9_SHA256=8c1a7c3a2a71ffb478eb427ebb564bce45d3f6e4efb98ae23449fba2f9cc830f
 # Its compatdb (the per-process Direct3D tree picker) defaults 64-bit processes to Apple's
 # D3DMetal for DXGI, and the DXMT tree it falls back to brings its own winemetal.dll, which
 # would not match d9mt's bridge. SWTOR is Direct3D 9 (d9mt from the prefix): DXGI stays on
@@ -172,9 +175,11 @@ AGENT_DIR="$SOM/agent"
 if [ -n "$ROOT" ]; then LAUNCHCTL="${SWTOR_ON_MAC_LAUNCHCTL:-}"; else LAUNCHCTL=/bin/launchctl; fi
 # What SWTOR on Mac keeps in $SOM (removed by uninstall; backup/ stays). frameworks: the old
 # engine's libraries (0.0.x installs, until an install upgrades them); upgrade-backup: what an
-# upgrade from 0.0.x keeps until it has gone through (begin_upgrade); d9mt-ab.env: development
+# upgrade from 0.0.x keeps until it has gone through (begin_upgrade); d9mt-backup: d9mt's files
+# and the engine's d3dx9_43.dll as an install found them, until it has gone through
+# (backup_d9mt); d9mt-ab.env: development
 # builds' d9mt A/B switches (Resources/d9mt-ab.sh, see write_env)
-APP_FILES="engine prefix gamemode dxvk.conf env settings.conf agent last-update-check update-available dev-defaults frameworks upgrade-backup d9mt-ab.env"
+APP_FILES="engine prefix gamemode dxvk.conf env settings.conf agent last-update-check update-available dev-defaults frameworks upgrade-backup d9mt-backup d9mt-ab.env"
 LOGFILE=/dev/null
 
 # The engine (one at a time) and the file every Wine process of it runs from: its loader
@@ -428,13 +433,11 @@ status() {
 #               game from SWTOR_FPS_LIMIT in the env file
 #   fpsbattery  "Only on battery": the limit only if the Mac runs on battery when the game
 #               starts (SWTOR_FPS_LIMIT_BATTERY=1; the wrapper asks pmset once)
-#   flushcap    "Fewer GPU Batches" (experimental): the wrapper sets d9mt's D9MT_FLUSH_CAP=1 for
-#               the game from SWTOR_FLUSH_CAP=1 in the env file (d9mt #113)
 #   nativefs    "Native fullscreen (own Space)": swtor.exe gets NativeFullscreen=y (the app's Mac
 #               driver moves the game's borderless screen-covering window into a fullscreen Space
 #               of its own); the wrapper turns on the driver's nativefs debug channel for the game
-#               from SWTOR_NATIVE_FULLSCREEN=1 in the env file (its NATIVEFS: lines). Settings
-#               shows it only in development builds, or while it is on (Settings.swift)
+#               from SWTOR_NATIVE_FULLSCREEN=1 in the env file (its NATIVEFS: lines). Off by
+#               default; Settings shows it in every build
 #   dx12        "DirectX 12 (experimental)", development builds only (dx12_on): the wrapper starts
 #               Broadsword's DirectX 12 client, swtor_RC2.exe, instead of swtor.exe
 #   dx12driver  its driver, one of DX12_DRIVERS: gptk (Apple's D3DMetal from the engine, Metal 4
@@ -446,7 +449,10 @@ status() {
 #               launcher; nothing in env
 # With physkeys, rawmouse or nativefs on, the engine's Mac driver is the app's patched build
 # (Resources/wine/), else the engine's own (install_winemac).
-SETTING_KEYS="retina hud gamemode vsync debug memory updates physkeys rawmouse mousespeed hudpos fpslimit fpsbattery flushcap nativefs dx12 dx12driver dx12fps dx12fit"
+# A key that left this list is read nowhere, and write_settings leaves it out of the file: flushcap
+# ("Fewer GPU Batches", 0.1.7 to 0.1.9; d9mt's swtor profile caps flushes itself since d9mt #222,
+# so the app never sets D9MT_FLUSH_CAP)
+SETTING_KEYS="retina hud gamemode vsync debug memory updates physkeys rawmouse mousespeed hudpos fpslimit fpsbattery nativefs dx12 dx12driver dx12fps dx12fit"
 MOUSE_SPEEDS="0.5 0.75 1 1.25 1.5 1.75 2 2.5 3"
 HUD_POSITIONS="topleft topcenter topright centerleft centered centerright bottomleft bottomcenter bottomright"
 FPS_LIMITS="off 30 40 45 60"
@@ -455,7 +461,7 @@ setting_default() {
   case "$1" in
     retina|gamemode|vsync|updates|rawmouse|dx12fit) echo on ;;
     debug) if [ "$CHANNEL" = dev ]; then echo on; else echo off; fi ;;
-    hud|physkeys|fpslimit|fpsbattery|flushcap|nativefs|dx12|dx12fps) echo off ;;
+    hud|physkeys|fpslimit|fpsbattery|nativefs|dx12|dx12fps) echo off ;;
     dx12driver) echo mullion ;;
     memory) echo auto ;;
     mousespeed) echo 1 ;;
@@ -469,7 +475,7 @@ setting_valid() { # <key> <value>
   case "$1:$2" in
     retina:on|retina:off|hud:on|hud:off|gamemode:on|gamemode:off|vsync:on|vsync:off) return 0 ;;
     debug:on|debug:off|updates:on|updates:off|physkeys:on|physkeys:off) return 0 ;;
-    rawmouse:on|rawmouse:off|fpsbattery:on|fpsbattery:off|flushcap:on|flushcap:off|dx12:on|dx12:off) return 0 ;;
+    rawmouse:on|rawmouse:off|fpsbattery:on|fpsbattery:off|dx12:on|dx12:off) return 0 ;;
     nativefs:on|nativefs:off|dx12fit:on|dx12fit:off) return 0 ;;
     memory:auto|memory:low|memory:medium|memory:high|memory:ultra|memory:unlimited) return 0 ;;
     mousespeed:*) in_list "$2" "$MOUSE_SPEEDS" && return 0 ;;
@@ -493,7 +499,7 @@ setting_valid() { # <key> <value>
 # its own) and the DirectX 12 set's as dx12.<key>=value. A DirectX 12 set not written yet starts
 # as the DirectX 9 set (a file of an earlier version), its DX9-only settings off.
 SETTINGS_GLOBAL="debug updates retina dx12 dx12driver dx12fps dx12fit"
-SETTINGS_DX9_ONLY="gamemode vsync memory physkeys rawmouse mousespeed fpslimit fpsbattery flushcap nativefs"
+SETTINGS_DX9_ONLY="gamemode vsync memory physkeys rawmouse mousespeed fpslimit fpsbattery nativefs"
 # load_settings: settings.conf read once, into SETTINGS_TEXT, which every setting this command
 # reads comes from; status 1 if it is there but the read failed. settings.conf is written only
 # from a read that succeeded (at som.sh's start, and again under the lock before a change), so a
@@ -1011,6 +1017,7 @@ install_engine() {
   copy_atomic "$RES/d9mt/winemetal.so" "$w/x86_64-unix/winemetal.so" 755
   copy_atomic "$RES/d9mt/winemetal.dll" "$w/x86_64-windows/winemetal.dll" 644
   install_ntdll
+  install_d3dx9
   install_winemac "$(winemac_wanted)"
   gptk_restore
 }
@@ -1038,6 +1045,32 @@ install_ntdll() {
   else
     say "Installing the app's ntdll.so (msync fix) into the engine"
     copy_atomic "$RES/wine/ntdll.so" "$f" 755
+  fi
+}
+
+# The engine's d3dx9_43.dll (the PE side of Wine's D3DX9, lib/wine/x86_64-windows; the prefix's
+# system32 copy is a builtin, so Wine loads this one): the app's build of it
+# (Resources/wine/x86_64-windows/d3dx9_43.dll; scripts/build-d3dx9.sh with patches/d3dx9-*.patch:
+# fixed-size copies, no walk over a constant table nothing changed in, and the
+# WINE_D3DX9_COUNTERS line), the engine's own kept next to it as d3dx9_43.dll.stock. Only over
+# the engine build the patched one was made from (ENGINE_D3DX9_SHA256). The one an install
+# found goes back if the install fails or is cancelled (backup_d9mt).
+install_d3dx9() {
+  local f="$ENG/lib/wine/x86_64-windows/d3dx9_43.dll"
+  if [ -n "$DRY" ]; then echo "[dry-run] engine's d3dx9_43.dll: the app's build"; return; fi
+  if [ ! -f "$f.stock" ]; then
+    [ "$(sha256 "$f")" = "$ENGINE_D3DX9_SHA256" ] ||
+      die "The Wine engine's d3dx9_43.dll is not the expected build. Uninstall SWTOR on Mac and install it again."
+    copy_atomic "$f" "$f.stock" 644
+  fi
+  [ "$(sha256 "$f.stock")" = "$ENGINE_D3DX9_SHA256" ] ||
+    die "The Wine engine's copy of its d3dx9_43.dll (d3dx9_43.dll.stock) is damaged. Uninstall SWTOR on Mac and install it again."
+  [ -f "$RES/wine/x86_64-windows/d3dx9_43.dll" ] || die "This app has no d3dx9_43.dll build ($RES/wine/x86_64-windows/d3dx9_43.dll)."
+  if cmp -s "$RES/wine/x86_64-windows/d3dx9_43.dll" "$f"; then
+    say "The engine has the app's d3dx9_43.dll"
+  else
+    say "Installing the app's d3dx9_43.dll into the engine"
+    copy_atomic "$RES/wine/x86_64-windows/d3dx9_43.dll" "$f" 644
   fi
 }
 
@@ -1449,8 +1482,14 @@ install_prefix() {
   fi
   say "Updating the prefix for the new engine (wineboot, about a minute)"
   wine_do wineboot -u || { stop_wine; die "Wine could not set up the prefix (details in $LOGS/install.log)."; }
-  say "Setting Wine options: Retina mode, mouse-look fix, game keys by position, raw mouse-look and its speed, native fullscreen, d9mt for swtor.exe"
+  say "Setting Wine options: Retina mode, emulated display modes, mouse-look fix, game keys by position, raw mouse-look and its speed, native fullscreen, d9mt for swtor.exe"
+  # EmulateModeset: Wine scales a resolution change instead of switching the Mac's display mode.
+  # The game in fullscreen asks for one whenever its resolution differs from the desktop's (a lower
+  # one in the game, or 4K with Retina mode off); a real switch left its window at the old size, a
+  # quarter of the screen, with the mouse off by the same factor. For the whole prefix: Wine
+  # builds the display mode list in whichever process looks first.
   wine_do reg add 'HKCU\Software\Wine\Mac Driver' /v RetinaMode /t REG_SZ /d "$([ "$(setting retina)" = on ] && echo y || echo n)" /f &&
+    wine_do reg add 'HKCU\Software\Wine\X11 Driver' /v EmulateModeset /t REG_SZ /d y /f &&
     wine_do reg add 'HKCU\Software\Wine\AppDefaults\swtor.exe\X11 Driver' /v GrabPointer /t REG_SZ /d n /f &&
     wine_do reg add 'HKCU\Software\Wine\AppDefaults\swtor.exe\Mac Driver' /v PhysicalKeyboard /t REG_SZ /d "$([ "$(setting physkeys)" = on ] && echo y || echo n)" /f &&
     wine_do reg add 'HKCU\Software\Wine\AppDefaults\swtor.exe\Mac Driver' /v RawMouseWhenCursorHidden /t REG_SZ /d "$([ "$(setting rawmouse)" = on ] && echo y || echo n)" /f &&
@@ -1491,6 +1530,7 @@ install_prefix() {
     fi
   fi
   copy_atomic "$RES/d9mt/d3d9.dll" "$sys/d3d9.dll" 644
+  D9MT_SAVED=""   # (the three are this version's now: a later failure keeps them, see backup_d9mt)
 }
 
 # The Game Mode bundle (as SWGL on Mac makes it for this engine): a clone of the engine's loader
@@ -1665,10 +1705,6 @@ $hud
 SWTOR_FPS_LIMIT=$fps
 SWTOR_FPS_LIMIT_BATTERY=$([ "$(setting fpsbattery)" = on ] && echo 1 || echo 0)
 
-# Fewer GPU Batches (1: on, experimental): the wrapper gives the game d9mt's flush cap,
-# D9MT_FLUSH_CAP=1 (weak flush hints don't submit a command buffer mid-frame)
-SWTOR_FLUSH_CAP=$([ "$(setting flushcap)" = on ] && echo 1 || echo 0)
-
 # Native fullscreen (1: on): NativeFullscreen=y for swtor.exe in the prefix, the app's Mac
 # driver; the wrapper turns on the driver's nativefs debug channel for the game (NATIVEFS: lines
 # in wine.log) and names the setting there
@@ -1794,6 +1830,8 @@ write_manifest() {
   "winemac_sha256": "$([ -n "$DRY" ] || sha256 "$ENG/lib/wine/x86_64-unix/winemac.so")",
   "ntdll": "app",
   "ntdll_sha256": "$([ -n "$DRY" ] || sha256 "$ENG/lib/wine/x86_64-unix/ntdll.so")",
+  "d3dx9": "app",
+  "d3dx9_sha256": "$([ -n "$DRY" ] || sha256 "$ENG/lib/wine/x86_64-windows/d3dx9_43.dll")",
   "broadsword_wine": "$BS_WINE",
   "previous_wrapper": "$WRAPPER_STATE",
   "bin_real_created": $([ "$BIN_REAL_EXISTED" = false ] && echo true || echo false),
@@ -2149,6 +2187,40 @@ begin_upgrade() {
   fi
 }
 
+# d9mt's three files work only as a set: the bridge in the engine and d3d9.dll in the prefix share
+# structs (d9mt 6f577b3 made WMTSamplerInfo 40 bytes). An install copies the bridge before Wine
+# sets up the prefix and d3d9.dll after it, so the ones it found wait in $SOM/d9mt-backup and go
+# back if the install fails or is cancelled before d3d9.dll is in place (on_install_exit); after
+# that the three are this version's and stay. A first install has none; over another engine
+# rollback_upgrade brings the old engine back first, with the same bridge. The engine's
+# d3dx9_43.dll (install_d3dx9) waits there too, until the install has finished (D3DX9_SAVED):
+# a failed or cancelled install leaves the one it found.
+D9MT_FILES="engine/lib/wine/x86_64-unix/winemetal.so engine/lib/wine/x86_64-windows/winemetal.dll prefix/drive_c/windows/system32/d3d9.dll"
+D3DX9_FILE=engine/lib/wine/x86_64-windows/d3dx9_43.dll
+backup_d9mt() {
+  local f b="$SOM/d9mt-backup"
+  run rm -rf "$b"
+  for f in $D9MT_FILES $D3DX9_FILE; do
+    [ -f "$SOM/$f" ] || continue
+    run mkdir -p "$b/${f%/*}"
+    run cp -c -p "$SOM/$f" "$b/$f"
+  done
+  D9MT_SAVED=1 D3DX9_SAVED=1
+}
+
+# restore_d9mt: the backup goes back if this run finished it (else it only goes): d9mt's files
+# while D9MT_SAVED, d3dx9_43.dll while D3DX9_SAVED. It never stops the shell: it runs in
+# on_install_exit, before the lock is released.
+restore_d9mt() {
+  local b="$SOM/d9mt-backup" f
+  for f in $D9MT_FILES $D3DX9_FILE; do
+    if [ "$f" = "$D3DX9_FILE" ]; then [ -n "${D3DX9_SAVED:-}" ] || continue; else [ -n "${D9MT_SAVED:-}" ] || continue; fi
+    [ -f "$b/$f" ] && [ -d "$SOM/${f%/*}" ] || continue
+    if mv -f "$b/$f" "$SOM/$f"; then log "rolled back $f" || true; else log "could not roll back $f" || true; fi
+  done
+  rm -rf "$b" || true
+}
+
 # The upgrade went through: the old engine, its libraries and the copies go
 finish_upgrade() {
   if [ -d "$SOM/upgrade-backup" ]; then
@@ -2174,6 +2246,7 @@ rollback_upgrade() {
 
 on_install_exit() {
   local st=$?
+  trap '' TERM INT HUP   # a second Cancel doesn't cut the rollback short
   if [ $st -ne 0 ] && [ -z "$DRY" ]; then
     if [ -n "${FETCH_PID:-}" ]; then kill "$FETCH_PID" 2>/dev/null || true; fi
     stop_wine >/dev/null 2>&1 || true
@@ -2185,6 +2258,7 @@ on_install_exit() {
       if [ -e "$SOM/$c" ]; then rm -rf "${SOM:?}/$c"; log "removed $c (install failed)"; fi
     done
     [ -z "${UPGRADE:-}" ] || rollback_upgrade
+    restore_d9mt
     rm -rf "$SOM"/*.new "$SOM/gamemode"/.SWTOR.app.new.* 2>/dev/null || true
     log "install failed (status $st)"
   fi
@@ -2227,7 +2301,7 @@ cmd_fetch_engine() {
 }
 
 cmd_install() {
-  CREATED="" MOVED="" WRAPPER_PHASE="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE=""
+  CREATED="" MOVED="" WRAPPER_PHASE="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED=""
   [ -f "$MANIFEST" ] || FIRST_INSTALL=1
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/install.log"; fi
   log "---- install $VERSION (d9mt $D9MT_VERSION, engine $ENGINE_ID $ENGINE_NAME) root=${ROOT:-/} dry=${DRY:-0} force=${FORCE:-0}"
@@ -2247,6 +2321,7 @@ cmd_install() {
   unload_agent
   [ -n "$DRY" ] || mkdir -p "$SOM"
   step "Wine engine"
+  backup_d9mt
   begin_upgrade
   install_engine
   # DirectX 12's Mullion (development builds). Without it in place the game starts as swtor.exe
@@ -2274,6 +2349,8 @@ cmd_install() {
   remove_agent_files
   [ -n "$DRY" ] || rm -rf "$CACHE/downloads"
   remove_dev_leftovers
+  D3DX9_SAVED=""   # (done: a later exit rolls back nothing of these)
+  if [ -d "$SOM/d9mt-backup" ]; then run rm -rf "$SOM/d9mt-backup" || true; fi
   log "install complete"
   echo "@done SWTOR on Mac $VERSION is installed. Press Play SWTOR, or start SWTOR from the official app as usual."
 }
