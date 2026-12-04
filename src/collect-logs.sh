@@ -980,8 +980,13 @@ d3dx9_kind() {
       (("used" in s) && ("total" in s) ? s["used"] " MB used of " s["total"] " MB" : "unknown") }')"
   # (SWTOR on Mac keeps a set of settings per renderer: settings.conf's dx12.* lines are
   # DirectX 12's, the others DirectX 9's; the one chosen now, for the next game start, and each
-  # wine.log names the set its game start ran with, "SWTOR on Mac settings set:")
-  echo "Settings set chosen now (the next game start; each wine.log names its own): $([ -f "$SOM/settings.conf" ] && awk -F= '$1 == "dx12" { v = $2 } END { print (v == "on" ? "DirectX 12'"'"'s" : "DirectX 9'"'"'s") }' "$SOM/settings.conf" 2>/dev/null || echo unknown)"
+  # wine.log names the set its game start ran with, "SWTOR on Mac settings set:". Matches som.sh
+  # and Settings.swift: DirectX 12 requires macOS 26.4 or later.)
+  macos_ver=""
+  [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_MACOS_VERSION:-}" ] && macos_ver="$SWTOR_ON_MAC_MACOS_VERSION"
+  [ -n "$macos_ver" ] || macos_ver=$(sw_vers -productVersion 2>/dev/null || true)
+  dx12_ok=$(awk -v v="$macos_ver" 'BEGIN { split(v, a, "."); print (a[1] ~ /^[0-9]+$/ && (a[1]+0 > 26 || (a[1]+0 == 26 && a[2] ~ /^[0-9]+$/ && a[2]+0 >= 4))) ? 1 : 0 }')
+  echo "Settings set chosen now (the next game start; each wine.log names its own): $([ -f "$SOM/settings.conf" ] && awk -F= -v ok="$dx12_ok" '$1 == "dx12" { v = $2 } END { print (ok && v == "on" ? "DirectX 12'"'"'s" : "DirectX 9'"'"'s") }' "$SOM/settings.conf" 2>/dev/null || echo unknown)"
   echo "Rosetta: $([ -e /Library/Apple/usr/libexec/oah/libRosettaRuntime ] && echo installed || echo "not installed")"
   echo "Power: $(pmset -g ps 2>/dev/null | sed -n "1s/.*'\(.*\)'.*/\1/p")$(pmset -g 2>/dev/null | awk '($1 == "lowpowermode" || $1 == "powermode") && $2 == 1 { print ", Low Power Mode" } $1 == "powermode" && $2 == 2 { print ", High Power Mode" }')"
   # (now; each game start's own is in its wine.log, "SWTOR on Mac conditions:")

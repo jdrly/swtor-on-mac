@@ -148,8 +148,13 @@ REG
   # 6. a switch off Mullion that fails after Mullion went: settings.conf (DirectX 12 on, on
   # Mullion) and user.reg as they were, and env doesn't start the game on the missing Mullion
   sed -i.bak 's/^dx12driver=gptk$/dx12driver=mullion/' "$FX_SS_SOM/settings.conf" && rm -f "$FX_SS_SOM/settings.conf.bak"
-  mkdir -p "$FX_SS_SOM/engine/lib/wine/dxgi/dxmt"
-  printf '%s\nfx\n' "$(sed -n 's/^MULLION_SHA256=//p' "$d/dev/som.sh" | tr -d '"')" >"$FX_SS_SOM/engine/lib/wine/dxgi/dxmt/.mullion"
+  local mfiles f mid
+  mfiles=$(sed -n '/^MULLION_FILES="/,/"$/p' "$d/dev/som.sh" | tr -d '"' | sed 's/^MULLION_FILES=//')
+  mkdir -p "$d/dev/mullion/x86_64-windows" "$d/dev/mullion/x86_64-unix" "$FX_SS_SOM/engine/lib/wine/dxgi/dxmt"
+  for f in $mfiles; do echo "stand-in $f" >"$d/dev/mullion/$f"; done
+  printf 'v0.5-alpha.3-1-g1111111\ncommit: %s\ncodegen: airconv 103\n' "$(sed -n 's/^MULLION_COMMIT=//p' "$d/dev/som.sh")" >"$d/dev/mullion/VERSION"
+  mid="bundle-$(for f in VERSION $mfiles; do printf '%s  %s\n' "$(shasum -a 256 "$d/dev/mullion/$f" | cut -d' ' -f1)" "$f"; done | shasum -a 256 | cut -d' ' -f1)"
+  printf '%s\nfx\n' "$mid" >"$FX_SS_SOM/engine/lib/wine/dxgi/dxmt/.mullion"
   fx_ss_som set dx12 on
   check "settings-sets: (planted: DirectX 12 on Mullion, env starts it) ($FX_RC)" eval '[ "$FX_RC" = 0 ] && grep -qx SWTOR_DX12_DRIVER=mullion "$FX_SS_SOM/env"'
   cp "$FX_SS_SOM/settings.conf" "$d/settings.before"; cp "$FX_SS_SOM/prefix/user.reg" "$d/user.reg.before"

@@ -135,7 +135,7 @@ macOS 26.0–26.3, Settings hides the controls with a note explaining why, `som.
 refuses naming macOS 26.4, and any carried-over `dx12=on` falls back cleanly to DirectX 9
 (`swtor.exe` and its settings set) and logs why.
 
-DirectX 9 and DirectX 12 each keep their own settings ([ADR 0008](adr/0008-settings-per-renderer.md)).
+DirectX 9 and DirectX 12 each keep their own settings ([ADR 0009](adr/0009-dx12-in-releases-and-bundled-mullion.md)).
 Turning *DirectX 12 (experimental)* on or off switches the window to the other set at once. The
 game runs with the set of the client that starts: `swtor_RC2.exe` with DirectX 12's, and
 `swtor.exe` with DirectX 9's, also when DirectX 12 is on but falls back to it (no

@@ -46,10 +46,16 @@ fx_dxm_stock() {
   (cd "$FX_DXM_ORIG" && find . -type f) | while read -r f; do cmp -s "$FX_DXM_ORIG/$f" "$FX_DXM_T/$f" || exit 1; done || return 1
   [ "$(readlink "$FX_DXM_T/x86_64-unix/winemetal.so")" = ../../../x86_64-unix/winemetal.so ]
 }
+# fx_dxm_id <dir>: the payload mark som.sh's mullion_id() computes for that bundle dir
+fx_dxm_id() {
+  local s=$1 f h
+  h=$(for f in VERSION $FX_DXM_FILES; do printf '%s  %s\n' "$(shasum -a 256 "$s/$f" | cut -d' ' -f1)" "$f"; done | shasum -a 256 | cut -d' ' -f1)
+  echo "bundle-$h"
+}
 # fx_dxm_mullion: the tree has the bundled build's files, its own winemetal.so in place of the
-# link, the mark (its sha256/id), no file of the earlier pin
+# link, the mark (its payload bundle-<sha256>), no file of the earlier pin
 fx_dxm_mullion() {
-  local f want="${1:-$FX_DXM_SHA}"
+  local f want="${1:-$(fx_dxm_id "$FX_DXM_REL")}"
   for f in $FX_DXM_FILES; do cmp -s "$FX_DXM_REL/$f" "$FX_DXM_T/$f" || return 1; done
   for f in nvapi64.dll nvngx.dll; do [ ! -e "$FX_DXM_T/x86_64-windows/$f" ] || return 1; done
   [ ! -L "$FX_DXM_T/x86_64-unix/winemetal.so" ] && [ "$(sed -n 1p "$FX_DXM_T/.mullion")" = "$want" ]
@@ -94,15 +100,19 @@ fx_dxm_kept() {
 # the planted install of scripts/fixtures/dx12.sh's fx_dx12 (its helpers and stand-in engine;
 # called at its end). Its engine has no dxmt tree: the mark stands for an installed Mullion.
 fx_dx12_mullion_start() {
-  local d=$1 t logs dfiles win='C:\swtor\retailclient\swtor.exe'
+  local d=$1 t logs dfiles mfiles f mid win='C:\swtor\retailclient\swtor.exe'
   t="$FX_DX12_SOM/engine/lib/wine/dxgi/dxmt"
   # shellcheck disable=SC2034 # (used in check's eval strings)
   logs="$d/root/home/Library/Logs/SWTOR on Mac"
   # (the driver first, with DirectX 12 off: Mullion not wanted yet, so its mark stays)
   fx_dx12_som dev set dx12 off
   fx_dx12_som dev set dx12driver mullion
-  mkdir -p "$t/x86_64-windows" "$t/x86_64-unix"
-  { sed -n 's/^MULLION_SHA256=//p' "$d/dev/som.sh"; echo "v0.5-alpha.3-1-g1111111, codegen airconv 103"; } >"$t/.mullion"
+  mfiles=$(sed -n '/^MULLION_FILES="/,/"$/p' "$d/dev/som.sh" | tr -d '"' | sed 's/^MULLION_FILES=//')
+  mkdir -p "$d/dev/mullion/x86_64-windows" "$d/dev/mullion/x86_64-unix" "$t/x86_64-windows" "$t/x86_64-unix"
+  for f in $mfiles; do echo "stand-in $f" >"$d/dev/mullion/$f"; done
+  printf 'v0.5-alpha.3-1-g1111111\ncommit: %s\ncodegen: airconv 103\n' "$(sed -n 's/^MULLION_COMMIT=//p' "$d/dev/som.sh")" >"$d/dev/mullion/VERSION"
+  mid="bundle-$(for f in VERSION $mfiles; do printf '%s  %s\n' "$(shasum -a 256 "$d/dev/mullion/$f" | cut -d' ' -f1)" "$f"; done | shasum -a 256 | cut -d' ' -f1)"
+  { echo "$mid"; echo "v0.5-alpha.3-1-g1111111, codegen airconv 103"; } >"$t/.mullion"
   printf 'Mullion d3d12' >"$t/x86_64-windows/d3d12.dll"; printf 'Mullion bridge' >"$t/x86_64-unix/winemetal.so"
   # (the driver files line as session-report.sh reads it: each file's first 12 hex digits)
   # shellcheck disable=SC2034 # (used in check's eval strings)
@@ -306,13 +316,47 @@ fx_dx12_mullion() {
   check "dx12-mullion: a bundle whose VERSION names another commit: refused with the reason, the setting stays off, the tree the engine's own ($FX_RC)" \
     eval '[ "$FX_RC" != 0 ] && grep -q "^@error Mullion (jdrly/mullion 1111111).s bundle is a build of another commit ($c2)" "$d/out.txt" && grep -qx dx12=off "$FX_DXM_SOM/settings.conf" && fx_dxm_stock && [ "$(fx_dxm_env SWTOR_DX12)" = "<unset>" ]'
 
-  # a local development build (Resources/mullion/LOCAL): accepts another commit and marks local-<hash>
+  # a local development build (Resources/mullion/LOCAL): accepts another commit and marks bundle-<hash>
   echo "deadbeef0123" >"$FX_DXM_REL/LOCAL"
   fx_dxm set dx12 on
-  check "dx12-mullion: local dev override (LOCAL): installs other commit and marks local-<hash> ($FX_RC)" \
-    eval '[ "$FX_RC" = 0 ] && fx_dxm_mullion "local-deadbeef0123" && grep -q "^SWTOR_DX12_DRIVER_VERSION=\"Mullion (local build)," "$FX_DXM_SOM/env"'
+  check "dx12-mullion: local dev override (LOCAL): installs other commit and marks bundle-<hash> ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && fx_dxm_mullion && grep -q "^SWTOR_DX12_DRIVER_VERSION=\"Mullion (local build)," "$FX_DXM_SOM/env"'
   fx_dxm set dx12 off
   fx_dxm_bundle "$FX_DXM_REL" "$c1" 'airconv 103"$(x)`y`\'
+
+  # same-pin upgrade over a pre-bundle archive install (legacy bare-sha256 mark, unsigned bridge):
+  # install_mullion MUST NOT skip copying the bundled, signed bridge
+  fx_dxm set dx12 on
+  printf 'legacy-unsigned-bridge\n' >"$FX_DXM_T/x86_64-unix/winemetal.so"
+  printf '%s\nlegacy\n' "$FX_DXM_SHA" >"$FX_DXM_T/.mullion"
+  fx_dxm set dx12driver mullion-mtl3
+  check "dx12-mullion: same-pin upgrade over legacy bare-sha256 mark installs bundled bridge and writes bundle-<hash> ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Installing Mullion " "$d/out.txt" && fx_dxm_mullion'
+  # re-signed bundle (same commit, modified winemetal.so bytes): also updates the installed bridge
+  printf 'developer-id-signed-bridge\n' >"$FX_DXM_REL/x86_64-unix/winemetal.so"
+  fx_dxm set dx12driver mullion
+  check "dx12-mullion: re-signed bundle (same commit, new winemetal.so bytes) replaces installed bridge ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Installing Mullion " "$d/out.txt" && fx_dxm_mullion'
+  fx_dxm set dx12 off
+  fx_dxm_bundle "$FX_DXM_REL" "$c1" 'airconv 103"$(x)`y`\'
+
+  # build.sh fetch() security check: checksum mismatch inside $(fetch ...) must fail non-zero and
+  # print nothing to stdout (both cached tamper and fresh bad download)
+  # shellcheck disable=SC2034 # (fgot/frc are used in check's eval strings)
+  local bcache="$d/build-fetch-cache" fcurl="$d/fake-curl" fgot="" frc=0
+  mkdir -p "$bcache/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "$fcurl"
+  printf 'tampered-bytes\n' >"$bcache/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/mullion.tar.xz"
+  printf '#!/bin/sh\nout=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && { out=$2; shift 2; continue; }; shift; done; printf bad-download >"$out"\n' >"$fcurl/curl"
+  chmod 755 "$fcurl/curl"
+  sed -n '/^fetch() {/,/^}/p' "$REPO/build.sh" >"$d/build-fetch.sh"
+  fgot=$(bash -c 'set -euo pipefail; CACHE="$1"; . "$2"; x=$(fetch "https://example.invalid/mullion.tar.xz" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"); printf "%s" "$x"' - "$bcache" "$d/build-fetch.sh" 2>"$d/fetch1.err") || frc=$?
+  check "dx12-mullion: build.sh fetch rejects tampered cached archive with non-zero exit and empty stdout ($frc)" \
+    eval '[ "$frc" != 0 ] && [ -z "$fgot" ] && grep -q "SHA-256 mismatch" "$d/fetch1.err"'
+  frc=0
+  # shellcheck disable=SC2034 # (used in check's eval string)
+  fgot=$(PATH="$fcurl:$PATH" bash -c 'set -euo pipefail; CACHE="$1"; . "$2"; x=$(fetch "https://example.invalid/fresh.tar.xz" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"); printf "%s" "$x"' - "$bcache" "$d/build-fetch.sh" 2>"$d/fetch2.err") || frc=$?
+  check "dx12-mullion: build.sh fetch rejects bad fresh download, prints nothing, leaves no cached file ($frc)" \
+    eval '[ "$frc" != 0 ] && [ -z "$fgot" ] && grep -q "SHA-256 mismatch" "$d/fetch2.err" && [ ! -e "$bcache/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/fresh.tar.xz" ] && [ ! -e "$bcache/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/fresh.tar.xz.part" ]'
 
   # a missing bundled file: refused, nothing changed
   rm -f "$FX_DXM_REL/x86_64-windows/d3d12.dll"

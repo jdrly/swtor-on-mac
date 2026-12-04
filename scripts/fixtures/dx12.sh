@@ -271,6 +271,15 @@ STUB
   SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release fit-window "0.00,0.00,1920.00,1080.00,0.00,62.00,1920.00,1018.00"
   check "dx12 floor: macOS 26.3: fit-window returns @done off ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && piped -qx "@done off" "$d/out.txt"'
+  # Collect Logs on macOS 26.3 vs 26.4 with carried-over dx12=on: must agree with som.sh/Settings
+  sed -n '/^  macos_ver=""/,/^  echo "Settings set chosen now/p' "$FX_DX12_APP/Contents/Resources/collect-logs.sh" >"$d/cl-set.sh"
+  local cl263 cl264
+  # shellcheck disable=SC2034 # (used in check's eval string)
+  cl263=$(ROOT="$d/root" SOM="$FX_DX12_SOM" SWTOR_ON_MAC_MACOS_VERSION=26.3 /bin/bash "$d/cl-set.sh")
+  # shellcheck disable=SC2034 # (used in check's eval string)
+  cl264=$(ROOT="$d/root" SOM="$FX_DX12_SOM" SWTOR_ON_MAC_MACOS_VERSION=26.4 /bin/bash "$d/cl-set.sh")
+  check "dx12 floor: Collect Logs reports DirectX 9's set on 26.3 with carried-over dx12=on and DirectX 12's on 26.4" \
+    eval 'case "$cl263" in *"DirectX 9'\''s") ;; *) false ;; esac && case "$cl264" in *"DirectX 12'\''s") ;; *) false ;; esac'
 
   # Mullion's switches at the game's start, on this planted install (dx12-mullion.sh)
   fx_dx12_mullion_start "$d"
@@ -606,4 +615,66 @@ fx_dx12_engine_update() {
   ' - "$r" >"$d/out4.txt" 2>&1 || FX_RC=$?
   check "engine-update: control: engine archive missing dxgi/gptk file is refused, existing engine kept ($FX_RC)" \
     eval '[ "$FX_RC" != 0 ] && grep -q "does not match the expected build" "$d/out4.txt" && cmp -s "$r/d9mt/winemetal.so" "$eng/lib/wine/x86_64-unix/winemetal.so" && cmp -s "$src/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll"'
+
+  rm -rf "$bad_src"
+  cp -R "$d/eng-src" "$bad_src"
+  rm -f "$bad_src/wine/lib/external/libd3dshared.dylib"
+  bad_txz="$d/engine-dangling-gptk.tar.xz"
+  tar -cJf "$bad_txz" -C "$bad_src" wine
+  bad_sha=$(shasum -a 256 "$bad_txz" | cut -d' ' -f1)
+  bad_size=$(wc -c <"$bad_txz" | tr -d ' ')
+  cp "$bad_txz" "$root/home/Library/Caches/SWTOR on Mac/downloads/${bad_txz##*/}"
+  cp "$r/som-lib.sh" "$r/som-bad.sh"
+  sed -i.bak \
+    -e "s|^ENGINE_URL=.*|ENGINE_URL=https://example.invalid/${bad_txz##*/}|" \
+    -e "s|^ENGINE_SIZE=.*|ENGINE_SIZE=$bad_size|" \
+    -e "s|^ENGINE_SHA256=.*|ENGINE_SHA256=$bad_sha|" "$r/som-bad.sh"
+  FX_RC=0
+  SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 /bin/bash -c '
+    set -euo pipefail; CREATED=""; RES="$1"; . "$RES/som-bad.sh"; RES="$1"; load_settings; install_engine
+  ' - "$r" >"$d/out5.txt" 2>&1 || FX_RC=$?
+  check "engine-update: control: engine archive with dangling gptk d3d12.so link (missing libd3dshared.dylib) is refused ($FX_RC)" \
+    eval '[ "$FX_RC" != 0 ] && grep -q "does not match the expected build" "$d/out5.txt" && cmp -s "$src/lib/external/libd3dshared.dylib" "$eng/lib/external/libd3dshared.dylib"'
+
+  # 4. Same-engine reinstall rollback: active Mullion + SWTOR_DX12=1 in env; Mullion copy fails
+  # halfway (after replacing d3d10core.dll, before winemetal.so) and then Wine setup fails ->
+  # on_install_exit/restore_d9mt puts the whole dxgi/dxmt tree, .mullion and env back (no mix)
+  local c3=3333333333333333333333333333333333333333
+  cp "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d10core.dll" "$d/v2-d3d10core.dll"
+  cp "$eng/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so" "$d/v2-winemetal.so"
+  cp "$eng/lib/wine/dxgi/dxmt/.mullion" "$d/v2-mullion.mark"
+  printf 'SWTOR_DX12=1\nSWTOR_DX12_DRIVER=mullion\n# pre-install v2 env\n' >"$som/env"
+  cp "$som/env" "$d/v2-env"
+  for f in $mfiles; do printf 'mullion-%s-%s\n' "$c3" "$f" >"$r/mullion/$f"; done
+  printf 'v0.5-alpha.3-3-g%s\ncommit: %s\ncodegen: airconv 125\n' "${c3:0:7}" "$c3" >"$r/mullion/VERSION"
+  sed -i.bak -e "s|^MULLION_COMMIT=.*|MULLION_COMMIT=$c3|" "$r/som-lib.sh"
+  mkdir -p "$d/rb-bin"
+  cat >"$d/rb-bin/cp" <<'SH'
+#!/bin/bash
+# Fail copy of winemetal.so into dxgi/dxmt; strip macOS -c flag when running on Linux
+for a in "$@"; do
+  case "$a" in *dxgi/dxmt/x86_64-unix/winemetal.so*) exit 1 ;; esac
+done
+if [ "$(uname -s)" != Darwin ]; then
+  out=()
+  for a in "$@"; do [ "$a" = -c ] || out+=("$a"); done
+  exec /bin/cp "${out[@]}"
+fi
+exec /bin/cp "$@"
+SH
+  chmod 755 "$d/rb-bin/cp"
+  FX_RC=0
+  PATH="$d/rb-bin:$PATH" SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 /bin/bash -c '
+    set -euo pipefail
+    RES="$1"; . "$RES/som-lib.sh"; RES="$1"; load_settings
+    CREATED="" MOVED="" WRAPPER_PHASE="" FIRST_INSTALL="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED="" DXMT_SAVED=""
+    trap on_install_exit EXIT
+    backup_d9mt
+    install_engine
+    ( install_mullion "$(mullion_wanted)" ) || true
+    # Simulate install_prefix failure before write_env
+    exit 1
+  ' - "$r" >"$d/out6.txt" 2>&1 || FX_RC=$?
+  check "engine-update: same-engine reinstall rollback restores dxgi/dxmt, .mullion and env after halfway Mullion failure ($FX_RC)" \
+    eval '[ "$FX_RC" != 0 ] && cmp -s "$d/v2-d3d10core.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d10core.dll" && cmp -s "$d/v2-winemetal.so" "$eng/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so" && cmp -s "$d/v2-mullion.mark" "$eng/lib/wine/dxgi/dxmt/.mullion" && cmp -s "$d/v2-env" "$som/env"'
 }

@@ -88,15 +88,19 @@ SPARKLE_URL=https://github.com/sparkle-project/Sparkle/releases/download/$SPARKL
 SPARKLE_SHA256=c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c
 
 fetch() { # url sha256 -> prints path of the verified download
-  local url=$1 sha=$2 dir="$CACHE/$2" file
+  local url=$1 sha=$2 dir="$CACHE/$2" file got
   file="$dir/$(basename "$url")"
   if [ ! -f "$file" ]; then
-    mkdir -p "$dir"
+    mkdir -p "$dir" || return 1
     echo "Downloading $url" >&2
-    curl -fL --progress-bar -o "$file.part" "$url"
-    mv "$file.part" "$file"
+    curl -fL --progress-bar -o "$file.part" "$url" || { rm -f "$file.part"; return 1; }
+    got=$(shasum -a 256 "$file.part" | cut -d' ' -f1) || { rm -f "$file.part"; return 1; }
+    [ "$got" = "$sha" ] || { echo "SHA-256 mismatch for $url (expected $sha, got ${got:-none})" >&2; rm -f "$file.part"; return 1; }
+    mv "$file.part" "$file" || return 1
+  else
+    got=$(shasum -a 256 "$file" | cut -d' ' -f1) || return 1
+    [ "$got" = "$sha" ] || { echo "SHA-256 mismatch for $file (expected $sha, got ${got:-none})" >&2; return 1; }
   fi
-  echo "$sha  $file" | shasum -a 256 -c --quiet >&2
   echo "$file"
 }
 
@@ -181,13 +185,10 @@ if [ -n "${SWTOR_ON_MAC_MULLION_DIR:-}" ]; then
   echo "Using local Mullion from $MULLION (development build)"
 else
   MULLION="$CACHE/mullion-$MULLION_COMMIT"
-  if [ ! -f "$MULLION/.sha256" ] || [ "$(cat "$MULLION/.sha256" 2>/dev/null)" != "$MULLION_SHA256" ]; then
-    mullion_txz=$(fetch "$MULLION_URL" "$MULLION_SHA256")
-    rm -rf "$MULLION.part" && mkdir -p "$MULLION.part"
-    tar -xJf "$mullion_txz" -C "$MULLION.part"
-    echo "$MULLION_SHA256" >"$MULLION.part/.sha256"
-    rm -rf "$MULLION" && mv "$MULLION.part" "$MULLION"
-  fi
+  mullion_txz=$(fetch "$MULLION_URL" "$MULLION_SHA256")
+  rm -rf "$MULLION.part" && mkdir -p "$MULLION.part"
+  tar -xJf "$mullion_txz" -C "$MULLION.part"
+  rm -rf "$MULLION" && mv "$MULLION.part" "$MULLION"
 fi
 for f in $MULLION_FILES VERSION; do
   [ -f "$MULLION/$f" ] || { echo "Missing $MULLION/$f (Mullion)" >&2; exit 1; }

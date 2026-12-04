@@ -117,6 +117,7 @@ MULLION_URL=https://github.com/jdrly/mullion/releases/download/swtor-builds/mull
 MULLION_API_URL=https://api.github.com/repos/jdrly/mullion/releases/assets/775314774
 # shellcheck disable=SC2034 # (read by scripts/check-mullion-pin.sh)
 MULLION_SIZE=9207612
+# shellcheck disable=SC2034 # (read by build.sh and scripts/check-mullion-pin.sh)
 MULLION_SHA256=0a2ff0825591750f1f911c944a6e52c5683f95a8a0960186b6f56c491f9eccc2
 # what of it goes into the engine's dxmt tree (lib/wine/dxgi/dxmt), as the archive has them
 # (x86_64 only: the engine is x86_64, and Mullion has no 32-bit build)
@@ -1012,15 +1013,20 @@ remove_gamemode_link() {
 }
 
 # engine_dxgi_ok <engine dir>: the unpacked engine keeps both DXGI trees the DirectX 12 drivers
-# use (dxmt with its stock files and winemetal.so link; gptk with its D3D12 shim and link)
+# use (dxmt with its stock files and winemetal.so link; gptk with its D3D12 shim and link to
+# lib/external/libd3dshared.dylib, both links resolving to existing files)
+ENGINE_GPTK_LINK=../../../../external/libd3dshared.dylib
 engine_dxgi_ok() {
   local t="$1/lib/wine/dxgi" e f sha
   for e in $ENGINE_DXMT_FILES; do
     f=${e%%:*} sha=${e#*:}
     [ -f "$t/dxmt/$f" ] && [ "$(sha256 "$t/dxmt/$f")" = "$sha" ] || return 1
   done
-  [ "$(readlink "$t/dxmt/x86_64-unix/winemetal.so" 2>/dev/null)" = "$ENGINE_DXMT_LINK" ] || return 1
-  [ -f "$t/gptk/x86_64-windows/d3d12.dll" ] && [ -L "$t/gptk/x86_64-unix/d3d12.so" ]
+  [ "$(readlink "$t/dxmt/x86_64-unix/winemetal.so" 2>/dev/null)" = "$ENGINE_DXMT_LINK" ] &&
+    [ -f "$t/dxmt/x86_64-unix/winemetal.so" ] || return 1
+  [ -f "$t/gptk/x86_64-windows/d3d12.dll" ] &&
+    [ "$(readlink "$t/gptk/x86_64-unix/d3d12.so" 2>/dev/null)" = "$ENGINE_GPTK_LINK" ] &&
+    [ -f "$t/gptk/x86_64-unix/d3d12.so" ]
 }
 
 install_engine() {
@@ -1191,18 +1197,26 @@ mullion_wanted() {
   case "$x:$d" in on:mullion*) echo on ;; *) echo off ;; esac
 }
 # mullion_id: the mark recorded in $ENG/lib/wine/dxgi/dxmt/.mullion (line 1) for this app's
-# bundled Mullion: MULLION_SHA256 for a pinned build, or local-<hash> for a development build
-# made with SWTOR_ON_MAC_MULLION_DIR (build.sh writes $RES/mullion/LOCAL)
+# bundled Mullion: "bundle-<sha256>" over VERSION and every file in MULLION_FILES (covering the
+# signed winemetal.so bytes too, so legacy pre-bundle marks, re-signed bundles and local dev
+# overrides all get installed cleanly).
 mullion_id() {
-  if [ -f "$RES/mullion/LOCAL" ]; then
-    echo "local-$(LC_ALL=C tr -cd '0-9a-f' <"$RES/mullion/LOCAL")"
-  else
-    echo "$MULLION_SHA256"
-  fi
+  local src="$RES/mullion" f h
+  for f in VERSION $MULLION_FILES; do
+    [ -f "$src/$f" ] || return 1
+  done
+  h=$(for f in VERSION $MULLION_FILES; do printf '%s  %s\n' "$(sha256 "$src/$f")" "$f"; done | shasum -a 256 | cut -d' ' -f1)
+  [ -n "$h" ] || return 1
+  echo "bundle-$h"
 }
-# mullion_ready: the dxmt tree has this app's Mullion, every file of it in place (its mark,
-# written last: mullion_id, then the build as its VERSION names it)
-mullion_ready() { [ "$(sed -n 1p "$ENG/lib/wine/dxgi/dxmt/.mullion" 2>/dev/null)" = "$(mullion_id)" ]; }
+# mullion_ready: the dxmt tree has this app's bundled Mullion, every file of it in place (its
+# mark, written last: mullion_id, then the build as its VERSION names it)
+mullion_ready() {
+  local want got
+  want=$(mullion_id) || return 1
+  got=$(sed -n 1p "$ENG/lib/wine/dxgi/dxmt/.mullion" 2>/dev/null)
+  [ -n "$want" ] && [ "$got" = "$want" ]
+}
 # mullion_version: the installed build, for wine.log (SWTOR_DX12_DRIVER_VERSION)
 mullion_version() {
   local v title="$MULLION_TITLE"
@@ -1282,7 +1296,7 @@ install_mullion() {
   # env can hold between quotes)
   v="$(sed -n 1p "$src/VERSION"), codegen $(sed -n 's/^codegen: //p' "$src/VERSION")"
   v=$(printf '%s' "$v" | LC_ALL=C tr -cd 'A-Za-z0-9 ,._+-')
-  id=$(mullion_id)
+  id=$(mullion_id) || die "Could not fingerprint $MULLION_TITLE's bundle ($src)."
   run rm -f "$t/.mullion" || die "Could not change $t."
   for f in $MULLION_FILES; do
     case "$f" in *.so) mode=755 ;; *) mode=644 ;; esac
@@ -1772,8 +1786,8 @@ SWTOR_ON_MAC_VERSION=$VERSION
 SWTOR_APP_DIR="$SOM"
 SWTOR_UPDATE_FEED="$FEED_URL"
 SWTOR_UPDATE_CHECK=$upd
-# the settings set chosen (development builds keep one per renderer: dx9, dx12); the wrapper
-# names in wine.log the one the game ran with
+# the settings set chosen (one per renderer: dx9, dx12); the wrapper names in wine.log the one
+# the game ran with
 SWTOR_SETTINGS_SET=$(settings_set)
 
 # When the Wine session's start had to end leftover Wine processes: did macOS end the last
@@ -2249,10 +2263,12 @@ begin_upgrade() {
 # back if the install fails or is cancelled before d3d9.dll is in place (on_install_exit); after
 # that the three are this version's and stay. A first install has none; over another engine
 # rollback_upgrade brings the old engine back first, with the same bridge. The engine's
-# d3dx9_43.dll (install_d3dx9) waits there too, until the install has finished (D3DX9_SAVED):
-# a failed or cancelled install leaves the one it found.
+# d3dx9_43.dll (install_d3dx9), its DXMT tree (engine/lib/wine/dxgi/dxmt, including Mullion files
+# and .mullion) and env wait there too, until the install has finished (D3DX9_SAVED, DXMT_SAVED):
+# a failed or cancelled same-engine reinstall leaves the drivers and env it found, never a mix.
 D9MT_FILES="engine/lib/wine/x86_64-unix/winemetal.so engine/lib/wine/x86_64-windows/winemetal.dll prefix/drive_c/windows/system32/d3d9.dll"
 D3DX9_FILE=engine/lib/wine/x86_64-windows/d3dx9_43.dll
+DXMT_DIR=engine/lib/wine/dxgi/dxmt
 backup_d9mt() {
   local f b="$SOM/d9mt-backup"
   run rm -rf "$b"
@@ -2261,12 +2277,20 @@ backup_d9mt() {
     run mkdir -p "$b/${f%/*}"
     run cp -c -p "$SOM/$f" "$b/$f"
   done
-  D9MT_SAVED=1 D3DX9_SAVED=1
+  if [ -d "$SOM/$DXMT_DIR" ]; then
+    run mkdir -p "$b/${DXMT_DIR%/*}"
+    run cp -c -R -P -p "$SOM/$DXMT_DIR" "$b/$DXMT_DIR"
+  fi
+  if [ -f "$SOM/env" ]; then
+    run mkdir -p "$b"
+    run cp -c -p "$SOM/env" "$b/env"
+  fi
+  D9MT_SAVED=1 D3DX9_SAVED=1 DXMT_SAVED=1
 }
 
 # restore_d9mt: the backup goes back if this run finished it (else it only goes): d9mt's files
-# while D9MT_SAVED, d3dx9_43.dll while D3DX9_SAVED. It never stops the shell: it runs in
-# on_install_exit, before the lock is released.
+# while D9MT_SAVED, d3dx9_43.dll while D3DX9_SAVED, and the DXMT tree and env while DXMT_SAVED.
+# It never stops the shell: it runs in on_install_exit, before the lock is released.
 restore_d9mt() {
   local b="$SOM/d9mt-backup" f
   for f in $D9MT_FILES $D3DX9_FILE; do
@@ -2274,6 +2298,27 @@ restore_d9mt() {
     [ -f "$b/$f" ] && [ -d "$SOM/${f%/*}" ] || continue
     if mv -f "$b/$f" "$SOM/$f"; then log "rolled back $f" || true; else log "could not roll back $f" || true; fi
   done
+  if [ -n "${DXMT_SAVED:-}" ] && [ -d "$b/$DXMT_DIR" ] && [ -d "$SOM/${DXMT_DIR%/*}" ]; then
+    rm -rf "$SOM/$DXMT_DIR.failed" || true
+    if [ -e "$SOM/$DXMT_DIR" ]; then
+      if mv "$SOM/$DXMT_DIR" "$SOM/$DXMT_DIR.failed" && mv "$b/$DXMT_DIR" "$SOM/$DXMT_DIR"; then
+        rm -rf "$SOM/$DXMT_DIR.failed" || true
+        log "rolled back $DXMT_DIR" || true
+      else
+        if [ ! -e "$SOM/$DXMT_DIR" ] && [ -d "$SOM/$DXMT_DIR.failed" ]; then
+          mv "$SOM/$DXMT_DIR.failed" "$SOM/$DXMT_DIR" || true
+        fi
+        log "could not roll back $DXMT_DIR" || true
+      fi
+    elif mv "$b/$DXMT_DIR" "$SOM/$DXMT_DIR"; then
+      log "rolled back $DXMT_DIR" || true
+    else
+      log "could not roll back $DXMT_DIR" || true
+    fi
+  fi
+  if [ -n "${DXMT_SAVED:-}" ] && [ -f "$b/env" ]; then
+    if mv -f "$b/env" "$SOM/env"; then log "rolled back env" || true; else log "could not roll back env" || true; fi
+  fi
   rm -rf "$b" || true
 }
 
@@ -2357,7 +2402,7 @@ cmd_fetch_engine() {
 }
 
 cmd_install() {
-  CREATED="" MOVED="" WRAPPER_PHASE="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED=""
+  CREATED="" MOVED="" WRAPPER_PHASE="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED="" DXMT_SAVED=""
   [ -f "$MANIFEST" ] || FIRST_INSTALL=1
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/install.log"; fi
   log "---- install $VERSION (d9mt $D9MT_VERSION, engine $ENGINE_ID $ENGINE_NAME) root=${ROOT:-/} dry=${DRY:-0} force=${FORCE:-0}"
@@ -2405,7 +2450,7 @@ cmd_install() {
   remove_agent_files
   [ -n "$DRY" ] || rm -rf "$CACHE/downloads"
   remove_dev_leftovers
-  D3DX9_SAVED=""   # (done: a later exit rolls back nothing of these)
+  D3DX9_SAVED="" DXMT_SAVED=""   # (done: a later exit rolls back nothing of these)
   if [ -d "$SOM/d9mt-backup" ]; then run rm -rf "$SOM/d9mt-backup" || true; fi
   log "install complete"
   echo "@done SWTOR on Mac $VERSION is installed. Press Play SWTOR, or start SWTOR from the official app as usual."
