@@ -314,8 +314,77 @@ STUB
 
   # Mullion's switches at the game's start, on this planted install (dx12-mullion.sh)
   fx_dx12_mullion_start "$d"
+  # Release app opened over a dev install before Update: Play must not launch on dev driver
+  fx_dx12_pre_update "$d/pre-update"
   # Engine-update preservation of dxgi/dxmt and dxgi/gptk trees (Linux-runnable)
   fx_dx12_engine_update "$d/engine-update"
+}
+
+# fx_dx12_pre_update <folder>: regression check for replacing a dev app with a release app before
+# clicking Update. rehook leaves env untouched (SWTOR_DX12_DRIVER=gptk or mullion); som.sh status
+# exposes dx12_driver=mullion-mtl3 vs installed_dx12_driver, and on macOS the release app's
+# --play-target / --play-check refuse to launch until Update or Reinstall runs.
+fx_dx12_pre_update() {
+  local d=$1 root som bs_app bs_wine app_ver pt pc
+  mkdir -p "$d/root"
+  root="$(cd "$d/root" && pwd -P)"
+  som="$root/home/Library/Application Support/SWTOR on Mac"
+  bs_app="$root/Applications/Star Wars - The Old Republic.app"
+  bs_wine="$root/home/Library/Application Support/com.broadsword.swtor/Star Wars - The Old Republic/swtor-precompiled/Libraries/Wine"
+  mkdir -p "$som/engine" "$bs_app" "$bs_wine/bin" "$bs_wine/bin-real"
+  printf '#!/bin/sh\nexit 0\n' >"$bs_wine/bin/wine64"
+  printf '#!/bin/sh\nexit 0\n' >"$bs_wine/bin-real/hold-launcher"
+  printf '#!/bin/sh\nexit 0\n' >"$bs_wine/bin-real/setsid-exec"
+  printf '#!/bin/bash\n# SWTOR_ON_MAC_WRAPPER\nCONF="%s/env"\n' "$som" >"$bs_wine/bin/wine64-preloader"
+  cp "$bs_wine/bin/wine64-preloader" "$bs_wine/bin/wine-preloader"
+  chmod 755 "$bs_wine/bin/wine64" "$bs_wine/bin-real/hold-launcher" "$bs_wine/bin-real/setsid-exec" \
+    "$bs_wine/bin/wine64-preloader" "$bs_wine/bin/wine-preloader"
+  printf '{"version": "0.1.11-dev.1", "settings_sets": "yes"}\n' >"$som/install-manifest.json"
+  printf 'dx12=on\ndx12driver=gptk\ndx12.hud=off\ndx12.hudpos=topcenter\n' >"$som/settings.conf"
+  printf 'SWTOR_DX12=1\nSWTOR_DX12_DRIVER=gptk\n' >"$som/env"
+
+  FX_RC=0
+  SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 "$FX_DX12_D/release/som.sh" rehook >"$d/rehook.txt" 2>&1 || FX_RC=$?
+  check "dx12 pre-update: release rehook leaves dev env untouched ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && piped -qx "@done in place" "$d/rehook.txt" && grep -qx SWTOR_DX12_DRIVER=gptk "$som/env"'
+  FX_RC=0
+  SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 "$FX_DX12_D/release/som.sh" status >"$d/status.txt" 2>&1 || FX_RC=$?
+  check "dx12 pre-update: release status reports dx12_driver=mullion-mtl3 vs installed_dx12_driver=gptk ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -qx dx12=on "$d/status.txt" && grep -qx settings_sets=yes "$d/status.txt" && grep -qx dx12_driver=mullion-mtl3 "$d/status.txt" && grep -qx installed_dx12_driver=gptk "$d/status.txt"'
+
+  if [ -x "$FX_DX12_APP/Contents/MacOS/SWTORonMac" ] &&
+     [ "$(sed -n 's/^channel=//p' "$FX_DX12_APP/Contents/Resources/app.properties" 2>/dev/null)" = release ]; then
+    # shellcheck disable=SC2034 # (pt/pc are read in check's eval strings)
+    pt=$(SWTOR_ON_MAC_ROOT="$root" "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null || true)
+    # shellcheck disable=SC2034
+    pc=$(SWTOR_ON_MAC_ROOT="$root" "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-check 2>/dev/null || true)
+    check "dx12 pre-update: release Play blocks before Update when env has gptk ($pt)" \
+      eval '[ "$pt" = "unavailable DirectX 12 is on with gptk (SWTOR on Mac 0.1.11-dev.1). Click Update first." ] && [ "$pc" = "$pt" ]'
+
+    app_ver=$(sed -n 's/^version=//p' "$FX_DX12_APP/Contents/Resources/app.properties")
+    printf '{"version": "%s", "settings_sets": "yes"}\n' "$app_ver" >"$som/install-manifest.json"
+    printf 'SWTOR_DX12=1\nSWTOR_DX12_DRIVER=mullion\n' >"$som/env"
+    pt=$(SWTOR_ON_MAC_ROOT="$root" "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null || true)
+    check "dx12 pre-update: release Play asks for Reinstall when same-version env has mullion ($pt)" \
+      eval '[ "$pt" = "unavailable DirectX 12 is on with mullion (this version uses mullion-mtl3). Click Reinstall first." ]'
+
+    printf 'SWTOR_DX12=1\nSWTOR_DX12_DRIVER=mullion-mtl3\n' >"$som/env"
+    pt=$(SWTOR_ON_MAC_ROOT="$root" "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null || true)
+    check "dx12 pre-update: release Play allows launch once env has mullion-mtl3 ($pt)" \
+      eval '[ "$pt" = "launch $bs_app" ]'
+
+    printf 'SWTOR_DX12_DRIVER=gptk\n' >"$som/env"
+    pt=$(SWTOR_ON_MAC_ROOT="$root" "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null || true)
+    check "dx12 pre-update: release Play allows launch when DirectX 12 is off in env ($pt)" \
+      eval '[ "$pt" = "launch $bs_app" ]'
+  fi
+
+  # Missing env: status must not fail under set -euo pipefail
+  rm -f "$som/env"
+  FX_RC=0
+  SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 "$FX_DX12_D/release/som.sh" status >"$d/status-noenv.txt" 2>&1 || FX_RC=$?
+  check "dx12 pre-update: status succeeds when env is absent ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -qx dx12=off "$d/status-noenv.txt" && grep -qx installed_dx12_driver= "$d/status-noenv.txt"'
 }
 
 # fx_dx12_fit <folder>: DirectX 12's game window (Settings: "Fit the game window to the screen at

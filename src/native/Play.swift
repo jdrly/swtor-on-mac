@@ -68,17 +68,32 @@ extension Installer {
     return .launch(url)
   }
 
-  // Why a new game start must wait, if it must: the installed env starts DirectX 12 on an earlier
-  // build's wrapper and files, which don't have DirectX 12's settings (Update or Reinstall writes
-  // them; som.sh status's dx12 and settings_sets). Showing a running launcher or game still works.
-  // A settings.conf som.sh can't read blocks it too (som.sh refuses every command then).
+  // Why a new game start must wait, if it must:
+  // - settings.conf som.sh can't read (som.sh refuses every command then)
+  // - the installed env starts DirectX 12 on an earlier build's wrapper and files, which don't
+  //   have DirectX 12's settings (som.sh status's dx12 and settings_sets)
+  // - the installed env starts DirectX 12 with another driver than this build uses (e.g. a
+  //   release app over a development build whose env has gptk or mullion instead of mullion-mtl3)
+  // Update or Reinstall writes the current env and driver; showing a running launcher or game
+  // still works.
   nonisolated static func launchBlocked(_ status: [String: String]) -> String? {
     if let error = status["settings_error"] { return error }
-    guard status["dx12"] == "on", status["settings_sets"] != "yes" else { return nil }
+    guard status["dx12"] == "on" else { return nil }
     let installed = status["installed_version"] ?? ""
-    return installed != status["version"]
-      ? "DirectX 12 is on, and SWTOR on Mac \(installed) is installed. Click Update first."
-      : "DirectX 12 is on, and the installed SWTOR on Mac is an earlier build. Click Reinstall first."
+    let sameVersion = installed == status["version"]
+    if status["settings_sets"] != "yes" {
+      return sameVersion
+        ? "DirectX 12 is on, and the installed SWTOR on Mac is an earlier build. Click Reinstall first."
+        : "DirectX 12 is on, and SWTOR on Mac \(installed) is installed. Click Update first."
+    }
+    if let expected = status["dx12_driver"], !expected.isEmpty, status["installed_dx12_driver"] != expected {
+      let current = status["installed_dx12_driver"] ?? ""
+      let detail = current.isEmpty ? "another driver" : current
+      return sameVersion
+        ? "DirectX 12 is on with \(detail) (this version uses \(expected)). Click Reinstall first."
+        : "DirectX 12 is on with \(detail) (SWTOR on Mac \(installed)). Click Update first."
+    }
+    return nil
   }
 
   // The sandbox's root (SWTOR_ON_MAC_ROOT; som.sh reports its real path), or nil.

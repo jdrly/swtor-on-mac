@@ -2108,14 +2108,18 @@ if [ "$CHANNEL" = release ] && [ -x "$DEV_APP/Contents/Resources/som.sh" ] && [ 
   check "over $DEVV: no Wine left running" test -z "$(sandbox_wine)"
   som install >"$SANDBOX/dev-reinstall.txt" 2>&1 || bad "reinstall after $DEVV exit"
   check "over $DEVV: a Reinstall after it has nothing more to remove" eval 'grep -q "^@done" "$SANDBOX/dev-reinstall.txt" && ! grep -q -e "^Removed a development build" -e "^Removed the launcher-update guard" "$SANDBOX/dev-reinstall.txt"'
-  # Carried-over dev dx12driver=gptk or mullion on a release build (macOS 26.4+): release forces
-  # mullion-mtl3, installs bundled Mullion when dx12=on, refuses set dx12driver, and writes no
-  # dx12.dx12driver line
+  # Carried-over dev dx12driver=gptk or mullion on a release build (macOS 26.4+): before Update,
+  # Play refuses to launch with the dev driver; after release install, release forces
+  # mullion-mtl3, installs bundled Mullion when dx12=on, allows Play again, refuses set
+  # dx12driver, and writes no dx12.dx12driver line
   if [ "$(st dx12_supported)" = yes ]; then
     sed -i '' 's/^dx12=.*/dx12=on/; s/^dx12driver=.*/dx12driver=gptk/' "$SOM/settings.conf"
+    printf 'SWTOR_DX12=1\nSWTOR_DX12_DRIVER=gptk\n' >>"$SOM/env"
+    check "over $DEVV: release Play refuses before Update/Reinstall while env has dev driver gptk ($(play_target))" \
+      eval 'play_target | piped "^unavailable DirectX 12 is on with gptk" && play_check | piped "^unavailable DirectX 12 is on with gptk"'
     som install >"$SANDBOX/dev-dx12-upgrade.txt" 2>&1 || { tail -20 "$SANDBOX/dev-dx12-upgrade.txt"; bad "release install over dev dx12driver=gptk exit"; }
     check "over $DEVV: release with carried-over dx12=on and dx12driver=gptk installs Mullion and forces mullion-mtl3 + dxgi=dxmt" \
-      eval '[ -f "$SOM/engine/lib/wine/dxgi/dxmt/.mullion" ] && [ "$(envv SWTOR_DX12)/$(envv SWTOR_DX12_DRIVER)" = 1/mullion-mtl3 ] && envv WINE_COMPATDB | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt" && som settings | piped -x dx12driver=mullion-mtl3 && ! grep -q "^dx12\.dx12driver=" "$SOM/settings.conf"'
+      eval '[ -f "$SOM/engine/lib/wine/dxgi/dxmt/.mullion" ] && [ "$(envv SWTOR_DX12)/$(envv SWTOR_DX12_DRIVER)" = 1/mullion-mtl3 ] && envv WINE_COMPATDB | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt" && som settings | piped -x dx12driver=mullion-mtl3 && ! grep -q "^dx12\.dx12driver=" "$SOM/settings.conf" && [ "$(play_target)" = "launch $BS_APP" ]'
     check "over $DEVV: release refuses set dx12driver" \
       eval '! som set dx12driver gptk >"$SANDBOX/dev-dx12-drv.txt" 2>&1 && grep -q "^@error DirectX 12 Driver selection is in development builds only; releases use Mullion (Metal 3)" "$SANDBOX/dev-dx12-drv.txt"'
     sed -i '' 's/^dx12driver=.*/dx12driver=mullion/' "$SOM/settings.conf"

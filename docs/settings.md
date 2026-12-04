@@ -134,7 +134,8 @@ start*, always on Mullion (Metal 3)), plus *DirectX 12 Driver* in development bu
 off by default in every build and requires **macOS 26.4 or later** (Mullion's feature level `12_0`
 needs tiled resources tier 2 / placement sparse resources, added in macOS 26.4; DirectX 9 stays on
 macOS 26.0+). On macOS 26.0–26.3, Settings hides the controls with a note explaining why, `som.sh
-set dx12*` refuses naming macOS 26.4, and any carried-over `dx12=on` falls back cleanly to
+set dx12*` refuses naming macOS 26.4 (release builds refuse `som.sh set dx12driver` as
+development-only on any macOS version), and any carried-over `dx12=on` falls back cleanly to
 DirectX 9 (`swtor.exe` and its settings set) and logs why.
 
 DirectX 9 and DirectX 12 each keep their own settings ([ADR 0009](adr/0009-dx12-in-releases-and-bundled-mullion.md)).
@@ -158,7 +159,10 @@ finds, its DirectX 9-only ones off. That check writes `settings.conf` only. Upda
 over an earlier build of the same version) writes `env`, `swtor_RC2.exe`'s values and the wrapper,
 and records `settings_sets` in the install manifest. Until then the earlier install runs as it
 did, DirectX 12's set and the switch can't change, and while its `env` starts DirectX 12, *Play
-SWTOR* asks for Update or Reinstall first (*Show* still works). A `settings.conf` that is there
+SWTOR* asks for Update or Reinstall first (*Show* still works). The same holds when a release build
+opens over an install whose `env` starts DirectX 12 with another driver than Mullion (Metal 3)
+(for example after replacing a development build): *Play SWTOR* asks for Update or Reinstall first
+so the game doesn't launch on the development driver. A `settings.conf` that is there
 but can't be read stops every `som.sh` command with one line, before it changes anything, and the
 window shows that line in place of its actions (Show still works for a launcher or game that
 runs). `settings.conf` is only ever written from a read of it that succeeded.

@@ -420,10 +420,13 @@ status() {
     echo "installed=yes"
     echo "installed_version=$(json_get "$MANIFEST" version)"
     # whether Install wrote the files of the settings sets, and whether the installed env starts
-    # DirectX 12: Play waits for Update or Reinstall while that env runs on files without the
-    # sets (sets_installed)
+    # DirectX 12 (and with which driver): Play waits for Update or Reinstall while that env runs
+    # on files without the sets (sets_installed) or with a different DirectX 12 driver than this
+    # build uses (e.g. a release app over a development build's gptk/mullion env)
     echo "settings_sets=$(sets_installed && echo yes || echo no)"
     echo "dx12=$(grep -qx 'SWTOR_DX12=1' "$SOM/env" 2>/dev/null && echo on || echo off)"
+    echo "dx12_driver=$(dx12_driver)"
+    echo "installed_dx12_driver=$({ [ ! -f "$SOM/env" ] || sed -n 's/^SWTOR_DX12_DRIVER=//p' "$SOM/env" 2>/dev/null | tail -1; } || true)"
     echo "installed_d9mt=$(json_get "$MANIFEST" d9mt)"
     # the engine in place (an install from 0.0.x: CrossOver 24.0.7 until Reinstall upgrades it)
     echo "installed_engine=$(json_get "$MANIFEST" engine)"

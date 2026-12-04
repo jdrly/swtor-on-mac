@@ -34,7 +34,10 @@ fallback, atomic rollback, and read-before-write rules.
   lock DirectX 12 to `mullion-mtl3`: Settings hides the *DirectX 12 Driver* picker,
   `som.sh set dx12driver` refuses cleanly, and `som.sh` always resolves the effective driver to
   `mullion-mtl3` regardless of any other `dx12driver` value carried over in `settings.conf` from a
-  development build. Only genuinely development-only behaviour stays gated to development builds:
+  development build; and if a release app opens over an install whose `env` still starts DirectX 12
+  with another driver (before Update or Reinstall), *Play SWTOR* blocks launch and asks for Update
+  or Reinstall first (*Show* still works for a running launcher or game). Only genuinely
+  development-only behaviour stays gated to development builds:
   DirectX 12 driver selection (`mullion-mtl3`, `mullion`, `gptk`, `gptk-mtl3`), Debug Logging
   defaulting to on, `d9mt-ab.sh` A/B switches, `som.sh dx12-gptk` Apple DMG import, disabled
   automatic update checks, the development build badge and About line, and
