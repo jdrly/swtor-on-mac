@@ -69,6 +69,7 @@ differ only in genuinely development-only behaviour:
 | Behaviour | Release (`X.Y.Z`) | Development (`X.Y.Z-dev.N`) |
 |---|---|---|
 | **Development build** badge & About line | Off | On |
+| DirectX 12 Driver selector (Settings & `som.sh set dx12driver`) | Hidden / refused; always uses Mullion (Metal 3) (`mullion-mtl3`) | Shown / allowed (`mullion-mtl3` default, `mullion`, `gptk`, `gptk-mtl3`) |
 | Debug Logging default | Off by default on fresh install (Reinstall preserves the current setting) | On by default at first install/Reinstall of each dev version |
 | Automatic update checks (Sparkle + wrapper) | On by default (configurable in Settings) | Off (`SUEnableAutomaticChecks=NO`; *Check for Updates…* still works) |
 | A/B switches (`Contents/Resources/d9mt-ab.sh` + `d9mt-ab.env`) | Not bundled / ignored | Bundled and sourced by `env` |
@@ -246,8 +247,9 @@ over `VERSION` and `MULLION_FILES`) and records `mullion local-<12-hex>` in
    bundle to `/Applications` (`[ -d "dist/SWTOR on Mac.app" ] && rm -rf "/Applications/SWTOR on Mac.app" && ditto "dist/SWTOR on Mac.app" "/Applications/SWTOR on Mac.app"` —
    or rebuild with both `SWTOR_ON_MAC_VERSION=...` and `SWTOR_ON_MAC_MULLION_DIR=...` plus
    `./build.sh --install`), run **Update to `<version>`** (or **Reinstall**), and enable
-   **Settings > Graphics > DirectX 12 (experimental)** with a Mullion driver (or via CLI:
-   `som.sh set dx12 on` and `som.sh set dx12driver mullion`).
+   **Settings > Graphics > DirectX 12 (experimental)** with a Mullion driver (default: Mullion on
+   Metal 3, `mullion-mtl3`; via CLI: `som.sh set dx12 on`, and optionally `som.sh set dx12driver
+   mullion-mtl3` or `mullion`).
 3. After starting the game, confirm it actually ran on your local Mullion build rather than
    falling back to DirectX 9 (`swtor.exe`):
 
@@ -255,7 +257,8 @@ over `VERSION` and `MULLION_FILES`) and records `mullion local-<12-hex>` in
 grep -E 'SWTOR on Mac DirectX 12:|Mullion: session' "$HOME/Library/Logs/SWTOR on Mac/wine.log"
 ```
 
-Expect `swtor_RC2.exe, driver mullion (dxgi=dxmt)` and `Mullion (local build)` (plus the
+Expect `swtor_RC2.exe, driver mullion-mtl3 (dxgi=dxmt), MULLION_D3D12_METAL4=0` (or `driver mullion`
+if Metal 4 is selected in a development build) and `Mullion (local build)` (plus the
 `Mullion: session` header when Debug Logging is on).
 
 ### Where Mullion lands and how `som.sh` installs it

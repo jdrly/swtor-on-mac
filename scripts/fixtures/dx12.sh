@@ -108,8 +108,8 @@ STUB
 
   # Off (the default): env and user.reg as without the setting, the game's command unchanged
   fx_dx12_som dev set hud off
-  check "dx12: development build, DirectX 12 off by default, driver mullion ($FX_RC)" \
-    eval '[ "$FX_RC" = 0 ] && grep -qx dx12=off "$FX_DX12_SOM/settings.conf" && grep -qx dx12driver=mullion "$FX_DX12_SOM/settings.conf"'
+  check "dx12: development build, DirectX 12 off by default, driver mullion-mtl3 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -qx dx12=off "$FX_DX12_SOM/settings.conf" && grep -qx dx12driver=mullion-mtl3 "$FX_DX12_SOM/settings.conf"'
   # (the checks below are D3DMetal's, from the engine; Mullion's are in dx12-mullion.sh)
   fx_dx12_som dev set dx12driver gptk
   # (the DirectX 9 set: d9mt's 60 fps cap and the Metal HUD, which a fallback to swtor.exe keeps)
@@ -215,20 +215,48 @@ STUB
   fx_dx12_game "$win"
   check "dx12: off again: swtor.exe's command byte for byte" cmp -s "$FX_DX12_W/args" "$d/args.off"
 
-  # Release build on macOS 26.4+: DirectX 12 works in release builds too (off by default, experimental)
+  # Release build on macOS 26.4+: DirectX 12 works in release builds too (off by default, experimental),
+  # locked to Mullion (Metal 3) with no driver selection, even when settings.conf carries over another
+  # driver from a development build (settings.conf currently has dx12driver=gptk).
+  local rel_mfiles rel_f rel_mid rel_t="$FX_DX12_SOM/engine/lib/wine/dxgi/dxmt"
+  rel_mfiles=$(sed -n '/^MULLION_FILES="/,/"$/p' "$d/release/som.sh" | tr -d '"' | sed 's/^MULLION_FILES=//')
+  rm -rf "$d/release/mullion"
+  mkdir -p "$d/release/mullion/x86_64-windows" "$d/release/mullion/x86_64-unix" "$rel_t/x86_64-windows" "$rel_t/x86_64-unix"
+  for rel_f in $rel_mfiles; do echo "stand-in $rel_f" >"$d/release/mullion/$rel_f"; done
+  printf 'v0.5-alpha.3-1-g1111111\ncommit: %s\ncodegen: airconv 103\n' "$(sed -n 's/^MULLION_COMMIT=//p' "$d/release/som.sh")" >"$d/release/mullion/VERSION"
+  rel_mid="bundle-$(for rel_f in VERSION $rel_mfiles; do printf '%s  %s\n' "$(shasum -a 256 "$d/release/mullion/$rel_f" | cut -d' ' -f1)" "$rel_f"; done | shasum -a 256 | cut -d' ' -f1)"
+  printf '%s\nv0.5-alpha.3-1-g1111111, codegen airconv 103\n' "$rel_mid" >"$rel_t/.mullion"
+  SWTOR_ON_MAC_MACOS_VERSION=26.4 fx_dx12_som release set dx12driver gptk
+  check "dx12: release build refuses set dx12driver ($FX_RC)" \
+    eval '[ "$FX_RC" = 1 ] && grep -q "^@error DirectX 12 Driver selection is in development builds only; releases use Mullion (Metal 3)" "$d/out.txt"'
+  SWTOR_ON_MAC_MACOS_VERSION=26.4 fx_dx12_som release set dx12driver mullion
+  check "dx12: release build refuses set dx12driver mullion ($FX_RC)" \
+    eval '[ "$FX_RC" = 1 ] && grep -q "^@error DirectX 12 Driver selection is in development builds only; releases use Mullion (Metal 3)" "$d/out.txt"'
+  SWTOR_ON_MAC_MACOS_VERSION=26.4 fx_dx12_som release settings
+  check "dx12: release build reports effective dx12driver=mullion-mtl3 even with carried-over dx12driver=gptk ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -qx dx12driver=mullion-mtl3 "$d/out.txt" && grep -qx dx12driver=gptk "$FX_DX12_SOM/settings.conf"'
   SWTOR_ON_MAC_MACOS_VERSION=26.4 fx_dx12_som release set dx12 on
-  check "dx12: release build on macOS 26.4: set dx12 on succeeds, env gets SWTOR_DX12=1 ($FX_RC)" \
-    eval '[ "$FX_RC" = 0 ] && grep -qx dx12=on "$FX_DX12_SOM/settings.conf" && [ "$(fx_dx12_env SWTOR_DX12)" = 1 ]'
+  check "dx12: release build on macOS 26.4 with carried-over dx12driver=gptk: set dx12 on forces mullion-mtl3 and dxgi=dxmt ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -qx dx12=on "$FX_DX12_SOM/settings.conf" && [ "$(fx_dx12_env SWTOR_DX12)/$(fx_dx12_env SWTOR_DX12_DRIVER)" = 1/mullion-mtl3 ] && fx_dx12_env WINE_COMPATDB | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt"'
   SWTOR_ON_MAC_MACOS_VERSION=26.4 fx_dx12_game "$win"
-  check "dx12: release build on macOS 26.4: starts swtor_RC2.exe with d3d9=b" \
-    eval '[ "$(sed -n 1p "$FX_DX12_W/args")" = "C:\\swtor\\retailclient\\swtor_RC2.exe" ] && [ "$(fx_dx12_seen WINEDLLOVERRIDES)" = d3d9=b ]'
+  check "dx12: release build on macOS 26.4: starts swtor_RC2.exe with d3d9=b and MULLION_D3D12_METAL4=0" \
+    eval '[ "$(sed -n 1p "$FX_DX12_W/args")" = "C:\\swtor\\retailclient\\swtor_RC2.exe" ] && [ "$(fx_dx12_seen WINEDLLOVERRIDES)/$(fx_dx12_seen MULLION_D3D12_METAL4)/$(fx_dx12_seen D3DM_MTL4)" = "d3d9=b/0/<unset>" ] && grep -q "^SWTOR on Mac DirectX 12: swtor_RC2.exe, driver mullion-mtl3 (dxgi=dxmt), MULLION_D3D12_METAL4=0," "$logs/wine.log"'
+  # Carried-over dx12driver=mullion on release: also forced to mullion-mtl3 (MULLION_D3D12_METAL4=0) and dx12fps applies
+  fx_dx12_som dev set dx12driver mullion
+  SWTOR_ON_MAC_MACOS_VERSION=26.4 fx_dx12_som release set dx12fps 45
+  SWTOR_ON_MAC_MACOS_VERSION=26.4 fx_dx12_game "$win"
+  check "dx12: release build with carried-over dx12driver=mullion: forces mullion-mtl3, MULLION_D3D12_METAL4=0, and applies dx12fps ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && [ "$(fx_dx12_env SWTOR_DX12_DRIVER)" = mullion-mtl3 ] && [ "$(fx_dx12_seen MULLION_D3D12_METAL4)/$(fx_dx12_seen MULLION_CONFIG)" = "0/d3d12.preferredMaxFrameRate=45" ]'
+  SWTOR_ON_MAC_MACOS_VERSION=26.4 fx_dx12_som release set dx12fps off
   SWTOR_ON_MAC_MACOS_VERSION=27.0 fx_dx12_som release status
   check "dx12: macOS 27.0: status reports dx12_supported=yes ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && grep -qx dx12_supported=yes "$d/out.txt" && grep -qx macos=27.0 "$d/out.txt"'
   SWTOR_ON_MAC_MACOS_VERSION=26.4 fx_dx12_som release settings
-  check "dx12: macOS 26.4: settings reports dx12_supported=yes, settings_set=dx12 ($FX_RC)" \
-    eval '[ "$FX_RC" = 0 ] && grep -qx dx12_supported=yes "$d/out.txt" && grep -qx settings_set=dx12 "$d/out.txt"'
+  check "dx12: macOS 26.4: settings reports dx12_supported=yes, settings_set=dx12, dx12driver=mullion-mtl3 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -qx dx12_supported=yes "$d/out.txt" && grep -qx settings_set=dx12 "$d/out.txt" && grep -qx dx12driver=mullion-mtl3 "$d/out.txt"'
   SWTOR_ON_MAC_MACOS_VERSION=26.4 fx_dx12_som release set dx12 off
+  rm -rf "$rel_t"
+  fx_dx12_som dev set dx12driver gptk
   # (a change of swtor.exe's values moves them in user.reg: after the byte-for-byte checks)
   fx_dx12_som dev set mousespeed 1.5
   fx_dx12_som dev set dx12 on
@@ -246,9 +274,12 @@ STUB
   SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release set dx12 on
   check "dx12 floor: macOS 26.3: set dx12 refused naming macOS 26.4 ($FX_RC)" \
     eval '[ "$FX_RC" = 1 ] && grep -q "^@error DirectX 12 requires macOS 26.4 or later" "$d/out.txt"'
-  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release set dx12driver gptk
-  check "dx12 floor: macOS 26.3: set dx12driver refused naming macOS 26.4 ($FX_RC)" \
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som dev set dx12driver gptk
+  check "dx12 floor: macOS 26.3: dev set dx12driver refused naming macOS 26.4 ($FX_RC)" \
     eval '[ "$FX_RC" = 1 ] && grep -q "^@error DirectX 12 requires macOS 26.4 or later" "$d/out.txt"'
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release set dx12driver gptk
+  check "dx12 floor: macOS 26.3: release set dx12driver refused as development-only ($FX_RC)" \
+    eval '[ "$FX_RC" = 1 ] && grep -q "^@error DirectX 12 Driver selection is in development builds only; releases use Mullion (Metal 3)" "$d/out.txt"'
   SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release set dx12fps 45
   check "dx12 floor: macOS 26.3: set dx12fps refused naming macOS 26.4 ($FX_RC)" \
     eval '[ "$FX_RC" = 1 ] && grep -q "^@error DirectX 12 requires macOS 26.4 or later" "$d/out.txt"'
@@ -725,4 +756,18 @@ SH
   ' - "$r" "$d/gptk-witness" >"$d/out7.txt" 2>&1 || FX_RC=$?
   check "engine-update: late same-engine reinstall failure restores dxgi/gptk, gptk-import and env together ($FX_RC)" \
     eval '[ "$FX_RC" != 0 ] && [ -f "$d/gptk-witness" ] && cmp -s "$d/gptk-env.before" "$som/env" && [ -f "$eng/lib/external/gptk-import/libd3dshared.dylib" ] && [ -f "$eng/lib/external/gptk-import/IMPORTED" ] && [ -f "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12core.dll" ] && [ "$(readlink "$eng/lib/wine/dxgi/gptk/x86_64-unix/d3d12.so")" = ../../../../external/gptk-import/libd3dshared.dylib ]'
+
+  # 6. Release install over a dev build with carried-over dx12=on and dx12driver=gptk: restores
+  # stock gptk, installs bundled Mullion (mullion_wanted=on), and writes mullion-mtl3 + dxgi=dxmt
+  FX_RC=0
+  PATH="$d/rb-bin:$PATH" RB_FAIL=0 SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 /bin/bash -c '
+    set -euo pipefail
+    RES="$1"; . "$RES/som-lib.sh"; RES="$1"; load_settings
+    CREATED=""
+    install_engine
+    install_mullion "$(mullion_wanted)"
+    write_env
+  ' - "$r" >"$d/out8.txt" 2>&1 || FX_RC=$?
+  check "engine-update: release install over dev dx12driver=gptk installs bundled Mullion and writes mullion-mtl3 + dxgi=dxmt ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && [ ! -e "$eng/lib/external/gptk-import" ] && cmp -s "$r/mullion/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d12.dll" && grep -qx SWTOR_DX12=1 "$som/env" && grep -qx SWTOR_DX12_DRIVER=mullion-mtl3 "$som/env" && ( set -a; . "$som/env"; set +a; printf "%s\n" "$WINE_COMPATDB" ) | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt" && ! grep -q SWTOR_DX12_LIBD3DSHARED "$som/env"'
 }

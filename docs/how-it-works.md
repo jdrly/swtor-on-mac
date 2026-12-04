@@ -145,7 +145,8 @@ Wine, and macOS leaves the game (a foreground app) and the Wine session running.
   and names the setting, on or off, in `wine.log`;
 - with *DirectX 12 (experimental)* on (macOS 26.4 or later), starts the DirectX 12 client,
   `swtor_RC2.exe`, in place of `swtor.exe`, with Wine's builtin `d3d9` and a compatdb rule that
-  gives it its driver: Mullion (by default, bundled in the app and installed into the DXMT tree)
+  gives it its driver: Mullion on Metal 3 (`mullion-mtl3`, by default and always in releases,
+  bundled in the app and installed into the DXMT tree), or in development builds Mullion on Metal 4
   or D3DMetal ([Settings](settings.md#directx-12-experimental-macos-264-or-later)). The
   game is then `swtor_RC2.exe` for everything above, for Install's and the settings' check that
   the game isn't running, and for the window.

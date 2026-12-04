@@ -26,15 +26,23 @@ This record supersedes [ADR 0008](0008-settings-per-renderer.md) on release-chan
 while keeping its two-set `settings.conf` layout, global Retina mode, per-client execution and
 fallback, atomic rollback, and read-before-write rules.
 
-- **DirectX 12 in releases (off by default, experimental).** Both releases and development builds
-  show *DirectX 12 (experimental)* in Settings (off by default) and preserve both the DirectX 9 and
-  DirectX 12 settings sets in `settings.conf`. Only genuinely development-only behaviour stays
-  gated to development builds: Debug Logging defaulting to on, `d9mt-ab.sh` A/B switches,
-  `som.sh dx12-gptk` Apple DMG import, disabled automatic update checks, the development build
-  badge and About line, and `SWTOR_ON_MAC_MULLION_DIR`.
+- **DirectX 12 in releases (off by default, experimental, Mullion on Metal 3).** Both releases and
+  development builds show *DirectX 12 (experimental)* in Settings (off by default), default
+  `dx12driver` to `mullion-mtl3` (Mullion on Metal 3, the only driver known to work with SWTOR's
+  DirectX 12 client today — Mullion on Metal 4 hangs on splash and D3DMetal opens an empty window),
+  and preserve both the DirectX 9 and DirectX 12 settings sets in `settings.conf`. Release builds
+  lock DirectX 12 to `mullion-mtl3`: Settings hides the *DirectX 12 Driver* picker,
+  `som.sh set dx12driver` refuses cleanly, and `som.sh` always resolves the effective driver to
+  `mullion-mtl3` regardless of any other `dx12driver` value carried over in `settings.conf` from a
+  development build. Only genuinely development-only behaviour stays gated to development builds:
+  DirectX 12 driver selection (`mullion-mtl3`, `mullion`, `gptk`, `gptk-mtl3`), Debug Logging
+  defaulting to on, `d9mt-ab.sh` A/B switches, `som.sh dx12-gptk` Apple DMG import, disabled
+  automatic update checks, the development build badge and About line, and
+  `SWTOR_ON_MAC_MULLION_DIR`.
 - **macOS 26.4 floor for DirectX 12; DirectX 9 stays 26.0+.** Below macOS 26.4 (26.0–26.3),
   Settings hides the DirectX 12 controls with a short note explaining that DirectX 12 requires
-  macOS 26.4 or later; `som.sh set dx12*` refuses with that reason; Collect Logs reports DirectX 9's
+  macOS 26.4 or later; `som.sh set dx12*` refuses with that reason (and release builds refuse
+  `som.sh set dx12driver` as development-only); Collect Logs reports DirectX 9's
   settings set; and any carried-over `dx12=on` falls back to `swtor.exe` with DirectX 9's settings
   set and logs why in `wine.log` and `hold.log`.
 - **Mullion bundled and signed inside the app.** `build.sh` reads `MULLION_*` from `src/som.sh`
