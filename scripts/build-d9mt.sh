@@ -38,11 +38,11 @@ START="$PWD"
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
 REPO="${D9MT_SRC:-https://github.com/jdrly/d9mt.git}"
-COMMIT=b195bc22afcb3733ef8718922575f7364f668bdc
+COMMIT=99fb1f09e8afa0453970b0b2565123ad5bd296b1
 MACOS_MIN=26.0
 # The AIR codegen id the bridge must report (d9mt ADR-0006), the identity of the code that
 # compiles the game's shaders. 0.1.8 changed that code on purpose, so this id has no lineage:
-# every player's shaders recompiled once after that update. 0.1.9 and 0.1.10 keep the id, so players
+# every player's shaders recompiled once after that update. 0.1.9 to 0.1.11 keep the id, so players
 # keep the caches 0.1.8 built. Another Xcode or LLVM that changes the
 # codegen's code would give winemetal.so yet another id and every player one more full recompile,
 # so the build stops unless the bridge reports exactly this id, or a later id that d9mt's lineage
