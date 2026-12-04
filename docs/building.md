@@ -1,5 +1,8 @@
 # Building and releasing
 
+For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion trees, see
+[docs/developing.md](developing.md).
+
 - `scripts/build-d9mt.sh` builds d9mt (x86_64) at a pinned commit of
   [jdrly/d9mt](https://github.com/jdrly/d9mt) in a scratch clone into `prebuilt/d9mt`
   (Homebrew bash, mingw-w64, cmake, ninja, Xcode; an LLVM 15 build for macOS 26 via
@@ -192,7 +195,7 @@ Local development builds are numbered with the next release (for example `0.1.11
 app. No `scripts/release.sh`. Its CFBundleVersion, `0.1.10.1909`, sorts above `0.1.10` and below
 `0.1.11` (historically, `0.1.10-dev.909` mapped to `0.1.9.1909` over `0.1.9`).
 To test a local Mullion build in a development build, pass `SWTOR_ON_MAC_MULLION_DIR=/path/to/mullion`
-(refused for release builds).
+(refused for release builds; see [docs/developing.md](developing.md)).
 
 `./build.sh && scripts/release.sh` also does everything in one go (sign, notarize, feed, a draft
 release with the DMG, the deltas and the feed), without the gates above.
