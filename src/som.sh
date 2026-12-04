@@ -2263,24 +2263,26 @@ begin_upgrade() {
 # back if the install fails or is cancelled before d3d9.dll is in place (on_install_exit); after
 # that the three are this version's and stay. A first install has none; over another engine
 # rollback_upgrade brings the old engine back first, with the same bridge. The engine's
-# d3dx9_43.dll (install_d3dx9), its DXMT tree (engine/lib/wine/dxgi/dxmt, including Mullion files
-# and .mullion) and env wait there too, until the install has finished (D3DX9_SAVED, DXMT_SAVED):
-# a failed or cancelled same-engine reinstall leaves the drivers and env it found, never a mix.
+# d3dx9_43.dll (install_d3dx9), its DXGI trees (dxgi/dxmt with Mullion and .mullion, dxgi/gptk,
+# and any external/gptk-import) and env wait there too, until the install has finished
+# (D3DX9_SAVED, DXMT_SAVED): a failed or cancelled same-engine reinstall leaves the drivers and
+# env it found, never a mix or a dangling library path.
 D9MT_FILES="engine/lib/wine/x86_64-unix/winemetal.so engine/lib/wine/x86_64-windows/winemetal.dll prefix/drive_c/windows/system32/d3d9.dll"
 D3DX9_FILE=engine/lib/wine/x86_64-windows/d3dx9_43.dll
-DXMT_DIR=engine/lib/wine/dxgi/dxmt
+DXGI_BACKUP_DIRS="engine/lib/wine/dxgi/dxmt engine/lib/wine/dxgi/gptk engine/lib/external/gptk-import"
 backup_d9mt() {
-  local f b="$SOM/d9mt-backup"
+  local f d b="$SOM/d9mt-backup"
   run rm -rf "$b"
   for f in $D9MT_FILES $D3DX9_FILE; do
     [ -f "$SOM/$f" ] || continue
     run mkdir -p "$b/${f%/*}"
     run cp -c -p "$SOM/$f" "$b/$f"
   done
-  if [ -d "$SOM/$DXMT_DIR" ]; then
-    run mkdir -p "$b/${DXMT_DIR%/*}"
-    run cp -c -R -P -p "$SOM/$DXMT_DIR" "$b/$DXMT_DIR"
-  fi
+  for d in $DXGI_BACKUP_DIRS; do
+    [ -d "$SOM/$d" ] || continue
+    run mkdir -p "$b/${d%/*}"
+    run cp -c -R -P -p "$SOM/$d" "$b/$d"
+  done
   if [ -f "$SOM/env" ]; then
     run mkdir -p "$b"
     run cp -c -p "$SOM/env" "$b/env"
@@ -2289,35 +2291,39 @@ backup_d9mt() {
 }
 
 # restore_d9mt: the backup goes back if this run finished it (else it only goes): d9mt's files
-# while D9MT_SAVED, d3dx9_43.dll while D3DX9_SAVED, and the DXMT tree and env while DXMT_SAVED.
-# It never stops the shell: it runs in on_install_exit, before the lock is released.
+# while D9MT_SAVED, d3dx9_43.dll while D3DX9_SAVED, and the DXGI trees (dxmt, gptk, gptk-import)
+# and env while DXMT_SAVED. It never stops the shell: it runs in on_install_exit, before the lock
+# is released.
 restore_d9mt() {
-  local b="$SOM/d9mt-backup" f
+  local b="$SOM/d9mt-backup" f d
   for f in $D9MT_FILES $D3DX9_FILE; do
     if [ "$f" = "$D3DX9_FILE" ]; then [ -n "${D3DX9_SAVED:-}" ] || continue; else [ -n "${D9MT_SAVED:-}" ] || continue; fi
     [ -f "$b/$f" ] && [ -d "$SOM/${f%/*}" ] || continue
     if mv -f "$b/$f" "$SOM/$f"; then log "rolled back $f" || true; else log "could not roll back $f" || true; fi
   done
-  if [ -n "${DXMT_SAVED:-}" ] && [ -d "$b/$DXMT_DIR" ] && [ -d "$SOM/${DXMT_DIR%/*}" ]; then
-    rm -rf "$SOM/$DXMT_DIR.failed" || true
-    if [ -e "$SOM/$DXMT_DIR" ]; then
-      if mv "$SOM/$DXMT_DIR" "$SOM/$DXMT_DIR.failed" && mv "$b/$DXMT_DIR" "$SOM/$DXMT_DIR"; then
-        rm -rf "$SOM/$DXMT_DIR.failed" || true
-        log "rolled back $DXMT_DIR" || true
-      else
-        if [ ! -e "$SOM/$DXMT_DIR" ] && [ -d "$SOM/$DXMT_DIR.failed" ]; then
-          mv "$SOM/$DXMT_DIR.failed" "$SOM/$DXMT_DIR" || true
+  if [ -n "${DXMT_SAVED:-}" ]; then
+    for d in $DXGI_BACKUP_DIRS; do
+      [ -d "$b/$d" ] && [ -d "$SOM/${d%/*}" ] || continue
+      rm -rf "$SOM/$d.failed" || true
+      if [ -e "$SOM/$d" ]; then
+        if mv "$SOM/$d" "$SOM/$d.failed" && mv "$b/$d" "$SOM/$d"; then
+          rm -rf "$SOM/$d.failed" || true
+          log "rolled back $d" || true
+        else
+          if [ ! -e "$SOM/$d" ] && [ -d "$SOM/$d.failed" ]; then
+            mv "$SOM/$d.failed" "$SOM/$d" || true
+          fi
+          log "could not roll back $d" || true
         fi
-        log "could not roll back $DXMT_DIR" || true
+      elif mv "$b/$d" "$SOM/$d"; then
+        log "rolled back $d" || true
+      else
+        log "could not roll back $d" || true
       fi
-    elif mv "$b/$DXMT_DIR" "$SOM/$DXMT_DIR"; then
-      log "rolled back $DXMT_DIR" || true
-    else
-      log "could not roll back $DXMT_DIR" || true
+    done
+    if [ -f "$b/env" ]; then
+      if mv -f "$b/env" "$SOM/env"; then log "rolled back env" || true; else log "could not roll back env" || true; fi
     fi
-  fi
-  if [ -n "${DXMT_SAVED:-}" ] && [ -f "$b/env" ]; then
-    if mv -f "$b/env" "$SOM/env"; then log "rolled back env" || true; else log "could not roll back env" || true; fi
   fi
   rm -rf "$b" || true
 }

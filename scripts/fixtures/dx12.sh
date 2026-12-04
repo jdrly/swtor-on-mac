@@ -638,7 +638,9 @@ fx_dx12_engine_update() {
 
   # 4. Same-engine reinstall rollback: active Mullion + SWTOR_DX12=1 in env; Mullion copy fails
   # halfway (after replacing d3d10core.dll, before winemetal.so) and then Wine setup fails ->
-  # on_install_exit/restore_d9mt puts the whole dxgi/dxmt tree, .mullion and env back (no mix)
+  # on_install_exit/restore_d9mt puts the whole dxgi/dxmt tree, .mullion and env back (no mix).
+  # The cp shim writes a witness proving d3d10core.dll had already changed and .mullion was gone
+  # before the injected failure triggered.
   local c3=3333333333333333333333333333333333333333
   cp "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d10core.dll" "$d/v2-d3d10core.dll"
   cp "$eng/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so" "$d/v2-winemetal.so"
@@ -651,10 +653,18 @@ fx_dx12_engine_update() {
   mkdir -p "$d/rb-bin"
   cat >"$d/rb-bin/cp" <<'SH'
 #!/bin/bash
-# Fail copy of winemetal.so into dxgi/dxmt; strip macOS -c flag when running on Linux
-for a in "$@"; do
-  case "$a" in *dxgi/dxmt/x86_64-unix/winemetal.so*) exit 1 ;; esac
-done
+# Fail copy of winemetal.so into dxgi/dxmt (when RB_FAIL=1), recording a witness that
+# d3d10core.dll was already mutated and .mullion removed; strip macOS -c flag on Linux.
+if [ "${RB_FAIL:-0}" = 1 ]; then
+  for a in "$@"; do
+    case "$a" in *dxgi/dxmt/x86_64-unix/winemetal.so*)
+      if cmp -s "$RB_NEW_DLL" "$RB_ENG_DLL" && [ ! -e "$RB_MARK" ]; then
+        echo mutated >"$RB_WITNESS"
+      fi
+      exit 1 ;;
+    esac
+  done
+fi
 if [ "$(uname -s)" != Darwin ]; then
   out=()
   for a in "$@"; do [ "$a" = -c ] || out+=("$a"); done
@@ -663,8 +673,13 @@ fi
 exec /bin/cp "$@"
 SH
   chmod 755 "$d/rb-bin/cp"
+  rm -f "$d/rb-witness"
   FX_RC=0
-  PATH="$d/rb-bin:$PATH" SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 /bin/bash -c '
+  PATH="$d/rb-bin:$PATH" RB_FAIL=1 RB_WITNESS="$d/rb-witness" \
+    RB_NEW_DLL="$r/mullion/x86_64-windows/d3d10core.dll" \
+    RB_ENG_DLL="$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d10core.dll" \
+    RB_MARK="$eng/lib/wine/dxgi/dxmt/.mullion" \
+    SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 /bin/bash -c '
     set -euo pipefail
     RES="$1"; . "$RES/som-lib.sh"; RES="$1"; load_settings
     CREATED="" MOVED="" WRAPPER_PHASE="" FIRST_INSTALL="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED="" DXMT_SAVED=""
@@ -676,5 +691,38 @@ SH
     exit 1
   ' - "$r" >"$d/out6.txt" 2>&1 || FX_RC=$?
   check "engine-update: same-engine reinstall rollback restores dxgi/dxmt, .mullion and env after halfway Mullion failure ($FX_RC)" \
-    eval '[ "$FX_RC" != 0 ] && cmp -s "$d/v2-d3d10core.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d10core.dll" && cmp -s "$d/v2-winemetal.so" "$eng/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so" && cmp -s "$d/v2-mullion.mark" "$eng/lib/wine/dxgi/dxmt/.mullion" && cmp -s "$d/v2-env" "$som/env"'
+    eval '[ "$FX_RC" != 0 ] && [ -f "$d/rb-witness" ] && cmp -s "$d/v2-d3d10core.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d10core.dll" && cmp -s "$d/v2-winemetal.so" "$eng/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so" && cmp -s "$d/v2-mullion.mark" "$eng/lib/wine/dxgi/dxmt/.mullion" && cmp -s "$d/v2-env" "$som/env"'
+
+  # 5. Late same-engine reinstall failure with active GPTK import: install_engine runs gptk_restore
+  # (deleting gptk-import) and write_env clears SWTOR_DX12_LIBD3DSHARED, then a late step fails ->
+  # rollback restores dxgi/gptk, external/gptk-import AND env together (no dangling library path)
+  mkdir -p "$eng/lib/external/gptk-import"
+  printf 'imported-libd3dshared\n' >"$eng/lib/external/gptk-import/libd3dshared.dylib"
+  printf 'version=4.0b3\nimage=test\nadded=d3d12core\n' >"$eng/lib/external/gptk-import/IMPORTED"
+  cp "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll.stock"
+  printf 'imported-gptk-d3d12\n' >"$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll"
+  printf 'imported-gptk-d3d12core\n' >"$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12core.dll"
+  ln -sf ../../../../external/gptk-import/libd3dshared.dylib "$eng/lib/wine/dxgi/gptk/x86_64-unix/d3d12.so"
+  printf 'dx12=on\ndx12driver=gptk\nrawmouse=off\nphyskeys=off\nnativefs=off\n' >"$som/settings.conf"
+  printf 'SWTOR_DX12=1\nSWTOR_DX12_DRIVER=gptk\nSWTOR_DX12_LIBD3DSHARED="%s/lib/external/gptk-import/libd3dshared.dylib"\n' "$eng" >"$som/env"
+  cp "$som/env" "$d/gptk-env.before"
+  rm -f "$d/gptk-witness"
+  FX_RC=0
+  PATH="$d/rb-bin:$PATH" RB_FAIL=0 SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 /bin/bash -c '
+    set -euo pipefail
+    RES="$1"; W="$2"; . "$RES/som-lib.sh"; RES="$1"; load_settings
+    CREATED="" MOVED="" WRAPPER_PHASE="" FIRST_INSTALL="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED="" DXMT_SAVED=""
+    trap on_install_exit EXIT
+    backup_d9mt
+    install_engine
+    write_env
+    # Witness that gptk_restore deleted gptk-import and write_env cleared SWTOR_DX12_LIBD3DSHARED
+    if [ ! -e "$ENG/lib/external/gptk-import" ] && ! grep -q SWTOR_DX12_LIBD3DSHARED "$SOM/env"; then
+      echo cleared >"$W"
+    fi
+    # Simulate late failure (e.g., install_gamemode) after write_env
+    exit 1
+  ' - "$r" "$d/gptk-witness" >"$d/out7.txt" 2>&1 || FX_RC=$?
+  check "engine-update: late same-engine reinstall failure restores dxgi/gptk, gptk-import and env together ($FX_RC)" \
+    eval '[ "$FX_RC" != 0 ] && [ -f "$d/gptk-witness" ] && cmp -s "$d/gptk-env.before" "$som/env" && [ -f "$eng/lib/external/gptk-import/libd3dshared.dylib" ] && [ -f "$eng/lib/external/gptk-import/IMPORTED" ] && [ -f "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12core.dll" ] && [ "$(readlink "$eng/lib/wine/dxgi/gptk/x86_64-unix/d3d12.so")" = ../../../../external/gptk-import/libd3dshared.dylib ]'
 }

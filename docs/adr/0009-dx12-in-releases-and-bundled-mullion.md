@@ -50,7 +50,8 @@ fallback, atomic rollback, and read-before-write rules.
   marker hashes the bundled payload (`bundle-<sha256>` over `VERSION` and `MULLION_FILES`,
   including the signed `winemetal.so` bytes), invalidating pre-bundle archive marks and re-signed
   builds so upgrades install the signed bridge. Same-engine reinstall rollback covers the `dxmt`
-  tree, its marker and `env` so a failed or cancelled install never leaves mixed driver files.
+  and `gptk` trees (including any `gptk-import`), `.mullion` and `env` so a failed or cancelled
+  install never leaves mixed driver files or a dangling library path.
 - **Engine DXGI preservation.** Unpacking the Wine engine verifies both `lib/wine/dxgi/dxmt` and
   `lib/wine/dxgi/gptk` (including `d3d12.so`'s target `lib/external/libd3dshared.dylib`) before
   replacing the engine.
