@@ -54,6 +54,8 @@ final class GameSettings {
   var saving = false
   // Sparkle's automatic checks follow the "updates" setting (set by SWTORonMacApp)
   var updates: Updates?
+  // Called after a successful save so the main window refreshes status (e.g. Play after dx12 changes)
+  var onChange: (() -> Void)?
 
   private let script = Bundle.main.resourceURL!.appendingPathComponent("som.sh")
 
@@ -165,7 +167,8 @@ final class GameSettings {
     let script = script
     Task {
       let output = await Installer.capture(script: script, arguments: ["set", key, value])
-      if !output.contains("@done ") {
+      let saved = output.contains("@done ")
+      if !saved {
         values[key] = previous
         if key == "updates" { updates?.automaticChecks = previous != "off" }
         error = output.split(separator: "\n").first { $0.hasPrefix("@error ") }.map { String($0.dropFirst(7)) }
@@ -175,6 +178,7 @@ final class GameSettings {
       // DirectX 12 switch, the other set)
       await load()
       saving = false
+      if saved { onChange?() }
     }
   }
 }

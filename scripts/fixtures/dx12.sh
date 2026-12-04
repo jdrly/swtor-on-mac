@@ -355,26 +355,31 @@ fx_dx12_pre_update() {
   if [ -x "$FX_DX12_APP/Contents/MacOS/SWTORonMac" ] &&
      [ "$(sed -n 's/^channel=//p' "$FX_DX12_APP/Contents/Resources/app.properties" 2>/dev/null)" = release ]; then
     # shellcheck disable=SC2034 # (pt/pc are read in check's eval strings)
-    pt=$(SWTOR_ON_MAC_ROOT="$root" "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null || true)
+    pt=$(SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null || true)
     # shellcheck disable=SC2034
-    pc=$(SWTOR_ON_MAC_ROOT="$root" "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-check 2>/dev/null || true)
+    pc=$(SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-check 2>/dev/null || true)
     check "dx12 pre-update: release Play blocks before Update when env has gptk ($pt)" \
       eval '[ "$pt" = "unavailable DirectX 12 is on with gptk (SWTOR on Mac 0.1.11-dev.1). Click Update first." ] && [ "$pc" = "$pt" ]'
+
+    # On macOS 26.3 (below 26.4 floor), release Play must not block DirectX 9 fallback even with stale gptk in env
+    pt=$(SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.3 "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null || true)
+    check "dx12 pre-update: release Play on macOS 26.3 does not block DX9 fallback ($pt)" \
+      eval '[ "$pt" = "launch $bs_app" ]'
 
     app_ver=$(sed -n 's/^version=//p' "$FX_DX12_APP/Contents/Resources/app.properties")
     printf '{"version": "%s", "settings_sets": "yes"}\n' "$app_ver" >"$som/install-manifest.json"
     printf 'SWTOR_DX12=1\nSWTOR_DX12_DRIVER=mullion\n' >"$som/env"
-    pt=$(SWTOR_ON_MAC_ROOT="$root" "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null || true)
+    pt=$(SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null || true)
     check "dx12 pre-update: release Play asks for Reinstall when same-version env has mullion ($pt)" \
       eval '[ "$pt" = "unavailable DirectX 12 is on with mullion (this version uses mullion-mtl3). Click Reinstall first." ]'
 
     printf 'SWTOR_DX12=1\nSWTOR_DX12_DRIVER=mullion-mtl3\n' >"$som/env"
-    pt=$(SWTOR_ON_MAC_ROOT="$root" "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null || true)
+    pt=$(SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null || true)
     check "dx12 pre-update: release Play allows launch once env has mullion-mtl3 ($pt)" \
       eval '[ "$pt" = "launch $bs_app" ]'
 
     printf 'SWTOR_DX12_DRIVER=gptk\n' >"$som/env"
-    pt=$(SWTOR_ON_MAC_ROOT="$root" "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null || true)
+    pt=$(SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null || true)
     check "dx12 pre-update: release Play allows launch when DirectX 12 is off in env ($pt)" \
       eval '[ "$pt" = "launch $bs_app" ]'
   fi

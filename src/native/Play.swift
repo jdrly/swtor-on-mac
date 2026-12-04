@@ -86,13 +86,17 @@ extension Installer {
         ? "DirectX 12 is on, and the installed SWTOR on Mac is an earlier build. Click Reinstall first."
         : "DirectX 12 is on, and SWTOR on Mac \(installed) is installed. Click Update first."
     }
-    if let expected = status["dx12_driver"], !expected.isEmpty, status["installed_dx12_driver"] != expected {
+    #if !SWTOR_DEV
+    if status["dx12_supported"] == "yes",
+       let expected = status["dx12_driver"], !expected.isEmpty,
+       status["installed_dx12_driver"] != expected {
       let current = status["installed_dx12_driver"] ?? ""
       let detail = current.isEmpty ? "another driver" : current
       return sameVersion
         ? "DirectX 12 is on with \(detail) (this version uses \(expected)). Click Reinstall first."
         : "DirectX 12 is on with \(detail) (SWTOR on Mac \(installed)). Click Update first."
     }
+    #endif
     return nil
   }
 
