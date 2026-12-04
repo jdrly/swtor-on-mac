@@ -73,7 +73,7 @@ they differ from releases in four ways:
   (`MULLION_PRESENT_THREAD=0`: Mullion's presents take their drawable on the queue's commit
   thread again, as before fork #40, for an A/B of the Space-switch fix) and
   `mullion-msaa-compress` (`MULLION_TEX_MSAA_COMPRESSION=1`, as before fork #44; see
-  [Settings](settings.md#directx-12-experimental-development-builds)), and `air-legacy` (`D9MT_AIR_LEGACY=1`, d9mt #167: the game's shaders in the AIR
+  [Settings](settings.md#directx-12-experimental-macos-264-or-later)), and `air-legacy` (`D9MT_AIR_LEGACY=1`, d9mt #167: the game's shaders in the AIR
   format d9mt wrote before 0.1.8, for a Mac where the format of its macOS fails. It gets a
   shader cache and pipeline archives of its own in `d9mt-ab/air-legacy`, or `cold=<name>`'s,
   and keeps them from start to start: a cache file holds one format's shaders and drops the

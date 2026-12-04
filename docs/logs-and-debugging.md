@@ -56,7 +56,7 @@ those names, a home folder or a token is left out of the zip, and `left-out.txt`
 **Settings > Debug Logging** only when asked: it makes the logs much more detailed for the next
 game start, at some cost in performance, so turn it off again afterwards.
 
-**DirectX 12 on Mullion (development builds).** Mullion writes into the same folder, so its files
+**DirectX 12 on Mullion.** Mullion writes into the same folder, so its files
 go into the zip, redacted and leak-checked like the others: `swtor_RC2_d3d12.log` and
 `swtor_RC2_dxgi.log` (its log lines), `swtor_RC2.exe.flight` (the flight record: the last events
 of every thread, written when the GPU removes the device, a command buffer doesn't complete or
@@ -104,7 +104,7 @@ Logging**, start the game, play the part that misbehaves, quit, then use **Colle
 includes the session report below). Turn Debug Logging off again afterwards: it costs a little
 performance. A setting you choose is kept through updates and Reinstall.
 
-**DirectX 12 on Mullion (development builds).** With Debug Logging on, the DirectX 12 client also
+**DirectX 12 on Mullion.** With Debug Logging on, the DirectX 12 client also
 gets my fork's `MULLION_SESSION_HEADER=1`, `MULLION_STATS=1` and `MULLION_MEMSTATS=1`: a
 `Mullion: session` header and `STATS`, `HITCH`, `COMPILE` and `DIAG MEM` lines in d9mt's form, in `wine.log` and in Mullion's own
 `swtor_RC2_d3d12.log` (the fork's `docs/swtor/README.md` lists every line). The session report

@@ -37,7 +37,7 @@ fx_session_report_dx12() {
   # 1. The fork's sample session: the identity, the frame rows, the hitches, memory and failures
   { sdx_head "$SDX_MULLION"; sed 1d "$fixture"; } >"$R/mullion.log"
   "$SR" "$R/mullion.log" >"$R/mullion.txt" 2>&1 || true
-  check "dx12 report: the fixture is the fork's, its commit named" eval 'head -1 "$fixture" | grep -qE "^# jdrly/mullion tests/swtor/fixtures/session\.log at [0-9a-f]{7,}" && sed -n 2p "$fixture" | grep -q " Mullion: session "'
+  check "dx12 report: the fixture is the fork's, its commit named" eval 'head -1 "$fixture" | piped -E "^# jdrly/mullion tests/swtor/fixtures/session\.log at [0-9a-f]{7,}" && sed -n 2p "$fixture" | piped " Mullion: session "'
   check "dx12 report: the renderer from Mullion's header" sdx_in "$R/mullion.txt" '^  Renderer +DirectX 12 on Mullion v0\.5-alpha\.3-118-g1a2b3c4 \(jdrly/mullion\), Apple10, Metal 4 on, feature level 12_1, macOS 26\.1 \(25B78\)$'
   check "dx12 report: instrumented by Mullion's STATS" sdx_in "$R/mullion.txt" "^  Measurement +instrumented: Debug Logging on \(Mullion's MULLION_STATS\)"
   check "dx12 report: the frame rows from Mullion's STATS" eval 'sdx_in "$R/mullion.txt" "^  Seconds with STATS lines +60$" && sdx_in "$R/mullion.txt" "^  Frames +3425$" && sdx_in "$R/mullion.txt" "^  FPS: average +57\.1$" && sdx_in "$R/mullion.txt" "^  Compiles +404 shaders, 162 pipelines$" && sdx_in "$R/mullion.txt" "^  Memory peak \(Metal, MiB\) +2400$"'
@@ -227,10 +227,10 @@ fx_session_report_dx12() {
 
   # 7. Different renderers side by side: said first, the driver's rows unnamed, never an A/B/A
   "$SR" --compare "$R/d9mt.log" "$R/mullion.log" >"$R/mixed.txt" 2>&1 || true
-  check "dx12 report: d9mt and Mullion compared: different renderers, said first" eval 'sed -n 2p "$R/mixed.txt" | grep -q "^  These sessions ran on different renderers" && sdx_in "$R/mixed.txt" "^  FPS: average +60\.0 +57\.1$" && sdx_in "$R/mixed.txt" "^    the driver.s +1 \(100% of hitch time\) +1 \(37% of hitch time\)$"'
+  check "dx12 report: d9mt and Mullion compared: different renderers, said first" eval 'sed -n 2p "$R/mixed.txt" | piped "^  These sessions ran on different renderers" && sdx_in "$R/mixed.txt" "^  FPS: average +60\.0 +57\.1$" && sdx_in "$R/mixed.txt" "^    the driver.s +1 \(100% of hitch time\) +1 \(37% of hitch time\)$"'
   "$SR" --compare "$R/d9mt.log" "$R/mullion.log" "$R/d9mt.log" >"$R/mixed-aba.txt" 2>&1 || true
   check "dx12 report: an A/B/A across renderers: no A/B/A numbers" eval 'sdx_in "$R/mixed-aba.txt" "^  the arms ran on different renderers \(their Renderer above\): no A/B/A numbers$" && ! grep -qE "drift|an A/A" "$R/mixed-aba.txt"'
-  check "dx12 report: the same renderer: no different renderers line" eval '! "$SR" --compare "$R/mullion.log" "$R/hitch-driver.log" | grep -q "different renderers"'
+  check "dx12 report: the same renderer: no different renderers line" eval '! "$SR" --compare "$R/mullion.log" "$R/hitch-driver.log" | piped "different renderers"'
 
   # 8. An A/B/A of Mullion arms by the driver files line: an unknown one isn't verified
   sed 's/^SWTOR on Mac driver files: .*/SWTOR on Mac driver files: unknown/' "$R/mullion.log" >"$R/unknown.log"

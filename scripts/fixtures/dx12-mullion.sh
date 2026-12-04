@@ -122,7 +122,7 @@ fx_dx12_mullion_start() {
   check "dx12 mullion: the game as swtor_RC2.exe, Mullion's logs, flight record and trace log into the log folder, Metal 4 left to Mullion ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && [ "$(sed -n 1p "$FX_DX12_W/args")" = "C:\\swtor\\retailclient\\swtor_RC2.exe" ] && [ "$(fx_dx12_seen MULLION_LOG_PATH)/$(fx_dx12_seen MULLION_DIAG_PATH)/$(fx_dx12_seen MULLION_TRACE_DIR)/$(fx_dx12_seen MULLION_D3D12_METAL4)" = "$logs/$logs/$logs/<unset>" ]'
   check "dx12 mullion: wine.log names the dxmt tree's files in session-report.sh's form, in its first 12 lines, in place of d9mt's" \
-    eval 'head -n 12 "$logs/wine.log" | grep -qx "SWTOR on Mac driver files: $dfiles" && ! grep -q "d9mt files" "$logs/wine.log" && ! grep -qF "$d" "$logs/wine.log"'
+    eval 'head -n 12 "$logs/wine.log" | piped -x "SWTOR on Mac driver files: $dfiles" && ! grep -q "d9mt files" "$logs/wine.log" && ! grep -qF "$d" "$logs/wine.log"'
   check "dx12 mullion: Debug Logging on (a development build's default): the session header, STATS and DIAG MEM for the game, no Mullion options ($FX_RC)" \
     eval 'grep -qx debug=on "$FX_DX12_SOM/settings.conf" && [ "$(fx_dx12_seen MULLION_SESSION_HEADER)/$(fx_dx12_seen MULLION_STATS)/$(fx_dx12_seen MULLION_MEMSTATS)/$(fx_dx12_seen MULLION_CONFIG)" = "1/1/1/<unset>" ] && ! grep -q MULLION_CONFIG "$FX_DX12_SOM/env"'
   check "dx12 mullion: wine.log names the driver, its tree, the switches set and the build (the pin, its VERSION from the mark)" \
