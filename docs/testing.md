@@ -16,7 +16,7 @@ install, uninstall and the wrapper, never while a wineserver of theirs runs, nev
 prefix's, never Broadsword's `mac_wine`), the Wine session (a `mac_wine`-like call that starts
 it returns at once although its system process lives on, `-p10`, nothing of the caller
 inherited, one start for two calls at once), a failed
-install, Collect Logs, what Play SWTOR would open, *Game keys by keyboard position* and *Raw
+install, a Reinstall whose Wine setup fails (d9mt's bridge and `d3d9.dll` stay as they were), Collect Logs, what Play SWTOR would open, *Game keys by keyboard position* and *Raw
 mouse-look* (the Mac driver's three files and the registry values, and what the game sees: a
 probe program run as `swtor.exe` with Czech, German and US layouts, picked through the
 driver's `WINEMAC_TEST_KEYBOARD_LAYOUT` test hook without changing the Mac's input source; the
@@ -36,8 +36,9 @@ prefix, engine and `env` back as it had them. A release build then goes on from 
 build (`DEV_APP`, default `release/0.1.1-dev.1`): its Reinstall removes the dev build's
 `d9mt-ab.env` and test caches and keeps the prefix, engine and settings. It also checks
 development builds' `d9mt-ab.sh`, the session report on a sample of d9mt's log lines, the
-app's `ntdll.so` in the engine (the engine's own kept as `.stock`, also after an upgrade and
-a downgrade), and a wrapper copied by hand from the template (`@CONF@` not filled in, or
+app's `ntdll.so` and `d3dx9_43.dll` in the engine (the engine's own kept as `.stock`, also
+after an upgrade and a downgrade; a Reinstall that fails at its Wine setup or later leaves the `d3dx9_43.dll` it
+found), and a wrapper copied by hand from the template (`@CONF@` not filled in, or
 another install's `env`), which the window and Play treat as unhooked and Reinstall and the
 app's hook check repair. `scripts/test-btm.sh` (also run by `test-sandbox.sh`, and on its own
 without the official app) tests `som.sh btm-check` on planted log text (the real lines of a field
@@ -58,8 +59,11 @@ codegen guard of the d9mt build (group `air-codegen`: `scripts/air-codegen-guard
 that script records, so the group fails while that id is missing or is 0.1.7's), development
 builds' `d9mt-ab.sh air-legacy` on a planted install (group `d9mt-ab`: the game gets
 `D9MT_AIR_LEGACY=1` with a shader cache and pipeline archives of its own, kept from start to
-start, and the variables of Mullion's switches, those that turn one on and those that turn one
-off, with the old `mullion-reset-waits` and `mullion-reset-waits-off` refused), the release receipt (group `release-receipt`: `scripts/release-receipt.sh` on a planted
+start, `flush-cap-off` gives it `D9MT_FLUSH_CAP=0`, and the variables of Mullion's switches, those that turn one on and those that turn one
+off, with the old `mullion-reset-waits` and `mullion-reset-waits-off` refused), Settings' Fewer GPU Batches gone (group
+`flushcap`: on a planted install whose `settings.conf` has `flushcap=on`, `som.sh settings`
+doesn't list it, `set flushcap` is refused, another setting's change drops it from
+`settings.conf` and `env`, and the wrapper sets no `D9MT_FLUSH_CAP`), the release receipt (group `release-receipt`: `scripts/release-receipt.sh` on a planted
 git repository and planted release files; each changed input fails verify before a stand-in
 `gh`'s upload, a squash merge's equal tree passes), the version table (group `version-table`:
 release and development versions in order through `build.sh`'s `bundle_version`, the packaged

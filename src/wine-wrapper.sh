@@ -88,22 +88,6 @@ fps_limit() {
   export D9MT_FPS_CAP="$SWTOR_FPS_LIMIT"
 }
 
-# Fewer GPU Batches (Settings, experimental): d9mt's flush cap for the game, D9MT_FLUSH_CAP=1
-# (d9mt #113; d9mt's own line is an info line, in wine.log only with Debug Logging on). A
-# development build's $CONF reads d9mt-ab.env after its settings, so a D9MT_FLUSH_CAP set there
-# (d9mt-ab.sh flush-cap, flush-cap-off) wins over Settings: keep that order. Sets flush_note
-# for wine.log.
-flush_cap() {
-  flush_note=""
-  [ "$SWTOR_FLUSH_CAP" = 1 ] || return 0
-  if [ -n "${D9MT_FLUSH_CAP+set}" ] && [ "$D9MT_FLUSH_CAP" != 1 ]; then
-    flush_note="D9MT_FLUSH_CAP=$D9MT_FLUSH_CAP from d9mt-ab, over Settings' on"
-    return 0
-  fi
-  flush_note="on"
-  export D9MT_FLUSH_CAP=1
-}
-
 # Native fullscreen (Settings): with SWTOR_NATIVE_FULLSCREEN=1, the Mac driver's nativefs debug
 # channel for the game, on top of its WINEDEBUG (-all, or Debug Logging's), so its NATIVEFS:
 # lines reach wine.log with and without Debug Logging. The option itself is NativeFullscreen=y
@@ -339,17 +323,19 @@ if [ -n "$SWTOR_ENGINE" ]; then
       # Debug Logging: Wine debug channels for the game only (RAWMOUSE, THREADCPU lines)
       [ -z "$SWTOR_GAME_WINEDEBUG" ] || export WINEDEBUG="$SWTOR_GAME_WINEDEBUG"
       # Native fullscreen: the driver's NATIVEFS lines (after Debug Logging's channels); it and
-      # d9mt's frame cap and flush cap are DirectX 9 settings: not for swtor_RC2.exe, whose set
-      # has them off (Game Mode below too)
-      nf_note=off fps_note="" flush_note=""
+      # d9mt's frame cap are DirectX 9 settings: not for swtor_RC2.exe, whose set has them off
+      # (Game Mode below too)
+      nf_note=off fps_note=""
       if [ "$game_exe" != swtor_RC2.exe ]; then
         native_fullscreen
         fps_limit
-        flush_cap
       else
         SWTOR_GAMEMODE_APP="" SWTOR_NATIVE_FULLSCREEN=0
       fi
       game_lang "$@"
+      # The engine's d3dx9 (the app's build): a value set again unchanged leaves the effect
+      # parameter clean, so the next commit doesn't rerun its preshaders or upload it again
+      export WINE_D3DX9_SKIP_EQUAL_SETS=1
       # (and the locale the game gets: a German one once failed where English worked)
       { date; env | grep -E '^(WINE|DYLD_|SWTOR_|DXVK_|MTL_|D9MT_|D3DM_|MULLION_|LANG=|LC_)' | sort
         echo "game language (from the launcher): $game_lang"; } > "$LOG_DIR/effective-env.txt"
@@ -375,8 +361,6 @@ if [ -n "$SWTOR_ENGINE" ]; then
         [ -z "$SWTOR_D9MT_AB" ] || echo "SWTOR on Mac d9mt-ab: $SWTOR_D9MT_AB" >&2
         # the Frame Rate Limit, if one is set (d9mt's own "frame cap" line follows)
         [ -z "$fps_note" ] || echo "SWTOR on Mac frame rate limit: $fps_note" >&2
-        # Fewer GPU Batches, if on (with Debug Logging, d9mt's "flush cap" line follows)
-        [ -z "$flush_note" ] || echo "SWTOR on Mac flush cap: $flush_note" >&2
         # DirectX 12, if on: the client and its driver, or why swtor.exe runs instead
         [ -z "$dx12_note" ] || echo "SWTOR on Mac DirectX 12: $dx12_note" >&2
         # Native fullscreen, on or off, always (the driver's own "NATIVEFS: on" proves it read

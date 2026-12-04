@@ -514,6 +514,44 @@ ntdll_is_apps() {
   cmp -s "$APP/Contents/Resources/wine/ntdll.so" "$WM/ntdll.so" &&
     [ "$(shasum -a 256 "$WM/ntdll.so.stock" | cut -d" " -f1)" = "$(sed -n 's/^ENGINE_NTDLL_SHA256=//p' "$SOMSH")" ]
 }
+# the engine's d3dx9_43.dll is the app's build, its own kept as d3dx9_43.dll.stock
+D3DX9="$APP/Contents/Resources/wine/x86_64-windows/d3dx9_43.dll"
+d3dx9_is_apps() {
+  cmp -s "$D3DX9" "$WL/x86_64-windows/d3dx9_43.dll" &&
+    [ "$(shasum -a 256 "$WL/x86_64-windows/d3dx9_43.dll.stock" | cut -d" " -f1)" = "$(sed -n 's/^ENGINE_D3DX9_SHA256=//p' "$SOMSH")" ]
+}
+# d3dx9_prefix <prefix diff>: its paths, but system32's d3dx9_43.dll when that is now the app's
+# build and its d3dx9_43.dll.stock when that is the engine's own (wineboot -u copies every file of
+# the engine's x86_64-windows into the prefix, .stock ones too; Wine loads the engine's)
+d3dx9_prefix() {
+  local app=0 stock=0
+  ! cmp -s "$D3DX9" "$sys/d3dx9_43.dll" || app=1
+  [ ! -f "$sys/d3dx9_43.dll.stock" ] ||
+    [ "$(shasum -a 256 "$sys/d3dx9_43.dll.stock" | cut -d" " -f1)" != "$(sed -n 's/^ENGINE_D3DX9_SHA256=//p' "$SOMSH")" ] ||
+    stock=1
+  awk -v app=$app -v stock=$stock '!(app && $0 == "./drive_c/windows/system32/d3dx9_43.dll") &&
+    !(stock && $0 == "./drive_c/windows/system32/d3dx9_43.dll.stock")' "$1"
+}
+# ntdll_was_known <ntdll.so an older version installed> <that version's app>: the engine's own, this
+# app's build (its code), or that app's own build (its code; 0.1.9's before #148 rebuilt it)
+ntdll_was_known() {
+  cmp -s "$1" "$WM/ntdll.so.stock" || macho_same "$1" "$WM/ntdll.so" || macho_same "$1" "$2/Contents/Resources/wine/ntdll.so"
+}
+# settings_kept <an older version's settings.conf> <this version's>: this version's holds exactly
+# the older one's lines (each as often, the order aside), less flushcap (a setting 0.1.10 retired)
+# and any development build's DirectX 12 set lines (dx12.* and its comments, which a release build
+# doesn't write), and each setting the older one lacks at its default (hudpos=topcenter,
+# fpslimit=off, fpsbattery=off, nativefs=off, dx12=off, dx12driver=mullion, dx12fps=off,
+# dx12fit=on), and no key twice (som.sh's setting reads the last one)
+settings_kept() {
+  local old=$1 new=$2 want got d
+  want=$({ grep -v -e '^flushcap=' -e '^dx12\.' -e '^# the DirectX 12 set' -e "^# aren't global or DX9 only" "$old"
+    for d in hudpos=topcenter fpslimit=off fpsbattery=off nativefs=off dx12=off dx12driver=mullion dx12fps=off dx12fit=on; do
+      grep -q "^${d%%=*}=" "$old" || echo "$d"
+    done; } | sort)
+  got=$(sort "$new")
+  [ -n "$got" ] && [ "$want" = "$got" ] && [ -z "$(sed -n 's/^\([^#=][^=]*\)=.*/\1/p' "$new" | sort | uniq -d)" ]
+}
 # the engine's Mac driver, all three files: the app's build (app) or the engine's own (stock)
 wm_is() {
   local r="$APP/Contents/Resources/wine"
@@ -530,6 +568,8 @@ check "install: the engine's own kept as .stock" eval 'test "$(shasum -a 256 "$W
 check "install: the app's ntdll.so (msync fix), the engine's own kept as .stock" ntdll_is_apps
 check "install: the Game Mode bundle gets the app's ntdll.so" cmp -s "$APP/Contents/Resources/wine/ntdll.so" "$SOM/gamemode/SWTOR.app/Contents/MacOS/ntdll.so"
 check "install: manifest ntdll app" test "$(plutil -extract ntdll raw -o - "$SOM/install-manifest.json")" = app
+check "install: the app's d3dx9_43.dll, the engine's own kept as .stock" d3dx9_is_apps
+check "install: manifest d3dx9 app" test "$(plutil -extract d3dx9 raw -o - "$SOM/install-manifest.json")" = app
 check "install: PhysicalKeyboard=n" reg_has 'Software\\Wine\\AppDefaults\\swtor.exe\\Mac Driver' '"PhysicalKeyboard"="n"'
 check "install: RawMouseWhenCursorHidden=y" reg_has 'Software\\Wine\\AppDefaults\\swtor.exe\\Mac Driver' '"RawMouseWhenCursorHidden"="y"'
 check "install: RawMouseGameControllerScale=1" reg_has 'Software\\Wine\\AppDefaults\\swtor.exe\\Mac Driver' '"RawMouseGameControllerScale"="1"'
@@ -538,6 +578,7 @@ check "install: NativeFullscreen=n, Native fullscreen off in settings.conf and e
 check "install: no raw mouse-look for other programs" eval '! reg_has "Software\\\\Wine\\\\Mac Driver" "\"RawMouseWhenCursorHidden\"=\"y\""'
 check "install: manifest winemac app" test "$(plutil -extract winemac raw -o - "$SOM/install-manifest.json")" = app
 check "install: GrabPointer=n" reg_has 'Software\\Wine\\AppDefaults\\swtor.exe\\X11 Driver' '"GrabPointer"="n"'
+check "install: EmulateModeset=y for the prefix (a game resolution change is scaled, the Mac's display mode stays)" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
 check "install: d3d9 override" reg_has 'Software\\Wine\\AppDefaults\\swtor.exe\\DllOverrides' '"d3d9"="native,builtin"'
 check "install: gamemode exe = engine loader" cmp -s "$SOM/engine/lib/wine/x86_64-unix/wine" "$SOM/gamemode/SWTOR.app/Contents/MacOS/swtor.exe"
 check "install: gamemode ntdll.so link (relative) to the engine's" eval 'cmp -s "$SOM/gamemode/SWTOR.app/Contents/MacOS/ntdll.so" "$SOM/engine/lib/wine/x86_64-unix/ntdll.so" && [ "$(readlink "$SOM/gamemode/SWTOR.app/Contents/MacOS/ntdll.so")" = ../../../../engine/lib/wine/x86_64-unix/ntdll.so ]'
@@ -617,9 +658,8 @@ check "set fpslimit: empty refused" eval '! som set fpslimit "" >/dev/null 2>&1'
 check "set: two values in one refused (fpslimit '30 40', 'off 30'; hudpos, mousespeed), env unchanged" \
   eval '! som set fpslimit "30 40" >/dev/null 2>&1 && ! som set fpslimit "off 30" >/dev/null 2>&1 && ! som set hudpos "topleft topcenter" >/dev/null 2>&1 && ! som set mousespeed "0.5 0.75" >/dev/null 2>&1 && grep -qx SWTOR_FPS_LIMIT=60 "$SOM/env"'
 som set fpslimit 45 >/dev/null
-check "settings: Fewer GPU Batches off by default, SWTOR_FLUSH_CAP=0 in the env" eval '[ "$(som settings | sed -n "s/^flushcap=//p")" = off ] && grep -qx SWTOR_FLUSH_CAP=0 "$SOM/env" && ! grep -q "^D9MT_FLUSH_CAP" "$SOM/env"'
-som set flushcap on >/dev/null && check "set flushcap on: settings.conf and env, not D9MT_FLUSH_CAP itself (the wrapper sets it for the game)" eval 'grep -qx flushcap=on "$SOM/settings.conf" && grep -qx SWTOR_FLUSH_CAP=1 "$SOM/env" && ! grep -q "^D9MT_FLUSH_CAP" "$SOM/env"'
-check "set flushcap: a value other than on/off refused, the setting kept" eval '! som set flushcap 1 >/dev/null 2>&1 && ! som set flushcap "on off" >/dev/null 2>&1 && grep -qx SWTOR_FLUSH_CAP=1 "$SOM/env"'
+# Fewer GPU Batches is gone (0.1.10; d9mt's swtor profile caps flushes itself, d9mt #222)
+check "settings: no Fewer GPU Batches: not listed, set flushcap refused, no SWTOR_FLUSH_CAP or D9MT_FLUSH_CAP in the env" eval 'out=$(som settings) && printf "%s\n" "$out" | piped -x installed=yes && ! printf "%s\n" "$out" | piped "^flushcap=" && ! som set flushcap on >/dev/null 2>&1 && ! grep -q -e SWTOR_FLUSH_CAP -e "^D9MT_FLUSH_CAP" "$SOM/env"'
 check "set: bad value refused" eval '! som set memory huge >/dev/null 2>&1'
 check "set: bad key refused" eval '! som set foo on >/dev/null 2>&1'
 cp "$SANDBOX/fake" "$SOM/engine/bin/test-leftover"; l5=$(orphan "$SOM/engine/bin/test-leftover"); sleep 0.3
@@ -629,6 +669,7 @@ cleanup_wine
 check "set retina: ended a leftover first" all_gone "$l5"
 rm -f "$SOM/engine/bin/test-leftover"
 check "set retina off: Wine reads n ($(echo "$out" | awk '/RetinaMode/ { print $NF }'))" test "$(echo "$out" | awk '/RetinaMode/ { print $NF }')" = n
+check "set retina off: EmulateModeset=y kept" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
 check "set retina: no Wine left running" test -z "$(sandbox_wine)"
 "$BS_APP/Contents/MacOS/test-sleep2" & sleeper=$!; sleep 0.5
 check "set retina: refused while the launcher runs" eval '! som set retina on >/dev/null 2>&1'
@@ -823,17 +864,66 @@ check "wrapper: engine wine answers ($out)" test "$out" = wine-11.0
 cleanup_wine
 check "wrapper: no Wine left running" test -z "$(sandbox_wine)"
 
+echo "== 5b. a Reinstall whose Wine setup fails leaves d9mt's bridge, d3d9.dll and the engine's d3dx9_43.dll as it found them (a wine that fails)"
+# The installed files stand in for another version's (a line added to each). The install copies
+# the bridge before wineboot -u and d3d9.dll after it; a mixed set would pair a bridge with a
+# driver of another struct layout (#158)
+D9F="$SOM/engine/lib/wine/x86_64-unix/winemetal.so|$SOM/engine/lib/wine/x86_64-windows/winemetal.dll|$SOM/prefix/drive_c/windows/system32/d3d9.dll"
+# d9mt_state: for each of the three, "app" (this app's), "prev" (the stand-in) or "other"
+d9mt_state() {
+  local f r=$APP/Contents/Resources/d9mt s="" n=0 IFS='|'
+  for f in $D9F; do
+    n=$((n + 1))
+    if cmp -s "$f" "$r/${f##*/}"; then s="$s app"
+    elif [ "$(shasum -a 256 "$f" | cut -d' ' -f1)" = "$(echo "$D9PREV" | cut -d' ' -f$n)" ]; then s="$s prev"
+    else s="$s other"; fi
+  done
+  echo "${s# }"
+}
+(IFS='|'; for f in $D9F; do echo previous >>"$f"; done)
+D9PREV=$(IFS='|'; for f in $D9F; do shasum -a 256 "$f" | cut -d' ' -f1; done | tr '\n' ' ')
+# (d3dx9_43.dll: the install replaces it before wineboot -u too)
+echo previous >>"$WL/x86_64-windows/d3dx9_43.dll"
+DXPREV=$(shasum -a 256 "$WL/x86_64-windows/d3dx9_43.dll" | cut -d' ' -f1)
+mv "$SOM/engine/bin/wine" "$SANDBOX/wine.real"
+printf '#!/bin/sh\nexit 1\n' >"$SOM/engine/bin/wine"; chmod 755 "$SOM/engine/bin/wine"
+if som install >"$SANDBOX/d9mt-fail.txt" 2>&1; then bad "reinstall with a failing wine succeeded"; fi
+mv -f "$SANDBOX/wine.real" "$SOM/engine/bin/wine"
+check "d9mt files: the install stopped at Wine setup" grep -q '^@error Wine could not set up the prefix' "$SANDBOX/d9mt-fail.txt"
+d9s=$(d9mt_state)
+check "d9mt files: winemetal.so, winemetal.dll and d3d9.dll all the previous ones ($d9s)" test "$d9s" = "prev prev prev"
+check "d9mt files: no backup left" test ! -e "$SOM/d9mt-backup"
+check "d9mt files: the engine's d3dx9_43.dll the previous one too" test "$(shasum -a 256 "$WL/x86_64-windows/d3dx9_43.dll" | cut -d' ' -f1)" = "$DXPREV"
+check "d9mt files: no Wine left running" test -z "$(sandbox_wine)"
+# A Reinstall that fails later, at the Game Mode bundle (its folder read-only): d9mt's files are
+# this version's set by then and stay; the engine's d3dx9_43.dll waits for the manifest and goes back
+chmod 555 "$SOM/gamemode"
+if som install >"$SANDBOX/late-fail.txt" 2>&1; then bad "reinstall with a read-only Game Mode folder succeeded"; fi
+chmod 755 "$SOM/gamemode"
+check "late failure: the install stopped at the Game Mode bundle" grep -q '^Creating the Game Mode bundle' "$SANDBOX/late-fail.txt"
+check "late failure: the engine's d3dx9_43.dll the previous one" test "$(shasum -a 256 "$WL/x86_64-windows/d3dx9_43.dll" | cut -d' ' -f1)" = "$DXPREV"
+d9s=$(d9mt_state)
+check "late failure: winemetal.so, winemetal.dll and d3d9.dll this app's ($d9s)" test "$d9s" = "app app app"
+check "late failure: no backup left" test ! -e "$SOM/d9mt-backup"
+check "late failure: no Wine left running" test -z "$(sandbox_wine)"
+
 echo "== 6. reinstall is idempotent"
+# (Fewer GPU Batches on, as 0.1.7 to 0.1.9 left it: the Reinstall goes through and drops it)
+echo flushcap=on >>"$SOM/settings.conf"
 ino=$(stat -f %i "$SOM/engine/lib/wine/x86_64-unix/wine")
 som install >"$SANDBOX/reinstall.txt" 2>&1 || { tail -20 "$SANDBOX/reinstall.txt"; bad "reinstall exit"; }
 check "reinstall: engine kept" test "$ino" = "$(stat -f %i "$SOM/engine/lib/wine/x86_64-unix/wine")"
+d9s=$(d9mt_state)
+check "reinstall: winemetal.so, winemetal.dll and d3d9.dll this app's again ($d9s)" test "$d9s" = "app app app"
+check "reinstall: no d9mt backup left" test ! -e "$SOM/d9mt-backup"
+check "reinstall: the app's d3dx9_43.dll again, the engine's own still as .stock" d3dx9_is_apps
 check "reinstall: prefix kept" grep -q 'Updating the existing Wine prefix' "$SANDBOX/reinstall.txt"
 check "reinstall: wrapper ours" test "$(st wrapper)" = ours
 check "reinstall: no Wine left running" test -z "$(sandbox_wine)"
 check "reinstall: settings kept" eval 'grep -qx memory=high "$SOM/settings.conf" && grep -qx D9MT_MEMORY_PROFILE=high "$SOM/env" && grep -qx DXVK_LOG_LEVEL=info "$SOM/env"'
 check "reinstall: vsync stays off" eval '! grep -q "^d3d9.presentInterval" "$SOM/dxvk.conf"'
 check "reinstall: Frame Rate Limit 45 only on battery stays" eval 'grep -qx SWTOR_FPS_LIMIT=45 "$SOM/env" && grep -qx SWTOR_FPS_LIMIT_BATTERY=1 "$SOM/env"'
-check "reinstall: Fewer GPU Batches stays on" eval 'grep -qx flushcap=on "$SOM/settings.conf" && grep -qx SWTOR_FLUSH_CAP=1 "$SOM/env"'
+check "reinstall: an older version's flushcap=on dropped from settings.conf, no SWTOR_FLUSH_CAP in the env" eval '! grep -q "^flushcap=" "$SOM/settings.conf" && ! grep -q SWTOR_FLUSH_CAP "$SOM/env"'
 check "reinstall: Retina stays on" reg_has 'Software\\Wine\\Mac Driver' '"RetinaMode"="y"'
 check "reinstall: the app's Mac driver stays" wm_is app
 check "reinstall: PhysicalKeyboard stays y" reg_has 'Software\\Wine\\AppDefaults\\swtor.exe\\Mac Driver' '"PhysicalKeyboard"="y"'
@@ -845,8 +935,8 @@ som set hud off >/dev/null; som set hudpos topcenter >/dev/null
 som set physkeys off >/dev/null && check "set physkeys off again: the app's driver (raw mouse-look on)" wm_is app
 som set vsync on >/dev/null; som set debug off >/dev/null; som set memory auto >/dev/null
 som set gamemode on >/dev/null; som set updates on >/dev/null
-som set fpslimit off >/dev/null; som set fpsbattery off >/dev/null; som set flushcap off >/dev/null
-check "settings: back to the defaults" eval '[ "$(som settings | sed -n "s/^debug=//p")" = off ] && grep -qx SWTOR_FPS_LIMIT=0 "$SOM/env" && grep -qx SWTOR_FLUSH_CAP=0 "$SOM/env"'
+som set fpslimit off >/dev/null; som set fpsbattery off >/dev/null
+check "settings: back to the defaults" eval '[ "$(som settings | sed -n "s/^debug=//p")" = off ] && grep -qx SWTOR_FPS_LIMIT=0 "$SOM/env"'
 
 echo "== 6b. the wrapper's daily update check (stub engine; the game is never started)"
 U="$SANDBOX/update-check"
@@ -970,19 +1060,17 @@ check "wrapper: only on battery, no answer from pmset: no cap, said so" eval '[ 
 sed -i '' 's/^SWTOR_FPS_LIMIT=30$/SWTOR_FPS_LIMIT=0/' "$U/env"; game
 check "wrapper: limit off: no D9MT_FPS_CAP, no line" eval '[ -z "$(fx)" ] && ! grep -q "frame rate limit" "$U/logs/wine.log"'
 check "wrapper: other Wine starts get no cap" eval '! grep -q D9MT_FPS_CAP "$U/logs/hold.log"'
-# Fewer GPU Batches: D9MT_FLUSH_CAP=1 for the game and a wine.log line, nothing when off; a
-# D9MT_FLUSH_CAP from a development build's d9mt-ab.env (read after the settings) wins
+# Fewer GPU Batches is gone (0.1.10): an env an older version wrote with SWTOR_FLUSH_CAP=1 gives
+# no start a D9MT_FLUSH_CAP and wine.log no line; a development build's d9mt-ab.env
+# D9MT_FLUSH_CAP=0 (flush-cap-off, the A/B for d9mt #222) reaches the game as it is
 fl() { sed -n 's/^D9MT_FLUSH_CAP=//p' "$U/logs/effective-env.txt"; }
-check "wrapper: Fewer GPU Batches unset: no D9MT_FLUSH_CAP, no line" eval '[ -z "$(fl)" ] && ! grep -q "flush cap" "$U/logs/wine.log"'
-printf 'SWTOR_FLUSH_CAP=1\n' >>"$U/env"; game
-check "wrapper: Fewer GPU Batches on: D9MT_FLUSH_CAP=1 for the game ($(fl))" test "$(fl)" = 1
-check "wrapper: wine.log names it" grep -qx "SWTOR on Mac flush cap: on" "$U/logs/wine.log"
+printf 'SWTOR_FLUSH_CAP=1\n' >>"$U/env"
 rm -f "$U/flush-env"; "$U/bin/wine64-preloader" "$U/bin/wine64" 'C:\windows\system32\reg.exe' query 'HKCU\Software' >/dev/null 2>&1; game
-check "wrapper: other Wine starts get no D9MT_FLUSH_CAP, the game does ($(tr '\n' ';' <"$U/flush-env" 2>/dev/null))" eval '[ "$(cat "$U/flush-env" 2>/dev/null)" = "D9MT_FLUSH_CAP=1 game" ]'
-printf 'D9MT_FLUSH_CAP=0\n' >>"$U/env"; game
-check "wrapper: d9mt-ab's D9MT_FLUSH_CAP=0 wins over Settings, said so ($(fl))" eval '[ "$(fl)" = 0 ] && grep -qx "SWTOR on Mac flush cap: D9MT_FLUSH_CAP=0 from d9mt-ab, over Settings'"'"' on" "$U/logs/wine.log"'
-sed -i '' -e '/^D9MT_FLUSH_CAP=/d' -e 's/^SWTOR_FLUSH_CAP=1$/SWTOR_FLUSH_CAP=0/' "$U/env"; game
-check "wrapper: Fewer GPU Batches off: no D9MT_FLUSH_CAP, no line" eval '[ -z "$(fl)" ] && ! grep -q "flush cap" "$U/logs/wine.log"'
+check "wrapper: an older env's SWTOR_FLUSH_CAP=1: no D9MT_FLUSH_CAP for the game or other starts, no line ($(tr '\n' ';' <"$U/flush-env" 2>/dev/null))" eval '[ -z "$(fl)" ] && [ ! -s "$U/flush-env" ] && ! grep -q "flush cap" "$U/logs/wine.log"'
+rm -f "$U/flush-env"; printf 'D9MT_FLUSH_CAP=0\n' >>"$U/env"; game
+# (like every d9mt-ab variable it reaches the session's other Wine starts too, the bootstrap call)
+check "wrapper: d9mt-ab's D9MT_FLUSH_CAP=0 reaches the game's Wine start ($(tr '\n' ';' <"$U/flush-env" 2>/dev/null))" grep -qx "D9MT_FLUSH_CAP=0 game" "$U/flush-env"
+sed -i '' -e '/^D9MT_FLUSH_CAP=/d' -e '/^SWTOR_FLUSH_CAP=/d' "$U/env"
 # Native fullscreen: the Mac driver's nativefs channel for the game, on top of its WINEDEBUG
 # (Debug Logging's channels or -all), never for other Wine starts; wine.log and the settings line
 # name it, on or off
@@ -1008,6 +1096,7 @@ check "wrapper: the launcher sees the game's exit code (5: $st)" test "$st" = 5
 check "wrapper: hold.log: the game's run time, language and exit code" eval 'tail -1 "$U/logs/hold.log" | piped -E "game ended after 0:00:0[0-3] \(lang=de-de torsets=main,de-de\): exit code 5\$"'
 check "wrapper: the game's parent wrote that line (hold-launcher, in the wrapper's place)" eval 'grep -q "\[$(cut -d" " -f2 "$U/game-pids")\] game ended" "$U/logs/hold.log"'
 check "wrapper: effective-env.txt: the locale and the game's language" eval 'grep -qx LANG=de_DE.UTF-8 "$U/logs/effective-env.txt" && grep -qx LC_TIME=de_DE.UTF-8 "$U/logs/effective-env.txt" && grep -qx "game language (from the launcher): lang=de-de torsets=main,de-de" "$U/logs/effective-env.txt"'
+check "wrapper: effective-env.txt: d3dx9's equal sets left clean, for the game" grep -qx WINE_D3DX9_SKIP_EQUAL_SETS=1 "$U/logs/effective-env.txt"
 rm -f "$U/game-exit"; game
 check "wrapper: the failed start's wine.log kept as wine.log.1, the new one in wine.log" eval 'grep -qx "SWTOR on Mac game language: lang=de-de torsets=main,de-de, LANG=de_DE.UTF-8" "$U/logs/wine.log.1" && grep -q "^SWTOR on Mac game language: not given, " "$U/logs/wine.log"'
 check "wrapper: hold.log: the working start's exit code 0" eval 'tail -1 "$U/logs/hold.log" | piped -E "game ended after 0:00:0[0-3] \(not given\): exit code 0\$"'
@@ -1660,9 +1749,11 @@ if [ -x "$OLD_APP/Contents/Resources/som.sh" ]; then
   check "upgrade: PhysicalKeyboard=y kept, the app's Mac driver" eval 'reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\Mac Driver" "\"PhysicalKeyboard\"=\"y\"" && cmp -s "$APP/Contents/Resources/wine/winemac.so" "$WM/winemac.so"'
   check "upgrade: raw mouse-look on (the new setting's default), the app's Mac driver, all three files" eval 'grep -qx rawmouse=on "$SOM/settings.conf" && reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\Mac Driver" "\"RawMouseWhenCursorHidden\"=\"y\"" && wm_is app'
   check "upgrade: GrabPointer=n and the d3d9 override kept" eval 'reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\X11 Driver" "\"GrabPointer\"=\"n\"" && reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\DllOverrides" "\"d3d9\"=\"native,builtin\""'
+  check "upgrade: EmulateModeset=y (new to $OLDV's prefix)" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
   check "upgrade: game settings kept" grep -qx "keybinds-from-$OLDV" "$GS/upgrade-marker.ini"
   check "upgrade: d9mt's d3d9.dll" cmp -s "$APP/Contents/Resources/d9mt/d3d9.dll" "$sys/d3d9.dll"
   check "upgrade: the app's ntdll.so in the new engine" ntdll_is_apps
+  check "upgrade: the app's d3dx9_43.dll in the new engine" d3dx9_is_apps
   check "upgrade: bridge in the new engine" cmp -s "$APP/Contents/Resources/d9mt/winemetal.so" "$SOM/engine/lib/wine/x86_64-unix/winemetal.so"
   check "upgrade: Game Mode bundle from the new loader" eval 'cmp -s "$SOM/engine/lib/wine/x86_64-unix/wine" "$SOM/gamemode/SWTOR.app/Contents/MacOS/swtor.exe" && test -e "$SOM/gamemode/SWTOR.app/Contents/MacOS/ntdll.so"'
   check "upgrade: env for the new engine" eval 'grep -qx SWTOR_ENGINE_ID=cx26 "$SOM/env" && grep -q "^WINE_COMPATDB=" "$SOM/env" && ! grep -q "^SWTOR_FRAMEWORKS" "$SOM/env"'
@@ -1737,8 +1828,10 @@ fi
 # wineboot -u sets anew (PendingFileRenameOperations for those .tmp files, the input devices'
 # ContainerId), and without the monitors the display driver enumerates (while the Mac's display
 # sleeps, wineboot adds virtual ones: Enum\DISPLAY, the monitor class and interface keys, and
-# the display adapter class, which gains a link to them), and without NativeFullscreen, which
-# 0.1.9 adds for swtor.exe (n unless Native fullscreen is on: sections 15 and 16 check it)
+# the display adapter class, which gains a link to them), without NativeFullscreen, which
+# 0.1.9 adds for swtor.exe (n unless Native fullscreen is on: sections 15 and 16 check it), and
+# without EmulateModeset=y in the X11 Driver key, added after 0.1.10, and that key itself when the
+# value is all it holds (sections 15 and 16 check it)
 prefix_snap() {  # [prefix folder, default $SOM/prefix]
   local p="${1:-$SOM/prefix}"
   snap "$p" | grep -v -e '\.reg$' -e '\.reg|' -e '/dll[0-9a-f]*\.tmp$' -e '/dll[0-9a-f]*\.tmp|' \
@@ -1747,6 +1840,9 @@ prefix_snap() {  # [prefix folder, default $SOM/prefix]
     printf '%s ' "$r"; sed -e 's/^\(\[.*\]\) [0-9]*$/\1/' -e '/^#time=/d' -e '/^"PendingFileRenameOperations"=/d' -e '/^"ContainerId"=/d' -e '/^"NativeFullscreen"=/d' "$p/$r" |
       awk 'index($0, "[") == 1 { skip = index($0, "\\\\Enum\\\\DISPLAY\\\\") || index($0, "{E6F07B5F-EE97-4A90-B076-33F57BF4EAA7}") ||
              index($0, "\\\\Class\\\\{4D36E96E-E325-11CE-BFC1-08002BE10318}") || index($0, "\\\\Class\\\\{4D36E968-E325-11CE-BFC1-08002BE10318}") } !skip' |
+      awk 'BEGIN { RS = ""; ORS = "\n\n"; k = "[Software\\\\Wine\\\\X11 Driver]" }
+           index($0, k "\n") == 1 { sub(/\n"EmulateModeset"="y"(\n|$)/, "\n"); sub(/\n$/, "") }
+           $0 != k' |
       shasum -a 256 | cut -d' ' -f1
   done
 }
@@ -1765,7 +1861,8 @@ prefix_changes() {
 }
 # engine_same <name>: the engine's files that differ from $SANDBOX/<name>-engine (listed in
 # $SANDBOX/<name>-engine.diff) are the same code, but for ntdll.so and ntdll.so.stock (the
-# app's build and the engine's own, checked by ntdll_is_apps) and the app's Mac driver where
+# app's build and the engine's own, checked by ntdll_is_apps), d3dx9_43.dll and its .stock
+# (checked by d3dx9_is_apps) and the app's Mac driver where
 # this version's build differs from the other's (winemac.so and its PE sides: then exactly this
 # app's files). A Developer ID build of either side signs its Mach-O files, winemetal.so and
 # winemac.so, with signatures of their own: those may differ, their code not. With "moved" (the
@@ -1775,6 +1872,7 @@ engine_same() {
   local f
   while IFS= read -r f; do
     case "$f" in ""|./lib/wine/x86_64-unix/ntdll.so|./lib/wine/x86_64-unix/ntdll.so.stock) continue ;; esac
+    case "$f" in ./lib/wine/x86_64-windows/d3dx9_43.dll|./lib/wine/x86_64-windows/d3dx9_43.dll.stock) continue ;; esac
     case "$f" in ./lib/wine/x86_64-unix/winemetal.so|./lib/wine/x86_64-windows/winemetal.dll) [ "${2:-}" != moved ] || continue ;; esac
     case "$f" in
       ./lib/wine/x86_64-unix/winemac.so)
@@ -1878,6 +1976,7 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
 
   # (0.1.3 and older set up a launchd job for launcher updates; in a sandbox it is written, never loaded)
   prev_agent=$([ -f "$AGENT_PLIST" ] && [ -d "$SOM/agent" ] && echo yes || echo no)
+  prev_emu=$(reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"' && echo y || echo none)
   som install >"$SANDBOX/prev-upgrade.txt" 2>&1 || { tail -20 "$SANDBOX/prev-upgrade.txt"; bad "install over $PREVV exit"; }
   check "over $PREVV: its launchd job and agent copy removed, said so ($PREVV had one: $prev_agent)" eval '[ ! -e "$AGENT_PLIST" ] && [ ! -e "$SOM/agent" ] && { grep -q "^Removed the launcher-update guard of an older version" "$SANDBOX/prev-upgrade.txt" || [ "$prev_agent" = no ]; }'
   check "over $PREVV: @done, manifest $APPV" eval 'grep -q "^@done" "$SANDBOX/prev-upgrade.txt" && [ "$(plutil -extract version raw -o - "$SOM/install-manifest.json")" = "$APPV" ]'
@@ -1886,12 +1985,19 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
   # (the bridge: $PREVV's, or this app's when the d9mt pin moved with a new one, 0.1.6 over 0.1.5.1)
   prev_bridge=$(bridge_pinned "$APP" "$PREV_APP" "$SOM/engine" "$sys" && echo moved || echo kept)
   # (a previous release with this version's d3d9.dll, 0.1.2 for 0.1.3: nothing changes)
-  check "over $PREVV: in the prefix at most d9mt's d3d9.dll$([ "$prev_bridge" = kept ] || echo " and its bridge's winemetal.dll") changed ($(tr '\n' ' ' <"$SANDBOX/prev-prefix.diff"))" eval '[ -z "$(bridge_prefix_extra "$SANDBOX/prev-prefix.diff" "$prev_bridge")" ]'
+  check "over $PREVV: in the prefix at most d9mt's d3d9.dll$([ "$prev_bridge" = kept ] || echo " and its bridge's winemetal.dll") changed, and system32's d3dx9_43.dll to this app's ($(tr '\n' ' ' <"$SANDBOX/prev-prefix.diff"))" eval '[ -z "$(bridge_prefix_extra <(d3dx9_prefix "$SANDBOX/prev-prefix.diff") "$prev_bridge")" ]'
   check "over $PREVV: the prefix's d3d9.dll is this app's" cmp -s "$APP/Contents/Resources/d9mt/d3d9.dll" "$sys/d3d9.dll"
   { snap "$SOM/engine" | diff "$SANDBOX/prev-engine.txt" - || true; } | sed -n 's/^[<>] \(\.[^|]*\)|.*/\1/p; s/^[<>] [0-9a-f]\{64\}  \(.*\)/\1/p' | sort -u >"$SANDBOX/prev-engine.diff"
-  check "over $PREVV: the engine unchanged, signatures aside, but ntdll.so and this app's Mac driver$([ "$prev_bridge" = kept ] || echo " and d9mt bridge") ($(tr '\n' ' ' <"$SANDBOX/prev-engine.diff"))" engine_same prev "$prev_bridge"
-  # ($PREVV's ntdll.so: the engine's own, or, from 0.1.2 on, the app's build in its own signature)
-  check "over $PREVV: the app's ntdll.so, the engine's own kept as .stock" eval 'ntdll_is_apps && { cmp -s "$SANDBOX/prev-engine/lib/wine/x86_64-unix/ntdll.so" "$WM/ntdll.so.stock" || macho_same "$SANDBOX/prev-engine/lib/wine/x86_64-unix/ntdll.so" "$WM/ntdll.so"; }'
+  check "over $PREVV: the engine unchanged, signatures aside, but ntdll.so, d3dx9_43.dll and this app's Mac driver$([ "$prev_bridge" = kept ] || echo " and d9mt bridge") ($(tr '\n' ' ' <"$SANDBOX/prev-engine.diff"))" engine_same prev "$prev_bridge"
+  # ($PREVV's ntdll.so: the engine's own, or, from 0.1.2 on, an app's build in its own signature:
+  # this one's, or $PREVV's own when the build changed since, 0.1.9's before #148)
+  check "over $PREVV: the app's ntdll.so, the engine's own kept as .stock" eval 'ntdll_is_apps && ntdll_was_known "$SANDBOX/prev-engine/lib/wine/x86_64-unix/ntdll.so" "$PREV_APP"'
+  check "over $PREVV: the app's d3dx9_43.dll, the engine's own kept as .stock" d3dx9_is_apps
+  # (and another build, this app's with one byte of code changed, is none of the three)
+  cp "$WM/ntdll.so" "$SANDBOX/other-ntdll.so"
+  perl -e 'open(F, "+<", $ARGV[0]) or die; seek(F, 16384, 0); read(F, $c, 1); seek(F, 16384, 0); print F chr(ord($c) ^ 1)' "$SANDBOX/other-ntdll.so"
+  check "over $PREVV: another ntdll.so build is not taken for one of them" eval '! ntdll_was_known "$SANDBOX/other-ntdll.so" "$PREV_APP"'
+  rm -f "$SANDBOX/other-ntdll.so"
   if [ "$prev_bridge" = moved ]; then
     check "over $PREVV: winemetal.so is this app's code, the bridge moved with the d9mt pin ($(cat "$PREV_APP/Contents/Resources/d9mt/VERSION") -> $(cat "$APP/Contents/Resources/d9mt/VERSION"); LC_UUID $(dwarfdump -u "$WM/winemetal.so" | awk '{ print $2 }'))" \
       eval 'macho_same "$APP/Contents/Resources/d9mt/winemetal.so" "$WM/winemetal.so" && [ "$(dwarfdump -u "$WM/winemetal.so" | awk "{ print \$2 }")" = "$(dwarfdump -u "$APP/Contents/Resources/d9mt/winemetal.so" | awk "{ print \$2 }")" ]'
@@ -1901,24 +2007,41 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
     check "over $PREVV: winemetal.dll byte for byte $PREVV's" cmp -s "$PREV_APP/Contents/Resources/d9mt/winemetal.dll" "$SOM/engine/lib/wine/x86_64-windows/winemetal.dll"
   fi
   # (settings.conf: this version writes every setting it knows, so the ones $PREVV does not know,
-  # hudpos, fpslimit, fpsbattery, flushcap, nativefs, dx12, dx12driver, dx12fps and dx12fit, come in with
-  # their defaults)
-  check "over $PREVV: settings.conf unchanged but for settings new since $PREVV (hudpos=topcenter, fpslimit=off, fpsbattery=off, flushcap=off, nativefs=off, dx12=off, dx12driver=mullion, dx12fps=off, dx12fit=on), dxvk.conf unchanged" eval 'diff <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" "$SANDBOX/prev-settings.conf") <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" -e "^dx12\\." "$SOM/settings.conf") >/dev/null && { [ "$CHANNEL" != dev ] || grep -qx "dx12.hud=$(sed -n "s/^hud=//p" "$SOM/settings.conf")" "$SOM/settings.conf"; } && grep -qx hudpos=topcenter "$SOM/settings.conf" && grep -qx fpslimit=off "$SOM/settings.conf" && grep -qx fpsbattery=off "$SOM/settings.conf" && grep -qx flushcap=off "$SOM/settings.conf" && grep -qx nativefs=off "$SOM/settings.conf" && grep -qx dx12=off "$SOM/settings.conf" && grep -qx dx12driver=mullion "$SOM/settings.conf" && grep -qx dx12fps=off "$SOM/settings.conf" && grep -qx dx12fit=on "$SOM/settings.conf" && cmp -s "$SANDBOX/prev-dxvk.conf" "$SOM/dxvk.conf"'
+  # hudpos, fpslimit, fpsbattery, nativefs, dx12, dx12driver, dx12fps and dx12fit, come in with
+  # their defaults, and flushcap, which 0.1.7 to 0.1.9 wrote, goes)
+  check "over $PREVV: settings.conf unchanged but for settings new since $PREVV (hudpos=topcenter, fpslimit=off, fpsbattery=off, nativefs=off, dx12=off, dx12driver=mullion, dx12fps=off, dx12fit=on) and no flushcap, dxvk.conf unchanged" eval 'diff <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" "$SANDBOX/prev-settings.conf") <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" -e "^dx12\\." "$SOM/settings.conf") >/dev/null && { [ "$CHANNEL" != dev ] || grep -qx "dx12.hud=$(sed -n "s/^hud=//p" "$SOM/settings.conf")" "$SOM/settings.conf"; } && grep -qx hudpos=topcenter "$SOM/settings.conf" && grep -qx fpslimit=off "$SOM/settings.conf" && grep -qx fpsbattery=off "$SOM/settings.conf" && ! grep -q "^flushcap=" "$SOM/settings.conf" && grep -qx nativefs=off "$SOM/settings.conf" && grep -qx dx12=off "$SOM/settings.conf" && grep -qx dx12driver=mullion "$SOM/settings.conf" && grep -qx dx12fps=off "$SOM/settings.conf" && grep -qx dx12fit=on "$SOM/settings.conf" && cmp -s "$SANDBOX/prev-dxvk.conf" "$SOM/dxvk.conf"'
+  check "over $PREVV: EmulateModeset=y for the prefix ($PREVV had: $prev_emu)" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
   check "over $PREVV: Native fullscreen off: NativeFullscreen=n for swtor.exe, SWTOR_NATIVE_FULLSCREEN=0" eval 'reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\Mac Driver" "\"NativeFullscreen\"=\"n\"" && [ "$(envv SWTOR_NATIVE_FULLSCREEN)" = 0 ]'
-  check "over $PREVV: env: the state cache line, the Frame Rate Limit lines (off), the Fewer GPU Batches line (off), the btm-check lines$([ "$CHANNEL" = dev ] && echo " and the A/B include") added, the rest as before (versions aside)" eval 'diff <(envnorm "$SANDBOX/prev-env") <(envnorm "$SOM/env") >"$SANDBOX/prev-env.diff" && [ "$(envv D9MT_STATE_CACHE)" = "$SANDBOX/usercache/d9mt/state" ] && [ "$(envv SWTOR_FPS_LIMIT)/$(envv SWTOR_FPS_LIMIT_BATTERY)/$(envv SWTOR_FLUSH_CAP)" = 0/0/0 ] && [ "$(envv SWTOR_SOM_SH)/$(envv SWTOR_ON_MAC_ROOT)" = "$SOMSH/$SANDBOX" ] && { [ "$CHANNEL" != dev ] || [ "$(envv SWTOR_SETTINGS_SET)" = dx9 ]; }'
+  check "over $PREVV: env: the state cache line, the Frame Rate Limit lines (off), the btm-check lines$([ "$CHANNEL" = dev ] && echo " and the A/B include") added, no Fewer GPU Batches line, the rest as before (versions aside)" eval 'diff <(envnorm "$SANDBOX/prev-env") <(envnorm "$SOM/env") >"$SANDBOX/prev-env.diff" && [ "$(envv D9MT_STATE_CACHE)" = "$SANDBOX/usercache/d9mt/state" ] && [ "$(envv SWTOR_FPS_LIMIT)/$(envv SWTOR_FPS_LIMIT_BATTERY)/$(envv SWTOR_FLUSH_CAP)" = "0/0/<unset>" ] && [ "$(envv SWTOR_SOM_SH)/$(envv SWTOR_ON_MAC_ROOT)" = "$SOMSH/$SANDBOX" ] && { [ "$CHANNEL" != dev ] || [ "$(envv SWTOR_SETTINGS_SET)" = dx9 ]; }'
   check "over $PREVV: no Wine left running" test -z "$(sandbox_wine)"
   [ "$CHANNEL" != dev ] || "$APP/Contents/Resources/d9mt-ab.sh" pfv >/dev/null
 
   prevsom install >"$SANDBOX/prev-downgrade.txt" 2>&1 || { tail -20 "$SANDBOX/prev-downgrade.txt"; bad "$PREVV over this version exit"; }
   check "back to $PREVV: @done, manifest $PREVV" eval 'grep -q "^@done" "$SANDBOX/prev-downgrade.txt" && [ "$(plutil -extract version raw -o - "$SOM/install-manifest.json")" = "$PREVV" ]'
-  check "back to $PREVV: the prefix as $PREVV left it" eval 'prefix_snap | diff "$SANDBOX/prev-prefix.txt" - >"$SANDBOX/prev-back.diff"'
-  # ($PREVV without an ntdll.so of its own, 0.1.0/0.1.1, checks it only when it unpacks the
-  # engine: it keeps this version's, the fix; one with its own, 0.1.2 on, puts its own back)
+  # ($PREVV without an ntdll.so of its own, 0.1.0/0.1.1, or a d3dx9_43.dll of its own, 0.1.10
+  # and older, checks the engine's file only when it unpacks the engine: it keeps this version's,
+  # and wineboot -u copies that d3dx9_43.dll into the prefix; one with its own puts its own back)
+  kept="" pkept=""
   if [ -f "$PREV_APP/Contents/Resources/wine/ntdll.so" ]; then
-    check "back to $PREVV: the engine as $PREVV left it (its own ntdll.so back)" eval 'snap "$SOM/engine" | diff -q "$SANDBOX/prev-engine.txt" - >/dev/null && cmp -s "$PREV_APP/Contents/Resources/wine/ntdll.so" "$WM/ntdll.so"'
+    check "back to $PREVV: its own ntdll.so back" cmp -s "$PREV_APP/Contents/Resources/wine/ntdll.so" "$WM/ntdll.so"
   else
-    check "back to $PREVV: the engine as $PREVV left it, but ntdll.so this version's (and the engine's own as .stock)" eval '[ "$({ snap "$SOM/engine" | diff "$SANDBOX/prev-engine.txt" - || true; } | sed -n "s/^[<>] \(\.[^|]*\)|.*/\1/p; s/^[<>] [0-9a-f]\{64\}  \(.*\)/\1/p" | sort -u | tr "\n" " ")" = "./lib/wine/x86_64-unix/ntdll.so ./lib/wine/x86_64-unix/ntdll.so.stock " ] && ntdll_is_apps'
+    kept="./lib/wine/x86_64-unix/ntdll.so ./lib/wine/x86_64-unix/ntdll.so.stock "
+    check "back to $PREVV: this version's ntdll.so kept, the engine's own as .stock" ntdll_is_apps
   fi
+  if [ -f "$PREV_APP/Contents/Resources/wine/x86_64-windows/d3dx9_43.dll" ]; then
+    check "back to $PREVV: its own d3dx9_43.dll back" cmp -s "$PREV_APP/Contents/Resources/wine/x86_64-windows/d3dx9_43.dll" "$WL/x86_64-windows/d3dx9_43.dll"
+  else
+    kept="$kept./lib/wine/x86_64-windows/d3dx9_43.dll ./lib/wine/x86_64-windows/d3dx9_43.dll.stock "
+    pkept=1
+    check "back to $PREVV: this version's d3dx9_43.dll kept, the engine's own as .stock" d3dx9_is_apps
+  fi
+  prefix_changes "$SANDBOX/prev-prefix.txt" >"$SANDBOX/prev-back.diff"
+  # (an older version doesn't remove the key: its game then gets emulated display modes too)
+  check "back to $PREVV: EmulateModeset=y kept" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
+  check "back to $PREVV: the prefix as $PREVV left it$([ -z "$pkept" ] || echo ", system32's d3dx9_43.dll aside") ($(tr '\n' ' ' <"$SANDBOX/prev-back.diff"))" \
+    eval 'if [ -n "$pkept" ]; then [ -z "$(d3dx9_prefix "$SANDBOX/prev-back.diff")" ]; else [ ! -s "$SANDBOX/prev-back.diff" ]; fi'
+  check "back to $PREVV: the engine as $PREVV left it${kept:+, but for $kept}" \
+    eval '[ "$({ snap "$SOM/engine" | diff "$SANDBOX/prev-engine.txt" - || true; } | sed -n "s/^[<>] \(\.[^|]*\)|.*/\1/p; s/^[<>] [0-9a-f]\{64\}  \(.*\)/\1/p" | sort -u | tr "\n" " ")" = "$kept" ]'
   out=$(sbx_wine cmd /c echo prev-ok 2>/dev/null | tr -d '\r' || true)
   check "back to $PREVV: Wine runs a program with it (cmd: $out)" test "$out" = prev-ok
   check "back to $PREVV: env byte for byte as $PREVV wrote it (no state cache line, no A/B switches)" eval 'cmp -s "$SANDBOX/prev-env" "$SOM/env" && [ "$(envv D9MT_TEX_PFV)" = "<unset>" ]'
@@ -1954,30 +2077,32 @@ if [ "$CHANNEL" = release ] && [ -x "$DEV_APP/Contents/Resources/som.sh" ] && [ 
   cp "$SOM/settings.conf" "$SANDBOX/dev-settings.conf"
 
   dev_agent=$([ -f "$AGENT_PLIST" ] && [ -d "$SOM/agent" ] && echo yes || echo no)
+  dev_emu=$(reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"' && echo y || echo none)
   som install >"$SANDBOX/dev-upgrade.txt" 2>&1 || { tail -20 "$SANDBOX/dev-upgrade.txt"; bad "install over $DEVV exit"; }
   check "over $DEVV: its launchd job and agent copy removed ($DEVV had one: $dev_agent)" test ! -e "$AGENT_PLIST" -a ! -e "$SOM/agent"
   check "over $DEVV: @done, manifest $APPV" eval 'grep -q "^@done" "$SANDBOX/dev-upgrade.txt" && [ "$(plutil -extract version raw -o - "$SOM/install-manifest.json")" = "$APPV" ]'
   check "over $DEVV: the A/B switches removed, said so" eval '[ ! -e "$SOM/d9mt-ab.env" ] && grep -q "^Removed a development build.s d9mt A/B switches" "$SANDBOX/dev-upgrade.txt"'
   check "over $DEVV: the cold test caches removed, said so" eval '[ ! -e "$COLD" ] && grep -q "^Removed a development build.s d9mt test caches" "$SANDBOX/dev-upgrade.txt"'
   check "over $DEVV: env as a release writes it (no A/B include, state cache on, update check on)" eval '! grep -q d9mt-ab "$SOM/env" && [ "$(envv D9MT_TEX_PFV)/$(envv SWTOR_D9MT_AB)" = "<unset>/<unset>" ] && [ "$(envv D9MT_STATE_CACHE)" = "$SANDBOX/usercache/d9mt/state" ] && grep -qx SWTOR_UPDATE_CHECK=1 "$SOM/env"'
-  # (this version writes every setting it knows: the HUD position (0.1.2), the Frame Rate
-  # Limit's two, Fewer GPU Batches and Native fullscreen, which $DEVV (0.1.1-dev.1, the default:
-  # no public development build lies between 0.1.2 and 0.1.3) does not know, come in with their
-  # defaults; the DirectX 12 settings stay out of the comparison; everything else byte for byte)
-  check "over $DEVV: settings kept (Debug Logging on as the user left it, memory high), only hudpos=topcenter, fpslimit=off, fpsbattery=off, flushcap=off and nativefs=off added" \
-    eval '! grep -q -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" "$SANDBOX/dev-settings.conf" && [ "$(grep -c "^hudpos=" "$SOM/settings.conf")" = 1 ] && grep -qx hudpos=topcenter "$SOM/settings.conf" && [ "$(grep -c "^fpslimit=" "$SOM/settings.conf")" = 1 ] && grep -qx fpslimit=off "$SOM/settings.conf" && [ "$(grep -c "^fpsbattery=" "$SOM/settings.conf")" = 1 ] && grep -qx fpsbattery=off "$SOM/settings.conf" && [ "$(grep -c "^flushcap=" "$SOM/settings.conf")" = 1 ] && grep -qx flushcap=off "$SOM/settings.conf" && [ "$(grep -c "^nativefs=" "$SOM/settings.conf")" = 1 ] && grep -qx nativefs=off "$SOM/settings.conf" && cmp -s "$SANDBOX/dev-settings.conf" <(perl -ne "print unless /^(hudpos|fpslimit|fpsbattery|flushcap|nativefs|dx12|dx12driver|dx12fps|dx12fit)=/" "$SOM/settings.conf")'
+  # (this version writes every setting it knows: the ones $DEVV doesn't know come in with their
+  # defaults, every line it had stays; 0.1.1-dev.1, the default, knows none of the four, 0.1.10's
+  # development builds all of them)
+  check "over $DEVV: settings kept (Debug Logging on as the user left it, memory high), only settings $DEVV lacks added, at their defaults ($(grep -v -x -F -f "$SANDBOX/dev-settings.conf" "$SOM/settings.conf" | tr '\n' ' '))" \
+    eval 'grep -qx debug=on "$SOM/settings.conf" && grep -qx memory=high "$SOM/settings.conf" && settings_kept "$SANDBOX/dev-settings.conf" "$SOM/settings.conf"'
   prefix_changes "$SANDBOX/dev-prefix.txt" "" "$SANDBOX/dev-prefix-after.txt" >"$SANDBOX/dev-prefix.diff"
   # (the bridge: $DEVV's, or this app's when the d9mt pin moved with a new one)
   dev_bridge=$(bridge_pinned "$APP" "$DEV_APP" "$SOM/engine" "$sys" && echo moved || echo kept)
   # (a development build with this version's d3d9.dll, 0.1.2-dev.3 for 0.1.2 and 0.1.3: nothing
   # changes; with an older pin, d3d9.dll)
-  check "over $DEVV: in the prefix at most d9mt's d3d9.dll$([ "$dev_bridge" = kept ] || echo " and its bridge's winemetal.dll") changed ($(tr '\n' ' ' <"$SANDBOX/dev-prefix.diff"))" eval '[ -z "$(bridge_prefix_extra "$SANDBOX/dev-prefix.diff" "$dev_bridge")" ]'
+  check "over $DEVV: in the prefix at most d9mt's d3d9.dll$([ "$dev_bridge" = kept ] || echo " and its bridge's winemetal.dll") changed, and system32's d3dx9_43.dll to this app's ($(tr '\n' ' ' <"$SANDBOX/dev-prefix.diff"))" eval '[ -z "$(bridge_prefix_extra <(d3dx9_prefix "$SANDBOX/dev-prefix.diff") "$dev_bridge")" ]'
+  check "over $DEVV: EmulateModeset=y for the prefix ($DEVV had: $dev_emu)" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
   check "over $DEVV: the prefix's d3d9.dll is this app's" cmp -s "$APP/Contents/Resources/d9mt/d3d9.dll" "$sys/d3d9.dll"
   { snap "$SOM/engine" | diff "$SANDBOX/dev-engine.txt" - || true; } | sed -n 's/^[<>] \(\.[^|]*\)|.*/\1/p; s/^[<>] [0-9a-f]\{64\}  \(.*\)/\1/p' | sort -u >"$SANDBOX/dev-engine.diff"
-  check "over $DEVV: the engine unchanged, signatures aside, but ntdll.so and this app's Mac driver$([ "$dev_bridge" = kept ] || echo " and d9mt bridge") ($(tr '\n' ' ' <"$SANDBOX/dev-engine.diff"))" engine_same dev "$dev_bridge"
-  # ($DEVV's ntdll.so: the engine's own, or, from 0.1.2-dev.1 on, the app's build in its own
-  # signature, its code ours)
-  check "over $DEVV: the app's ntdll.so, the engine's own kept as .stock ($DEVV had $(cmp -s "$SANDBOX/dev-engine/lib/wine/x86_64-unix/ntdll.so" "$WM/ntdll.so.stock" && echo "the engine's" || echo "the app's build"))" eval 'ntdll_is_apps && { cmp -s "$SANDBOX/dev-engine/lib/wine/x86_64-unix/ntdll.so" "$WM/ntdll.so.stock" || macho_same "$SANDBOX/dev-engine/lib/wine/x86_64-unix/ntdll.so" "$WM/ntdll.so"; }'
+  check "over $DEVV: the engine unchanged, signatures aside, but ntdll.so, d3dx9_43.dll and this app's Mac driver$([ "$dev_bridge" = kept ] || echo " and d9mt bridge") ($(tr '\n' ' ' <"$SANDBOX/dev-engine.diff"))" engine_same dev "$dev_bridge"
+  # ($DEVV's ntdll.so: the engine's own, or, from 0.1.2-dev.1 on, an app's build in its own
+  # signature: this one's, or $DEVV's own when the build changed since)
+  check "over $DEVV: the app's ntdll.so, the engine's own kept as .stock ($DEVV had $(cmp -s "$SANDBOX/dev-engine/lib/wine/x86_64-unix/ntdll.so" "$WM/ntdll.so.stock" && echo "the engine's" || echo "the app's build"))" eval 'ntdll_is_apps && ntdll_was_known "$SANDBOX/dev-engine/lib/wine/x86_64-unix/ntdll.so" "$DEV_APP"'
+  check "over $DEVV: the app's d3dx9_43.dll, the engine's own kept as .stock" d3dx9_is_apps
   check "over $DEVV: no Wine left running" test -z "$(sandbox_wine)"
   som install >"$SANDBOX/dev-reinstall.txt" 2>&1 || bad "reinstall after $DEVV exit"
   check "over $DEVV: a Reinstall after it has nothing more to remove" eval 'grep -q "^@done" "$SANDBOX/dev-reinstall.txt" && ! grep -q -e "^Removed a development build" -e "^Removed the launcher-update guard" "$SANDBOX/dev-reinstall.txt"'

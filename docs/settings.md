@@ -35,14 +35,13 @@ the one used last) and the selected pane's settings. Changes take effect the nex
 
 | Pane | Setting | Default | What it changes |
 |---|---|---|---|
-| Graphics | Retina Mode | on | Wine's Mac driver `RetinaMode` in the prefix's registry (only while the launcher and the game are closed) |
+| Graphics | Retina Mode | on | Wine's Mac driver `RetinaMode` in the prefix's registry (only while the launcher and the game are closed). Off, the game's resolutions go up to the size macOS shows the display at (1920 x 1080 on a 4K display at its default scaling); a higher saved resolution starts at that size |
 | Graphics | Vsync | on | `d3d9.presentInterval = 1` in `dxvk.conf` (off: unset) |
 | Graphics | Frame Rate Limit | Off | `SWTOR_FPS_LIMIT` in `env` (0, 30, 40, 45, 60): the wrapper gives the game d9mt's `D9MT_FPS_CAP`. Even frame times, for less heat and a longer battery life: with vsync, a cap that divides the refresh rate keeps every frame on screen for the same number of refreshes (30 at 60 Hz: two; 40 at 120 Hz: three); 40 and 45 at 60 Hz keep the load even but show frames for one or two refreshes; at or above the refresh rate with vsync on it does nothing. `wine.log` names it (`frame rate limit:`, then d9mt's `frame cap` line) |
 | Graphics | Only on battery | off | `SWTOR_FPS_LIMIT_BATTERY=1` in `env`: the limit only if the Mac draws from its battery when the game starts (the wrapper asks `pmset -g ps` once; nothing watches it while the game runs) |
-| Graphics | Fewer GPU Batches (Experimental) | off | `SWTOR_FLUSH_CAP=1` in `env`: the wrapper gives the game d9mt's flush cap, `D9MT_FLUSH_CAP=1` (d9mt #113): weak flush hints no longer submit a command buffer mid-frame, so a frame goes to the GPU in fewer command buffers and render passes split by a submit load their attachments again less often. Recommended for lower-end MacBooks and MacBook Airs (Jan, 2026-10-31): Macs with less memory bandwidth (base M1–M3, Airs); it can cost frame rate where the GPU is the limit, since the GPU starts later. Other Wine starts don't get it. `wine.log` names it (`flush cap: on`; d9mt's own `flush cap` line is an info line, there only with Debug Logging). A development build's `d9mt-ab.sh flush-cap` / `flush-cap-off` win over it |
 | Graphics | Video Memory Profile | Automatic | `D9MT_MEMORY_PROFILE` (auto, low, medium, high, ultra, unlimited). The video memory the game is told it has: Low 2 GB, Medium 3 GB, High and above 4 GB. Automatic picks by the Mac's memory: 8 GB Low, 16 GB Medium, 24 GB High, more Ultra |
 | Game | Game Mode | on | `SWTOR_GAMEMODE_APP` in `env` |
-| Game | Native fullscreen (own Space) | off | Development builds only for now (see below). `NativeFullscreen=y` for `swtor.exe` in the prefix's registry and SWTOR on Mac's build of Wine's Mac driver in its engine, also with *Game keys by keyboard position* and *Raw mouse-look* off (the engine's own driver doesn't know the option); off, `n` (and the engine's own driver if those two are off too). Only while the launcher and the game are closed. `SWTOR_NATIVE_FULLSCREEN=1` in `env`: the wrapper turns on the driver's `nativefs` debug channel for the game, with and without Debug Logging, and `wine.log` names the setting (`native fullscreen: on` or `off`, and `native-fullscreen=` in the settings line) |
+| Game | Native fullscreen (own Space) | off | `NativeFullscreen=y` for `swtor.exe` in the prefix's registry and SWTOR on Mac's build of Wine's Mac driver in its engine, also with *Game keys by keyboard position* and *Raw mouse-look* off (the engine's own driver doesn't know the option); off, `n` (and the engine's own driver if those two are off too). Only while the launcher and the game are closed. `SWTOR_NATIVE_FULLSCREEN=1` in `env`: the wrapper turns on the driver's `nativefs` debug channel for the game, with and without Debug Logging, and `wine.log` names the setting (`native fullscreen: on` or `off`, and `native-fullscreen=` in the settings line) |
 | Game | Show Metal HUD | off | `MTL_HUD_ENABLED=1` in `env`, from the next game start. In the game Shift+F9 hides and shows it; Shift+F12, or a triple-click inside the HUD's area (also while it is hidden), opens macOS's own HUD settings panel (Apple's `libMTLHud`, which has no option to turn that off) |
 | Game | Metal HUD Position | Top Center | `MTL_HUD_ALIGNMENT` (top left, top center, top right, center left, centered, center right, bottom left, bottom center, bottom right) while the HUD is on. Top Center keeps the HUD's area away from buttons that get clicked quickly, such as Randomize in character creation (top right, Apple's default) |
 | Keyboard | Game keys by keyboard position | off | The game sees every key by its position on a US keyboard (see below): SWTOR on Mac's build of Wine's Mac driver in its engine and `PhysicalKeyboard=y` for `swtor.exe` in the prefix's registry; off, the engine's own driver (only while the launcher and the game are closed) |
@@ -55,6 +54,13 @@ the one used last) and the selected pane's settings. Changes take effect the nex
 They are kept in `~/Library/Application Support/SWTOR on Mac/settings.conf`; `env` and
 `dxvk.conf` are made from it (`som.sh settings`, `som.sh set <key> <value>`). *Quit SWTOR on
 Mac after launching* is kept in the app's preferences instead.
+
+*Fewer GPU Batches (Experimental)* (0.1.7 to 0.1.9) is gone. It gave the game d9mt's flush cap,
+and since d9mt `b195bc2` (#222) SWTOR's app profile has that cap on, so the switch changed
+nothing. SWTOR on Mac no longer sets `D9MT_FLUSH_CAP`: d9mt's profile decides. A `flushcap` line
+an older version left in `settings.conf` is read nowhere and goes at the next install or settings
+change. A development build's `d9mt-ab.sh flush-cap-off` still turns the cap off for an A/B
+([Updates](updates.md)).
 
 **Game keys by keyboard position** is for keyboard layouts whose keys type something else than
 a US keyboard's. Wine names a key by what it types in your current layout, so with Czech the
@@ -72,13 +78,11 @@ changing it needs no Reinstall.
 screen-covering window into a fullscreen Space of its own, as Mac games do: the game is its own
 tile in Mission Control, and Cmd-Tab and Space swipes slide to and from it. The cost: while
 another app is in front the game is hidden, so it isn't drawn, and a recording or stream of the
-game from the same Mac freezes at every Cmd-Tab. It is off by default, and until testers on
-M1–M4 have reported on it, Settings shows it only in development builds (and in any build while
-it is on, so it can be turned off again). To show it to everyone, remove the `if
-Updates.isDevBuild || settings.values["nativefs"] == "on" {` line and its closing brace around the
-toggle in `src/native/Settings.swift`. With the setting on, the driver logs `NATIVEFS:` lines in
-`wine.log` (see [Logs and debugging](logs-and-debugging.md)); a driver build without the option
-ignores it, and then no `NATIVEFS: on` line comes.
+game from the same Mac freezes at every Cmd-Tab. Settings shows it in every build from 0.1.10 on.
+It is off by default, so players opt in. It becomes the default only after testers on M1–M5
+report that it's at least as good as today's fullscreen. With the setting on, the driver logs
+`NATIVEFS:` lines in `wine.log` (see [Logs and debugging](logs-and-debugging.md)); a driver build
+without the option ignores it, and then no `NATIVEFS: on` line comes.
 
 What the driver does with it on (`patches/winemac-native-fullscreen.patch`): the game's window
 goes into its Space when it has no title bar and covers exactly one screen, for 300 ms, with
@@ -139,7 +143,7 @@ set:`, *fell back* for a fallback), and so do the session report's *Settings set
 |---|---|---|
 | Global | Debug Logging, Check for updates, Retina Mode, the four DirectX 12 settings, and the window's own *Quit SWTOR on Mac after launching* | one value for both (Wine's Mac driver reads `RetinaMode` for the whole prefix, not per program) |
 | Per renderer | Show Metal HUD, Metal HUD Position | DirectX 12's own values |
-| DirectX 9 only | d9mt's: Vsync, Frame Rate Limit, Only on battery, Video Memory Profile, Fewer GPU Batches | off and greyed out (d9mt doesn't run with the DirectX 12 client), the DirectX 9 values kept |
+| DirectX 9 only | d9mt's: Vsync, Frame Rate Limit, Only on battery, Video Memory Profile | off and greyed out (d9mt doesn't run with the DirectX 12 client), the DirectX 9 values kept |
 | DirectX 9 only, by Jan's test | Game Mode, Native fullscreen, Game keys by keyboard position, Raw mouse-look, Mouse-Look Speed | off and greyed out: the code would apply them to `swtor_RC2.exe` too, but they didn't work with the DirectX 12 client in Jan's tests (2026-11-26) |
 
 `settings.conf` keeps the DirectX 9 set as before (`key=value`, which a release build reads as its

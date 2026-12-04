@@ -19,7 +19,9 @@ screen's display limit now (the frames per second macOS lets it show, which can 
 refresh rate: `NSScreen`'s `maximumFramesPerSecond` and refresh interval, which the app reads and
 passes; *not known* when the script runs without the app), the size of macOS's Metal caches for the engine's processes, shared with other CrossOver-based apps, the size of Metal's archive usage index and the MDB_MAP_FULL events of the last 2 hours beside it) and
 macOS's crash, hang and spin reports of the last 7 days (from `~/Library/Logs/DiagnosticReports`)
-for the game, Wine, the official launcher and SWTOR on Mac, so you don't have to look for them:
+for the game, Wine, the official launcher and SWTOR on Mac, so you don't have to look for them
+(another app's Wine, such as another CrossOver-based app's, has the same names: a report whose
+process ran from another app's folder in Application Support or another app's bundle stays out):
 the newest 20, up to 10 MB together; `system-info.txt` lists which are in the zip and which were
 left out, and when in the last 7 days macOS ended what the launcher left running because it is
 not allowed in the background (`som.sh btm-check 7d`, the times or *none*). `gpu-errors.txt` has the GPU errors of the game and Wine from macOS's unified log
@@ -81,7 +83,8 @@ number belongs; a line of any other form is replaced by *(a line of an unknown f
 Where a form names a process, a service, a kext or a thread's or queue's name, the whole name is
 kept only if it is WindowServer's, loginwindow's, the kernel's, the game's, Wine's or the app's
 (exact names), or one of Apple's, Wine's and d9mt's thread names in those processes; any other
-name becomes `OTHER`. A GPU event or resource report of any other process is left out. The Mac's
+name becomes `OTHER`. A GPU event or resource report of any other process is left out, and a resource report also
+when its process ran from another app's folder or bundle (another app's Wine). The Mac's
 name goes from the file names (also an older one with dots in it); no form has a place for a
 user's or a Mac's name, and the files go through the same redaction as the other files. `system-info.txt` and `session-report.txt` say *System reports of the last 48 h:
 N GPU faults, N WindowServer watchdog restarts, N kernel panics*; `system-info.txt` lists the
@@ -130,9 +133,11 @@ switches cost on DirectX 12 has not been measured.
   with Debug Logging off the log has no frame times (the Metal HUD shows them);
 - **Data**: what is left out or lost (a missing start of the log, STATS windows of 2 s or
   more, lines d9mt's limiter suppressed, a second device, a short interval);
-- the display limit, with Debug Logging (d9mt's `SCREEN-INFO` line): the frames per second macOS
-  lets the game window's screen show, beside Wine's display mode (when d9mt knows it) and the
-  energy mode at the start, so a session held at 30 fps says that macOS allowed no more. When one
+- the display limit (d9mt's `SCREEN-INFO` line; since d9mt `6f577b3` it can appear with Debug
+  Logging off, before that only with it; a session that ends in its first seconds may have
+  none): the frames per second macOS lets the game window's screen show, beside Wine's display
+  mode (when d9mt knows it) and the energy mode at the start, so a session held at 30 fps says
+  that macOS allowed no more. When one
   limit under 60 fps holds from the log's start to its end, the seconds are counted below that
   limit less 2 (*Seconds below the display limit*) instead of below 58 fps, over the seconds after
   the first recorded limit (the *Display limit* line names how many came before it). A limit that changed
@@ -191,8 +196,8 @@ switches cost on DirectX 12 has not been measured.
   during its prewarm, `guard`), what the prewarm built or failed, and how many pipelines the
   game then found prewarmed (`hits`), still building (`late`) or not in it (`misses`);
   StretchRect and ColorFill by path from the `XFER` lines;
-- (0.1.7 and later) Settings' Fewer GPU Batches when it is on (the wrapper's `flush cap:` line)
-  and, with Debug Logging, the flush cap d9mt applies;
+- with Debug Logging, the flush cap d9mt applies (d9mt's `flush cap` line; the wrapper's
+  `flush cap:` line of 0.1.7 to 0.1.9, Settings' Fewer GPU Batches, isn't shown);
 - (0.1.9 and later) Native fullscreen: the setting, on or off (the wrapper's `native fullscreen:`
   line), and whether the Mac driver confirmed it read the option (`NATIVEFS: on`; without it
   the engine's own driver, or one without the option, ran). From the driver's `NATIVEFS:` lines
