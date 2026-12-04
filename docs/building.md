@@ -207,8 +207,30 @@ request, the version PR's included. A pin older than d9mt's CI (before `45fcedb`
 passes with a note. Exit status 1 means the pin fails; 2 means GitHub didn't answer or d9mt's run
 hasn't finished, which is no verdict: run it again.
 
-`main` pins d9mt `b195bc2`, d9mt main after jdrly/d9mt#222: the driver `main` builds for 0.1.10.
-Since `9b64581` it adds:
+`main` pins d9mt `99fb1f0`, d9mt main after jdrly/d9mt#226: the driver `main` builds for 0.1.11.
+Since `b195bc2` it adds:
+
+- three more fields of the `swtor` app profile (eight of its nine fields now differ from `generic`,
+  each with a 0/1 environment override):
+  - the auto depth-stencil discarded at `EndScene` and `Present` while every window starts with a
+    full clear of it (C7; guarded, turns off for the session on the first miss),
+    `discardDepthAtPresent`, `D9MT_DISCARD_DEPTH_AT_PRESENT`, #223;
+  - a render pass whose draws neither test nor write depth or stencil leaving its depth-stencil out
+    (C8; with the attachment optimization, when the pass has a colour target, no depth/stencil clear,
+    no occlusion query and no pixel shader writing depth; `STATS` adds `dsDrop`),
+    `dropUnusedDepthAttachment`, `D9MT_DROP_UNUSED_DEPTH_ATTACHMENT`, #225;
+  - shader constant and spec data uploads packed in their rings at 16 bytes instead of 256 (C10;
+    fixed-function, clip-plane and vertex-blend buffers stay at 256; `STATS` adds
+    `upSpec`/`upSpecKiB` and `upWrap`), `constUploadAlign16`, `D9MT_CONST_UPLOAD_ALIGN16`, #226;
+- on the generic path, a vertex shader with relative addressing no longer reads another draw's
+  constants when it reads a register directly past the ones the game set, #224.
+
+None of them changes the AIR codegen or the bridge (`bridge/`): the bridge reports `25fc2491…` with
+no lineage, as 0.1.8's to 0.1.10's did, so players keep the shaders 0.1.8 to 0.1.10 compiled. All
+four change only the driver (`d3d9.dll`); `winemetal.so` and `winemetal.dll` are byte for byte
+0.1.10's.
+
+`b195bc2`, d9mt main after jdrly/d9mt#222, was the driver of 0.1.10. Since `9b64581` it added:
 
 - an app profile of SWTOR's own, which an exe named `swtor.exe` selects (d9mt ADR-0008), #212.
   Every other exe selects the generic one; `D9MT_APP_PROFILE=swtor` or `generic` overrides the
