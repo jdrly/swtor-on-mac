@@ -54,6 +54,8 @@ final class GameSettings {
   var saving = false
   // Sparkle's automatic checks follow the "updates" setting (set by SWTORonMacApp)
   var updates: Updates?
+  // Called after a successful save so the main window refreshes status (e.g. Play after dx12 changes)
+  var onChange: (() -> Void)?
 
   private let script = Bundle.main.resourceURL!.appendingPathComponent("som.sh")
 
@@ -109,7 +111,8 @@ final class GameSettings {
     Binding(get: { self.values["fpslimit"] ?? "off" }, set: { self.set("fpslimit", $0) })
   }
 
-  // DirectX 12 (experimental, macOS 26.4+): its driver (som.sh DX12_DRIVERS)
+  #if SWTOR_DEV
+  // DirectX 12 (experimental, macOS 26.4+): its driver (som.sh DX12_DRIVERS; development builds only)
   static let dx12Drivers: [(String, String)] = [
     ("mullion", "Mullion"),
     ("mullion-mtl3", "Mullion (Metal 3)"),
@@ -118,13 +121,23 @@ final class GameSettings {
   ]
 
   var dx12Driver: Binding<String> {
-    Binding(get: { self.values["dx12driver"] ?? "mullion" }, set: { self.set("dx12driver", $0) })
+    Binding(get: { self.values["dx12driver"] ?? "mullion-mtl3" }, set: { self.set("dx12driver", $0) })
   }
+  #endif
 
   // DirectX 12 Frame Rate Limit: Mullion's d3d12.preferredMaxFrameRate
-  // (som.sh dx12fps, the Frame Rate Limit's values)
+  // (som.sh dx12fps, the Frame Rate Limit's values). Releases always use Mullion (Metal 3);
+  // development builds enable it only while a Mullion driver is selected.
   var dx12FpsLimit: Binding<String> {
     Binding(get: { self.values["dx12fps"] ?? "off" }, set: { self.set("dx12fps", $0) })
+  }
+
+  var dx12FpsLimitDisabled: Bool {
+    #if SWTOR_DEV
+    values["dx12"] != "on" || !(values["dx12driver"] ?? "mullion-mtl3").hasPrefix("mullion")
+    #else
+    values["dx12"] != "on"
+    #endif
   }
 
   // Mouse-Look Speed: a factor on the macOS pointer's speed (som.sh MOUSE_SPEEDS)
@@ -154,7 +167,8 @@ final class GameSettings {
     let script = script
     Task {
       let output = await Installer.capture(script: script, arguments: ["set", key, value])
-      if !output.contains("@done ") {
+      let saved = output.contains("@done ")
+      if !saved {
         values[key] = previous
         if key == "updates" { updates?.automaticChecks = previous != "off" }
         error = output.split(separator: "\n").first { $0.hasPrefix("@error ") }.map { String($0.dropFirst(7)) }
@@ -164,6 +178,7 @@ final class GameSettings {
       // DirectX 12 switch, the other set)
       await load()
       saving = false
+      if saved { onChange?() }
     }
   }
 }
@@ -349,21 +364,27 @@ struct SettingsView: View {
                    + "switches to the other set. The ones that don't work with DirectX 12 are greyed out "
                    + "while it is on.")
           }
+          #if SWTOR_DEV
           Picker(selection: settings.dx12Driver) {
             ForEach(GameSettings.dx12Drivers, id: \.0) { value, title in Text(title).tag(value) }
           } label: {
             Text("DirectX 12 Driver")
           }
           .disabled(settings.values["dx12"] != "on")
+          #endif
           Picker(selection: settings.dx12FpsLimit) {
             ForEach(GameSettings.fpsLimits, id: \.0) { value, title in Text(title).tag(value) }
           } label: {
             Text("DirectX 12 Frame Rate Limit")
+            #if SWTOR_DEV
             Text("With a Mullion driver: Mullion keeps the DirectX 12 client at or below this rate. "
                  + "Off: no limit from Mullion.")
+            #else
+            Text("Mullion keeps the DirectX 12 client at or below this rate. "
+                 + "Off: no limit from Mullion.")
+            #endif
           }
-          .disabled(settings.values["dx12"] != "on"
-                    || !(settings.values["dx12driver"] ?? "mullion").hasPrefix("mullion"))
+          .disabled(settings.dx12FpsLimitDisabled)
           Toggle(isOn: settings.toggle("dx12fit")) {
             Text("Fit the game window to the screen at each start")
             Text("The DirectX 12 client opens where it last was, and keeps a window macOS once made smaller. "

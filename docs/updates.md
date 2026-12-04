@@ -40,9 +40,12 @@ How SWTOR on Mac updates itself and the installed setup, and how development bui
 
 Versions like `0.0.6-dev.1` are test builds of the next version. They are published only as
 GitHub **pre-releases** (DMG only, no `appcast.xml`), so the feed above never offers them, and
-they differ from releases in four ways:
+they differ from releases in these ways (see also [Developing](developing.md#release-vs-development-builds)):
 
 - A **Development build** badge next to the title, and in About.
+- **DirectX 12 driver selection and D3DMetal import:** Settings shows the *DirectX 12 Driver*
+  selector (`mullion-mtl3` default, `mullion`, `gptk`, `gptk-mtl3`) and `som.sh dx12-gptk` imports
+  Apple's D3DMetal DMG; releases hide the selector and always use Mullion (Metal 3).
 - **Debug Logging is on by default.** The first install or Reinstall of each dev version turns
   it on, so every test session logs the `STATS`/`HITCH`/`DIAG MEM` lines the session report
   reads. Turned off in Settings, it stays off until the next dev version.

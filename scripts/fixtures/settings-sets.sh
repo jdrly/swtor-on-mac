@@ -21,6 +21,11 @@ fx_ss_som() {
   FX_RC=0
   SWTOR_ON_MAC_ROOT="$FX_SS_D/root" "$FX_SS_D/dev/som.sh" "$@" >"$FX_SS_D/out.txt" 2>&1 || FX_RC=$?
 }
+# fx_ss_rel <som.sh arguments>: the release build's som.sh on the same planted install
+fx_ss_rel() {
+  FX_RC=0
+  SWTOR_ON_MAC_ROOT="$FX_SS_D/root" "$FX_SS_D/release/som.sh" "$@" >"$FX_SS_D/out.txt" 2>&1 || FX_RC=$?
+}
 # fx_ss_get <key>: the value som.sh settings shows
 fx_ss_get() { fx_ss_som settings; sed -n "s/^$1=//p" "$FX_SS_D/out.txt"; }
 # fx_ss_conf <line>: settings.conf has that line
@@ -41,11 +46,15 @@ fx_settings_sets() {
   local d=$2 res="$1/Contents/Resources" k bad=""
   FX_SS_D=$d
   FX_SS_SOM="$d/root/home/Library/Application Support/SWTOR on Mac"
-  mkdir -p "$d/dev/d9mt"
+  mkdir -p "$d/dev/d9mt" "$d/release/d9mt"
   cp "$res/som.sh" "$res/dxvk.conf" "$res/wine-wrapper.sh" "$d/dev/"
   cp "$res/d9mt/VERSION" "$d/dev/d9mt/"
   chmod 755 "$d/dev/som.sh"
-  printf 'version=0.0.0-fx.1\nchannel=release\n' >"$d/dev/app.properties"
+  printf 'version=0.0.0-fx.1\nchannel=dev\n' >"$d/dev/app.properties"
+  cp "$res/som.sh" "$res/dxvk.conf" "$res/wine-wrapper.sh" "$d/release/"
+  cp "$res/d9mt/VERSION" "$d/release/d9mt/"
+  chmod 755 "$d/release/som.sh"
+  printf 'version=0.0.0-fx.1\nchannel=release\n' >"$d/release/app.properties"
   # (D3DMetal as the DirectX 12 driver: it comes with the engine, no Mullion to install)
   # the planted install (manifest, this version's engine, the prefix's user.reg as Install
   # writes it), and an earlier version's settings.conf: one set, Jan's DirectX 9 choices
@@ -153,10 +162,19 @@ REG
   mkdir -p "$d/dev/mullion/x86_64-windows" "$d/dev/mullion/x86_64-unix" "$FX_SS_SOM/engine/lib/wine/dxgi/dxmt"
   for f in $mfiles; do echo "stand-in $f" >"$d/dev/mullion/$f"; done
   printf 'v0.5-alpha.3-1-g1111111\ncommit: %s\ncodegen: airconv 103\n' "$(sed -n 's/^MULLION_COMMIT=//p' "$d/dev/som.sh")" >"$d/dev/mullion/VERSION"
+  cp -R "$d/dev/mullion" "$d/release/mullion"
   mid="bundle-$(for f in VERSION $mfiles; do printf '%s  %s\n' "$(shasum -a 256 "$d/dev/mullion/$f" | cut -d' ' -f1)" "$f"; done | shasum -a 256 | cut -d' ' -f1)"
   printf '%s\nfx\n' "$mid" >"$FX_SS_SOM/engine/lib/wine/dxgi/dxmt/.mullion"
   fx_ss_som set dx12 on
   check "settings-sets: (planted: DirectX 12 on Mullion, env starts it) ($FX_RC)" eval '[ "$FX_RC" = 0 ] && grep -qx SWTOR_DX12_DRIVER=mullion "$FX_SS_SOM/env"'
+  # release build over carried-over dx12driver=mullion: keeps both sets, reports/forces mullion-mtl3, no dx12.dx12driver
+  fx_ss_rel settings
+  check "settings-sets: release build keeps both sets and reports effective dx12driver=mullion-mtl3 over stored mullion ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && piped -qx settings_set=dx12 "$d/out.txt" && piped -qx dx12driver=mullion-mtl3 "$d/out.txt"'
+  fx_ss_rel set hud on
+  check "settings-sets: release build writes SWTOR_DX12_DRIVER=mullion-mtl3 and dxgi=dxmt in env, no dx12.dx12driver line ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -qx SWTOR_DX12_DRIVER=mullion-mtl3 "$FX_SS_SOM/env" && ( set -a; . "$FX_SS_SOM/env"; set +a; printf "%s\n" "$WINE_COMPATDB" ) | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt" && ! grep -q "^dx12\.dx12driver=" "$FX_SS_SOM/settings.conf"'
+  fx_ss_rel set hud off
   cp "$FX_SS_SOM/settings.conf" "$d/settings.before"; cp "$FX_SS_SOM/prefix/user.reg" "$d/user.reg.before"
   chmod a-w "$FX_SS_SOM/prefix"
   fx_ss_som set dx12 off
@@ -230,7 +248,7 @@ REG
   "$res/session-report.sh" "$d/wine.log" >"$d/report.txt" 2>&1 || true
   check "settings-sets: the session report shows the set a session ran with, a fallback said" grep -qE "^  Settings set +DirectX 9's \(DirectX 12 is on, but swtor.exe runs: fell back\)$" "$d/report.txt"
   # 9. macOS below 26.4: even with dx12=on in settings.conf, settings_set is dx9 and dx12_supported=no
-  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_ss_som settings
-  check "settings-sets: macOS 26.3 with dx12=on: settings_set is dx9 and dx12_supported=no ($FX_RC)" \
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_ss_rel settings
+  check "settings-sets: release on macOS 26.3 with dx12=on: settings_set is dx9 and dx12_supported=no ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && piped -qx settings_set=dx9 "$d/out.txt" && piped -qx dx12_supported=no "$d/out.txt" && piped -qx hud=on "$d/out.txt"'
 }

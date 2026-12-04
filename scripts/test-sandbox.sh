@@ -540,7 +540,7 @@ ntdll_was_known() {
 # settings_kept <an older version's settings.conf> <this version's>: this version's holds exactly
 # the older one's lines (each as often, the order aside; comments normalized), less flushcap (a
 # setting 0.1.10 retired), and each setting the older one lacks at its default (hudpos=topcenter,
-# fpslimit=off, fpsbattery=off, nativefs=off, dx12=off, dx12driver=mullion, dx12fps=off,
+# fpslimit=off, fpsbattery=off, nativefs=off, dx12=off, dx12driver=mullion-mtl3, dx12fps=off,
 # dx12fit=on, plus the DirectX 12 set's dx12.hud and dx12.hudpos seeded from the DirectX 9 set),
 # and no key twice (som.sh's setting reads the last one)
 settings_kept() {
@@ -548,7 +548,7 @@ settings_kept() {
   h=$(sed -n 's/^hud=//p' "$old" | tail -1); h=${h:-off}
   hp=$(sed -n 's/^hudpos=//p' "$old" | tail -1); hp=${hp:-topcenter}
   want=$({ grep -v -e '^#' -e '^flushcap=' "$old"
-    for d in hudpos=topcenter fpslimit=off fpsbattery=off nativefs=off dx12=off dx12driver=mullion dx12fps=off dx12fit=on "dx12.hud=$h" "dx12.hudpos=$hp"; do
+    for d in hudpos=topcenter fpslimit=off fpsbattery=off nativefs=off dx12=off dx12driver=mullion-mtl3 dx12fps=off dx12fit=on "dx12.hud=$h" "dx12.hudpos=$hp"; do
       grep -q "^${d%%=*}=" "$old" || echo "$d"
     done; } | sort)
   got=$(grep -v '^#' "$new" | sort)
@@ -2011,7 +2011,7 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
   # (settings.conf: this version writes every setting it knows, so the ones $PREVV does not know,
   # hudpos, fpslimit, fpsbattery, nativefs, dx12, dx12driver, dx12fps and dx12fit, come in with
   # their defaults, and flushcap, which 0.1.7 to 0.1.9 wrote, goes)
-  check "over $PREVV: settings.conf unchanged but for settings new since $PREVV (hudpos=topcenter, fpslimit=off, fpsbattery=off, nativefs=off, dx12=off, dx12driver=mullion, dx12fps=off, dx12fit=on) and no flushcap, dxvk.conf unchanged" eval 'diff <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" "$SANDBOX/prev-settings.conf") <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" -e "^dx12\\." "$SOM/settings.conf") >/dev/null && grep -qx "dx12.hud=$(sed -n "s/^hud=//p" "$SOM/settings.conf")" "$SOM/settings.conf" && grep -qx hudpos=topcenter "$SOM/settings.conf" && grep -qx fpslimit=off "$SOM/settings.conf" && grep -qx fpsbattery=off "$SOM/settings.conf" && ! grep -q "^flushcap=" "$SOM/settings.conf" && grep -qx nativefs=off "$SOM/settings.conf" && grep -qx dx12=off "$SOM/settings.conf" && grep -qx dx12driver=mullion "$SOM/settings.conf" && grep -qx dx12fps=off "$SOM/settings.conf" && grep -qx dx12fit=on "$SOM/settings.conf" && cmp -s "$SANDBOX/prev-dxvk.conf" "$SOM/dxvk.conf"'
+  check "over $PREVV: settings.conf unchanged but for settings new since $PREVV (hudpos=topcenter, fpslimit=off, fpsbattery=off, nativefs=off, dx12=off, dx12driver=mullion-mtl3, dx12fps=off, dx12fit=on) and no flushcap, dxvk.conf unchanged" eval 'diff <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" "$SANDBOX/prev-settings.conf") <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" -e "^dx12\\." "$SOM/settings.conf") >/dev/null && grep -qx "dx12.hud=$(sed -n "s/^hud=//p" "$SOM/settings.conf")" "$SOM/settings.conf" && grep -qx hudpos=topcenter "$SOM/settings.conf" && grep -qx fpslimit=off "$SOM/settings.conf" && grep -qx fpsbattery=off "$SOM/settings.conf" && ! grep -q "^flushcap=" "$SOM/settings.conf" && grep -qx nativefs=off "$SOM/settings.conf" && grep -qx dx12=off "$SOM/settings.conf" && grep -qx dx12driver=mullion-mtl3 "$SOM/settings.conf" && grep -qx dx12fps=off "$SOM/settings.conf" && grep -qx dx12fit=on "$SOM/settings.conf" && cmp -s "$SANDBOX/prev-dxvk.conf" "$SOM/dxvk.conf"'
   check "over $PREVV: EmulateModeset=y for the prefix ($PREVV had: $prev_emu)" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
   check "over $PREVV: Native fullscreen off: NativeFullscreen=n for swtor.exe, SWTOR_NATIVE_FULLSCREEN=0" eval 'reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\Mac Driver" "\"NativeFullscreen\"=\"n\"" && [ "$(envv SWTOR_NATIVE_FULLSCREEN)" = 0 ]'
   check "over $PREVV: env: the state cache line, the Frame Rate Limit lines (off), the btm-check lines$([ "$CHANNEL" = dev ] && echo " and the A/B include") added, no Fewer GPU Batches line, the rest as before (versions aside)" eval 'diff <(envnorm "$SANDBOX/prev-env") <(envnorm "$SOM/env") >"$SANDBOX/prev-env.diff" && [ "$(envv D9MT_STATE_CACHE)" = "$SANDBOX/usercache/d9mt/state" ] && [ "$(envv SWTOR_FPS_LIMIT)/$(envv SWTOR_FPS_LIMIT_BATTERY)/$(envv SWTOR_FLUSH_CAP)" = "0/0/<unset>" ] && [ "$(envv SWTOR_SOM_SH)/$(envv SWTOR_ON_MAC_ROOT)" = "$SOMSH/$SANDBOX" ] && [ "$(envv SWTOR_SETTINGS_SET)" = dx9 ]'
@@ -2108,6 +2108,26 @@ if [ "$CHANNEL" = release ] && [ -x "$DEV_APP/Contents/Resources/som.sh" ] && [ 
   check "over $DEVV: no Wine left running" test -z "$(sandbox_wine)"
   som install >"$SANDBOX/dev-reinstall.txt" 2>&1 || bad "reinstall after $DEVV exit"
   check "over $DEVV: a Reinstall after it has nothing more to remove" eval 'grep -q "^@done" "$SANDBOX/dev-reinstall.txt" && ! grep -q -e "^Removed a development build" -e "^Removed the launcher-update guard" "$SANDBOX/dev-reinstall.txt"'
+  # Carried-over dev dx12driver=gptk or mullion on a release build (macOS 26.4+): before Update,
+  # Play refuses to launch with the dev driver; after release install, release forces
+  # mullion-mtl3, installs bundled Mullion when dx12=on, allows Play again, refuses set
+  # dx12driver, and writes no dx12.dx12driver line
+  if [ "$(st dx12_supported)" = yes ]; then
+    sed -i '' 's/^dx12=.*/dx12=on/; s/^dx12driver=.*/dx12driver=gptk/' "$SOM/settings.conf"
+    printf 'SWTOR_DX12=1\nSWTOR_DX12_DRIVER=gptk\n' >>"$SOM/env"
+    check "over $DEVV: release Play refuses before Update/Reinstall while env has dev driver gptk ($(play_target))" \
+      eval 'play_target | piped "^unavailable DirectX 12 is on with gptk" && play_check | piped "^unavailable DirectX 12 is on with gptk"'
+    som install >"$SANDBOX/dev-dx12-upgrade.txt" 2>&1 || { tail -20 "$SANDBOX/dev-dx12-upgrade.txt"; bad "release install over dev dx12driver=gptk exit"; }
+    check "over $DEVV: release with carried-over dx12=on and dx12driver=gptk installs Mullion and forces mullion-mtl3 + dxgi=dxmt" \
+      eval '[ -f "$SOM/engine/lib/wine/dxgi/dxmt/.mullion" ] && [ "$(envv SWTOR_DX12)/$(envv SWTOR_DX12_DRIVER)" = 1/mullion-mtl3 ] && envv WINE_COMPATDB | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt" && som settings | piped -x dx12driver=mullion-mtl3 && ! grep -q "^dx12\.dx12driver=" "$SOM/settings.conf" && [ "$(play_target)" = "launch $BS_APP" ]'
+    check "over $DEVV: release refuses set dx12driver" \
+      eval '! som set dx12driver gptk >"$SANDBOX/dev-dx12-drv.txt" 2>&1 && grep -q "^@error DirectX 12 Driver selection is in development builds only; releases use Mullion (Metal 3)" "$SANDBOX/dev-dx12-drv.txt"'
+    sed -i '' 's/^dx12driver=.*/dx12driver=mullion/' "$SOM/settings.conf"
+    som set hud on >/dev/null
+    check "over $DEVV: release with carried-over dx12driver=mullion also forces mullion-mtl3 in env" \
+      eval '[ "$(envv SWTOR_DX12_DRIVER)" = mullion-mtl3 ] && ! grep -q "^dx12\.dx12driver=" "$SOM/settings.conf"'
+    cleanup_wine
+  fi
   som uninstall >"$SANDBOX/uninstall5.txt" 2>&1 || { tail -20 "$SANDBOX/uninstall5.txt"; bad "uninstall after $DEVV"; }
   check "uninstall after $DEVV: official install identical to stock" like_stock uninstall5
   check "uninstall after $DEVV: app files and caches gone" eval '( for c in engine prefix gamemode env settings.conf install-manifest.json d9mt-ab.env dev-defaults; do [ ! -e "$SOM/$c" ] || exit 1; done ) && [ ! -e "$H/Library/Caches/SWTOR on Mac" ]'

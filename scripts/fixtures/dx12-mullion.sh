@@ -26,6 +26,8 @@ fx_dxm() {
   PATH="$path" FX_FAIL="${FX_DXM_CP_FAIL:-}" SWTOR_ON_MAC_ROOT="$FX_DXM_D/root" \
     "${FX_DXM_RES:-$FX_DXM_D/app/Resources}/som.sh" "$@" >"$FX_DXM_D/out.txt" 2>&1 || FX_RC=$?
 }
+# fx_dxm_dev [som.sh's arguments]: the development build's som.sh in the same planted sandbox
+fx_dxm_dev() { FX_DXM_RES="$FX_DXM_D/app-dev/Resources" fx_dxm "$@"; }
 # fx_dxm_nf <exe> <y|n>: NativeFullscreen is that under AppDefaults\<exe>\Mac Driver in the
 # planted prefix's user.reg
 fx_dxm_nf() {
@@ -111,8 +113,10 @@ fx_dx12_mullion_start() {
   mkdir -p "$d/dev/mullion/x86_64-windows" "$d/dev/mullion/x86_64-unix" "$t/x86_64-windows" "$t/x86_64-unix"
   for f in $mfiles; do echo "stand-in $f" >"$d/dev/mullion/$f"; done
   printf 'v0.5-alpha.3-1-g1111111\ncommit: %s\ncodegen: airconv 103\n' "$(sed -n 's/^MULLION_COMMIT=//p' "$d/dev/som.sh")" >"$d/dev/mullion/VERSION"
+  rm -rf "$d/release/mullion" && cp -R "$d/dev/mullion" "$d/release/mullion"
   mid="bundle-$(for f in VERSION $mfiles; do printf '%s  %s\n' "$(shasum -a 256 "$d/dev/mullion/$f" | cut -d' ' -f1)" "$f"; done | shasum -a 256 | cut -d' ' -f1)"
   { echo "$mid"; echo "v0.5-alpha.3-1-g1111111, codegen airconv 103"; } >"$t/.mullion"
+  rm -f "$t/x86_64-windows/d3d12.dll" "$t/x86_64-unix/winemetal.so"
   printf 'Mullion d3d12' >"$t/x86_64-windows/d3d12.dll"; printf 'Mullion bridge' >"$t/x86_64-unix/winemetal.so"
   # (the driver files line as session-report.sh reads it: each file's first 12 hex digits)
   # shellcheck disable=SC2034 # (used in check's eval strings)
@@ -149,8 +153,8 @@ fx_dx12_mullion_start() {
   check "dx12 mullion: another Wine start gets none of the game's Mullion switches" \
     eval '[ "$(fx_dx12_seen MULLION_SESSION_HEADER)/$(fx_dx12_seen MULLION_STATS)/$(fx_dx12_seen MULLION_MEMSTATS)/$(fx_dx12_seen MULLION_LOG_PATH)/$(fx_dx12_seen MULLION_TRACE_DIR)" = "<unset>/<unset>/<unset>/<unset>/<unset>" ]'
   fx_dx12_som release set dx12fps 60
-  check "dx12 mullion: release build on macOS 26.4+: set dx12fps 60 succeeds ($FX_RC)" \
-    eval '[ "$FX_RC" = 0 ] && grep -qx dx12fps=60 "$FX_DX12_SOM/settings.conf"'
+  check "dx12 mullion: release build on macOS 26.4+: set dx12fps 60 succeeds and forces mullion-mtl3 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -qx dx12fps=60 "$FX_DX12_SOM/settings.conf" && [ "$(fx_dx12_env SWTOR_DX12_DRIVER)" = mullion-mtl3 ] && grep -qx "MULLION_CONFIG=\"d3d12.preferredMaxFrameRate=60\"" "$FX_DX12_SOM/env"'
   SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release set dx12fps 30
   check "dx12 mullion: macOS 26.3: set dx12fps refused, settings.conf unchanged ($FX_RC)" \
     eval '[ "$FX_RC" = 1 ] && grep -q "^@error DirectX 12 requires macOS 26.4 or later" "$FX_DX12_D/out.txt" && grep -qx dx12fps=60 "$FX_DX12_SOM/settings.conf"'
@@ -227,19 +231,23 @@ fx_dx12_mullion() {
   FX_DXM_REL="$d/app/Resources/mullion"
   fx_dxm_bundle "$FX_DXM_REL" "$c1" 'airconv 103"$(x)`y`\'
   fx_dxm_pin "$FX_DXM_REL" "$c1"
+  mkdir -p "$d/app-dev/Resources"
+  cp "$d/app/Resources/som.sh" "$d/app-dev/Resources/som.sh"
+  printf 'version=0.1.11-dev.1\nchannel=dev\n' >"$d/app-dev/Resources/app.properties"
+  ln -s "$d/app/Resources/d9mt" "$d/app/Resources/wine" "$d/app/Resources/dxvk.conf" "$d/app/Resources/mullion" "$d/app-dev/Resources/"
   mkdir -p "$d/failcp"
   printf '#!/bin/bash\ncase "$2" in */"$FX_FAIL".new.*) head -c 1000 "$1" >"$2"; exit 1 ;; esac\nexec %q "$@"\n' "$(command -v cp)" >"$d/failcp/cp"
   chmod 755 "$d/failcp/cp"
   check "dx12-mullion: the planted tree is the engine's own (its winemetal.so a link to the main tree's)" fx_dxm_stock
 
   fx_dxm set dx12 on
-  check "dx12-mullion: dx12 on (release build, bundled Mullion by default): installed without downloading ($FX_RC)" \
+  check "dx12-mullion: dx12 on (release build, bundled Mullion Metal 3 by default): installed without downloading ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && grep -q "^Installing Mullion " "$d/out.txt" && ! grep -q Downloading "$d/out.txt" && fx_dxm_mullion'
   check "dx12-mullion: the engine's own files kept as .stock" fx_dxm_kept
   check "dx12-mullion: d9mt's bridge in the main tree untouched (the link was replaced, not written through)" \
     cmp -s "$d/bridge" "$e/lib/wine/x86_64-unix/winemetal.so"
-  check "dx12-mullion: env: DirectX 12 with Mullion, rule dxgi=dxmt for swtor_RC2.exe, the build named by its VERSION ($(fx_dxm_env SWTOR_DX12_DRIVER_VERSION))" \
-    eval '[ "$(fx_dxm_env SWTOR_DX12)/$(fx_dxm_env SWTOR_DX12_DRIVER)" = 1/mullion ] && fx_dxm_env WINE_COMPATDB | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt" && [ "$(fx_dxm_env SWTOR_DX12_DRIVER_VERSION)" = "Mullion (jdrly/mullion 1111111), v0.5-alpha.3-1-g1111111, codegen airconv 103xy" ]'
+  check "dx12-mullion: env: DirectX 12 with Mullion (Metal 3), rule dxgi=dxmt for swtor_RC2.exe, the build named by its VERSION ($(fx_dxm_env SWTOR_DX12_DRIVER_VERSION))" \
+    eval '[ "$(fx_dxm_env SWTOR_DX12)/$(fx_dxm_env SWTOR_DX12_DRIVER)" = 1/mullion-mtl3 ] && fx_dxm_env WINE_COMPATDB | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt" && [ "$(fx_dxm_env SWTOR_DX12_DRIVER_VERSION)" = "Mullion (jdrly/mullion 1111111), v0.5-alpha.3-1-g1111111, codegen airconv 103xy" ]'
 
   # Native fullscreen: DirectX 9 only (Jan's tests, docs/settings.md). swtor.exe gets the
   # DirectX 9 set's, swtor_RC2.exe the DirectX 12 set's off, whatever swtor.exe has
@@ -264,19 +272,34 @@ fx_dx12_mullion() {
     eval '[ "$FX_RC" = 0 ] && ! fx_dxm_nf swtor_RC2.exe n'
   fx_dxm set dx12 on
 
-  fx_dxm set dx12driver mullion-mtl3
-  check "dx12-mullion: mullion-mtl3: the tree as it was, nothing reinstalled ($FX_RC)" \
+  # Release build refuses set dx12driver, and forces mullion-mtl3 even with carried-over dx12driver=gptk
+  fx_dxm set dx12driver gptk
+  check "dx12-mullion: release build refuses set dx12driver gptk, Mullion stays ($FX_RC)" \
+    eval '[ "$FX_RC" = 1 ] && grep -q "^@error DirectX 12 Driver selection is in development builds only; releases use Mullion (Metal 3)" "$d/out.txt" && fx_dxm_mullion && [ "$(fx_dxm_env SWTOR_DX12_DRIVER)" = mullion-mtl3 ]'
+  fx_dxm set dx12 off
+  sed -i.bak 's/^dx12driver=.*/dx12driver=gptk/' "$FX_DXM_SOM/settings.conf"
+  fx_dxm set dx12 on
+  check "dx12-mullion: release build with carried-over dx12driver=gptk still installs Mullion and forces mullion-mtl3 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && fx_dxm_mullion && [ "$(fx_dxm_env SWTOR_DX12_DRIVER)" = mullion-mtl3 ] && fx_dxm_env WINE_COMPATDB | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt"'
+
+  # Development build allows switching between all DX12_DRIVERS
+  fx_dxm_dev set dx12driver mullion
+  check "dx12-mullion: dev build: mullion: the tree as it was, nothing reinstalled ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && ! grep -q -e Downloading -e "^Installing Mullion " "$d/out.txt" && fx_dxm_mullion && [ "$(fx_dxm_env SWTOR_DX12_DRIVER)" = mullion ]'
+
+  fx_dxm_dev set dx12driver mullion-mtl3
+  check "dx12-mullion: dev build: mullion-mtl3: the tree as it was, nothing reinstalled ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && ! grep -q -e Downloading -e "^Installing Mullion " "$d/out.txt" && fx_dxm_mullion && [ "$(fx_dxm_env SWTOR_DX12_DRIVER)" = mullion-mtl3 ]'
 
-  fx_dxm set dx12driver gptk
-  check "dx12-mullion: gptk: the engine's own tree back ($FX_RC)" eval '[ "$FX_RC" = 0 ] && fx_dxm_stock'
-  check "dx12-mullion: gptk: d9mt's bridge still untouched" cmp -s "$d/bridge" "$e/lib/wine/x86_64-unix/winemetal.so"
+  fx_dxm_dev set dx12driver gptk
+  check "dx12-mullion: dev build: gptk: the engine's own tree back ($FX_RC)" eval '[ "$FX_RC" = 0 ] && fx_dxm_stock'
+  check "dx12-mullion: dev build: gptk: d9mt's bridge still untouched" cmp -s "$d/bridge" "$e/lib/wine/x86_64-unix/winemetal.so"
   # (the engine's real D3DMetal.framework Info.plist, planted above: 4.0b2)
-  check "dx12-mullion: gptk: rule dxgi=gptk, the engine's D3DMetal named, not Mullion's build" \
+  check "dx12-mullion: dev build: gptk: rule dxgi=gptk, the engine's D3DMetal named, not Mullion's build" \
     eval 'fx_dxm_env WINE_COMPATDB | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=gptk" && [ "$(fx_dxm_env SWTOR_DX12_DRIVER_VERSION)" = "D3DMetal 4.0b2 (the engine'"'"'s)" ]'
 
-  fx_dxm set dx12driver mullion
-  check "dx12-mullion: back to mullion: installed from bundled Resources/mullion/ ($FX_RC)" \
+  fx_dxm_dev set dx12driver mullion-mtl3
+  check "dx12-mullion: dev build: back to mullion-mtl3: installed from bundled Resources/mullion/ ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && grep -q "^Installing Mullion " "$d/out.txt" && fx_dxm_mullion'
 
   # a restore that stops halfway (a copy fails): refused, and env no longer starts the game on
@@ -303,10 +326,10 @@ fx_dx12_mullion() {
   check "dx12-mullion: over v0.5-alpha.3, dx12 off: the engine's own tree back, its NVIDIA shims gone ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && fx_dxm_stock'
   fx_dxm_upstream
-  sed -i.bak 's/^dx12=off$/dx12=on/; s/^dx12driver=.*/dx12driver=mullion/' "$FX_DXM_SOM/settings.conf"
-  fx_dxm set dx12driver mullion-mtl3
-  check "dx12-mullion: over v0.5-alpha.3, a Mullion driver: my fork's build installed, the NVIDIA shims gone, the engine's .stock kept ($FX_RC)" \
-    eval '[ "$FX_RC" = 0 ] && grep -q "^Installing Mullion " "$d/out.txt" && fx_dxm_mullion && fx_dxm_kept && [ "$(fx_dxm_env SWTOR_DX12)" = 1 ]'
+  sed -i.bak 's/^dx12=off$/dx12=on/; s/^dx12driver=.*/dx12driver=gptk/' "$FX_DXM_SOM/settings.conf"
+  fx_dxm set dx12 on
+  check "dx12-mullion: over v0.5-alpha.3, release build (even with carried-over dx12driver=gptk): my fork's build installed, the NVIDIA shims gone, the engine's .stock kept, driver mullion-mtl3 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Installing Mullion " "$d/out.txt" && fx_dxm_mullion && fx_dxm_kept && [ "$(fx_dxm_env SWTOR_DX12)/$(fx_dxm_env SWTOR_DX12_DRIVER)" = 1/mullion-mtl3 ]'
   fx_dxm set dx12 off
   check "dx12-mullion: and off from there: the engine's own tree ($FX_RC)" eval '[ "$FX_RC" = 0 ] && fx_dxm_stock'
 
@@ -329,12 +352,12 @@ fx_dx12_mullion() {
   fx_dxm set dx12 on
   printf 'legacy-unsigned-bridge\n' >"$FX_DXM_T/x86_64-unix/winemetal.so"
   printf '%s\nlegacy\n' "$FX_DXM_SHA" >"$FX_DXM_T/.mullion"
-  fx_dxm set dx12driver mullion-mtl3
+  fx_dxm set dx12 on
   check "dx12-mullion: same-pin upgrade over legacy bare-sha256 mark installs bundled bridge and writes bundle-<hash> ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && grep -q "^Installing Mullion " "$d/out.txt" && fx_dxm_mullion'
   # re-signed bundle (same commit, modified winemetal.so bytes): also updates the installed bridge
   printf 'developer-id-signed-bridge\n' >"$FX_DXM_REL/x86_64-unix/winemetal.so"
-  fx_dxm set dx12driver mullion
+  fx_dxm set dx12 on
   check "dx12-mullion: re-signed bundle (same commit, new winemetal.so bytes) replaces installed bridge ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && grep -q "^Installing Mullion " "$d/out.txt" && fx_dxm_mullion'
   fx_dxm set dx12 off
@@ -374,10 +397,11 @@ fx_dx12_mullion() {
     eval '[ "$FX_RC" != 0 ] && grep -q "^@error The Wine engine.s DXMT tree (x86_64-windows/d3d11.dll) is not the expected build" "$d/out.txt" && cmp -s "$d/d3d11.changed" "$FX_DXM_T/x86_64-windows/d3d11.dll" && [ ! -e "$FX_DXM_T/x86_64-windows/d3d11.dll.stock" ] && [ ! -e "$FX_DXM_T/x86_64-windows/d3d12.dll" ] && grep -qx dx12=off "$FX_DXM_SOM/settings.conf"'
   cp "$FX_DXM_ORIG/x86_64-windows/d3d11.dll" "$FX_DXM_T/x86_64-windows/d3d11.dll"
 
-  # DirectX 12 on with Mullion in settings.conf, but the tree without it (a failed install at
-  # Reinstall): env leaves DirectX 12 out and says why
-  sed -i.bak 's/^dx12=off$/dx12=on/; s/^dx12driver=.*/dx12driver=mullion/' "$FX_DXM_SOM/settings.conf"
+  # DirectX 12 on in settings.conf (even with carried-over dx12driver=gptk), but the tree without
+  # Mullion (a failed install at Reinstall): release checks Mullion readiness, leaves DirectX 12
+  # out of env, and names mullion-mtl3
+  sed -i.bak 's/^dx12=off$/dx12=on/; s/^dx12driver=.*/dx12driver=gptk/' "$FX_DXM_SOM/settings.conf"
   fx_dxm set hud on
-  check "dx12-mullion: Mullion not in place: no DirectX 12 rule or start in env, a line says why ($FX_RC)" \
-    eval '[ "$FX_RC" = 0 ] && [ "$(fx_dxm_env SWTOR_DX12)" = "<unset>" ] && ! grep -q swtor-dx12 "$FX_DXM_SOM/env" && grep -q "^# DirectX 12 is on in Settings, but driver mullion is not ready" "$FX_DXM_SOM/env"'
+  check "dx12-mullion: Mullion not in place (release, carried-over dx12driver=gptk): no DirectX 12 rule or start in env, names mullion-mtl3 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && [ "$(fx_dxm_env SWTOR_DX12)" = "<unset>" ] && ! grep -q swtor-dx12 "$FX_DXM_SOM/env" && grep -q "^# DirectX 12 is on in Settings, but driver mullion-mtl3 is not ready" "$FX_DXM_SOM/env"'
 }

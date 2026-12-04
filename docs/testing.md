@@ -82,19 +82,23 @@ it, a failed copy leaving no lock; the hook check writing only `settings.conf`, 
 version's install refusing DirectX 12's set until Update; a reader of 0.1.9 getting the DirectX 9
 set; macOS 26.3 staying on `dx9`; the set in the session report. Settings greying out the DirectX 9-only rows is checked on
 the Mac, by hand), DirectX 12 settings, the macOS 26.4 floor and engine-update `dxmt`/`gptk`
-preservation (group `dx12`: release and development builds on macOS 26.4+ and 27.0, refusal and
-DirectX 9 fallback on macOS 26.3, window fitting, and engine unpack/reinstall keeping `dxgi/dxmt`
-and `dxgi/gptk` intact without touching d9mt's bridge), bundled Mullion for DirectX 12 (group `dx12-mullion`: `som.sh set` on a
-planted install with the engine's real `dxmt` tree, downloaded once into `.cache/`, and
-stand-in bundled `Resources/mullion/` trees in the layout of my fork's builds: Mullion installed
-without downloading, `env` naming the build from its `VERSION`, the
-engine's files kept as `.stock` and put back byte for byte, d9mt's bridge behind the tree's
-`winemetal.so` link untouched, a tree left by Mullion v0.5-alpha.3 switched to the fork's build
-or put back with its NVIDIA shims gone, a missing bundled file, a bundle whose `VERSION` names
-another commit or another engine's tree refused with nothing changed, a local dev override (`LOCAL`), `env` without
-DirectX 12 while Mullion isn't in place, and Native fullscreen kept from `swtor_RC2.exe`
-(DirectX 9 only: refused while DirectX 12 is on, `swtor.exe`'s `NativeFullscreen` its own and
-`swtor_RC2.exe`'s off, with a control giving it the DirectX 9 value that fails)), the Mullion pin check (group `mullion-pin`:
+preservation (group `dx12`: release and development builds on macOS 26.4+ and 27.0, default
+`mullion-mtl3` driver, release refusal of `set dx12driver` and forcing `mullion-mtl3` over
+carried-over dev drivers, pre-Update Play blocking when `env` still names a development driver,
+refusal and DirectX 9 fallback on macOS 26.3, window fitting, and engine
+unpack/reinstall keeping `dxgi/dxmt` and `dxgi/gptk` intact without touching d9mt's bridge), bundled
+Mullion for DirectX 12 (group `dx12-mullion`: `som.sh set` on a planted install with the engine's
+real `dxmt` tree, downloaded once into `.cache/`, and stand-in bundled `Resources/mullion/` trees in
+the layout of my fork's builds: Mullion (Metal 3) installed by default in releases without
+downloading, release refusal of `set dx12driver` and forcing `mullion-mtl3` over carried-over
+`dx12driver=gptk`, dev-build switching across all `DX12_DRIVERS`, `env` naming the build from its
+`VERSION`, the engine's files kept as `.stock` and put back byte for byte, d9mt's bridge behind the
+tree's `winemetal.so` link untouched, a tree left by Mullion v0.5-alpha.3 switched to the fork's
+build or put back with its NVIDIA shims gone, a missing bundled file, a bundle whose `VERSION` names
+another commit or another engine's tree refused with nothing changed, a local dev override
+(`LOCAL`), `env` without DirectX 12 while Mullion isn't in place, and Native fullscreen kept from
+`swtor_RC2.exe` (DirectX 9 only: refused while DirectX 12 is on, `swtor.exe`'s `NativeFullscreen`
+its own and `swtor_RC2.exe`'s off, with a control giving it the DirectX 9 value that fails)), the Mullion pin check (group `mullion-pin`:
 `scripts/check-mullion-pin.sh` with a stand-in `gh` and planted answers, a commit without a green
 push run failing), development builds' D3DMetal import (group
 `dx12-gptk`: `som.sh dx12-gptk` on made-up Game Porting Toolkit images, real disk images made

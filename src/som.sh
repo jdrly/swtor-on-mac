@@ -8,7 +8,8 @@
 #   som.sh set K V     change one setting (retina, hud, gamemode, vsync, debug, physkeys,
 #                      rawmouse, fpsbattery, nativefs, dx12: on/off; memory: auto/low/medium/high/ultra/unlimited;
 #                      updates: on/off; mousespeed: one of MOUSE_SPEEDS; hudpos: one of
-#                      HUD_POSITIONS; fpslimit: one of FPS_LIMITS; dx12driver: one of DX12_DRIVERS)
+#                      HUD_POSITIONS; fpslimit: one of FPS_LIMITS; dx12driver: one of DX12_DRIVERS,
+#                      development builds only)
 #   som.sh rehook      the app's check when it opens (and before Play SWTOR): hook the wrapper
 #                      back in if a launcher update replaced it; nothing runs while the app
 #                      is closed (no launchd job, no login item)
@@ -419,10 +420,13 @@ status() {
     echo "installed=yes"
     echo "installed_version=$(json_get "$MANIFEST" version)"
     # whether Install wrote the files of the settings sets, and whether the installed env starts
-    # DirectX 12: Play waits for Update or Reinstall while that env runs on files without the
-    # sets (sets_installed)
+    # DirectX 12 (and with which driver): Play waits for Update or Reinstall while that env runs
+    # on files without the sets (sets_installed) or with a different DirectX 12 driver than this
+    # build uses (e.g. a release app over a development build's gptk/mullion env)
     echo "settings_sets=$(sets_installed && echo yes || echo no)"
     echo "dx12=$(grep -qx 'SWTOR_DX12=1' "$SOM/env" 2>/dev/null && echo on || echo off)"
+    echo "dx12_driver=$(dx12_driver)"
+    echo "installed_dx12_driver=$({ [ ! -f "$SOM/env" ] || sed -n 's/^SWTOR_DX12_DRIVER=//p' "$SOM/env" 2>/dev/null | tail -1; } || true)"
     echo "installed_d9mt=$(json_get "$MANIFEST" d9mt)"
     # the engine in place (an install from 0.0.x: CrossOver 24.0.7 until Reinstall upgrades it)
     echo "installed_engine=$(json_get "$MANIFEST" engine)"
@@ -473,9 +477,11 @@ status() {
 #               default; Settings shows it in every build
 #   dx12        "DirectX 12 (experimental)", macOS 26.4 or later (dx12_on): the wrapper starts
 #               Broadsword's DirectX 12 client, swtor_RC2.exe, instead of swtor.exe
-#   dx12driver  its driver, one of DX12_DRIVERS: mullion (bundled Mullion, Metal 4 where macOS
-#               has it), mullion-mtl3 (Mullion on Metal 3, MULLION_D3D12_METAL4=0), gptk (Apple's
-#               D3DMetal from the engine) or gptk-mtl3 (D3DMetal on Metal 3, D3DM_MTL4=0)
+#   dx12driver  its driver, one of DX12_DRIVERS: mullion-mtl3 (default; bundled Mullion on
+#               Metal 3, MULLION_D3D12_METAL4=0), mullion (bundled Mullion, Metal 4 where macOS
+#               has it), gptk (Apple's D3DMetal from the engine) or gptk-mtl3 (D3DMetal on Metal 3,
+#               D3DM_MTL4=0). Development builds only: release builds always use mullion-mtl3
+#               regardless of any value carried over in settings.conf
 #   dx12fps     "DirectX 12 Frame Rate Limit": off or one of FPS_LIMITS; with a Mullion driver,
 #               Mullion's d3d12.preferredMaxFrameRate in env's MULLION_CONFIG
 #   dx12fit     "Fit the game window to the screen at each start", on by default: Play SWTOR runs
@@ -495,7 +501,7 @@ setting_default() {
     retina|gamemode|vsync|updates|rawmouse|dx12fit) echo on ;;
     debug) if [ "$CHANNEL" = dev ]; then echo on; else echo off; fi ;;
     hud|physkeys|fpslimit|fpsbattery|nativefs|dx12|dx12fps) echo off ;;
-    dx12driver) echo mullion ;;
+    dx12driver) echo mullion-mtl3 ;;
     memory) echo auto ;;
     mousespeed) echo 1 ;;
     hudpos) echo topcenter ;;
@@ -580,15 +586,24 @@ settings_set() { if dx12_supported && [ "$(set_value dx9 dx12)" = on ]; then ech
 # wrapper runs the set of the client that actually starts: swtor.exe, also when DirectX 12 falls
 # back to it (no swtor_RC2.exe, no driver, macOS below 26.4), with the DirectX 9 set.
 setting() { set_value dx9 "$1"; }   # <key>: the DirectX 9 set's value (a global one's too)
-# shown <key>: its value in the set chosen in Settings (what the window shows and set changes)
-shown() { if in_list "$1" "$SETTINGS_GLOBAL"; then set_value dx9 "$1"; else set_value "$(settings_set)" "$1"; fi; }
+# shown <key>: its value in the set chosen in Settings (what the window shows and set changes);
+# release builds always report the effective DirectX 12 driver (mullion-mtl3)
+shown() {
+  if [ "$1" = dx12driver ]; then dx12_driver
+  elif in_list "$1" "$SETTINGS_GLOBAL"; then set_value dx9 "$1"
+  else set_value "$(settings_set)" "$1"
+  fi
+}
 
 # Is DirectX 12 in effect? Needs macOS 26.4 or later (dx12_supported): below that, a carried-over
 # dx12=on in settings.conf falls back cleanly to DirectX 9 (swtor.exe).
 dx12_on() { dx12_supported && [ "$(setting dx12)" = on ]; }
-# Is the chosen DirectX 12 driver there to run? (D3DMetal comes with the engine)
+# Effective DirectX 12 driver: release builds always use Mullion on Metal 3 (mullion-mtl3),
+# ignoring any other value carried over in settings.conf from a development build.
+dx12_driver() { if [ "$CHANNEL" != dev ]; then echo mullion-mtl3; else setting dx12driver; fi; }
+# Is the effective DirectX 12 driver there to run? (D3DMetal comes with the engine)
 dx12_driver_ok() {
-  case "$(setting dx12driver)" in
+  case "$(dx12_driver)" in
     gptk*) return 0 ;;
     mullion*) mullion_ready ;;
     *) return 1 ;;
@@ -730,6 +745,9 @@ on_set_exit() {
 cmd_set() {
   local key="${1:-}" value="${2:-}"
   setting_valid "$key" "$value" || { echo "@error Unknown setting: $key=$value"; exit 2; }
+  if [ "$key" = dx12driver ] && [ "$CHANNEL" != dev ]; then
+    die "DirectX 12 Driver selection is in development builds only; releases use Mullion (Metal 3)."
+  fi
   case "$key" in dx12|dx12driver|dx12fps|dx12fit) dx12_supported || die "DirectX 12 requires macOS $MACOS_DX12_MIN or later." ;; esac
   [ -f "$MANIFEST" ] || die "SWTOR on Mac is not installed."
   # an install from 0.0.x runs on its own engine until Reinstall upgrades it: settings written
@@ -1192,8 +1210,11 @@ install_winemac() {
 mullion_wanted() {
   local x d
   dx12_supported || { echo off; return; }
-  x=$(setting dx12) d=$(setting dx12driver)
-  case "${1:-}" in dx12) x=$2 ;; dx12driver) d=$2 ;; esac
+  x=$(setting dx12) d=$(dx12_driver)
+  case "${1:-}" in
+    dx12) x=$2 ;;
+    dx12driver) [ "$CHANNEL" != dev ] || d=$2 ;;
+  esac
   case "$x:$d" in on:mullion*) echo on ;; *) echo off ;; esac
 }
 # mullion_id: the mark recorded in $ENG/lib/wine/dxgi/dxmt/.mullion (line 1) for this app's
@@ -1636,7 +1657,7 @@ EOF
 }
 
 write_env() {
-  local gm hud dbg upd fps notify_log="" ab="" dx12_rule="" dx12_env="" tree drv="" mcfg=""
+  local gm hud dbg upd fps notify_log="" ab="" dx12_rule="" dx12_env="" tree drv="" mcfg="" eff_drv=""
   say "Writing the settings file $SOM/env"
   gm="SWTOR_GAMEMODE_APP=\"$SOM/gamemode/SWTOR.app\""
   [ "$(setting gamemode)" = on ] || gm="#$gm   (Game Mode is off in Settings)"
@@ -1698,9 +1719,10 @@ SWTOR_ON_MAC_ROOT=\"$ROOT\""
 SWTOR_DX12_FALLBACK=\"requires macOS $MACOS_DX12_MIN or later (this Mac runs ${os_v:-unknown}): starting swtor.exe\""
   elif dx12_on && ! dx12_driver_ok; then
     dx12_env="
-# DirectX 12 is on in Settings, but driver $(setting dx12driver) is not ready: the game starts as swtor.exe"
+# DirectX 12 is on in Settings, but driver $(dx12_driver) is not ready: the game starts as swtor.exe"
   elif dx12_on; then
-    case "$(setting dx12driver)" in
+    eff_drv=$(dx12_driver)
+    case "$eff_drv" in
       gptk*) tree=gptk
         drv="
 # the D3DMetal in its DXGI tree, which wine.log names
@@ -1723,7 +1745,7 @@ name=swtor-dx12;exe=swtor_RC2.exe;dxgi=$tree"
 # DirectX 12 (experimental, Settings): the wrapper starts swtor_RC2.exe instead of swtor.exe,
 # on this driver (compatdb's swtor-dx12 rule above names its DXGI tree)
 SWTOR_DX12=1
-SWTOR_DX12_DRIVER=$(setting dx12driver)$drv
+SWTOR_DX12_DRIVER=$eff_drv$drv
 # the DirectX 12 set's Metal HUD for swtor_RC2.exe (the lines above are the DirectX 9 set's,
 # which swtor.exe gets, also when DirectX 12 falls back to it)
 SWTOR_DX12_HUD=$([ "$(set_value dx12 hud)" = on ] && echo 1 || echo 0)

@@ -857,6 +857,7 @@ struct SWTORonMacApp: App {
         .onAppear {
           delegate.installer = installer
           settings.updates = updates
+          settings.onChange = { [installer] in installer.refresh() }
           if !updates.available {
             updates.isBusy = { [installer] in installer.isBusy }
             updates.sheetOpen = { [installer] in installer.sheetOpen }
