@@ -470,8 +470,10 @@ publish every release on my Mac, which holds the signing certificate and Sparkle
 with no approval step. Before publishing, a binary-diff gate compares the release's app with the
 release candidate I played and with the last release, and `scripts/release-receipt.sh verify`
 checks the files and the source tree against the build's receipt. No workflow builds or signs a release.
-[docs/building.md](docs/building.md) has the steps, and
-[ADR 0007](docs/adr/0007-releases-from-the-maintainers-mac.md) the reasons.
+[docs/building.md](docs/building.md) has the build and release steps,
+[docs/developing.md](docs/developing.md) the unified DirectX 9 and DirectX 12 local development
+workflow, and [ADR 0007](docs/adr/0007-releases-from-the-maintainers-mac.md) the reasons releases
+are built on my Mac.
 
 ## Pinned components
 
@@ -497,6 +499,8 @@ Release 0.1.10 was built from `main` with d9mt `b195bc2`. Release 0.1.9 was buil
   wrapper, launcher updates and removal by hand.
 - [docs/testing.md](docs/testing.md): the sandbox test and the fixture checks.
 - [docs/building.md](docs/building.md): building and releasing.
+- [docs/developing.md](docs/developing.md): local DirectX 9 and DirectX 12 development (local
+  d9mt and Mullion builds, engine layout and test loop).
 - [docs/adr](docs/adr/index.md): the design decisions.
 - [CONTEXT.md](CONTEXT.md): the terms the project uses.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
