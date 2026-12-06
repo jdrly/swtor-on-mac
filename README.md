@@ -89,7 +89,7 @@ published on 6 December 2026. Every release lists its changes on the
 [#173](https://github.com/jdrly/swtor-on-mac/pull/173)). *DirectX 12 (experimental)* in Settings >
 Graphics is off by default and runs Broadsword's DirectX 12 client on Mullion
 [`f52b91e`](https://github.com/jdrly/mullion/tree/f52b91e0ea32712a335efdc1c775e8e5715cbb62) (Metal 3),
-which is now bundled and signed inside the app with no extra download. DirectX 9 and DirectX 12
+which is bundled and signed inside the app with no extra download. DirectX 9 and DirectX 12
 each keep their own settings set in `settings.conf`, and releases add *DirectX 12 Frame Rate Limit*
 and *Fit game window to screen* (on by default). DirectX 9 stays on macOS 26.0 and later; macOS
 26.0 to 26.3 hides the DirectX 12 controls and falls back to DirectX 9 automatically
