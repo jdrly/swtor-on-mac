@@ -38,7 +38,7 @@ cloned once). Everything else lives in SWTOR on Mac's own folders:
   - `prefix/` – the game's Wine prefix: an APFS clone of Broadsword's, updated for the engine,
     with d9mt's `d3d9.dll` in `system32` (Wine's own kept as `d3d9.dll.wine`) and the settings
     in [Settings](settings.md); your existing game settings are taken over once. With DirectX 12
-    on (macOS 26.4+) and *Fit the game window to the screen at each start* on, *Play SWTOR* sets
+    on (macOS 26.4+) and *Fit game window to screen* on, *Play SWTOR* sets
     the four window keys of the game's `client_settings_DX12.ini`
   - `gamemode/SWTOR.app` – the bundle that gets the game macOS Game Mode (a clone of the
     engine's loader and a link to its `ntdll.so`)

@@ -44,7 +44,7 @@ extension Installer {
   }
 
   nonisolated static func playAction(status: [String: String], working: Bool, launcher: Bool, game: Bool) -> PlayAction {
-    if working { return .unavailable("Wait until SWTOR on Mac has finished.") }
+    if working { return .unavailable("Wait for SWTOR on Mac to finish.") }
     guard !status.isEmpty else { return .unavailable("Checking this Mac…") }
     // settings.conf som.sh can't read: every som.sh command refuses, so only Show goes on
     if let error = status["settings_error"] {
@@ -58,8 +58,8 @@ extension Installer {
     guard status["installed"] == "yes" else { return .unavailable("Install SWTOR on Mac first.") }
     switch status["wrapper"] {
     case "ours": break
-    case "replaced": return .unavailable("A launcher update removed the hook. Play SWTOR hooks it back in first, or click Repair.")
-    default: return .unavailable("The launcher hook is not active. Reinstall SWTOR on Mac first.")
+    case "replaced": return .unavailable("A launcher update removed the hook. Click Play SWTOR or Repair.")
+    default: return .unavailable("Launcher hook isn't active. Click Reinstall first.")
     }
     let busy = status["busy"] ?? ""
     if game { return .show(game: true) }
@@ -83,8 +83,8 @@ extension Installer {
     let sameVersion = installed == status["version"]
     if status["settings_sets"] != "yes" {
       return sameVersion
-        ? "DirectX 12 is on, and the installed SWTOR on Mac is an earlier build. Click Reinstall first."
-        : "DirectX 12 is on, and SWTOR on Mac \(installed) is installed. Click Update first."
+        ? "DirectX 12 requires a newer install. Click Reinstall first."
+        : "DirectX 12 requires an update from \(installed). Click Update first."
     }
     #if !SWTOR_DEV
     if status["dx12_supported"] == "yes",
@@ -251,7 +251,7 @@ extension Installer {
   }
 
   nonisolated static let busyMessage =
-    "SWTOR on Mac is changing its settings or its install right now. Press Play SWTOR again in a moment."
+    "SWTOR on Mac is busy. Try Play SWTOR again in a moment."
   nonisolated static let changingMessage =
     "SWTOR's launcher is changing its Wine right now. Wait until it has finished, then press Play SWTOR again."
 
@@ -291,7 +291,7 @@ extension Installer {
     }
   }
 
-  // DirectX 12's game window (Settings: "Fit the game window to the screen at each start", som.sh
+  // DirectX 12's game window (Settings: "Fit game window to screen", som.sh
   // fit-window): each screen as Wine's Mac driver counts its monitors (points, x right and y down
   // from the top of the main screen, the menu bar's, which comes first), eight numbers
   // x,y,w,h,fx,fy,fw,fh: its frame, then the client area that fills its visible frame (no menu
@@ -329,7 +329,7 @@ extension Installer {
     // in a sandbox, never hand over to a running copy of the real app (same bundle id)
     if Installer.sandboxRoot(status) != nil { configuration.createsNewApplicationInstance = true }
     NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
-      let message = error.map { "\(url.lastPathComponent) could not be opened: \($0.localizedDescription)" }
+      let message = error.map { "Couldn't open \(url.lastPathComponent): \($0.localizedDescription)" }
       DispatchQueue.main.async {
         MainActor.assumeIsolated { self.launchEnded(id, error: message, then: then) }
       }

@@ -181,7 +181,7 @@ final class UserDriver: NSObject, SPUUserDriver {
   }
 
   func showUpdateReleaseNotesFailedToDownloadWithError(_ error: Error) {
-    window.showNotes("The release notes could not be loaded.", format: "plain")
+    window.showNotes("Couldn't load release notes.", format: "plain")
   }
 
   func showUpdateNotFoundWithError(_ error: Error, acknowledgement: @escaping () -> Void) {
@@ -488,7 +488,7 @@ private struct UpdateHeader: View {
     case .checking: "Checking for updates…"
     case .upToDate: "You're up to date"
     case .failed: "Couldn't update SWTOR on Mac"
-    default: "A new version of SWTOR on Mac is available"
+    default: "Update available"
     }
   }
 
@@ -523,7 +523,7 @@ private struct ReleaseNotes: View {
 
   var body: some View {
     if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      Text("No release notes for this version.").foregroundStyle(.secondary)
+      Text("No release notes.").foregroundStyle(.secondary)
     } else if format == "html" {
       Text(html)
     } else if format == "markdown" {
@@ -607,28 +607,28 @@ private struct UpdateStatusCard: View {
         card {
           if expected > 0 {
             ProgressView(value: Double(received), total: Double(max(expected, received)))
-            Text("Downloading the update… \(bytes(received)) of \(bytes(expected))")
+            Text("Downloading… \(bytes(received)) of \(bytes(expected))")
           } else {
             ProgressView().progressViewStyle(.linear)
-            Text("Downloading the update…")
+            Text("Downloading…")
           }
         }
       case .extracting(let progress):
         card {
           ProgressView(value: progress)
-          Text("Preparing the update…")
+          Text("Preparing update…")
         }
       case .ready:
-        card { Label("The update is ready to install.", systemImage: "checkmark.circle.fill") }
+        card { Label("Ready to install.", systemImage: "checkmark.circle.fill") }
       case .installing:
         card {
           ProgressView().progressViewStyle(.linear)
-          Text("Installing the update. SWTOR on Mac will open again in a moment.")
+          Text("Installing update. SWTOR on Mac will relaunch shortly.")
         }
       case .held:
         card {
-          Label("The update will be installed when SWTOR on Mac has finished installing or "
-                + "uninstalling. It then opens again by itself.", systemImage: "hourglass")
+          Label("Waiting for the current operation to finish. The update will install and relaunch automatically.",
+                systemImage: "hourglass")
             .multilineTextAlignment(.leading)
         }
       case .found, .upToDate, .failed:
