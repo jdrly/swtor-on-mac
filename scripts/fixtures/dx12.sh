@@ -392,8 +392,8 @@ fx_dx12_pre_update() {
     eval '[ "$FX_RC" = 0 ] && grep -qx dx12=off "$d/status-noenv.txt" && grep -qx installed_dx12_driver= "$d/status-noenv.txt"'
 }
 
-# fx_dx12_fit <folder>: DirectX 12's game window (Settings: "Fit the game window to the screen at
-# each start", som.sh fit-window, which Play SWTOR runs before it opens the launcher) on fx_dx12's
+# fx_dx12_fit <folder>: DirectX 12's game window (Settings: "Fit game window to screen", som.sh
+# fit-window, which Play SWTOR runs before it opens the launcher) on fx_dx12's
 # planted install, DirectX 12 on: the four window keys of client_settings_DX12.ini's [Renderer]
 # from the screens Play passes (two: the main one first), a missing one added, every other byte
 # kept (CRLF, an unterminated last line, the file's mode); the backup in the app's folder, none

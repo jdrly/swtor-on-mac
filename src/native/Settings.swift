@@ -70,7 +70,7 @@ final class GameSettings {
   func dx9Only(_ key: String) -> Bool {
     dx12Set && (values["dx9_only"] ?? "").split(separator: " ").contains { $0 == key }
   }
-  static let dx9OnlyNote = "Doesn't work with DirectX 12. Turn DirectX 12 off to change it: it keeps its value for DirectX 9."
+  static let dx9OnlyNote = "Not available with DirectX 12. Your DirectX 9 value is kept."
 
   func reload() {
     Task { await load() }
@@ -172,7 +172,7 @@ final class GameSettings {
         values[key] = previous
         if key == "updates" { updates?.automaticChecks = previous != "off" }
         error = output.split(separator: "\n").first { $0.hasPrefix("@error ") }.map { String($0.dropFirst(7)) }
-          ?? "The setting could not be saved."
+          ?? "Couldn't save this setting."
       }
       // (the window takes the next change only once it shows what som.sh saved: after the
       // DirectX 12 switch, the other set)
@@ -293,7 +293,7 @@ struct SettingsView: View {
     }
   }
 
-  private var gameRunningNote: String { "Quit the SWTOR launcher and the game to change this." }
+  private var gameRunningNote: String { "Quit the SWTOR launcher and game to change this." }
 
   @ViewBuilder private func sections(for pane: SettingsPane) -> some View {
     switch pane {
@@ -303,14 +303,12 @@ struct SettingsView: View {
           Text("Retina Mode")
           Text(settings.running
                ? gameRunningNote
-               : "Renders the game at your display's full resolution. Sharper, at some cost in frame rate. "
-                 + "Off, the game goes up to the resolution macOS shows the display at.")
+               : "Renders at full display resolution. Sharper picture, lower frame rate.")
         }
         .disabled(settings.running)
         Toggle(isOn: settings.toggle("vsync")) {
           Text("Vsync")
-          Text("Waits for the display between frames: no tearing in borderless windowed mode, frame "
-               + "rate capped at the display's refresh rate.")
+          Text("Syncs frames to your display refresh rate to prevent screen tearing.")
         }
         .dx9Only(settings.dx9Only("vsync"))
       }
@@ -319,16 +317,12 @@ struct SettingsView: View {
           ForEach(GameSettings.fpsLimits, id: \.0) { value, title in Text(title).tag(value) }
         } label: {
           Text("Frame Rate Limit")
-          Text("A steady, lower frame rate for less heat and a longer battery life: the Mac stays "
-               + "cooler, so a long session keeps its frame rate instead of throttling. 30 is even "
-               + "on a 60 or 120 Hz display (every frame stays on screen for two or four refreshes). 40 and "
-               + "45 keep the load even but show frames unevenly on a 60 Hz display; 40 is even on "
-               + "a 120 Hz ProMotion display. 60 limits only with Vsync off or on a faster display.")
+          Text("Caps the frame rate for cooler temperatures and longer battery life.")
         }
         .dx9Only(settings.dx9Only("fpslimit"))
         Toggle(isOn: settings.toggle("fpsbattery")) {
           Text("Only on battery")
-          Text("Limits the frame rate only if your Mac runs on battery when the game starts.")
+          Text("Applies the frame rate limit only when starting on battery.")
         }
         .disabled((settings.values["fpslimit"] ?? "off") == "off")
         .dx9Only(settings.dx9Only("fpsbattery"))
@@ -338,10 +332,7 @@ struct SettingsView: View {
           ForEach(GameSettings.memoryProfiles, id: \.0) { value, title in Text(title).tag(value) }
         } label: {
           Text("Video Memory Profile")
-          Text("Automatic picks by your Mac's memory: 8 GB → Low (2 GB for the game), 16 GB → "
-               + "Medium (3 GB), 24 GB → High (4 GB), more → Ultra (4 GB). Raise it if you have "
-               + "headroom and want sharper textures in busy places; lower it if macOS runs short "
-               + "of memory. Unlimited is for comparisons.")
+          Text("Sets the graphics memory reported to the game. Automatic matches your Mac's RAM.")
         }
         .dx9Only(settings.dx9Only("memory"))
       }
@@ -359,10 +350,7 @@ struct SettingsView: View {
             Text("DirectX 12 (experimental)")
             Text(settings.running
                  ? gameRunningNote
-                 : "Starts Broadsword's DirectX 12 client (swtor_RC2.exe) instead of the DirectX 9 one. "
-                   + "DirectX 12 and DirectX 9 each keep their own settings: turning this on or off "
-                   + "switches to the other set. The ones that don't work with DirectX 12 are greyed out "
-                   + "while it is on.")
+                 : "Uses Broadsword's DirectX 12 client instead of DirectX 9. Each keeps its own settings.")
           }
           #if SWTOR_DEV
           Picker(selection: settings.dx12Driver) {
@@ -377,19 +365,15 @@ struct SettingsView: View {
           } label: {
             Text("DirectX 12 Frame Rate Limit")
             #if SWTOR_DEV
-            Text("With a Mullion driver: Mullion keeps the DirectX 12 client at or below this rate. "
-                 + "Off: no limit from Mullion.")
+            Text("Caps the DirectX 12 frame rate. Applies only with a Mullion driver.")
             #else
-            Text("Mullion keeps the DirectX 12 client at or below this rate. "
-                 + "Off: no limit from Mullion.")
+            Text("Caps the frame rate in DirectX 12.")
             #endif
           }
           .disabled(settings.dx12FpsLimitDisabled)
           Toggle(isOn: settings.toggle("dx12fit")) {
-            Text("Fit the game window to the screen at each start")
-            Text("The DirectX 12 client opens where it last was, and keeps a window macOS once made smaller. "
-                 + "On: each start from Play SWTOR gives it the whole screen it was on, below the menu bar. "
-                 + "Off: it keeps the size you gave it.")
+            Text("Fit game window to screen")
+            Text("Resizes the DirectX 12 window to fill the screen when started from Play SWTOR.")
           }
           .disabled(settings.values["dx12"] != "on")
         }
@@ -400,8 +384,7 @@ struct SettingsView: View {
       Section {
         Toggle(isOn: settings.toggle("gamemode")) {
           Text("Game Mode")
-          Text("While the game is in full screen, macOS gives it priority on the CPU and GPU and "
-               + "lowers the latency of Bluetooth controllers and headphones.")
+          Text("Gives the game CPU and GPU priority and lowers Bluetooth latency in full screen.")
         }
         .dx9Only(settings.dx9Only("gamemode"))
         // Native fullscreen (som.sh nativefs), off by default: players opt in
@@ -409,25 +392,18 @@ struct SettingsView: View {
           Text("Native fullscreen (own Space)")
           Text(settings.running
                ? gameRunningNote
-               : "In fullscreen the game gets its own Space, like native Mac games: Cmd-Tab and "
-                 + "swipes slide to it and back. While another app is in front the game isn't "
-                 + "drawn, so leave this off if you record or stream it from this Mac. From the "
-                 + "next game start.")
+               : "Gives fullscreen its own macOS Space. Leave off when recording or streaming.")
         }
         .dx9Only(settings.dx9Only("nativefs"))
         .disabled(settings.running)
         Toggle(isOn: settings.toggle("hud")) {
           Text("Show Metal HUD")
-          Text("Apple's overlay with the frame rate and frame times, over the game, from the next "
-               + "game start. In the game, Shift+F9 hides and shows it. Shift+F12, or three quick "
-               + "clicks on the HUD (also while it is hidden), open macOS's HUD settings panel.")
+          Text("Shows Apple's frame rate overlay. Press Shift+F9 to toggle it, or Shift+F12 for HUD settings.")
         }
         Picker(selection: settings.hudPosition) {
           ForEach(GameSettings.hudPositions, id: \.0) { value, title in Text(title).tag(value) }
         } label: {
           Text("Metal HUD Position")
-          Text("Where the HUD sits. Top Center keeps it away from the buttons you click quickly, "
-               + "such as Randomize in character creation.")
         }
         .disabled(settings.values["hud"] != "on")
       }
@@ -438,16 +414,14 @@ struct SettingsView: View {
           Text("Game keys by keyboard position")
           Text(settings.running
                ? gameRunningNote
-               : "For non-US layouts (Czech, German, French…): the game sees keys by their position "
-                 + "on a US keyboard, so the number row is 1–0 in key binds and action bars. Typing "
-                 + "in chat still uses your layout.")
+               : "Maps game keys to US positions so the number row is 1–0. Chat still uses your layout.")
         }
         .disabled(settings.running)
         .dx9Only(settings.dx9Only("physkeys"))
       } footer: {
         if let layout = settings.nonDigitLayout, settings.values["physkeys"] != "on", !settings.dx9Only("physkeys") {
-          Label("Your keyboard layout (\(layout.name)) types \(layout.keys) on the number row: "
-                + "turn this on to have 1–0 in the game.", systemImage: "keyboard")
+          Label("\(layout.name) types \(layout.keys) on the number row. Turn this on to use 1–0 in game.",
+                systemImage: "keyboard")
             .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -460,23 +434,19 @@ struct SettingsView: View {
           Text("Raw mouse-look")
           Text(settings.running
                ? gameRunningNote
-               : "While you hold a mouse button to turn the camera, the game gets every movement of "
-                 + "the mouse as it happens, straight from the mouse, instead of once per screen "
-                 + "refresh, and the pointer stays put. Turn it off to compare with the previous "
-                 + "behavior.")
+               : "Reads camera turns directly from your mouse for smoother turning and a steady pointer.")
         }
         .disabled(settings.running)
         .dx9Only(settings.dx9Only("rawmouse"))
         Picker(selection: settings.mouseSpeed) {
           ForEach(GameSettings.mouseSpeeds, id: \.self) { speed in
-            Text(speed == "1" ? "1× (as fast as the pointer)" : "\(speed)×").tag(speed)
+            Text(speed == "1" ? "1× (matches pointer)" : "\(speed)×").tag(speed)
           }
         } label: {
           Text("Mouse-Look Speed")
           Text(settings.running
                ? gameRunningNote
-               : "How fast the camera turns with raw mouse-look, compared with your pointer speed "
-                 + "in System Settings. The game's own mouse sensitivity applies on top.")
+               : "Scales camera turn speed relative to your macOS pointer. Stacks with in-game sensitivity.")
         }
         .disabled(settings.running || settings.values["rawmouse"] != "on")
         .dx9Only(settings.dx9Only("mousespeed"))
@@ -486,8 +456,7 @@ struct SettingsView: View {
       Section {
         Toggle(isOn: $quitAfterLaunch) {
           Text("Quit SWTOR on Mac after launching")
-          Text("Play SWTOR opens the official SWTOR app, then SWTOR on Mac quits. It doesn't need "
-               + "to stay open while you play.")
+          Text("Closes SWTOR on Mac once the official app opens. It isn't needed while you play.")
         }
       }
 
@@ -496,15 +465,13 @@ struct SettingsView: View {
         #if SWTOR_DEV
           Toggle(isOn: .constant(false)) {
             Text("Check for updates automatically")
-            Text("Off in development builds. SWTOR on Mac > Check for Updates… still offers a newer "
-                 + "public version, never an older one.")
+            Text("Disabled in development builds. Use Check for Updates… in the menu to check manually.")
           }
           .disabled(true)
         #else
           Toggle(isOn: settings.toggle("updates")) {
             Text("Check for updates automatically")
-            Text("SWTOR on Mac looks for a new version once a day, and so does the game's start (a "
-                 + "notification if there is one). Updates install only when you choose to.")
+            Text("Checks daily for new versions and notifies you. Updates install only when you approve them.")
           }
         #endif
       }
@@ -514,13 +481,10 @@ struct SettingsView: View {
         Toggle(isOn: settings.toggle("debug")) {
           Text("Debug Logging")
           #if SWTOR_DEV
-          Text("On by default in development builds: d9mt logs frame times, hitches, render-pass and "
-               + "memory statistics, the Mac driver the game's CPU time per thread and raw mouse-look "
-               + "statistics, for the test session (scripts/session-report.sh, Collect Logs). Costs a "
-               + "little performance.")
+          Text("On by default in development builds. Records detailed graphics and input diagnostics, "
+               + "with a small performance cost.")
           #else
-          Text("Much more detailed d9mt logs (timings, memory statistics) for bug reports, at some "
-               + "cost in performance. Turn it on only when asked to, and off again afterwards.")
+          Text("Records detailed logs for bug reports, with a small performance cost. Turn off after reporting.")
           #endif
         }
       }

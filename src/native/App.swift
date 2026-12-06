@@ -38,22 +38,22 @@ final class Installer {
     let symbol: String
   }
   static let installSteps = [
-    Step(id: 1, title: "Download the Wine engine",
-         detail: "CrossOver 26.3 with Wine 11 (about 235 MB)", symbol: "arrow.down"),
-    Step(id: 2, title: "Prepare the game files",
-         detail: "A Wine prefix of SWTOR on Mac's own, with your game settings", symbol: "folder.fill"),
-    Step(id: 3, title: "Install the d9mt graphics driver",
-         detail: "The game's Direct3D 9, straight to Metal", symbol: "cpu.fill"),
-    Step(id: 4, title: "Hook into the SWTOR launcher",
-         detail: "Plus Game Mode; the app checks the hook each time it opens", symbol: "link"),
+    Step(id: 1, title: "Download Wine engine",
+         detail: "CrossOver 26.3 (about 235 MB)", symbol: "arrow.down"),
+    Step(id: 2, title: "Prepare game files",
+         detail: "Set up SWTOR on Mac with your game settings", symbol: "folder.fill"),
+    Step(id: 3, title: "Install graphics driver",
+         detail: "Direct3D 9 straight to Metal", symbol: "cpu.fill"),
+    Step(id: 4, title: "Hook into launcher",
+         detail: "Connect launcher and enable Game Mode", symbol: "link"),
   ]
   static let uninstallSteps = [
-    Step(id: 1, title: "Restore the launcher's own Wine",
-         detail: "Broadsword's files go back where they were", symbol: "arrow.uturn.backward"),
-    Step(id: 2, title: "Copy your game settings back",
-         detail: "With a backup of the official app's previous ones", symbol: "folder.fill"),
-    Step(id: 3, title: "Remove SWTOR on Mac's files",
-         detail: "Engine, prefix and settings; the logs stay", symbol: "trash.fill"),
+    Step(id: 1, title: "Restore official Wine",
+         detail: "Put Broadsword's files back", symbol: "arrow.uturn.backward"),
+    Step(id: 2, title: "Copy game settings back",
+         detail: "Restore settings and back up previous ones", symbol: "folder.fill"),
+    Step(id: 3, title: "Remove SWTOR on Mac files",
+         detail: "Delete engine, prefix, and settings; keep logs", symbol: "trash.fill"),
   ]
   struct Progress: Equatable { var label: String; var done: Int64; var total: Int64 }
 
@@ -156,12 +156,11 @@ final class Installer {
   var blockedReason: String? {
     let names = busyDetail.isEmpty ? "" : " (\(busyDetail))"
     switch busy {
-    case "launcher": return "The SWTOR launcher is running. Quit it first."
-    case "game": return "The game is running\(names). Quit it first."
-    case "wine": return "Broadsword's Wine is still running\(names). Quit the SWTOR launcher and the game first."
+    case "launcher": return "Quit the SWTOR launcher first."
+    case "game": return "Quit the game\(names) first."
+    case "wine": return "Broadsword's Wine is running\(names). Quit the launcher and game first."
     case "session":
-      return "SWTOR on Mac's Wine is still running\(names). It ends by itself about 10 seconds after the "
-        + "launcher and the game have quit; try again then."
+      return "Wine is shutting down\(names). Wait about 10 seconds and try again."
     default: return nil
     }
   }
@@ -271,7 +270,7 @@ final class Installer {
       endingLeftovers = false
       let error = output.contains("@done ") ? nil
         : output.split(separator: "\n").first { $0.hasPrefix("@error ") }.map { String($0.dropFirst(7)) }
-          ?? "The leftover Wine processes could not be ended."
+          ?? "Couldn't end leftover Wine processes."
       refresh { then(error) }
     }
   }
@@ -398,7 +397,7 @@ final class Installer {
       try process.run()
       self.process = process
     } catch {
-      phase = .failed(operation, "Could not start the installer: \(error.localizedDescription)")
+      phase = .failed(operation, "Couldn't start the installer: \(error.localizedDescription)")
     }
   }
 
@@ -442,7 +441,7 @@ final class Installer {
     if status == 0 {
       phase = .succeeded(operation, doneMessage ?? "Done.")
     } else {
-      phase = .failed(operation, lastError ?? "Something went wrong (status \(status)). Details are in the log.")
+      phase = .failed(operation, lastError ?? "Failed (status \(status)). Check the log for details.")
     }
     lastError = nil
     doneMessage = nil
@@ -563,11 +562,11 @@ enum AppActions {
       .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
       .foregroundColor: NSColor.labelColor, .paragraphStyle: centered]
     let text = NSMutableAttributedString(string:
-      "Runs the official SWTOR Mac app on d9mt (Direct3D 9 on Metal)\n"
+      "Runs the official SWTOR Mac app with Direct3D 9 straight to Metal.\n"
       + "Developed by \(credits["author"] ?? "Jan Drlý")\n\n"
       + disclaimer + "\n"
-      + "For help, create a post in #swtor-on-mac-issues on the SWTOR on Mac Discord and tag "
-      + "@Pharaphobia, or open a GitHub issue.\n", attributes: body)
+      + "For help, post in #swtor-on-mac-issues on the SWTOR on Mac Discord and tag @Pharaphobia, "
+      + "or open a GitHub issue. Never contact Broadsword or SWTOR support.\n", attributes: body)
     text.addAttribute(.link, value: discord, range: (text.string as NSString).range(of: "SWTOR on Mac Discord"))
     for key in ["repo", "github"] {
       guard let url = credits[key], !url.isEmpty, let link = URL(string: url) else { continue }
@@ -581,8 +580,8 @@ enum AppActions {
       var dev = body
       dev[.font] = NSFont.boldSystemFont(ofSize: NSFont.smallSystemFontSize)
       dev[.foregroundColor] = NSColor.systemPurple
-      text.insert(NSAttributedString(string: "Development build: for testing, not a release. "
-        + "Debug Logging is on by default; no automatic update checks.\n\n", attributes: dev), at: 0)
+      text.insert(NSAttributedString(string: "Development test build. Debug Logging is on by default "
+        + "and automatic update checks are off.\n\n", attributes: dev), at: 0)
     }
     let devSuffix = " (development build)"
     #else
@@ -698,21 +697,19 @@ final class LogCollector {
     if let zip {
       let folder = FileManager.default.displayName(atPath: (zip as NSString).deletingLastPathComponent)
       alert.messageText = "Logs collected"
-      alert.informativeText = "\((zip as NSString).lastPathComponent) is in your \(folder) folder. Create a post in "
-        + "#swtor-on-mac-issues on the SWTOR on Mac Discord with the zip and a short description of the "
-        + "problem, and tag @Pharaphobia. Broadsword's customer support can't help with SWTOR on Mac, so "
-        + "please don't send it there.\n\n"
-        + "The zip has the crash reports of the game, Wine and SWTOR on Mac from the last 7 days, so "
-        + "you don't have to look for them. It has no account names or passwords."
+      alert.informativeText = "Saved \((zip as NSString).lastPathComponent) to \(folder). Post it in "
+        + "#swtor-on-mac-issues on the SWTOR on Mac Discord with a short note on the issue, and tag "
+        + "@Pharaphobia. Never send it to Broadsword or SWTOR support.\n\n"
+        + "Includes crash reports from the last 7 days. Contains no account names or passwords."
       alert.link = ("SWTOR on Mac Discord", AppActions.discord)
       // Return, explicitly: on macOS 26 the first button has no key equivalent until runModal
       alert.addButton(withTitle: "Close").keyEquivalent = "\r"
       alert.addButton(withTitle: "Show in Finder")
     } else {
       alert.alertStyle = .warning
-      alert.messageText = "Could not collect the logs"
-      alert.informativeText = "\(problem?.isEmpty == false ? problem! : "collect-logs.sh failed.")\n\n"
-        + "The logs are in ~/Library/Logs/SWTOR on Mac."
+      alert.messageText = "Couldn't collect logs"
+      alert.informativeText = "\(problem?.isEmpty == false ? problem! : "Log collection failed.")\n\n"
+        + "Logs are in ~/Library/Logs/SWTOR on Mac."
       alert.addButton(withTitle: "OK")
     }
     return alert
@@ -808,7 +805,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     let alert = NSAlert()
     alert.messageText = "SWTOR on Mac is still working"
-    alert.informativeText = "Wait until it has finished, or press Cancel in the window first."
+    alert.informativeText = "Wait for it to finish, or click Cancel first."
     alert.runModal()
     return .terminateCancel
   }

@@ -143,8 +143,8 @@ Then:
    [Releases](https://github.com/jdrly/swtor-on-mac/releases), open it and drag SWTOR on Mac
    into Applications.
 2. Quit the SWTOR launcher and the game.
-3. Open SWTOR on Mac and click **Review the Notice…**. Read it, tick *I understand, and I use
-   SWTOR on Mac at my own risk*, click **Continue** and then **Install SWTOR on Mac**. The
+3. Open SWTOR on Mac and click **Review Notice…**. Read it, tick *I understand and accept the
+   risk*, click **Continue** and then **Install SWTOR on Mac**. The
    install takes a minute or two, and the window lists each step as it runs.
 4. Click **Play SWTOR**, or start SWTOR from the official app as you always do. Log in and press
    Play in the launcher.
