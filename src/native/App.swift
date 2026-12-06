@@ -39,11 +39,11 @@ final class Installer {
   }
   static let installSteps = [
     Step(id: 1, title: "Download Wine engine",
-         detail: "CrossOver 26.3 (~235 MB)", symbol: "arrow.down"),
-    Step(id: 2, title: "Prepare game prefix",
-         detail: "Clone prefix and keep your settings", symbol: "folder.fill"),
+         detail: "CrossOver 26.3 (about 235 MB)", symbol: "arrow.down"),
+    Step(id: 2, title: "Prepare game files",
+         detail: "Set up SWTOR on Mac with your game settings", symbol: "folder.fill"),
     Step(id: 3, title: "Install graphics driver",
-         detail: "Direct3D 9 to Metal", symbol: "cpu.fill"),
+         detail: "Direct3D 9 straight to Metal", symbol: "cpu.fill"),
     Step(id: 4, title: "Hook into launcher",
          detail: "Connect launcher and enable Game Mode", symbol: "link"),
   ]
@@ -562,10 +562,10 @@ enum AppActions {
       .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
       .foregroundColor: NSColor.labelColor, .paragraphStyle: centered]
     let text = NSMutableAttributedString(string:
-      "Runs the official SWTOR Mac app on Metal.\n"
+      "Runs the official SWTOR Mac app with Direct3D 9 straight to Metal.\n"
       + "Developed by \(credits["author"] ?? "Jan Drlý")\n\n"
       + disclaimer + "\n"
-      + "For help, post in #swtor-on-mac-issues on the SWTOR on Mac Discord (@Pharaphobia) "
+      + "For help, post in #swtor-on-mac-issues on the SWTOR on Mac Discord and tag @Pharaphobia, "
       + "or open a GitHub issue. Never contact Broadsword or SWTOR support.\n", attributes: body)
     text.addAttribute(.link, value: discord, range: (text.string as NSString).range(of: "SWTOR on Mac Discord"))
     for key in ["repo", "github"] {
@@ -698,8 +698,8 @@ final class LogCollector {
       let folder = FileManager.default.displayName(atPath: (zip as NSString).deletingLastPathComponent)
       alert.messageText = "Logs collected"
       alert.informativeText = "Saved \((zip as NSString).lastPathComponent) to \(folder). Post it in "
-        + "#swtor-on-mac-issues on the SWTOR on Mac Discord (@Pharaphobia) with a short note on the "
-        + "issue. Never send it to Broadsword or SWTOR support.\n\n"
+        + "#swtor-on-mac-issues on the SWTOR on Mac Discord with a short note on the issue, and tag "
+        + "@Pharaphobia. Never send it to Broadsword or SWTOR support.\n\n"
         + "Includes crash reports from the last 7 days. Contains no account names or passwords."
       alert.link = ("SWTOR on Mac Discord", AppActions.discord)
       // Return, explicitly: on macOS 26 the first button has no key equivalent until runModal

@@ -13,7 +13,8 @@ import SwiftUI
 
 // Shown once the install is done: d9mt compiles shaders and pipelines the first time it sees
 // them and caches them.
-let firstRunNote = "Brief stutter is normal in new areas while shaders cache, and once after an app update."
+let firstRunNote = "The first minutes of play, and each new area, may stutter while shaders cache. "
+  + "This happens once more after an app update."
 
 // The site's disclaimer, for this app.
 let disclaimer = "SWTOR on Mac is an unofficial fan project and is not affiliated with or endorsed by "
@@ -214,7 +215,7 @@ struct Hero: View {
   let wide: Bool
   @State private var showBadge = false
 
-  private let tagline = "Run the official SWTOR Mac app on Metal with a newer Wine engine."
+  private let tagline = "Direct3D 9 straight to Metal on a newer Wine, for the official SWTOR Mac app."
 
   var body: some View {
     ZStack(alignment: .topTrailing) {
@@ -379,7 +380,7 @@ struct StatusTiles: View {
     case "ours":
       return Tile(id: "Launcher hook", symbol: "link", detail: "Active", tone: .good)
     case "replaced" where installer.installed:
-      return Tile(id: "Launcher hook", symbol: "link.badge.plus", detail: "Removed by launcher update", tone: .warning)
+      return Tile(id: "Launcher hook", symbol: "link.badge.plus", detail: "Removed by a launcher update", tone: .warning)
     case "replaced":
       return Tile(id: "Launcher hook", symbol: "questionmark.folder", detail: "Another setup found", tone: .warning)
     case "personal":
@@ -1098,7 +1099,7 @@ struct NoticeText: View {
            + "never touches game files, memory, or network traffic. Uninstall restores the official app.")
       // a LocalizedStringKey, so the Markdown link renders
       Text(LocalizedStringKey("For help, post in #swtor-on-mac-issues on the [SWTOR on Mac "
-           + "Discord](\(AppActions.discord.absoluteString)) (@Pharaphobia) or open a GitHub issue. "
+           + "Discord](\(AppActions.discord.absoluteString)) and tag @Pharaphobia, or open a GitHub issue. "
            + "Never contact Broadsword or SWTOR support about SWTOR on Mac."))
       Text("STAR WARS is a registered trademark of Lucasfilm Ltd. Star Wars: The Old Republic and SWTOR "
            + "are trademarks of their respective owners. Mac is a trademark of Apple Inc.")
