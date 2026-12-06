@@ -79,52 +79,54 @@ Uninstall and every Settings pane.
 
 ## Current version
 
-The current release is [0.1.10](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.10),
-published on 30 November 2026. Every release lists its changes on the
+The current release is [0.1.11](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.11),
+published on 6 December 2026. Every release lists its changes on the
 [releases page](https://github.com/jdrly/swtor-on-mac/releases) and on
 [swonmac.com](https://swonmac.com).
 
-0.1.10 keeps the shader compiler of 0.1.8 and 0.1.9 (AIR codegen `25fc2491`, no lineage), so the
-shaders those versions compiled stay in the cache and don't compile again after the update. Its
-graphics driver, d9mt
-[`b195bc2`](https://github.com/jdrly/d9mt/tree/b195bc22afcb3733ef8718922575f7364f668bdc), is the
-first tuned for SWTOR itself: by default an exe named `swtor.exe` selects an app profile of its
-own ([jdrly/d9mt#212](https://github.com/jdrly/d9mt/pull/212)) and every other exe the generic one
-(`D9MT_APP_PROFILE` overrides the choice, for tests). Each field has a 0/1 override. The profile
-brings:
+0.1.11 brings experimental DirectX 12 support into regular releases on macOS 26.4 and later
+([#170](https://github.com/jdrly/swtor-on-mac/pull/170),
+[#173](https://github.com/jdrly/swtor-on-mac/pull/173)). *DirectX 12 (experimental)* in Settings >
+Graphics is off by default and runs Broadsword's DirectX 12 client on Mullion
+[`f52b91e`](https://github.com/jdrly/mullion/tree/f52b91e0ea32712a335efdc1c775e8e5715cbb62) (Metal 3),
+which is bundled and signed inside the app with no extra download. DirectX 9 and DirectX 12
+each keep their own settings set in `settings.conf`, and releases add *DirectX 12 Frame Rate Limit*
+and *Fit game window to screen* (on by default). DirectX 9 stays on macOS 26.0 and later; macOS
+26.0 to 26.3 hides the DirectX 12 controls and falls back to DirectX 9 automatically
+([ADR 0009](docs/adr/0009-dx12-in-releases-and-bundled-mullion.md), [docs/settings.md](docs/settings.md#directx-12-experimental-macos-264-or-later)).
 
-- More of each frame kept on the GPU: a depth/stencil clear drawn inside the open pass
-  ([#219](https://github.com/jdrly/d9mt/pull/219)), the open pass kept across a visit that only
-  clears other targets ([#220](https://github.com/jdrly/d9mt/pull/220)), and flushes capped at
-  strong hints ([#222](https://github.com/jdrly/d9mt/pull/222)).
-- A pixel shader's Metal library made when a draw or the state cache's prewarm first asks for it
-  ([#221](https://github.com/jdrly/d9mt/pull/221)).
-- Write-only static buffers (the DEFAULT pool, without `D3DUSAGE_DYNAMIC`) mapped directly on
-  every memory profile ([#218](https://github.com/jdrly/d9mt/pull/218)).
+On DirectX 9, 0.1.11 keeps the shader compiler of 0.1.8 to 0.1.10 (AIR codegen `25fc2491`, no
+lineage), so existing DirectX 9 shaders stay in the cache and don't compile again after the update.
+Its graphics driver, d9mt
+[`99fb1f0`](https://github.com/jdrly/d9mt/tree/99fb1f09e8afa0453970b0b2565123ad5bd296b1)
+([#172](https://github.com/jdrly/swtor-on-mac/pull/172)), adds three optimizations to the `swtor`
+app profile (each with a 0/1 environment override) and one generic fix:
 
-Every game gets a sampler's mip LOD bias on Apple10 GPUs (M5,
-[#215](https://github.com/jdrly/d9mt/pull/215)), `SCREEN-INFO` without Debug Logging
-([#211](https://github.com/jdrly/d9mt/pull/211)) and a Lock that syncs the CS thread for queued
-draws ([#217](https://github.com/jdrly/d9mt/pull/217)).
+- The auto depth-stencil buffer discarded at `EndScene` and `Present` while every window starts
+  with a full clear of it ([jdrly/d9mt#223](https://github.com/jdrly/d9mt/pull/223)).
+- Render passes whose draws neither test nor write depth or stencil leave the depth-stencil
+  attachment out ([jdrly/d9mt#225](https://github.com/jdrly/d9mt/pull/225)).
+- Shader constant and spec data uploads packed at 16 bytes instead of 256
+  ([jdrly/d9mt#226](https://github.com/jdrly/d9mt/pull/226)).
+- On the generic path, a vertex shader with relative addressing no longer reads another draw's
+  constants when it indexes directly past the registers the game set
+  ([jdrly/d9mt#224](https://github.com/jdrly/d9mt/pull/224)).
 
-The app ends the game when a fault hits a thread Wine didn't create, instead of hanging at 100 %
-CPU ([#148](https://github.com/jdrly/swtor-on-mac/pull/148)). A Reinstall over the same Wine engine
-that fails or is cancelled before d9mt's three new files are all in place puts the old bridge and
-`d3d9.dll` back; once all three are in, it keeps them
-([#159](https://github.com/jdrly/swtor-on-mac/pull/159)). Collect Logs says the frame rate macOS
-allows on the main screen when it collects, and how short memory is
-([#150](https://github.com/jdrly/swtor-on-mac/pull/150)), and leaves out Wine crash reports whose
-path names another app ([#155](https://github.com/jdrly/swtor-on-mac/pull/155)). *Native fullscreen (own Space)*
-shows in release builds, off by default ([#154](https://github.com/jdrly/swtor-on-mac/pull/154)).
-*Fewer GPU Batches* is gone from Settings: the SWTOR profile has the flush cap on by default
-(`D9MT_FLUSH_CAP=0` turns it off; [#162](https://github.com/jdrly/swtor-on-mac/pull/162)).
+The installer now also installs SWTOR on Mac's build of Wine's `d3dx9_43.dll` (keeping the
+engine's copy as `.stock`) for cheaper effect calls: inline copies for common sizes, skipping
+unchanged shader constant tables ([#165](https://github.com/jdrly/swtor-on-mac/pull/165)), and
+leaving effect parameters clean when the game writes values they already hold
+([#166](https://github.com/jdrly/swtor-on-mac/pull/166)). Running the game at a fullscreen
+resolution that differs from the desktop's (such as 1080p on a 4K display) now scales to fill the
+whole screen with aligned mouse input instead of drawing into the top-left quarter
+(`EmulateModeset=y`, [#167](https://github.com/jdrly/swtor-on-mac/pull/167)). Player-facing text
+across the main window, Settings and alerts has been tightened
+([#175](https://github.com/jdrly/swtor-on-mac/pull/175)), and
+[docs/developing.md](docs/developing.md) adds a unified DirectX 9 and DirectX 12 local development
+guide ([#171](https://github.com/jdrly/swtor-on-mac/pull/171)).
 
-[docs/building.md](docs/building.md#d9mt-pin) lists everything the pin brings.
-
-`main` is building 0.1.11 with d9mt
-[`99fb1f0`](https://github.com/jdrly/d9mt/tree/99fb1f09e8afa0453970b0b2565123ad5bd296b1). It keeps
-the shader compiler of 0.1.8 to 0.1.10 (AIR codegen `25fc2491`), so the shaders those versions
-compiled stay in the cache.
+[docs/building.md](docs/building.md#d9mt-pin) lists everything the d9mt pin brings, and
+[docs/building.md](docs/building.md#mullion-pin) covers the Mullion pin.
 
 ## Install
 
@@ -491,7 +493,7 @@ are built on my Mac.
 | Wine sources for the Mac driver and `ntdll.so`, athei/wine `d23b397` | [athei/wine](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0), codeload tar.gz; the same archive in [jdrly/wine-engine](https://github.com/jdrly/wine-engine/releases/download/cx-26.3.0-8/wine-d23b39774528237cafe49f9a073286f854b779c0-source.tar.gz) | `7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e` |
 | llvm-mingw 20261006, only to configure that build | [mstorsjo/llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261006) | `a7a19b11048e89372637d26279cdb7c430ed3cf8c1e224310421312bf986ebf6` |
 
-Release 0.1.10 was built from `main` with d9mt `b195bc2`. Release 0.1.9 was built from `main` with d9mt `9b64581`. Release 0.1.8 was built from `main` with d9mt `f5439a6`. Release 0.1.7.1 was built from `main` with d9mt `1d33ea4`, as was release 0.1.7. Release 0.1.6 was built from `main` with d9mt `b532e9c`. Release 0.1.5.1 was built from the
+Release 0.1.11 was built from `main` with d9mt `99fb1f0` and Mullion `f52b91e`. Release 0.1.10 was built from `main` with d9mt `b195bc2`. Release 0.1.9 was built from `main` with d9mt `9b64581`. Release 0.1.8 was built from `main` with d9mt `f5439a6`. Release 0.1.7.1 was built from `main` with d9mt `1d33ea4`, as was release 0.1.7. Release 0.1.6 was built from `main` with d9mt `b532e9c`. Release 0.1.5.1 was built from the
 `release/0.1.5` branch with the d9mt build it shipped.
 
 ## Documentation
