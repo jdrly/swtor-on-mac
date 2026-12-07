@@ -98,10 +98,11 @@
 #             MULLION_SYNC_INTERVAL's or the game's; fork #55: MULLION_FPS_CAP's timer cap,
 #             MULLION_PACE's path and MULLION_DISPLAY_SYNC) and its "Mullion: textures" line
 #             (MULLION_TEX_MSAA_COMPRESSION's outcome). DirectX 12 sessions also classify breakpoint
-#             exceptions (0x80000003 / EXCEPTION_BREAKPOINT / EXC_BREAKPOINT / SIGTRAP) in logs or
-#             crash reports as likely game-side GPU-hang / watchdog breakpoints, and frozen/killed
-#             sessions whose last Mullion activity is an uncompleted present as likely frame-latency /
-#             present stalls. My fork's builds
+#             exceptions: 0x80000003 / EXCEPTION_BREAKPOINT / SIGTRAP in Wine logs or hold.log as a
+#             likely game-side GPU-hang / watchdog breakpoint, or EXC_BREAKPOINT only in macOS
+#             .ips/.crash reports as a native trap (both noting any MULLION-LATE-FENCE: waits seen);
+#             and a MULLION-GPU-HUNG present=yes with no subsequent completion, recovery or device
+#             removal (and no clean exit) as a likely frame-latency / present stall. My fork's builds
 #             since its window lines (fork #24) write d9mt's MtlPresenter visibility line; older
 #             ones log no visibility (every second counts as shown, no mark); D3DMetal logs no numbers
 #   SCREEN-INFO (d9mt 9b64581 and later; Debug Logging only before 6f577b3) the game window's
@@ -148,6 +149,11 @@ case "$MARK" in ''|*[!0-9]*) usage ;; esac
 # (the mark sets the interval; --skip would take seconds out of it, unseen)
 if [ "$SKIP" -gt 0 ] && [ "$MARK" -gt 0 ]; then
   echo "--skip and --mark don't go together: the mark sets the interval" >&2; exit 2
+fi
+# (external crash/hang reports and hold.log belong to one session; in --compare an earlier arm
+# could pick up a later session's report)
+if [ -n "$COMPARE" ] && { [ "${#CRASH_DIRS[@]}" -gt 0 ] || [ "${#CRASH_REPORTS[@]}" -gt 0 ] || [ -n "$HOLD_LOG" ]; }; then
+  echo "--crash-dir, --crash-report and --hold-log don't go with --compare" >&2; exit 2
 fi
 
 LOGS="${SWTOR_ON_MAC_ROOT:+$SWTOR_ON_MAC_ROOT/home}"
@@ -337,7 +343,7 @@ analyze() {
     # (the session'"'"'s count so far, or the total at the device'"'"'s release), a stuck command buffer
     # (d9mt ends the game; Mullion goes on waiting), a removed device (Mullion). d9mt writes the
     # error and the hang lines straight to stderr, with no Wine prefix.
-    / MULLION-GPU-ERROR at=/ { ngerr += 1 + suppressed(); if (gerr1 == "") gerr1 = field("error"); last_mpres = 0; last_mpres_hung = 0; next }
+    / MULLION-GPU-ERROR at=/ { ngerr += 1 + suppressed(); if (gerr1 == "") gerr1 = field("error"); last_mpres = 0; next }
     /(^| )D9MT-GPU-ERROR / {
       ngerr += 1 + suppressed()
       if (gerr1 == "") { gerr1 = $0; sub(/.*D9MT-GPU-ERROR [^ ]+ /, "", gerr1); sub(/:.*/, "", gerr1) }
@@ -355,11 +361,9 @@ analyze() {
       if (hung1 == "") hung1 = sprintf("status %s after %d ms; Mullion went on waiting", field("status"), num(field("waitedMs")))
       if (field("present") == "yes") {
         last_mpres = 1
-        last_mpres_hung = 1
         last_mpres_desc = sprintf("MULLION-GPU-HUNG present=yes (status %s, waited %d ms)", field("status"), num(field("waitedMs")))
       } else {
         last_mpres = 0
-        last_mpres_hung = 0
       }
       next
     }
@@ -367,7 +371,7 @@ analyze() {
     / MULLION-DEVICE-REMOVED at=/ {
       ndrm++
       if (drm1 == "") drm1 = sprintf("%s, cause %s, frame %s", field("reason"), field("cause"), field("frame"))
-      last_mpres = 0; last_mpres_hung = 0
+      last_mpres = 0
       next
     }
     # Mullion'"'"'s late fence waits: count (including suppressed), max wait ms, worst and last line
@@ -394,9 +398,6 @@ analyze() {
       ndb += 1 + suppressed()
       l = $0; sub(/.*mullion: nextDrawable blocked /, "", l); sub(/ .*/, "", l)
       if (num(l) > dbmax) dbmax = num(l)
-      last_mpres = 1; last_mpres_hung = 0
-      l = $0; sub(/.*mullion: /, "", l); sub(/[ \t]*\[[0-9]+ earlier lines suppressed\][ \t]*$/, "", l); sub(/[ \t]+$/, "", l)
-      last_mpres_desc = l
       next
     }
     # a command allocator'"'"'s Reset with lists still in flight, which hands their recording to the
@@ -429,25 +430,6 @@ analyze() {
     / Mullion: present dropped=[0-9]/ {
       npd += num(field("dropped"))
       if (num(field("drawableMs")) > pdmax) pdmax = num(field("drawableMs"))
-      last_mpres = 1; last_mpres_hung = 0
-      l = $0; sub(/.*Mullion: /, "", l); sub(/[ \t]+$/, "", l)
-      last_mpres_desc = l
-      next
-    }
-    # Other Mullion present activity lines (submitted/pending/waiting vs completed)
-    /(^| )([Mm]ullion|MULLION):[ \t].*[Pp]resent/ || /(^| )MULLION-PRESENT([: ]|$)/ {
-      ml = tolower($0)
-      if (ml ~ /present[ _:-]*(complet|done|finish|retire|signal)/ || ml ~ /(complet|done|finish|retire|signal).*present/) {
-        last_mpres = 0; last_mpres_hung = 0
-      } else if (ml ~ /present([ _:-]*(submit|start|begin|queue|pend|wait|block|stall|inflight|in-flight)|frame|[(])/) {
-        last_mpres = 1; last_mpres_hung = 0
-        l = $0
-        if (l ~ /MULLION-PRESENT:/) sub(/.*MULLION-PRESENT:[ \t]*/, "present ", l)
-        else sub(/.*([Mm]ullion|MULLION):[ \t]*/, "", l)
-        sub(/[ \t]*\[[0-9]+ earlier lines suppressed\][ \t]*$/, "", l)
-        sub(/[ \t]+$/, "", l)
-        last_mpres_desc = l
-      }
       next
     }
     # Mullion'"'"'s totals: failed shaders at the end (the last line counts), and the pipelines made
@@ -455,13 +437,13 @@ analyze() {
     / MULLION-SHADER-TOTALS / {
       shtot = sprintf("%d failed%s, %d draws skipped, %d dumped", num(field("failed")),
         (field("byStep") != "" ? " (" field("byStep") ")" : ""), num(field("skippedDraws")), num(field("dumped")))
-      last_mpres = 0; last_mpres_hung = 0
+      last_mpres = 0
       next
     }
     / MULLION-PIPELINE-TOTALS / {
       npt++; ptlate += num(field("late")); ptms += num(field("ms"))
       if (num(field("longestMs")) > ptmax) ptmax = num(field("longestMs"))
-      last_mpres = 0; last_mpres_hung = 0
+      last_mpres = 0
       next
     }
     # the display limit (each value it changed to, in order: "?" for not known, which before the
@@ -559,7 +541,7 @@ analyze() {
     }
 
     / STATS t=/ {
-      last_mpres = 0; last_mpres_hung = 0
+      last_mpres = 0
       t = num(field("t"))
       if (t < lastT) { resets++ }        # a second device: counted on
       lastT = t
@@ -595,7 +577,7 @@ analyze() {
       next
     }
     / HITCH frame=/ {
-      last_mpres = 0; last_mpres_hung = 0
+      last_mpres = 0
       if (hid[kw + 1] || !ink(kw + 1)) next    # in the second the next STATS line closes
       nh++
       dt = num(field("dtMs")); hitchMs += dt
@@ -623,7 +605,7 @@ analyze() {
       next
     }
     / COMPILE frame=/ {
-      last_mpres = 0; last_mpres_hung = 0
+      last_mpres = 0
       if (!ink(kw + 1)) next
       nco++
       dt = num(field("dtMs")); if (dt > 33.4) c33++; if (dt > 50) c50++
@@ -692,7 +674,7 @@ analyze() {
       next
     }
     / DIAG MEM frame=/ {
-      last_mpres = 0; last_mpres_hung = 0
+      last_mpres = 0
       if (!ink(kw + 1)) next
       a = num(field("allocatedMiB")); if (a > diagPeak) diagPeak = a
       fr = num(field("frame")); if (fr > lastFrame) lastFrame = fr
@@ -857,7 +839,6 @@ analyze() {
       if (logkill != "") print "log_forced_kill=" logkill
       if (last_mpres) {
         print "last_present_pending=1"
-        print "last_present_hung=" last_mpres_hung + 0
         print "last_present_desc=" last_mpres_desc
       }
       if (pthr == "on") print "present_thread=on: the drawables off the commit thread (MULLION_PRESENT_THREAD=1)"
@@ -1322,12 +1303,8 @@ inspect_crash_report() {
     /(^|[^0-9a-fA-F])0[xX]80000003([^0-9a-fA-F]|$)/ {
       if (!brk) brk = "0x80000003"
     }
-    NR <= 40 && (tolower($0) ~ /^event:[ \t]*(hang|spin|unresponsive)/ || /"bug_type"[ \t]*:[ \t]*"(202|298)"/) {
-      if (!hang) hang = "hang/spin report"
-    }
     END {
       if (brk) print "brk=" brk
-      if (hang) print "hang=" hang
     }' "$f" 2>/dev/null
 }
 
@@ -1346,7 +1323,7 @@ inspect_hold_log() {
       if (line == "") exit
       how = line; sub(/.*\): /, "", how)
       if (how ~ /SIGTRAP/) print "brk=SIGTRAP in hold.log"
-      else if (match(how, /SIG(KILL|TERM|ABRT|QUIT)/)) print "kill=forced kill (" substr(how, RSTART, RLENGTH) ") in hold.log"
+      else if (match(how, /SIG(KILL|TERM)/)) print "kill=forced kill (" substr(how, RSTART, RLENGTH) ") in hold.log"
       else if (how ~ /^exit code 0$/) print "clean=1"
     }' "$1" 2>/dev/null
 }
@@ -1354,9 +1331,9 @@ inspect_hold_log() {
 # classify_dx12 <analysis>: correlates DirectX 12 breakpoint crashes and present stalls with
 # hold.log and macOS crash/hang/spin reports (DirectX 12 sessions only)
 classify_dx12() {
-  local an=$1 rclass started lf_count lf_max log_brk log_kill dev_removed pres_pending pres_hung pres_desc
+  local an=$1 rclass started lf_count lf_max log_brk log_kill dev_removed pres_pending pres_desc
   local hold_brk="" hold_kill="" hold_clean="" rep_brk="" rep_hang=""
-  local brk_src="" lf_note="" stall_why="" i d f base rts tok kind line
+  local brk_src="" brk_label="" lf_note="" stall_why="" i d f base rts tok kind line
   rclass=$(get rclass "$an")
   [ -n "$rclass" ] && [ "$rclass" != dx9 ] || return 0
 
@@ -1367,7 +1344,6 @@ classify_dx12() {
   log_kill=$(get log_forced_kill "$an")
   dev_removed=$(get device_removed_count "$an")
   pres_pending=$(get last_present_pending "$an")
-  pres_hung=$(get last_present_hung "$an")
   pres_desc=$(get last_present_desc "$an")
 
   if [ -n "$HOLD_LOG" ] && [ -r "$HOLD_LOG" ]; then
@@ -1402,7 +1378,8 @@ EOF
     while IFS= read -r f; do
       [ -r "$f" ] || continue
       rts=$(report_timestamp "$f")
-      if [ -n "$started" ] && [ -n "$rts" ]; then
+      if [ -n "$started" ]; then
+        [ -n "$rts" ] || continue
         case $(LC_ALL=C awk -v a="$rts" -v b="$started" 'BEGIN { print (a < b ? 1 : 0) }') in
           1) continue ;;
         esac
@@ -1432,19 +1409,24 @@ EOF
     else
       lf_note="no MULLION-LATE-FENCE lines logged"
     fi
-    printf 'dx12_breakpoint=likely game-side GPU-hang / watchdog breakpoint (%s; %s)\n' "$brk_src" "$lf_note" >>"$an"
+    # A breakpoint only in macOS .ips/.crash reports is a native trap (Mullion, Metal, Rosetta or
+    # Wine Unix side), whereas wine.log / hold.log evidence points to a Windows-side breakpoint.
+    if [ -n "$log_brk" ] || [ -n "$hold_brk" ]; then
+      brk_label="likely game-side GPU-hang / watchdog breakpoint"
+    else
+      brk_label="native trap"
+    fi
+    printf 'dx12_breakpoint=%s (%s; %s)\n' "$brk_label" "$brk_src" "$lf_note" >>"$an"
     return 0
   fi
 
   if [ "$pres_pending" = 1 ] && [ "${dev_removed:-0}" = 0 ] && [ "$hold_clean" != 1 ]; then
-    [ "$pres_hung" != 1 ] || stall_why="stuck present command buffer (MULLION-GPU-HUNG)"
-    [ -z "$rep_hang" ] || stall_why="${stall_why:+$stall_why, }$rep_hang"
-    [ -z "$hold_kill" ] || stall_why="${stall_why:+$stall_why, }$hold_kill"
-    [ -z "$log_kill" ] || stall_why="${stall_why:+$stall_why, }$log_kill"
-    if [ -n "$stall_why" ]; then
-      printf 'dx12_present_stall=likely frame-latency / present stall (%s; last Mullion activity: %s with no completion)\n' \
-        "$stall_why" "$pres_desc" >>"$an"
-    fi
+    stall_why="stuck present command buffer (MULLION-GPU-HUNG)"
+    [ -z "$rep_hang" ] || stall_why="$stall_why, $rep_hang"
+    [ -z "$hold_kill" ] || stall_why="$stall_why, $hold_kill"
+    [ -z "$log_kill" ] || stall_why="$stall_why, $log_kill"
+    printf 'dx12_present_stall=likely frame-latency / present stall (%s; last Mullion activity: %s with no completion)\n' \
+      "$stall_why" "$pres_desc" >>"$an"
   fi
 }
 
