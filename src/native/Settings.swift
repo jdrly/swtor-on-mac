@@ -70,7 +70,7 @@ final class GameSettings {
   func dx9Only(_ key: String) -> Bool {
     dx12Set && (values["dx9_only"] ?? "").split(separator: " ").contains { $0 == key }
   }
-  static let dx9OnlyNote = "Not available with DirectX 12. Your DirectX 9 value is kept."
+  static let dx9OnlyNote = "DirectX 9 only. Your setting is kept."
 
   func reload() {
     Task { await load() }
@@ -283,7 +283,7 @@ struct SettingsView: View {
             Label("Install SWTOR on Mac first.", systemImage: "exclamationmark.circle")
           }
           if pane.appliesAtNextGameStart {
-            Label("Changes take effect the next time the game starts.", systemImage: "info.circle")
+            Label("Applies next time you start SWTOR.", systemImage: "info.circle")
           }
         }
         .font(.footnote)
@@ -293,7 +293,7 @@ struct SettingsView: View {
     }
   }
 
-  private var gameRunningNote: String { "Quit the SWTOR launcher and game to change this." }
+  private var gameRunningNote: String { "Quit SWTOR first." }
 
   @ViewBuilder private func sections(for pane: SettingsPane) -> some View {
     switch pane {
@@ -303,12 +303,12 @@ struct SettingsView: View {
           Text("Retina Mode")
           Text(settings.running
                ? gameRunningNote
-               : "Renders at full display resolution. Sharper picture, lower frame rate.")
+               : "Sharper graphics on Retina displays.")
         }
         .disabled(settings.running)
         Toggle(isOn: settings.toggle("vsync")) {
           Text("Vsync")
-          Text("Syncs frames to your display refresh rate to prevent screen tearing.")
+          Text("Reduces screen tearing.")
         }
         .dx9Only(settings.dx9Only("vsync"))
       }
@@ -317,12 +317,12 @@ struct SettingsView: View {
           ForEach(GameSettings.fpsLimits, id: \.0) { value, title in Text(title).tag(value) }
         } label: {
           Text("Frame Rate Limit")
-          Text("Caps the frame rate for cooler temperatures and longer battery life.")
+          Text("Caps FPS to reduce heat and save battery.")
         }
         .dx9Only(settings.dx9Only("fpslimit"))
         Toggle(isOn: settings.toggle("fpsbattery")) {
           Text("Only on battery")
-          Text("Applies the frame rate limit only when starting on battery.")
+          Text("Limit FPS only when starting on battery.")
         }
         .disabled((settings.values["fpslimit"] ?? "off") == "off")
         .dx9Only(settings.dx9Only("fpsbattery"))
@@ -332,7 +332,7 @@ struct SettingsView: View {
           ForEach(GameSettings.memoryProfiles, id: \.0) { value, title in Text(title).tag(value) }
         } label: {
           Text("Video Memory Profile")
-          Text("Sets the graphics memory reported to the game. Automatic matches your Mac's RAM.")
+          Text("Graphics memory limit; Automatic matches your Mac.")
         }
         .dx9Only(settings.dx9Only("memory"))
       }
@@ -340,7 +340,7 @@ struct SettingsView: View {
       if settings.loaded && !settings.dx12Supported {
         Section {
           LabeledContent("DirectX 12 (experimental)") {
-            Text("Requires macOS 26.4 or later")
+            Text("Requires macOS 26.4+")
               .foregroundStyle(.secondary)
           }
         }
@@ -350,7 +350,7 @@ struct SettingsView: View {
             Text("DirectX 12 (experimental)")
             Text(settings.running
                  ? gameRunningNote
-                 : "Uses Broadsword's DirectX 12 client instead of DirectX 9. Each keeps its own settings.")
+                 : "Experimental. Turn off if you hit crashes or visual glitches.")
           }
           #if SWTOR_DEV
           Picker(selection: settings.dx12Driver) {
@@ -365,15 +365,15 @@ struct SettingsView: View {
           } label: {
             Text("DirectX 12 Frame Rate Limit")
             #if SWTOR_DEV
-            Text("Caps the DirectX 12 frame rate. Applies only with a Mullion driver.")
+            Text("Caps DirectX 12 FPS on Mullion.")
             #else
-            Text("Caps the frame rate in DirectX 12.")
+            Text("Caps FPS when using DirectX 12.")
             #endif
           }
           .disabled(settings.dx12FpsLimitDisabled)
           Toggle(isOn: settings.toggle("dx12fit")) {
             Text("Fit game window to screen")
-            Text("Resizes the DirectX 12 window to fill the screen when started from Play SWTOR.")
+            Text("Fills your screen when started from Play SWTOR.")
           }
           .disabled(settings.values["dx12"] != "on")
         }
@@ -384,7 +384,7 @@ struct SettingsView: View {
       Section {
         Toggle(isOn: settings.toggle("gamemode")) {
           Text("Game Mode")
-          Text("Gives the game CPU and GPU priority and lowers Bluetooth latency in full screen.")
+          Text("Prioritizes SWTOR and lowers Bluetooth latency in full screen.")
         }
         .dx9Only(settings.dx9Only("gamemode"))
         // Native fullscreen (som.sh nativefs), off by default: players opt in
@@ -392,13 +392,13 @@ struct SettingsView: View {
           Text("Native fullscreen (own Space)")
           Text(settings.running
                ? gameRunningNote
-               : "Gives fullscreen its own macOS Space. Leave off when recording or streaming.")
+               : "Runs full screen in its own macOS Space.")
         }
         .dx9Only(settings.dx9Only("nativefs"))
         .disabled(settings.running)
         Toggle(isOn: settings.toggle("hud")) {
           Text("Show Metal HUD")
-          Text("Shows Apple's frame rate overlay. Press Shift+F9 to toggle it, or Shift+F12 for HUD settings.")
+          Text("Shows FPS and GPU stats.")
         }
         Picker(selection: settings.hudPosition) {
           ForEach(GameSettings.hudPositions, id: \.0) { value, title in Text(title).tag(value) }
@@ -414,13 +414,13 @@ struct SettingsView: View {
           Text("Game keys by keyboard position")
           Text(settings.running
                ? gameRunningNote
-               : "Maps game keys to US positions so the number row is 1–0. Chat still uses your layout.")
+               : "Uses US key positions for controls; chat keeps your layout.")
         }
         .disabled(settings.running)
         .dx9Only(settings.dx9Only("physkeys"))
       } footer: {
         if let layout = settings.nonDigitLayout, settings.values["physkeys"] != "on", !settings.dx9Only("physkeys") {
-          Label("\(layout.name) types \(layout.keys) on the number row. Turn this on to use 1–0 in game.",
+          Label("\(layout.name) types \(layout.keys) on the number row. Turn on for 1–0.",
                 systemImage: "keyboard")
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -434,7 +434,7 @@ struct SettingsView: View {
           Text("Raw mouse-look")
           Text(settings.running
                ? gameRunningNote
-               : "Reads camera turns directly from your mouse for smoother turning and a steady pointer.")
+               : "Smoother camera turning with a steady pointer.")
         }
         .disabled(settings.running)
         .dx9Only(settings.dx9Only("rawmouse"))
@@ -446,7 +446,7 @@ struct SettingsView: View {
           Text("Mouse-Look Speed")
           Text(settings.running
                ? gameRunningNote
-               : "Scales camera turn speed relative to your macOS pointer. Stacks with in-game sensitivity.")
+               : "Adjusts camera turn speed on top of in-game sensitivity.")
         }
         .disabled(settings.running || settings.values["rawmouse"] != "on")
         .dx9Only(settings.dx9Only("mousespeed"))
@@ -456,7 +456,7 @@ struct SettingsView: View {
       Section {
         Toggle(isOn: $quitAfterLaunch) {
           Text("Quit SWTOR on Mac after launching")
-          Text("Closes SWTOR on Mac once the official app opens. It isn't needed while you play.")
+          Text("Closes this app once SWTOR launches.")
         }
       }
 
@@ -465,13 +465,13 @@ struct SettingsView: View {
         #if SWTOR_DEV
           Toggle(isOn: .constant(false)) {
             Text("Check for updates automatically")
-            Text("Disabled in development builds. Use Check for Updates… in the menu to check manually.")
+            Text("Off in development builds; check manually from the app menu.")
           }
           .disabled(true)
         #else
           Toggle(isOn: settings.toggle("updates")) {
             Text("Check for updates automatically")
-            Text("Checks daily for new versions and notifies you. Updates install only when you approve them.")
+            Text("Checks daily and asks before installing updates.")
           }
         #endif
       }
@@ -481,10 +481,9 @@ struct SettingsView: View {
         Toggle(isOn: settings.toggle("debug")) {
           Text("Debug Logging")
           #if SWTOR_DEV
-          Text("On by default in development builds. Records detailed graphics and input diagnostics, "
-               + "with a small performance cost.")
+          Text("On in dev builds. Saves detailed logs; slightly lowers FPS.")
           #else
-          Text("Records detailed logs for bug reports, with a small performance cost. Turn off after reporting.")
+          Text("Saves detailed logs for bug reports; slightly lowers FPS.")
           #endif
         }
       }

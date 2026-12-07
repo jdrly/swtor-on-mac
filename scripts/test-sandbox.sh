@@ -1281,7 +1281,7 @@ check "update: status replaced" test "$(st wrapper)" = replaced
 check "play: off until the hook is repaired" eval 'play_target | piped "^unavailable A launcher update removed the hook"'
 # a press checks the hook first, whatever the window last saw: while the launcher still writes
 # it waits, after that it hooks back in and opens the official app
-check "press while the launcher still writes: wait, the hook left alone" eval '[ "$(SWTOR_ON_MAC_SETTLE=60 play_check)" = "unavailable SWTOR'"'"'s launcher is changing its Wine right now. Wait until it has finished, then press Play SWTOR again." ] && [ "$(st wrapper)" = replaced ]'
+check "press while the launcher still writes: wait, the hook left alone" eval '[ "$(SWTOR_ON_MAC_SETTLE=60 play_check)" = "unavailable The SWTOR launcher is updating. Wait a moment and try again." ] && [ "$(st wrapper)" = replaced ]'
 check "press after the update: hooked back in, then the official app" eval '[ "$(SWTOR_ON_MAC_SETTLE=0 play_check)" = "launch $BS_APP" ] && [ "$(st wrapper)" = ours ]'
 launcher_update
 som install >"$SANDBOX/reinstall2.txt" 2>&1 || bad "reinstall after update"
