@@ -159,12 +159,14 @@ REG
   sed -i.bak 's/^dx12driver=gptk$/dx12driver=mullion/' "$FX_SS_SOM/settings.conf" && rm -f "$FX_SS_SOM/settings.conf.bak"
   local mfiles f mid
   mfiles=$(sed -n '/^MULLION_FILES="/,/"$/p' "$d/dev/som.sh" | tr -d '"' | sed 's/^MULLION_FILES=//')
-  mkdir -p "$d/dev/mullion/x86_64-windows" "$d/dev/mullion/x86_64-unix" "$FX_SS_SOM/engine/lib/wine/dxgi/dxmt"
+  mkdir -p "$d/dev/mullion/x86_64-windows" "$d/dev/mullion/x86_64-unix" "$FX_SS_SOM/engine/lib/wine/dxgi/dxmt" \
+    "$FX_SS_SOM/prefix/drive_c/windows/system32"
   for f in $mfiles; do echo "stand-in $f" >"$d/dev/mullion/$f"; done
   printf 'v0.5-alpha.3-1-g1111111\ncommit: %s\ncodegen: airconv 103\n' "$(sed -n 's/^MULLION_COMMIT=//p' "$d/dev/som.sh")" >"$d/dev/mullion/VERSION"
   cp -R "$d/dev/mullion" "$d/release/mullion"
   mid="bundle-$(for f in VERSION $mfiles; do printf '%s  %s\n' "$(shasum -a 256 "$d/dev/mullion/$f" | cut -d' ' -f1)" "$f"; done | shasum -a 256 | cut -d' ' -f1)"
   printf '%s\nfx\n' "$mid" >"$FX_SS_SOM/engine/lib/wine/dxgi/dxmt/.mullion"
+  cp "$d/dev/mullion/x86_64-windows/d3d12core.dll" "$FX_SS_SOM/prefix/drive_c/windows/system32/d3d12core.dll"
   fx_ss_som set dx12 on
   check "settings-sets: (planted: DirectX 12 on Mullion, env starts it) ($FX_RC)" eval '[ "$FX_RC" = 0 ] && grep -qx SWTOR_DX12_DRIVER=mullion "$FX_SS_SOM/env"'
   # release build over carried-over dx12driver=mullion: keeps both sets, reports/forces mullion-mtl3, no dx12.dx12driver
@@ -180,7 +182,7 @@ REG
   fx_ss_som set dx12 off
   chmod u+w "$FX_SS_SOM/prefix"
   check "settings-sets: a switch off Mullion that fails: settings.conf and user.reg as they were, Mullion gone, env doesn't start it ($FX_RC)" \
-    eval '[ "$FX_RC" != 0 ] && cmp -s "$d/settings.before" "$FX_SS_SOM/settings.conf" && cmp -s "$d/user.reg.before" "$FX_SS_SOM/prefix/user.reg" && [ ! -e "$FX_SS_SOM/engine/lib/wine/dxgi/dxmt/.mullion" ] && ! grep -q "^SWTOR_DX12" "$FX_SS_SOM/env" && grep -q "not ready: the game starts as swtor.exe" "$FX_SS_SOM/env"'
+    eval '[ "$FX_RC" != 0 ] && cmp -s "$d/settings.before" "$FX_SS_SOM/settings.conf" && cmp -s "$d/user.reg.before" "$FX_SS_SOM/prefix/user.reg" && [ ! -e "$FX_SS_SOM/engine/lib/wine/dxgi/dxmt/.mullion" ] && [ ! -e "$FX_SS_SOM/prefix/drive_c/windows/system32/d3d12core.dll" ] && ! grep -q "^SWTOR_DX12" "$FX_SS_SOM/env" && grep -q "not ready: the game starts as swtor.exe" "$FX_SS_SOM/env"'
 
   # 7. an install of an earlier version with DirectX 12 on (one set; swtor_RC2.exe given
   # swtor.exe's values): the hook check makes the two sets in settings.conf and changes nothing
