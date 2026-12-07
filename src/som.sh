@@ -129,6 +129,11 @@ x86_64-unix/winemetal.so"
 # v0.5-alpha.3's NVIDIA shims; the engine has none there either): removed when Mullion is
 # installed or taken out
 MULLION_OLD_FILES="x86_64-windows/nvapi64.dll x86_64-windows/nvngx.dll"
+# Wine's compatdb dxgi=dxmt tree redirects dxgi, d3d10core, d3d11, d3d12 and winemetal, but not
+# d3d12core.dll (which has no placeholder/builtin in the stock engine). Because Mullion's
+# d3d12.dll imports d3d12core.dll, install_mullion also installs d3d12core.dll into the prefix's
+# system32 while Mullion is active, and removes it when Mullion is turned off.
+MULLION_CORE_REL=prefix/drive_c/windows/system32/d3d12core.dll
 # The engine's own files of that tree which Mullion replaces (<path>:<sha256>), and its
 # x86_64-unix/winemetal.so, a link to the main tree's file, which is d9mt's bridge after install:
 # it is replaced, never written through
@@ -1231,12 +1236,14 @@ mullion_id() {
   echo "bundle-$h"
 }
 # mullion_ready: the dxmt tree has this app's bundled Mullion, every file of it in place (its
-# mark, written last: mullion_id, then the build as its VERSION names it)
+# mark, written last: mullion_id, then the build as its VERSION names it), and Mullion's
+# d3d12core.dll is in the prefix's system32 where Wine's loader resolves it for d3d12.dll
 mullion_ready() {
   local want got
   want=$(mullion_id) || return 1
   got=$(sed -n 1p "$ENG/lib/wine/dxgi/dxmt/.mullion" 2>/dev/null)
-  [ -n "$want" ] && [ "$got" = "$want" ]
+  [ -n "$want" ] && [ "$got" = "$want" ] &&
+    cmp -s "$RES/mullion/x86_64-windows/d3d12core.dll" "$SOM/$MULLION_CORE_REL"
 }
 # mullion_version: the installed build, for wine.log (SWTOR_DX12_DRIVER_VERSION)
 mullion_version() {
@@ -1247,18 +1254,21 @@ mullion_version() {
 }
 
 # install_mullion <on|off>: the engine's dxmt tree, which only the DirectX 12 rule for
-# swtor_RC2.exe gives a process (write_env; the rule for every other process says wined3d). On:
-# Mullion's files bundled in Resources/mullion/ (build.sh verified and signed them; VERSION must
-# name MULLION_COMMIT unless it is a local dev build with LOCAL), the files of an earlier pin it
+# swtor_RC2.exe gives a process (write_env; the rule for every other process says wined3d), plus
+# Mullion's d3d12core.dll in prefix/drive_c/windows/system32 (compatdb's dxgi=dxmt tree does not
+# route d3d12core.dll, and the stock engine has no placeholder for it). On: Mullion's files
+# bundled in Resources/mullion/ (build.sh verified and signed them; VERSION must name
+# MULLION_COMMIT unless it is a local dev build with LOCAL), the files of an earlier pin it
 # doesn't have gone (MULLION_OLD_FILES), the engine's own kept next to them as <name>.stock,
 # checked by sha256, and the tree's winemetal.so link replaced by Mullion's file, so d9mt's
 # bridge in the main tree stays as it is.
-# Off: the engine's own files back, Mullion's extra ones gone and the link back; nothing to do
-# when the tree never had Mullion. The mark (.mullion) goes first and comes last, so a tree that
-# is half done is never taken for Mullion's (mullion_ready). Fails with die, also where set -e
-# doesn't hold: Install runs it in a subshell and goes on without Mullion (cmd_install).
+# Off: the engine's own files back, Mullion's extra ones (including system32/d3d12core.dll) gone
+# and the link back; nothing to do when Mullion was never installed. The mark (.mullion) goes
+# first and comes last, so a tree that is half done is never taken for Mullion's (mullion_ready).
+# Fails with die, also where set -e doesn't hold: Install runs it in a subshell and goes on
+# without Mullion (cmd_install).
 install_mullion() {
-  local t="$ENG/lib/wine/dxgi/dxmt" src="$RES/mullion" e f sha mode v id changed=""
+  local t="$ENG/lib/wine/dxgi/dxmt" src="$RES/mullion" core="$SOM/$MULLION_CORE_REL" e f sha mode v id changed=""
   if [ -n "$DRY" ]; then echo "[dry-run] engine's dxmt tree: $([ "$1" = on ] && echo "$MULLION_TITLE" || echo "the engine's own")"; return 0; fi
   if [ "$1" != on ]; then
     # the mark first, and an env that no longer starts the game on Mullion (also when a try
@@ -1269,6 +1279,13 @@ install_mullion() {
       write_env >/dev/null || die "Could not write $SOM/env."
       changed=1
     fi
+    if [ -e "$core" ]; then
+      run rm -f "$core" || die "Could not remove $core."
+      changed=1
+    fi
+    for f in "$core".new.*; do
+      [ ! -e "$f" ] || run rm -f "$f" || true
+    done
     for e in $ENGINE_DXMT_FILES; do
       f=${e%%:*}
       [ -f "$t/$f.stock" ] && ! cmp -s "$t/$f.stock" "$t/$f" || continue
@@ -1292,6 +1309,7 @@ install_mullion() {
   fi
   if mullion_ready; then say "The engine has $MULLION_TITLE (DirectX 12)"; return 0; fi
   [ -d "$t/x86_64-windows" ] || die "The Wine engine has no DXMT tree ($t). Reinstall SWTOR on Mac."
+  [ -d "${core%/*}" ] || die "The Wine prefix is missing (${core%/*}). Reinstall SWTOR on Mac."
   for f in $MULLION_FILES VERSION; do
     [ -f "$src/$f" ] || die "This app has no $MULLION_TITLE file ($src/$f); nothing was changed in the engine."
   done
@@ -1324,6 +1342,10 @@ install_mullion() {
     # (a new name, then a rename: the link is replaced, d9mt's bridge behind it is not touched)
     copy_atomic "$src/$f" "$t/$f" "$mode" || die "Could not install $f into $t."
   done
+  copy_atomic "$src/x86_64-windows/d3d12core.dll" "$core" 644 || {
+    rm -f "$core.new.$$"
+    die "Could not install d3d12core.dll into ${core%/*}."
+  }
   for f in $MULLION_OLD_FILES; do
     [ ! -e "$t/$f" ] || run rm -f "$t/$f" || die "Could not remove $t/$f."
   done
@@ -2305,6 +2327,10 @@ backup_d9mt() {
     run mkdir -p "$b/${d%/*}"
     run cp -c -R -P -p "$SOM/$d" "$b/$d"
   done
+  if [ -f "$SOM/$MULLION_CORE_REL" ]; then
+    run mkdir -p "$b/${MULLION_CORE_REL%/*}"
+    run cp -c -p "$SOM/$MULLION_CORE_REL" "$b/$MULLION_CORE_REL"
+  fi
   if [ -f "$SOM/env" ]; then
     run mkdir -p "$b"
     run cp -c -p "$SOM/env" "$b/env"
@@ -2313,9 +2339,9 @@ backup_d9mt() {
 }
 
 # restore_d9mt: the backup goes back if this run finished it (else it only goes): d9mt's files
-# while D9MT_SAVED, d3dx9_43.dll while D3DX9_SAVED, and the DXGI trees (dxmt, gptk, gptk-import)
-# and env while DXMT_SAVED. It never stops the shell: it runs in on_install_exit, before the lock
-# is released.
+# while D9MT_SAVED, d3dx9_43.dll while D3DX9_SAVED, and the DXGI trees (dxmt, gptk, gptk-import),
+# Mullion's system32/d3d12core.dll and env while DXMT_SAVED. It never stops the shell: it runs in
+# on_install_exit, before the lock is released.
 restore_d9mt() {
   local b="$SOM/d9mt-backup" f d
   for f in $D9MT_FILES $D3DX9_FILE; do
@@ -2343,6 +2369,11 @@ restore_d9mt() {
         log "could not roll back $d" || true
       fi
     done
+    if [ -f "$b/$MULLION_CORE_REL" ] && [ -d "$SOM/${MULLION_CORE_REL%/*}" ]; then
+      if mv -f "$b/$MULLION_CORE_REL" "$SOM/$MULLION_CORE_REL"; then log "rolled back $MULLION_CORE_REL" || true; else log "could not roll back $MULLION_CORE_REL" || true; fi
+    elif [ -e "$SOM/$MULLION_CORE_REL" ]; then
+      if rm -f "$SOM/$MULLION_CORE_REL"; then log "removed $MULLION_CORE_REL (rollback)" || true; else log "could not remove $MULLION_CORE_REL (rollback)" || true; fi
+    fi
     if [ -f "$b/env" ]; then
       if mv -f "$b/env" "$SOM/env"; then log "rolled back env" || true; else log "could not roll back env" || true; fi
     fi
@@ -2453,15 +2484,18 @@ cmd_install() {
   backup_d9mt
   begin_upgrade
   install_engine
-  # DirectX 12's Mullion (bundled in Resources/mullion). Without it in place the game starts as
-  # swtor.exe (write_env), so a failed install or check is a warning, not a failed install.
+  phase 2
+  step "Wine prefix and d9mt"
+  install_prefix
+  # DirectX 12's Mullion (bundled in Resources/mullion). Runs after install_prefix so
+  # prefix/drive_c/windows/system32 exists on a fresh install too (d3d12core.dll goes there
+  # because Wine's compatdb dxgi=dxmt tree does not route it). Without Mullion in place the game
+  # starts as swtor.exe (write_env), so a failed install or check is a warning, not a failed
+  # install.
   w=$(mullion_wanted)
   if ! ( install_mullion "$w" ) | awk '{ sub(/^@error /, "@warn "); print; fflush() }'; then
     [ "$w" != on ] || warn "$MULLION_TITLE is not installed, so DirectX 12 starts the game as swtor.exe (DirectX 9). Reinstall to try again."
   fi
-  phase 2
-  step "Wine prefix and d9mt"
-  install_prefix
   step "Settings"
   dev_defaults
   write_env
