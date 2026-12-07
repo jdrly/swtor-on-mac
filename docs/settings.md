@@ -185,7 +185,7 @@ With the setting on:
   process keeps wined3d. A rule that names an exe applies after the `exe=*` rules, whatever the
   line order;
 - with a Mullion driver, the setting installs the bundled Mullion build from
-  `Contents/Resources/mullion/` (`MULLION_*` in `som.sh`: commit `f52b91e`, signed and notarized
+  `Contents/Resources/mullion/` (`MULLION_*` in `som.sh`: commit `6ef43e2`, signed and notarized
   with the app; `VERSION` checked against `MULLION_COMMIT`) over the engine's
   `dxgi/dxmt` tree, the engine's own files kept as `<name>.stock` (see [What it
   changes](how-it-works.md#what-it-changes)). A bundle or tree that isn't the expected one is
@@ -209,7 +209,9 @@ With the setting on:
   `STATS` line each second, and `HITCH` and `COMPILE` lines for a frame of 50 ms or more,
   `MULLION_HITCH_MS`'s default) and `MULLION_MEMSTATS=1` (a `DIAG MEM` line every 5 s: Metal's
   allocation, the process footprint, the budget and the system's swap). With Debug Logging off
-  it sets none of them (Mullion's `MULLION-MEMORY-PRESSURE` line is on either way);
+  it sets none of them (Mullion's `MULLION-MEMORY-PRESSURE` line and fork #63's
+  `MULLION-LATE-FENCE:` line past `MULLION_LATE_FENCE_MS`, default 150 ms, `0` disables, are on
+  either way);
 - two of my fork's safety switches stay off, as its build has them, until each is measured on
   a Mac: `MULLION_D3D12_GUARD_STATIC_RANGES` (shaders keep the bounds checks of buffer views in
   static descriptor ranges) and `MULLION_D3D12_CHECK_RANGES` (a copy, view, root view, descriptor
@@ -255,9 +257,10 @@ With the setting on:
   for the frames the thread didn't show, and `mullion: nextDrawable blocked <ms> ms` for each
   drawable macOS held 50 ms or more; the session report counts all three;
 - the first DirectX 12 start after an update to a Mullion build with another codegen id (the
-  `VERSION`'s `codegen:` line) converts the game's shaders again, once. `f52b91e`'s is
-  `4e3ece09bd25` (airconv 123): fork #56 merges upstream's fourth batch, whose converter
-  generates other code for the game's shaders. Since fork #50 the shader store keeps one
+  `VERSION`'s `codegen:` line) converts the game's shaders again, once. `6ef43e2` keeps
+  `f52b91e`'s `4e3ece09bd25` (airconv 123: fork #63 is diagnostics-only and leaves the shader
+  converter unchanged; fork #56 merged upstream's fourth batch, whose converter
+  generated other code for the game's shaders). Since fork #50 the shader store keeps one
   converter version's conversions in a file of its own, `shaders_<metal>.v<tag>.db` in
   Mullion's cache folder, and that first start removes the other versions' files, the pipeline
   archive's too, for the Metal version it runs on (a Metal 3 start leaves Metal 4's files, and
@@ -271,8 +274,8 @@ With the setting on:
   validation, which fork #48 traced to validation itself), `e26baa3`'s `22a246eb0364`,
   `9ec669c`'s and `fbbf25e`'s `977550d594f2`, `efee691`'s `c47044c8bf4a`;
 - `wine.log`'s header names it: `SWTOR on Mac DirectX 12: swtor_RC2.exe, driver mullion-mtl3
-  (dxgi=dxmt), MULLION_D3D12_METAL4=0, MULLION_SESSION_HEADER=1, MULLION_STATS=1, MULLION_MEMSTATS=1, Mullion (jdrly/mullion f52b91e),
-  v0.5-alpha.3-469-gf52b91e, codegen 4e3ece09bd25 airconv 123` (the Mullion switches and
+  (dxgi=dxmt), MULLION_D3D12_METAL4=0, MULLION_SESSION_HEADER=1, MULLION_STATS=1, MULLION_MEMSTATS=1, Mullion (jdrly/mullion 6ef43e2),
+  v0.5-alpha.3-472-g6ef43e23, codegen 4e3ece09bd25 airconv 123` (the Mullion switches and
   `MULLION_CONFIG` the client got, the pin, then the `git describe` line and the codegen line of
   the build's `VERSION`), or in development builds `driver mullion (dxgi=dxmt)` or `driver gptk (dxgi=gptk), D3DMetal 4.0b2 (the
   engine's)`, with `MULLION_D3D12_METAL4=0` or `D3DM_MTL4=0` for a Metal 3 driver. The D3DMetal

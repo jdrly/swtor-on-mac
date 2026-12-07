@@ -110,16 +110,16 @@ OLD_ENGINE_SHA256=203f9e9fd6c2cc77e6525d798a434ced326145db34a356355e05659d3445fd
 # install_mullion installs it into the engine's dxmt tree from there when DirectX 12 is on with a
 # Mullion driver (no runtime download). Its source is this block: commit, name, URL, size, sha256
 # and the files taken from it change together.
-MULLION_COMMIT=f52b91e0ea32712a335efdc1c775e8e5715cbb62
-MULLION_TITLE="Mullion (jdrly/mullion f52b91e)"
+MULLION_COMMIT=6ef43e235112917c637085a277b782d1332f848b
+MULLION_TITLE="Mullion (jdrly/mullion 6ef43e2)"
 # shellcheck disable=SC2034 # (read by build.sh and scripts/check-mullion-pin.sh)
-MULLION_URL=https://github.com/jdrly/mullion/releases/download/swtor-builds/mullion-swtor-f52b91e0ea32712a335efdc1c775e8e5715cbb62.tar.xz
+MULLION_URL=https://github.com/jdrly/mullion/releases/download/swtor-builds/mullion-swtor-6ef43e235112917c637085a277b782d1332f848b.tar.xz
 # shellcheck disable=SC2034 # (read by scripts/check-mullion-pin.sh)
-MULLION_API_URL=https://api.github.com/repos/jdrly/mullion/releases/assets/775314774
+MULLION_API_URL=https://api.github.com/repos/jdrly/mullion/releases/assets/843240590
 # shellcheck disable=SC2034 # (read by scripts/check-mullion-pin.sh)
-MULLION_SIZE=9207612
+MULLION_SIZE=9210364
 # shellcheck disable=SC2034 # (read by build.sh and scripts/check-mullion-pin.sh)
-MULLION_SHA256=0a2ff0825591750f1f911c944a6e52c5683f95a8a0960186b6f56c491f9eccc2
+MULLION_SHA256=357a3c5e31eaf898efcae2fa126759302e644a784af9d4d3f4c8bfcf637aad92
 # what of it goes into the engine's dxmt tree (lib/wine/dxgi/dxmt), as the archive has them
 # (x86_64 only: the engine is x86_64, and Mullion has no 32-bit build)
 MULLION_FILES="x86_64-windows/d3d10core.dll x86_64-windows/d3d11.dll x86_64-windows/d3d12.dll

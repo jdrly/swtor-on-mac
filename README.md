@@ -128,6 +128,12 @@ guide ([#171](https://github.com/jdrly/swtor-on-mac/pull/171)).
 [docs/building.md](docs/building.md#d9mt-pin) lists everything the d9mt pin brings, and
 [docs/building.md](docs/building.md#mullion-pin) covers the Mullion pin.
 
+`main` is building 0.1.12 with d9mt
+[`2b73bb9`](https://github.com/jdrly/d9mt/tree/2b73bb93f8648322b6b030633a8aee62f61f6a0b) and
+Mullion [`6ef43e2`](https://github.com/jdrly/mullion/tree/6ef43e235112917c637085a277b782d1332f848b).
+Both keep their shader compilers from 0.1.11 (d9mt keeps the AIR codegen `25fc2491` of 0.1.8 to
+0.1.11; Mullion keeps the shader converter of `f52b91e`), so existing shader caches stay valid.
+
 ## Install
 
 You need:
@@ -487,9 +493,9 @@ are built on my Mac.
 | Component | Source | sha256 |
 |---|---|---|
 | Wine engine `cx-26.3.0-8`, CrossOver 26.3 with Wine 11.0, x86_64 WoW64 | [jdrly/wine-engine cx-26.3.0-8](https://github.com/jdrly/wine-engine/releases/download/cx-26.3.0-8/wine-cx-26.3.0-8-macos-x86_64.tar.xz) | `1976c3310a1f8be2f8e9a46fcb524f77b4316df3d281d94af2c8542bef60456d` |
-| Mullion `f52b91e`, my fork's build, bundled in the app (installed when DirectX 12 is on with a Mullion driver on macOS 26.4+; Mullion on Metal 3 by default and always in releases) | [jdrly/mullion swtor-builds](https://github.com/jdrly/mullion/releases/download/swtor-builds/mullion-swtor-f52b91e0ea32712a335efdc1c775e8e5715cbb62.tar.xz) | `0a2ff0825591750f1f911c944a6e52c5683f95a8a0960186b6f56c491f9eccc2` |
+| Mullion `6ef43e2`, my fork's build, bundled in the app (installed when DirectX 12 is on with a Mullion driver on macOS 26.4+; Mullion on Metal 3 by default and always in releases) | [jdrly/mullion swtor-builds](https://github.com/jdrly/mullion/releases/download/swtor-builds/mullion-swtor-6ef43e235112917c637085a277b782d1332f848b.tar.xz) | `357a3c5e31eaf898efcae2fa126759302e644a784af9d4d3f4c8bfcf637aad92` |
 | Sparkle 2.10.0, bundled | [sparkle-project/Sparkle](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.0) | `c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c` |
-| d9mt `99fb1f0`, bundled in `prebuilt/d9mt` | [jdrly/d9mt](https://github.com/jdrly/d9mt/tree/99fb1f09e8afa0453970b0b2565123ad5bd296b1) | see `prebuilt/d9mt` |
+| d9mt `2b73bb9`, bundled in `prebuilt/d9mt` | [jdrly/d9mt](https://github.com/jdrly/d9mt/tree/2b73bb93f8648322b6b030633a8aee62f61f6a0b) | see `prebuilt/d9mt` |
 | Wine sources for the Mac driver and `ntdll.so`, athei/wine `d23b397` | [athei/wine](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0), codeload tar.gz; the same archive in [jdrly/wine-engine](https://github.com/jdrly/wine-engine/releases/download/cx-26.3.0-8/wine-d23b39774528237cafe49f9a073286f854b779c0-source.tar.gz) | `7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e` |
 | llvm-mingw 20261006, only to configure that build | [mstorsjo/llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261006) | `a7a19b11048e89372637d26279cdb7c430ed3cf8c1e224310421312bf986ebf6` |
 
