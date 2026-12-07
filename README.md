@@ -209,7 +209,7 @@ SWTOR on Mac's Wine ends by itself a few seconds later.
 *Leftover Wine processes.* Click **End Leftover Wine Processes**. Install, Uninstall and the
 settings stored in Wine's registry end them first anyway.
 
-*Launcher hook: Removed by a launcher update.* Click **Repair the Launcher Hook**. If the launcher
+*Launcher hook: Removed by launcher update.* Click **Repair the Launcher Hook**. If the launcher
 is still updating, SWTOR on Mac waits. Open it again a little later.
 
 *Another Wine wrapper is installed.* Another tool or a manual setup already replaced Broadsword's

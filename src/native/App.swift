@@ -38,22 +38,22 @@ final class Installer {
     let symbol: String
   }
   static let installSteps = [
-    Step(id: 1, title: "Download Wine engine",
-         detail: "CrossOver 26.3 (about 235 MB)", symbol: "arrow.down"),
+    Step(id: 1, title: "Download engine",
+         detail: "About 235 MB", symbol: "arrow.down"),
     Step(id: 2, title: "Prepare game files",
-         detail: "Set up SWTOR on Mac with your game settings", symbol: "folder.fill"),
+         detail: "Keeps your existing game settings", symbol: "folder.fill"),
     Step(id: 3, title: "Install graphics driver",
-         detail: "Direct3D 9 straight to Metal", symbol: "cpu.fill"),
-    Step(id: 4, title: "Hook into launcher",
-         detail: "Connect launcher and enable Game Mode", symbol: "link"),
+         detail: "Metal graphics acceleration", symbol: "cpu.fill"),
+    Step(id: 4, title: "Connect launcher",
+         detail: "Links official launcher and Game Mode", symbol: "link"),
   ]
   static let uninstallSteps = [
-    Step(id: 1, title: "Restore official Wine",
-         detail: "Put Broadsword's files back", symbol: "arrow.uturn.backward"),
-    Step(id: 2, title: "Copy game settings back",
-         detail: "Restore settings and back up previous ones", symbol: "folder.fill"),
-    Step(id: 3, title: "Remove SWTOR on Mac files",
-         detail: "Delete engine, prefix, and settings; keep logs", symbol: "trash.fill"),
+    Step(id: 1, title: "Restore official app",
+         detail: "Put Broadsword's original files back", symbol: "arrow.uturn.backward"),
+    Step(id: 2, title: "Restore game settings",
+         detail: "Copy settings back to the official app", symbol: "folder.fill"),
+    Step(id: 3, title: "Remove SWTOR on Mac",
+         detail: "Delete app files and keep logs", symbol: "trash.fill"),
   ]
   struct Progress: Equatable { var label: String; var done: Int64; var total: Int64 }
 
@@ -157,10 +157,10 @@ final class Installer {
     let names = busyDetail.isEmpty ? "" : " (\(busyDetail))"
     switch busy {
     case "launcher": return "Quit the SWTOR launcher first."
-    case "game": return "Quit the game\(names) first."
-    case "wine": return "Broadsword's Wine is running\(names). Quit the launcher and game first."
+    case "game": return "Quit SWTOR\(names) first."
+    case "wine": return "Quit SWTOR and the launcher\(names) first."
     case "session":
-      return "Wine is shutting down\(names). Wait about 10 seconds and try again."
+      return "SWTOR is closing\(names). Wait a few seconds and try again."
     default: return nil
     }
   }
@@ -397,7 +397,7 @@ final class Installer {
       try process.run()
       self.process = process
     } catch {
-      phase = .failed(operation, "Couldn't start the installer: \(error.localizedDescription)")
+      phase = .failed(operation, "Couldn't start installer: \(error.localizedDescription)")
     }
   }
 
@@ -562,11 +562,11 @@ enum AppActions {
       .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
       .foregroundColor: NSColor.labelColor, .paragraphStyle: centered]
     let text = NSMutableAttributedString(string:
-      "Runs the official SWTOR Mac app with Direct3D 9 straight to Metal.\n"
-      + "Developed by \(credits["author"] ?? "Jan Drlý")\n\n"
-      + disclaimer + "\n"
-      + "For help, post in #swtor-on-mac-issues on the SWTOR on Mac Discord and tag @Pharaphobia, "
-      + "or open a GitHub issue. Never contact Broadsword or SWTOR support.\n", attributes: body)
+      "Metal graphics for the official SWTOR Mac app.\n"
+      + "By \(credits["author"] ?? "Jan Drlý")\n\n"
+      + disclaimer + "\n\n"
+      + "Need help? Ask on the SWTOR on Mac Discord (#swtor-on-mac-issues, tag @Pharaphobia) or GitHub. "
+      + "Don't contact Broadsword support.\n", attributes: body)
     text.addAttribute(.link, value: discord, range: (text.string as NSString).range(of: "SWTOR on Mac Discord"))
     for key in ["repo", "github"] {
       guard let url = credits[key], !url.isEmpty, let link = URL(string: url) else { continue }
@@ -580,8 +580,8 @@ enum AppActions {
       var dev = body
       dev[.font] = NSFont.boldSystemFont(ofSize: NSFont.smallSystemFontSize)
       dev[.foregroundColor] = NSColor.systemPurple
-      text.insert(NSAttributedString(string: "Development test build. Debug Logging is on by default "
-        + "and automatic update checks are off.\n\n", attributes: dev), at: 0)
+      text.insert(NSAttributedString(string: "Development build. Debug Logging is on; automatic updates are off.\n\n",
+                                     attributes: dev), at: 0)
     }
     let devSuffix = " (development build)"
     #else
@@ -697,10 +697,9 @@ final class LogCollector {
     if let zip {
       let folder = FileManager.default.displayName(atPath: (zip as NSString).deletingLastPathComponent)
       alert.messageText = "Logs collected"
-      alert.informativeText = "Saved \((zip as NSString).lastPathComponent) to \(folder). Post it in "
-        + "#swtor-on-mac-issues on the SWTOR on Mac Discord with a short note on the issue, and tag "
-        + "@Pharaphobia. Never send it to Broadsword or SWTOR support.\n\n"
-        + "Includes crash reports from the last 7 days. Contains no account names or passwords."
+      alert.informativeText = "Saved \((zip as NSString).lastPathComponent) to \(folder). Share it in "
+        + "#swtor-on-mac-issues on the SWTOR on Mac Discord (tag @Pharaphobia), never with Broadsword support.\n\n"
+        + "No account names or passwords are included."
       alert.link = ("SWTOR on Mac Discord", AppActions.discord)
       // Return, explicitly: on macOS 26 the first button has no key equivalent until runModal
       alert.addButton(withTitle: "Close").keyEquivalent = "\r"

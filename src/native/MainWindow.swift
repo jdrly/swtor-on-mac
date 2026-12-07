@@ -13,12 +13,10 @@ import SwiftUI
 
 // Shown once the install is done: d9mt compiles shaders and pipelines the first time it sees
 // them and caches them.
-let firstRunNote = "The first minutes of play, and each new area, may stutter while shaders cache. "
-  + "This happens once more after an app update."
+let firstRunNote = "New areas may stutter briefly at first while graphics load."
 
 // The site's disclaimer, for this app.
-let disclaimer = "SWTOR on Mac is an unofficial fan project and is not affiliated with or endorsed by "
-  + "Lucasfilm, Disney, Electronic Arts or Broadsword Online Games."
+let disclaimer = "Unofficial fan project, not affiliated with Lucasfilm, Disney, Electronic Arts, or Broadsword Online Games."
 
 struct MainView: View {
   @Bindable var installer: Installer
@@ -112,8 +110,7 @@ struct MainView: View {
       Button("Uninstall", role: .destructive) { uninstall() }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("Restores the official SWTOR app and removes SWTOR on Mac's engine and prefix. Your game "
-           + "settings are copied back first; characters and logs are kept.")
+      Text("Restores the official SWTOR app and removes SWTOR on Mac. Your game settings and characters are kept.")
     }
     .alert(blocked?.title ?? "", isPresented: Binding(get: { blocked != nil }, set: { if !$0 { blocked = nil } }),
            presenting: blocked) { _ in
@@ -122,7 +119,7 @@ struct MainView: View {
       Text(b.message)
     }
     .alert(replaceTitle, isPresented: Binding(get: { confirmReplace != nil }, set: { if !$0 { confirmReplace = nil } })) {
-      Button(confirmReplace == .install ? "Replace Wrapper" : "Restore Official Wine", role: .destructive) {
+      Button(confirmReplace == .install ? "Replace Wrapper" : "Restore Official App", role: .destructive) {
         if let op = confirmReplace { installer.start(op, force: true) }
         confirmReplace = nil
       }
@@ -145,12 +142,12 @@ struct MainView: View {
 
   private var replaceMessage: String {
     let what = installer.wrapper == "personal"
-      ? "A custom developer setup is already installed in Broadsword's Wine folder."
-      : "Another Wine wrapper is already installed in Broadsword's Wine folder."
+      ? "A custom developer setup is already installed."
+      : "Another Wine wrapper is already installed."
     let action = confirmReplace == .install
-      ? "Installing will replace it."
-      : "Uninstalling will restore Broadsword's official Wine."
-    return "\(what) \(action) A backup is saved in ~/Library/Application Support/SWTOR on Mac/backup."
+      ? "Installing will replace it and save a backup."
+      : "Uninstalling will restore the official setup and save a backup."
+    return "\(what) \(action)"
   }
 
   // Install and Uninstall look again first (the launcher or the game may just have quit), and
@@ -188,7 +185,7 @@ struct MainView: View {
 
   private func endLeftovers() {
     installer.endLeftovers { error in
-      if let error { blocked = Blocked(title: "Couldn't end leftover Wine processes", message: error) }
+      if let error { blocked = Blocked(title: "Couldn't end leftover processes", message: error) }
     }
   }
 
@@ -215,7 +212,7 @@ struct Hero: View {
   let wide: Bool
   @State private var showBadge = false
 
-  private let tagline = "Direct3D 9 straight to Metal on a newer Wine, for the official SWTOR Mac app."
+  private let tagline = "Faster Metal graphics for the official SWTOR Mac app."
 
   var body: some View {
     ZStack(alignment: .topTrailing) {
@@ -294,7 +291,7 @@ struct DevBuildBadge: View {
   var body: some View {
     Chip(text: "Dev build · \(version)", symbol: "hammer", tint: Brand.warning, fill: Brand.warningSoft,
          stroke: Brand.warning)
-      .help("Development test build. Debug Logging is on by default and automatic update checks are off.")
+      .help("Development build. Debug Logging is on; automatic updates are off.")
       .accessibilityLabel("Development build \(version)")
   }
 }
@@ -329,7 +326,7 @@ struct StatusTiles: View {
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Brand.border, lineWidth: 1))
         if !installer.officialPresent {
           Link(destination: URL(string: "https://www.swtor.com")!) {
-            Label("Install the official app from swtor.com and open it once first.", systemImage: "arrow.up.right.square")
+            Label("Install the official app from swtor.com and open it once.", systemImage: "arrow.up.right.square")
               .font(.callout)
           }
           .pointerStyle(.link)
@@ -380,17 +377,17 @@ struct StatusTiles: View {
     case "ours":
       return Tile(id: "Launcher hook", symbol: "link", detail: "Active", tone: .good)
     case "replaced" where installer.installed:
-      return Tile(id: "Launcher hook", symbol: "link.badge.plus", detail: "Removed by a launcher update", tone: .warning)
+      return Tile(id: "Launcher hook", symbol: "link.badge.plus", detail: "Removed by launcher update", tone: .warning)
     case "replaced":
       return Tile(id: "Launcher hook", symbol: "questionmark.folder", detail: "Another setup found", tone: .warning)
     case "personal":
-      return Tile(id: "Launcher hook", symbol: "hammer.fill", detail: "Developer setup installed", tone: .warning)
+      return Tile(id: "Launcher hook", symbol: "hammer.fill", detail: "Developer setup", tone: .warning)
     case "foreign":
-      return Tile(id: "Launcher hook", symbol: "exclamationmark.triangle.fill", detail: "Another wrapper installed", tone: .warning)
+      return Tile(id: "Launcher hook", symbol: "exclamationmark.triangle.fill", detail: "Another wrapper", tone: .warning)
     case "stock":
-      return Tile(id: "Launcher hook", symbol: "link", detail: "Broadsword's Wine", tone: .off)
+      return Tile(id: "Launcher hook", symbol: "link", detail: "Not active", tone: .off)
     default:
-      return Tile(id: "Launcher hook", symbol: "link", detail: "Official Wine not found", tone: .off)
+      return Tile(id: "Launcher hook", symbol: "link", detail: "Not found", tone: .off)
     }
   }
 
@@ -464,12 +461,12 @@ struct Highlights: View {
       SectionLabel("What it does")
       Grid(alignment: .topLeading, horizontalSpacing: 20, verticalSpacing: 10) {
         GridRow {
-          item("bolt", "Metal graphics", "Translates Direct3D 9 straight to Metal.")
-          item("gamecontroller", "Game Mode", "Prioritizes the game while in full screen.")
+          item("bolt", "Metal graphics", "Smoother, faster graphics with Apple Metal.")
+          item("gamecontroller", "Game Mode", "Prioritizes SWTOR in full screen.")
         }
         GridRow {
-          item("arrow.triangle.2.circlepath", "Launcher updates", "Re-applies the hook automatically when you open this app.")
-          item("arrow.uturn.backward", "Reversible", "Uninstall restores the official app and keeps your settings.")
+          item("arrow.triangle.2.circlepath", "Auto-repair", "Reconnects automatically after launcher updates.")
+          item("arrow.uturn.backward", "Reversible", "Uninstall cleanly restores the official app.")
         }
       }
     }
@@ -570,16 +567,16 @@ struct ActionPanel: View {
     guard installer.loaded, !installer.isBusy else { return nil }
     let names = installer.busyDetail.isEmpty ? "" : " (\(installer.busyDetail))"
     switch installer.busy {
-    case "launcher": return "Quit the SWTOR launcher to continue."
-    case "game": return "Quit the game\(names) to continue."
-    case "wine": return "Broadsword's Wine is running\(names). Quit the launcher and game to continue."
-    case "session": return "Wine is shutting down\(names). Wait a few seconds and try again."
+    case "launcher": return "Quit the SWTOR launcher first."
+    case "game": return "Quit SWTOR\(names) first."
+    case "wine": return "Quit SWTOR and the launcher\(names) first."
+    case "session": return "SWTOR is closing\(names). Wait a few seconds."
     default: break
     }
     switch installer.wrapper {
-    case "personal": return "A custom developer setup is installed. SWTOR on Mac will ask before replacing it."
-    case "foreign": return "Another Wine wrapper is installed. SWTOR on Mac will ask before replacing it."
-    case "replaced" where !installer.installed: return "Leftover files from another wrapper were found. SWTOR on Mac will ask before replacing them."
+    case "personal": return "Custom developer setup found. You'll be asked before replacing it."
+    case "foreign": return "Another wrapper found. You'll be asked before replacing it."
+    case "replaced" where !installer.installed: return "Leftover wrapper files found. You'll be asked before replacing them."
     default: return nil
     }
   }
@@ -593,9 +590,9 @@ struct LeftoversNote: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Label("Leftover Wine processes are still running"
+      Label("Leftover Wine processes are running"
             + (installer.busyDetail.isEmpty ? "" : " (\(installer.busyDetail))")
-            + ". You can end them safely.",
+            + ".",
             systemImage: "exclamationmark.triangle.fill")
         .font(.callout)
         .foregroundStyle(Brand.warning)
@@ -622,8 +619,8 @@ struct BackgroundNote: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Label("macOS closed the game when the launcher quit (\(when)). In System Settings > Login Items, "
-            + "enable Star Wars - The Old Republic (or Broadsword) under App Background Activity, then try again.",
+      Label("macOS closed SWTOR when the launcher quit (\(when)). Enable Star Wars - The Old Republic "
+            + "(or Broadsword) in Login Items > App Background Activity.",
             systemImage: "exclamationmark.triangle.fill")
         .font(.callout)
         .foregroundStyle(Brand.warning)
@@ -845,7 +842,7 @@ struct PlayButton: View {
   private func hint(_ play: PlayAction) -> String {
     switch play {
     case .launch: "Opens the official SWTOR app."
-    case .show(let game): game ? "Brings the game to the front." : "Brings the SWTOR launcher to the front."
+    case .show(let game): game ? "Brings SWTOR to the front." : "Brings the launcher to the front."
     case .unavailable(let reason): reason
     }
   }
@@ -1075,7 +1072,7 @@ struct Outcome: View {
 struct ReadyNote: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Label("Start the game from Play SWTOR or the official app.",
+      Label("Launch from Play SWTOR or the official app.",
             systemImage: "play.circle")
       Label(firstRunNote, systemImage: "info.circle")
     }
@@ -1094,13 +1091,12 @@ struct NoticeText: View {
       Text("Unofficial fan project")
         .font(.headline)
         .foregroundStyle(.primary)
-      Text(disclaimer + " Broadsword does not support third-party tools, so use it at your own risk.")
-      Text("Not a game mod. It replaces only the compatibility layer around the official Mac app and "
-           + "never touches game files, memory, or network traffic. Uninstall restores the official app.")
+      Text(disclaimer + " Use at your own risk.")
+      Text("Not a game mod. It never modifies game files, memory, or network traffic, "
+           + "and Uninstall restores the official app.")
       // a LocalizedStringKey, so the Markdown link renders
-      Text(LocalizedStringKey("For help, post in #swtor-on-mac-issues on the [SWTOR on Mac "
-           + "Discord](\(AppActions.discord.absoluteString)) and tag @Pharaphobia, or open a GitHub issue. "
-           + "Never contact Broadsword or SWTOR support about SWTOR on Mac."))
+      Text(LocalizedStringKey("Need help? Ask on the [SWTOR on Mac Discord](\(AppActions.discord.absoluteString)) "
+           + "(#swtor-on-mac-issues, tag @Pharaphobia) or GitHub. Don't contact Broadsword support."))
       Text("STAR WARS is a registered trademark of Lucasfilm Ltd. Star Wars: The Old Republic and SWTOR "
            + "are trademarks of their respective owners. Mac is a trademark of Apple Inc.")
         .font(.footnote)
@@ -1124,10 +1120,7 @@ struct NoticeSheet: View {
           .font(.system(size: 34))
           .foregroundStyle(.orange)
           .symbolEffect(.bounce, options: .nonRepeating, value: isPresented)
-        VStack(alignment: .leading, spacing: 2) {
-          Text("Before you install").font(.title2.weight(.semibold))
-          Text("Read once before installing.").foregroundStyle(.secondary)
-        }
+        Text("Before you install").font(.title2.weight(.semibold))
       }
       NoticeText()
         .padding(18)
@@ -1185,7 +1178,7 @@ struct LogSheet: View {
       }
       HStack {
         if let dir = installer.status["log_dir"] {
-          Button("Show install.log in Finder") {
+          Button("Show in Finder") {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: dir + "/install.log")])
           }
         }

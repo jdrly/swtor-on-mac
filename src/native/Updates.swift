@@ -487,7 +487,7 @@ private struct UpdateHeader: View {
     switch model.phase {
     case .checking: "Checking for updates…"
     case .upToDate: "You're up to date"
-    case .failed: "Couldn't update SWTOR on Mac"
+    case .failed: "Update failed"
     default: "Update available"
     }
   }
@@ -623,11 +623,11 @@ private struct UpdateStatusCard: View {
       case .installing:
         card {
           ProgressView().progressViewStyle(.linear)
-          Text("Installing update. SWTOR on Mac will relaunch shortly.")
+          Text("Installing update. Relaunching shortly…")
         }
       case .held:
         card {
-          Label("Waiting for the current operation to finish. The update will install and relaunch automatically.",
+          Label("Waiting for the current task to finish. Update will install automatically.",
                 systemImage: "hourglass")
             .multilineTextAlignment(.leading)
         }
@@ -659,7 +659,7 @@ private struct UpdateButtons: View {
     GlassEffectContainer(spacing: 12) {
       HStack(spacing: 12) {
         if let skip = model.onSkip {
-          Button("Skip This Version", action: skip)
+          Button("Skip Version", action: skip)
             .buttonStyle(.glass)
         }
         Spacer(minLength: 0)
@@ -669,7 +669,7 @@ private struct UpdateButtons: View {
             .keyboardShortcut(.cancelAction)
         }
         if let later = model.onLater {
-          Button("Remind Me Later", action: later)
+          Button("Later", action: later)
             .buttonStyle(.glass)
             .keyboardShortcut(.cancelAction)
         }

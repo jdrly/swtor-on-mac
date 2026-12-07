@@ -83,8 +83,8 @@ extension Installer {
     let sameVersion = installed == status["version"]
     if status["settings_sets"] != "yes" {
       return sameVersion
-        ? "DirectX 12 requires a newer install. Click Reinstall first."
-        : "DirectX 12 requires an update from \(installed). Click Update first."
+        ? "Click Reinstall to finish setting up DirectX 12."
+        : "Click Update to finish setting up DirectX 12."
     }
     #if !SWTOR_DEV
     if status["dx12_supported"] == "yes",
@@ -93,8 +93,8 @@ extension Installer {
       let current = status["installed_dx12_driver"] ?? ""
       let detail = current.isEmpty ? "another driver" : current
       return sameVersion
-        ? "DirectX 12 is on with \(detail) (this version uses \(expected)). Click Reinstall first."
-        : "DirectX 12 is on with \(detail) (SWTOR on Mac \(installed)). Click Update first."
+        ? "DirectX 12 is on with \(detail). Click Reinstall first."
+        : "DirectX 12 is on with \(detail). Click Update first."
     }
     #endif
     return nil
@@ -251,9 +251,9 @@ extension Installer {
   }
 
   nonisolated static let busyMessage =
-    "SWTOR on Mac is busy. Try Play SWTOR again in a moment."
+    "SWTOR on Mac is busy. Try again in a moment."
   nonisolated static let changingMessage =
-    "SWTOR's launcher is changing its Wine right now. Wait until it has finished, then press Play SWTOR again."
+    "The SWTOR launcher is updating. Wait a moment and try again."
 
   // What a press does after the hook check: playAction on the fresh status, with the reason
   // the check gave if it had to leave the hook alone.
