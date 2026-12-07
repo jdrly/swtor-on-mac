@@ -167,9 +167,20 @@ switches cost on DirectX 12 has not been measured.
   `MULLION-GPU-ERROR`: how many, and the first one's error), stuck command buffers
   (`D9MT-GPU-HUNG`: d9mt ended the game; `MULLION-GPU-HUNG`: Mullion went on waiting), d9mt's
   canary (`D9MT-GPU-LOST`: command buffers that didn't run to their end), and Mullion's removed
-  device (`MULLION-DEVICE-REMOVED`: the reason and the cause), failed shaders
+  device (`MULLION-DEVICE-REMOVED`: the reason and the cause), late fence waits
+  (`MULLION-LATE-FENCE:`: count, longest wait in ms, and the worst and last lines), failed shaders
   (`MULLION-SHADER-TOTALS`) and pipelines made after the first Present
   (`MULLION-PIPELINE-TOTALS`);
+- for DirectX 12 sessions, two crash/hang classifications (Collect Logs passes the session's
+  collected `crash-reports/` and `hold.log` to `session-report.sh` via `--crash-dir` and
+  `--hold-log`, single-session mode only): a breakpoint exception (`0x80000003`,
+  `EXCEPTION_BREAKPOINT`, `STATUS_BREAKPOINT`, or `SIGTRAP`) in Wine/game logs or `hold.log` is
+  flagged as a likely game-side GPU-hang / watchdog breakpoint, while `EXC_BREAKPOINT` seen only in
+  a matching macOS `.ips`/`.crash` report is labelled as a native trap (both noting any
+  `MULLION-LATE-FENCE:` waits seen in the same session); a DirectX 12 session whose last Mullion
+  activity is a stuck present command buffer (`MULLION-GPU-HUNG` with `present=yes`, no subsequent
+  completion, recovery, or device removal, and no clean exit) is flagged as a likely frame-latency /
+  present stall (also noting any matching `.hang`/`.spin` report or `SIGKILL`/`SIGTERM`);
 - with Mullion, its presents: whether its present thread took the drawables
   (`Mullion: present thread=1`, or `=0` with `MULLION_PRESENT_THREAD=0`), the frames that thread
   dropped and its longest wait for a drawable (`Mullion: present dropped=`), and how often macOS

@@ -3,17 +3,22 @@
 # frame rate, slow frames, hitches (d9mt's share vs the game's), shader/pipeline compile waits,
 # memory peak, render passes and the attachment traffic d9mt's load/store optimization saved.
 #
-#   session-report.sh [--skip <s>] [--mark <s>] [--keep] [wine.log]   one session (default:
-#                                       the current ~/Library/Logs/SWTOR on Mac/wine.log)
+#   session-report.sh [--skip <s>] [--mark <s>] [--keep] [--crash-dir <dir>]
+#                     [--crash-report <file>] [--hold-log <file>] [wine.log]
+#                                       one session (default: the current
+#                                       ~/Library/Logs/SWTOR on Mac/wine.log)
 #   session-report.sh [--skip <s>] [--mark <s>] --compare A.log B.log [C.log...]   2 to 5
 #                                       sessions side by side (before/after; A/B/A: 3 arms)
 #
-#   --skip <s>  leave out the first <s> seconds (loading screens, character select)
-#   --mark <s>  count only <s> seconds of elapsed time (STATS t), from 5 s after the last
-#               return to the game window (the mark: Cmd-Tab away and back once, standing at
-#               the spot); a session with no return counts as a whole, and says so
-#   --keep      also save the log as ~/Library/Logs/SWTOR on Mac/sessions/wine-<date>-<version>.log:
-#               wine.log starts afresh at every game start, so keep the sessions to compare
+#   --skip <s>           leave out the first <s> seconds (loading screens, character select)
+#   --mark <s>           count only <s> seconds of elapsed time (STATS t), from 5 s after the last
+#                        return to the game window (the mark: Cmd-Tab away and back once, standing at
+#                        the spot); a session with no return counts as a whole, and says so
+#   --keep               also save the log as ~/Library/Logs/SWTOR on Mac/sessions/wine-<date>-<version>.log:
+#                        wine.log starts afresh at every game start, so keep the sessions to compare
+#   --crash-dir <dir>    directory of macOS crash/hang/spin reports to correlate with this session
+#   --crash-report <f>   a specific macOS crash/hang/spin report to correlate (repeatable)
+#   --hold-log <file>    hold-launcher's hold.log (exit code or terminating signal for this session)
 #
 # Sources, all optional (SWTOR on Mac 0.0.5 logs have no STATS lines; then the frame numbers
 # come from what there is):
@@ -83,7 +88,8 @@
 #             "Mullion: mac" header (Debug Logging on), and STATS, HITCH, COMPILE and DIAG MEM in
 #             d9mt's form (HITCH's driver share is inDriverMs, its categories included; DIAG MEM
 #             adds the process footprint and the swap), MULLION-DEVICE-REMOVED, MULLION-GPU-ERROR,
-#             MULLION-GPU-HUNG, MULLION-SHADER-TOTALS and MULLION-PIPELINE-TOTALS; its present
+#             MULLION-GPU-HUNG, MULLION-SHADER-TOTALS, MULLION-PIPELINE-TOTALS and
+#             MULLION-LATE-FENCE: (slow fence waits: count, max wait ms, worst/last line); its present
 #             thread's "Mullion: present thread=" and "present dropped=" lines (fork #40) and the
 #             bridge's "mullion: nextDrawable blocked" line (fork #37: the Mac held the drawable
 #             50 ms or more, as at a switch away from the game's Space); its allocator resets
@@ -91,7 +97,12 @@
 #             its "Mullion: present pacing" line (fork #51: the interval presents are paced by,
 #             MULLION_SYNC_INTERVAL's or the game's; fork #55: MULLION_FPS_CAP's timer cap,
 #             MULLION_PACE's path and MULLION_DISPLAY_SYNC) and its "Mullion: textures" line
-#             (MULLION_TEX_MSAA_COMPRESSION's outcome). My fork's builds
+#             (MULLION_TEX_MSAA_COMPRESSION's outcome). DirectX 12 sessions also classify breakpoint
+#             exceptions: 0x80000003 / EXCEPTION_BREAKPOINT / SIGTRAP in Wine logs or hold.log as a
+#             likely game-side GPU-hang / watchdog breakpoint, or EXC_BREAKPOINT only in macOS
+#             .ips/.crash reports as a native trap (both noting any MULLION-LATE-FENCE: waits seen);
+#             and a MULLION-GPU-HUNG present=yes with no subsequent completion, recovery or device
+#             removal (and no clean exit) as a likely frame-latency / present stall. My fork's builds
 #             since its window lines (fork #24) write d9mt's MtlPresenter visibility line; older
 #             ones log no visibility (every second counts as shown, no mark); D3DMetal logs no numbers
 #   SCREEN-INFO (d9mt 9b64581 and later; Debug Logging only before 6f577b3) the game window's
@@ -117,13 +128,17 @@ set -euo pipefail
 
 usage() { sed -n '2,/^# Sources/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 
-SKIP=0 MARK=0 KEEP="" COMPARE=""
+SKIP=0 MARK=0 KEEP="" COMPARE="" HOLD_LOG=""
+CRASH_DIRS=() CRASH_REPORTS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --skip) [ $# -ge 2 ] || usage; SKIP=$2; shift 2 ;;
     --mark) [ $# -ge 2 ] || usage; MARK=$2; shift 2 ;;
     --keep) KEEP=1; shift ;;
     --compare) COMPARE=1; shift ;;
+    --crash-dir) [ $# -ge 2 ] || usage; CRASH_DIRS[${#CRASH_DIRS[@]}]=$2; shift 2 ;;
+    --crash-report) [ $# -ge 2 ] || usage; CRASH_REPORTS[${#CRASH_REPORTS[@]}]=$2; shift 2 ;;
+    --hold-log) [ $# -ge 2 ] || usage; HOLD_LOG=$2; shift 2 ;;
     -h|--help) usage ;;
     -*) usage ;;
     *) break ;;
@@ -134,6 +149,11 @@ case "$MARK" in ''|*[!0-9]*) usage ;; esac
 # (the mark sets the interval; --skip would take seconds out of it, unseen)
 if [ "$SKIP" -gt 0 ] && [ "$MARK" -gt 0 ]; then
   echo "--skip and --mark don't go together: the mark sets the interval" >&2; exit 2
+fi
+# (external crash/hang reports and hold.log belong to one session; in --compare an earlier arm
+# could pick up a later session's report)
+if [ -n "$COMPARE" ] && { [ "${#CRASH_DIRS[@]}" -gt 0 ] || [ "${#CRASH_REPORTS[@]}" -gt 0 ] || [ -n "$HOLD_LOG" ]; }; then
+  echo "--crash-dir, --crash-report and --hold-log don't go with --compare" >&2; exit 2
 fi
 
 LOGS="${SWTOR_ON_MAC_ROOT:+$SWTOR_ON_MAC_ROOT/home}"
@@ -151,6 +171,15 @@ analyze() {
       sub(/[ |].*/, "", s)
       return s
     }
+    # value of key=... in str ("" if none); stops at space
+    function field_in(str, key,    p, s) {
+      p = index(" " str, " " key "=")
+      if (!p) return ""
+      s = substr(" " str, p + length(key) + 2)
+      sub(/[ |].*/, "", s)
+      return s
+    }
+    function fmtms(v) { return v == int(v) ? sprintf("%d", v) : sprintf("%.1f", v) }
     # sort a[lo..hi] (heapsort: no recursion; the quicksort before it recursed once per equal
     # value, and a long session of steady 60 fps seconds crashed awk)
     function qs(a, lo, hi,    n, i, t) {
@@ -314,7 +343,7 @@ analyze() {
     # (the session'"'"'s count so far, or the total at the device'"'"'s release), a stuck command buffer
     # (d9mt ends the game; Mullion goes on waiting), a removed device (Mullion). d9mt writes the
     # error and the hang lines straight to stderr, with no Wine prefix.
-    / MULLION-GPU-ERROR at=/ { ngerr += 1 + suppressed(); if (gerr1 == "") gerr1 = field("error"); next }
+    / MULLION-GPU-ERROR at=/ { ngerr += 1 + suppressed(); if (gerr1 == "") gerr1 = field("error"); last_mpres = 0; next }
     /(^| )D9MT-GPU-ERROR / {
       ngerr += 1 + suppressed()
       if (gerr1 == "") { gerr1 = $0; sub(/.*D9MT-GPU-ERROR [^ ]+ /, "", gerr1); sub(/:.*/, "", gerr1) }
@@ -327,15 +356,39 @@ analyze() {
       if (sub(/.*D9MT-GPU-LOST: /, "", l) && l ~ /^[0-9]+ command buffers of this session/) { sub(/ .*/, "", l); if (num(l) > glost) glost = num(l) }
       next
     }
-    / MULLION-GPU-HUNG at=/ {
+    /(^| )MULLION-GPU-HUNG at=/ {
       nhung++
       if (hung1 == "") hung1 = sprintf("status %s after %d ms; Mullion went on waiting", field("status"), num(field("waitedMs")))
+      if (field("present") == "yes") {
+        last_mpres = 1
+        last_mpres_desc = sprintf("MULLION-GPU-HUNG present=yes (status %s, waited %d ms)", field("status"), num(field("waitedMs")))
+      } else {
+        last_mpres = 0
+      }
       next
     }
     /(^| )D9MT-GPU-HUNG: / { nhung++; if (hung1 == "") hung1 = "d9mt ended the game"; next }
     / MULLION-DEVICE-REMOVED at=/ {
       ndrm++
       if (drm1 == "") drm1 = sprintf("%s, cause %s, frame %s", field("reason"), field("cause"), field("frame"))
+      last_mpres = 0
+      next
+    }
+    # Mullion'"'"'s late fence waits: count (including suppressed), max wait ms, worst and last line
+    /(^| )MULLION-LATE-FENCE:/ {
+      nlf += 1 + suppressed()
+      l = $0; sub(/.*MULLION-LATE-FENCE:[ \t]*/, "", l)
+      sub(/[ \t]*\[[0-9]+ earlier lines suppressed\][ \t]*$/, "", l)
+      sub(/[ \t]+$/, "", l)
+      lfw = field_in(l, "wait"); if (lfw == "") lfw = field_in(l, "waitMs")
+      sub(/ms$/, "", lfw)
+      if (lfw ~ /^[0-9]+(\.[0-9]+)?$/) {
+        lfwv = num(lfw)
+        if (!haslfmax || lfwv >= lfmax) { lfmax = lfwv; lfworst = l; haslfmax = 1 }
+      } else if (lfworst == "") {
+        lfworst = l
+      }
+      lflast = l
       next
     }
     # Mullion'"'"'s presents (fork #37, #40): a nextDrawable of 50 ms or more (each line, and those
@@ -384,11 +437,13 @@ analyze() {
     / MULLION-SHADER-TOTALS / {
       shtot = sprintf("%d failed%s, %d draws skipped, %d dumped", num(field("failed")),
         (field("byStep") != "" ? " (" field("byStep") ")" : ""), num(field("skippedDraws")), num(field("dumped")))
+      last_mpres = 0
       next
     }
     / MULLION-PIPELINE-TOTALS / {
       npt++; ptlate += num(field("late")); ptms += num(field("ms"))
       if (num(field("longestMs")) > ptmax) ptmax = num(field("longestMs"))
+      last_mpres = 0
       next
     }
     # the display limit (each value it changed to, in order: "?" for not known, which before the
@@ -486,6 +541,7 @@ analyze() {
     }
 
     / STATS t=/ {
+      last_mpres = 0
       t = num(field("t"))
       if (t < lastT) { resets++ }        # a second device: counted on
       lastT = t
@@ -521,6 +577,7 @@ analyze() {
       next
     }
     / HITCH frame=/ {
+      last_mpres = 0
       if (hid[kw + 1] || !ink(kw + 1)) next    # in the second the next STATS line closes
       nh++
       dt = num(field("dtMs")); hitchMs += dt
@@ -548,6 +605,7 @@ analyze() {
       next
     }
     / COMPILE frame=/ {
+      last_mpres = 0
       if (!ink(kw + 1)) next
       nco++
       dt = num(field("dtMs")); if (dt > 33.4) c33++; if (dt > 50) c50++
@@ -616,6 +674,7 @@ analyze() {
       next
     }
     / DIAG MEM frame=/ {
+      last_mpres = 0
       if (!ink(kw + 1)) next
       a = num(field("allocatedMiB")); if (a > diagPeak) diagPeak = a
       fr = num(field("frame")); if (fr > lastFrame) lastFrame = fr
@@ -623,6 +682,21 @@ analyze() {
       v = field("footprintMiB"); if (v != "") { hasfp = 1; if (num(v) > fpPeak) fpPeak = num(v) }
       v = field("swapMiB"); if (v != "") { hasswap = 1; if (num(v) > swapPeak) swapPeak = num(v) }
       next
+    }
+    # Breakpoint exceptions and forced kills in Wine/game logs (for DirectX 12 classification)
+    {
+      if (!logbrk) {
+        if ($0 ~ /(^|[^0-9a-fA-F])0[xX]80000003([^0-9a-fA-F]|$)/) logbrk = "0x80000003 in wine.log"
+        else if ($0 ~ /(^|[^0-9A-Za-z_])EXCEPTION_BREAKPOINT([^0-9A-Za-z_]|$)/) logbrk = "EXCEPTION_BREAKPOINT in wine.log"
+        else if ($0 ~ /(^|[^0-9A-Za-z_])STATUS_BREAKPOINT([^0-9A-Za-z_]|$)/) logbrk = "STATUS_BREAKPOINT in wine.log"
+        else if ($0 ~ /(^|[^0-9A-Za-z_])EXC_BREAKPOINT([^0-9A-Za-z_]|$)/) logbrk = "EXC_BREAKPOINT in wine.log"
+        else if (tolower($0) ~ /unhandled exception:.*breakpoint/) logbrk = "Unhandled breakpoint exception in wine.log"
+        else if ($0 ~ /(^|[^0-9A-Za-z_])SIGTRAP([^0-9A-Za-z_]|$)/) logbrk = "SIGTRAP in wine.log"
+      }
+      if (!logkill) {
+        if ($0 ~ /(^|[^0-9A-Za-z_])SIGKILL([^0-9A-Za-z_]|$)/ || $0 ~ /^Killed: 9$/) logkill = "forced kill (SIGKILL) in wine.log"
+        else if ($0 ~ /(^|[^0-9A-Za-z_])SIGTERM([^0-9A-Za-z_]|$)/ || $0 ~ /^Terminated: 15$/) logkill = "forced kill (SIGTERM) in wine.log"
+      }
     }
     END {
       print "stats=" nall + 0
@@ -746,9 +820,27 @@ analyze() {
       if (hasfp) printf "footprint_peak=%d\n", fpPeak
       if (hasswap) printf "swap_peak=%d\n", swapPeak
       if (ndrm) print "device_removed=" drm1 (ndrm > 1 ? sprintf(" (%d devices)", ndrm) : "")
+      print "device_removed_count=" ndrm + 0
       if (ngerr) printf "gpu_errors=%d (the first: %s)\n", ngerr, gerr1
       if (nhung) printf "gpu_hung=%d (the first: %s)\n", nhung, hung1
       if (glost) printf "gpu_lost=%d command buffers\n", glost
+      if (nlf) {
+        if (haslfmax) {
+          lf = sprintf("%d (max %s ms; worst: %s%s)", nlf, fmtms(lfmax), lfworst,
+            (lflast != "" && lflast != lfworst ? "; last: " lflast : ""))
+        } else {
+          lf = sprintf("%d (last: %s)", nlf, lflast)
+        }
+        print "late_fences=" lf
+        print "late_fences_count=" nlf
+        if (haslfmax) print "late_fences_max=" fmtms(lfmax)
+      }
+      if (logbrk != "") print "log_breakpoint=" logbrk
+      if (logkill != "") print "log_forced_kill=" logkill
+      if (last_mpres) {
+        print "last_present_pending=1"
+        print "last_present_desc=" last_mpres_desc
+      }
       if (pthr == "on") print "present_thread=on: the drawables off the commit thread (MULLION_PRESENT_THREAD=1)"
       else if (pthr == "off") print "present_thread=off: the drawables on the commit thread (MULLION_PRESENT_THREAD=0)"
       if (ndb) printf "drawable_blocked=%d (the longest logged wait %d ms)\n", ndb, dbmax
@@ -970,6 +1062,9 @@ report() {
   row "GPU errors (command buffers)" gpu_errors
   row "Stuck command buffers (GPU hung)" gpu_hung
   row "GPU work lost (d9mt's canary)" gpu_lost
+  row "Late fence waits (Mullion)" late_fences
+  row "DirectX 12 breakpoint crash" dx12_breakpoint
+  row "DirectX 12 present stall" dx12_present_stall
   row "Present thread (Mullion)" present_thread
   row "nextDrawable waits of 50 ms or more" drawable_blocked
   row "Frames the present thread dropped" present_dropped
@@ -1148,10 +1243,198 @@ sw() {
 
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
+# is_game_crash_name <basename>: true for macOS crash/hang/spin reports of the game or Wine
+# (swtor_RC2.exe, swtor.exe, wine*), never this app, wineserver or Broadsword's mac_wine
+is_game_crash_name() {
+  local lc
+  lc=$(printf '%s\n' "$1" | LC_ALL=C tr 'A-Z' 'a-z')
+  case "$lc" in
+    *.ips|*.crash|*.hang|*.spin) ;;
+    *) return 1 ;;
+  esac
+  case "$lc" in
+    "swtor on mac"*|swtoronmac*|wineserver*|mac_wine*) return 1 ;;
+    swtor_rc2*|swtor.exe*|swtor-*|swtor_*|wine*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# report_timestamp <file>: "YYYY-MM-DD HH:MM:SS" from the report's header or filename, or ""
+report_timestamp() {
+  local f=$1 ts
+  ts=$(LC_ALL=C awk '
+    NR > 40 { exit }
+    /"(timestamp|captureTime)"[ \t]*:[ \t]*"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]/ {
+      if (match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]/)) {
+        print substr($0, RSTART, RLENGTH); exit
+      }
+    }
+    /^Date\/Time:[ \t]*[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]/ {
+      if (match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]/)) {
+        print substr($0, RSTART, RLENGTH); exit
+      }
+    }' "$f" 2>/dev/null)
+  if [ -n "$ts" ]; then printf '%s\n' "$ts"; return 0; fi
+  printf '%s\n' "${f##*/}" | LC_ALL=C awk '
+    match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]/) {
+      s = substr($0, RSTART, RLENGTH)
+      printf "%s %s:%s:%s\n", substr(s, 1, 10), substr(s, 12, 2), substr(s, 14, 2), substr(s, 16, 2)
+    }'
+}
+
+# inspect_crash_report <file>: emits "brk=<token>" and/or "hang=<kind>" lines
+inspect_crash_report() {
+  local f=$1 lc
+  lc=$(printf '%s\n' "${f##*/}" | LC_ALL=C tr 'A-Z' 'a-z')
+  case "$lc" in
+    *.hang) echo "hang=hang report" ;;
+    *.spin) echo "hang=spin report" ;;
+  esac
+  LC_ALL=C awk '
+    /"type"[ \t]*:[ \t]*"EXC_BREAKPOINT"/ || /^Exception Type:[ \t]*EXC_BREAKPOINT/ {
+      if (!brk) brk = "EXC_BREAKPOINT"
+    }
+    /(^|[^0-9A-Za-z_])EXCEPTION_BREAKPOINT([^0-9A-Za-z_]|$)/ {
+      if (!brk) brk = "EXCEPTION_BREAKPOINT"
+    }
+    /(^|[^0-9A-Za-z_])STATUS_BREAKPOINT([^0-9A-Za-z_]|$)/ {
+      if (!brk) brk = "STATUS_BREAKPOINT"
+    }
+    /(^|[^0-9a-fA-F])0[xX]80000003([^0-9a-fA-F]|$)/ {
+      if (!brk) brk = "0x80000003"
+    }
+    END {
+      if (brk) print "brk=" brk
+    }' "$f" 2>/dev/null
+}
+
+# inspect_hold_log <hold.log> <started>: classifies the matching game-ended line
+inspect_hold_log() {
+  LC_ALL=C awk -v started="$2" '
+    /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9] .* game ended after / {
+      ts = $1 " " $2
+      if (started != "") {
+        if (ts >= started && line == "") line = $0
+      } else {
+        line = $0
+      }
+    }
+    END {
+      if (line == "") exit
+      how = line; sub(/.*\): /, "", how)
+      if (how ~ /SIGTRAP/) print "brk=SIGTRAP in hold.log"
+      else if (match(how, /SIG(KILL|TERM)/)) print "kill=forced kill (" substr(how, RSTART, RLENGTH) ") in hold.log"
+      else if (how ~ /^exit code 0$/) print "clean=1"
+    }' "$1" 2>/dev/null
+}
+
+# classify_dx12 <analysis>: correlates DirectX 12 breakpoint crashes and present stalls with
+# hold.log and macOS crash/hang/spin reports (DirectX 12 sessions only)
+classify_dx12() {
+  local an=$1 rclass started lf_count lf_max log_brk log_kill dev_removed pres_pending pres_desc
+  local hold_brk="" hold_kill="" hold_clean="" rep_brk="" rep_hang=""
+  local brk_src="" brk_label="" lf_note="" stall_why="" i d f base rts tok kind line
+  rclass=$(get rclass "$an")
+  [ -n "$rclass" ] && [ "$rclass" != dx9 ] || return 0
+
+  started=$(get started "$an")
+  lf_count=$(get late_fences_count "$an")
+  lf_max=$(get late_fences_max "$an")
+  log_brk=$(get log_breakpoint "$an")
+  log_kill=$(get log_forced_kill "$an")
+  dev_removed=$(get device_removed_count "$an")
+  pres_pending=$(get last_present_pending "$an")
+  pres_desc=$(get last_present_desc "$an")
+
+  if [ -n "$HOLD_LOG" ] && [ -r "$HOLD_LOG" ]; then
+    while IFS= read -r line; do
+      case "$line" in
+        brk=*) hold_brk=${line#brk=} ;;
+        kill=*) hold_kill=${line#kill=} ;;
+        clean=*) hold_clean=${line#clean=} ;;
+      esac
+    done <<EOF
+$(inspect_hold_log "$HOLD_LOG" "$started")
+EOF
+  fi
+
+  : >"$tmp/crashes"
+  for ((i = 0; i < ${#CRASH_REPORTS[@]}; i++)); do
+    f=${CRASH_REPORTS[$i]}
+    [ -r "$f" ] && printf '%s\n' "$f" >>"$tmp/crashes"
+  done
+  for ((i = 0; i < ${#CRASH_DIRS[@]}; i++)); do
+    d=${CRASH_DIRS[$i]}
+    [ -d "$d" ] || continue
+    for f in "$d"/*; do
+      [ -f "$f" ] && [ -r "$f" ] || continue
+      is_game_crash_name "${f##*/}" || continue
+      printf '%s\n' "$f" >>"$tmp/crashes"
+    done
+  done
+
+  if [ -s "$tmp/crashes" ]; then
+    LC_ALL=C sort -u "$tmp/crashes" >"$tmp/crashes.sorted"
+    while IFS= read -r f; do
+      [ -r "$f" ] || continue
+      rts=$(report_timestamp "$f")
+      if [ -n "$started" ]; then
+        [ -n "$rts" ] || continue
+        case $(LC_ALL=C awk -v a="$rts" -v b="$started" 'BEGIN { print (a < b ? 1 : 0) }') in
+          1) continue ;;
+        esac
+      fi
+      base=${f##*/}
+      tok="" kind=""
+      while IFS= read -r line; do
+        case "$line" in
+          brk=*) [ -n "$tok" ] || tok=${line#brk=} ;;
+          hang=*) [ -n "$kind" ] || kind=${line#hang=} ;;
+        esac
+      done <<EOF
+$(inspect_crash_report "$f")
+EOF
+      if [ -n "$tok" ] && [ -z "$rep_brk" ]; then rep_brk="$tok in $base"; fi
+      if [ -n "$kind" ] && [ -z "$rep_hang" ]; then rep_hang="$kind $base"; fi
+    done <"$tmp/crashes.sorted"
+  fi
+
+  for line in "$log_brk" "$rep_brk" "$hold_brk"; do
+    [ -n "$line" ] && brk_src="${brk_src:+$brk_src, }$line"
+  done
+  if [ -n "$brk_src" ]; then
+    if [ -n "$lf_count" ] && [ "$lf_count" -gt 0 ]; then
+      if [ "$lf_count" = 1 ]; then lf_note="1 late fence wait seen"; else lf_note="$lf_count late fence waits seen"; fi
+      [ -z "$lf_max" ] || lf_note="$lf_note, max $lf_max ms"
+    else
+      lf_note="no MULLION-LATE-FENCE lines logged"
+    fi
+    # A breakpoint only in macOS .ips/.crash reports is a native trap (Mullion, Metal, Rosetta or
+    # Wine Unix side), whereas wine.log / hold.log evidence points to a Windows-side breakpoint.
+    if [ -n "$log_brk" ] || [ -n "$hold_brk" ]; then
+      brk_label="likely game-side GPU-hang / watchdog breakpoint"
+    else
+      brk_label="native trap"
+    fi
+    printf 'dx12_breakpoint=%s (%s; %s)\n' "$brk_label" "$brk_src" "$lf_note" >>"$an"
+    return 0
+  fi
+
+  if [ "$pres_pending" = 1 ] && [ "${dev_removed:-0}" = 0 ] && [ "$hold_clean" != 1 ]; then
+    stall_why="stuck present command buffer (MULLION-GPU-HUNG)"
+    [ -z "$rep_hang" ] || stall_why="$stall_why, $rep_hang"
+    [ -z "$hold_kill" ] || stall_why="$stall_why, $hold_kill"
+    [ -z "$log_kill" ] || stall_why="$stall_why, $log_kill"
+    printf 'dx12_present_stall=likely frame-latency / present stall (%s; last Mullion activity: %s with no completion)\n' \
+      "$stall_why" "$pres_desc" >>"$an"
+  fi
+}
+
 # analysis <log> <file>: the analysis and the wrapper's first line
 analysis() {
   analyze "$1" >"$2"
   { echo "build=$(build_of "$1")"; echo "started=$(started_of "$1")"; } >>"$2"
+  classify_dx12 "$2"
 }
 
 if [ -n "$COMPARE" ]; then

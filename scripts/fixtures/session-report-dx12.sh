@@ -6,10 +6,11 @@
 # inDriverMs, the footprint and swap from DIAG MEM, the removed device, GPU error and stuck
 # command buffer. Then made-up logs: the failed shader and late pipeline totals, Mullion's
 # present thread with its dropped frames and blocked nextDrawable calls, its allocator resets in
-# flight, present pacing and textures lines, the fork's other new lines left alone, a session without
-# Mullion's header, D3DMetal, d9mt's GPU lines, a session on different renderers side by
-# side, and an A/B/A of Mullion arms by the driver files line. Needs neither the official app nor
-# Wine. Sourced; check and the counters come from lib.sh.
+# in flight, present pacing and textures lines, MULLION-LATE-FENCE: waits, DirectX 12 breakpoint
+# crash and frame-latency / present stall classifications (with negative controls), the fork's
+# other new lines left alone, a session without Mullion's header, D3DMetal, d9mt's GPU lines, a
+# session on different renderers side by side, and an A/B/A of Mullion arms by the driver files
+# line. Needs neither the official app nor Wine. Sourced; check and the counters come from lib.sh.
 #
 #   fx_session_report_dx12 <session-report.sh> <mullion-session.log> <folder>
 
@@ -236,4 +237,189 @@ fx_session_report_dx12() {
   sed 's/^SWTOR on Mac driver files: .*/SWTOR on Mac driver files: unknown/' "$R/mullion.log" >"$R/unknown.log"
   "$SR" --compare "$R/mullion.log" "$R/unknown.log" "$R/totals.log" | sed -n '/^The last three as A\/B\/A/,$p' >"$R/mullion-aba.txt" 2>&1 || true
   check "dx12 report: Mullion arms checked by their driver files" eval 'sdx_in "$R/mullion-aba.txt" "^  B \(unknown\.log\): .*the driver files not verified \(unknown\)" && ! grep -E "^  [AC] \(.*driver files" "$R/mullion-aba.txt" >/dev/null && sdx_in "$R/mullion-aba.txt" "each arm needs its build, both driver files. hashes" && ! grep -q "d9mt files" "$R/mullion-aba.txt"'
+
+  # 9. Mullion MULLION-LATE-FENCE: lines (0.1.12, jdrly/mullion PR #63): count (including
+  # suppressed), max wait ms, worst and last line
+  { sdx_head "$SDX_MULLION"; sdx_st 1
+    echo 'warn:  MULLION-LATE-FENCE: at=20:00:01.100 wait=180ms queue=direct metal=3 seq=100 pending=1 compiling=0'
+    echo 'warn:  MULLION-LATE-FENCE: at=20:00:01.440 wait=340ms queue=direct metal=3 seq=200 pending=3 compiling=1'
+    echo 'MULLION-LATE-FENCE: at=20:00:01.700 wait=240ms queue=direct metal=3 seq=300 pending=2 compiling=0 [2 earlier lines suppressed]'
+    sdx_st 2; } >"$R/late-fence.log"
+  "$SR" "$R/late-fence.log" >"$R/late-fence.txt" 2>&1 || true
+  check "dx12 report: MULLION-LATE-FENCE count, max wait, worst and last line" \
+    eval 'sdx_in "$R/late-fence.txt" "^  Late fence waits \(Mullion\) +5 \(max 340 ms; worst: at=20:00:01\.440 wait=340ms queue=direct metal=3 seq=200 pending=3 compiling=1; last: at=20:00:01\.700 wait=240ms queue=direct metal=3 seq=300 pending=2 compiling=0\)$" && ! grep -qE "DirectX 12 breakpoint crash|DirectX 12 present stall" "$R/late-fence.txt"'
+  { sdx_head "$SDX_MULLION"; sdx_st 1
+    echo 'MULLION-LATE-FENCE: at=20:00:01.500 wait=240ms queue=direct metal=3 seq=1234 pending=2 compiling=0'
+    sdx_st 2; } >"$R/late-fence-one.log"
+  "$SR" "$R/late-fence-one.log" >"$R/late-fence-one.txt" 2>&1 || true
+  check "dx12 report: a single MULLION-LATE-FENCE line has no duplicate last suffix" \
+    eval 'sdx_in "$R/late-fence-one.txt" "^  Late fence waits \(Mullion\) +1 \(max 240 ms; worst: at=20:00:01\.500 wait=240ms queue=direct metal=3 seq=1234 pending=2 compiling=0\)$" && ! grep -q "; last:" "$R/late-fence-one.txt"'
+  check "dx12 report: no late fence row without MULLION-LATE-FENCE lines" eval '! grep -q "Late fence waits" "$R/mullion.txt"'
+
+  # 10. DirectX 12 breakpoint crash classification:
+  # - wine.log / hold.log breakpoint -> likely game-side GPU-hang / watchdog breakpoint
+  # - macOS .ips / .crash EXC_BREAKPOINT only -> native trap (not labelled game-side)
+  { sdx_head "$SDX_MULLION"; sdx_st 1
+    echo 'warn:  MULLION-LATE-FENCE: at=20:00:01.200 wait=220ms queue=direct metal=3 seq=100 pending=2 compiling=0'
+    echo 'warn:  MULLION-LATE-FENCE: at=20:00:01.540 wait=340ms queue=direct metal=3 seq=101 pending=3 compiling=0'
+    echo 'wine: Unhandled exception 0x80000003 in thread 0124 at address 0000000140001000'; } >"$R/brk-hex.log"
+  "$SR" "$R/brk-hex.log" >"$R/brk-hex.txt" 2>&1 || true
+  check "dx12 report: 0x80000003 in wine.log classified as likely game-side GPU-hang / watchdog breakpoint with late fence waits" \
+    eval 'sdx_in "$R/brk-hex.txt" "^  DirectX 12 breakpoint crash +likely game-side GPU-hang / watchdog breakpoint \(0x80000003 in wine\.log; 2 late fence waits seen, max 340 ms\)$"'
+
+  { sdx_head "$SDX_MULLION"; sdx_st 1
+    echo 'err:   ExceptionCode: EXCEPTION_BREAKPOINT'; } >"$R/brk-win.log"
+  "$SR" "$R/brk-win.log" >"$R/brk-win.txt" 2>&1 || true
+  check "dx12 report: EXCEPTION_BREAKPOINT in wine.log classified without late fence lines" \
+    eval 'sdx_in "$R/brk-win.txt" "^  DirectX 12 breakpoint crash +likely game-side GPU-hang / watchdog breakpoint \(EXCEPTION_BREAKPOINT in wine\.log; no MULLION-LATE-FENCE lines logged\)$"'
+
+  { sdx_head "$SDX_MULLION"; sdx_st 1; sdx_st 2; } >"$R/dx12-normal.log"
+  mkdir -p "$R/crashes-brk"
+  cat >"$R/crashes-brk/swtor_RC2.exe-2026-11-14-200512.ips" <<'IPS'
+{"app_name":"swtor_RC2.exe","timestamp":"2026-11-14 20:05:12.00 +0100","bug_type":"309"}
+{
+  "procName" : "swtor_RC2.exe",
+  "exception" : {"codes":"0x0000000000000002, 0x0000000000000000","rawCodes":[2,0],"type":"EXC_BREAKPOINT","signal":"SIGTRAP"}
+}
+IPS
+  cat >"$R/crashes-brk/SWTOR on Mac-2026-11-14-200512.ips" <<'IPS'
+{"app_name":"SWTOR on Mac","timestamp":"2026-11-14 20:05:12.00 +0100","bug_type":"309"}
+{"exception":{"type":"EXC_BREAKPOINT","signal":"SIGTRAP"}}
+IPS
+  "$SR" --crash-dir "$R/crashes-brk" "$R/dx12-normal.log" >"$R/brk-ips.txt" 2>&1 || true
+  check "dx12 report: EXC_BREAKPOINT only in a matching .ips report classified as native trap, not game-side" \
+    eval 'sdx_in "$R/brk-ips.txt" "^  DirectX 12 breakpoint crash +native trap \(EXC_BREAKPOINT in swtor_RC2\.exe-2026-11-14-200512\.ips; no MULLION-LATE-FENCE lines logged\)$" && ! grep -q "game-side" "$R/brk-ips.txt"'
+
+  cat >"$R/swtor_RC2.exe-2026-11-14-200512.crash" <<'CRASH'
+Process:               swtor_RC2.exe [1234]
+Date/Time:             2026-11-14 20:05:12.000 +0100
+Exception Type:        EXC_BREAKPOINT (SIGTRAP)
+CRASH
+  "$SR" --crash-report "$R/swtor_RC2.exe-2026-11-14-200512.crash" "$R/late-fence-one.log" >"$R/brk-crash.txt" 2>&1 || true
+  check "dx12 report: EXC_BREAKPOINT only in a .crash report classified as native trap with late fence wait" \
+    eval 'sdx_in "$R/brk-crash.txt" "^  DirectX 12 breakpoint crash +native trap \(EXC_BREAKPOINT in swtor_RC2\.exe-2026-11-14-200512\.crash; 1 late fence wait seen, max 240 ms\)$" && ! grep -q "game-side" "$R/brk-crash.txt"'
+
+  cat >"$R/hold-trap.log" <<'HOLD'
+2026-11-13 19:00:00 [100] game ended after 0:10:00 (lang=en-us): exit code 0
+2026-11-14 20:05:12 [200] game ended after 0:05:12 (lang=en-us): signal 5 (SIGTRAP)
+HOLD
+  "$SR" --hold-log "$R/hold-trap.log" "$R/dx12-normal.log" >"$R/brk-hold.txt" 2>&1 || true
+  check "dx12 report: SIGTRAP in hold.log classified as likely game-side GPU-hang / watchdog breakpoint" \
+    eval 'sdx_in "$R/brk-hold.txt" "^  DirectX 12 breakpoint crash +likely game-side GPU-hang / watchdog breakpoint \(SIGTRAP in hold\.log; no MULLION-LATE-FENCE lines logged\)$"'
+
+  # Negative cases for breakpoint crash: EXC_BAD_ACCESS, stale .ips before session start,
+  # unparseable-timestamp .ips when started is known, and non-game .ips
+  mkdir -p "$R/crashes-neg"
+  cat >"$R/crashes-neg/swtor_RC2.exe-2026-11-14-200512.ips" <<'IPS'
+{"app_name":"swtor_RC2.exe","timestamp":"2026-11-14 20:05:12.00 +0100","bug_type":"309"}
+{"exception":{"type":"EXC_BAD_ACCESS","signal":"SIGSEGV"}}
+IPS
+  cat >"$R/crashes-neg/swtor_RC2.exe-2026-11-14-195959.ips" <<'IPS'
+{"app_name":"swtor_RC2.exe","timestamp":"2026-11-14 19:59:59.00 +0100","bug_type":"309"}
+{"exception":{"type":"EXC_BREAKPOINT","signal":"SIGTRAP"}}
+IPS
+  cat >"$R/crashes-neg/swtor_RC2.exe-notimestamp.ips" <<'IPS'
+{"app_name":"swtor_RC2.exe","bug_type":"309"}
+{"exception":{"type":"EXC_BREAKPOINT","signal":"SIGTRAP"}}
+IPS
+  cat >"$R/crashes-neg/SWTOR on Mac-2026-11-14-200512.ips" <<'IPS'
+{"app_name":"SWTOR on Mac","timestamp":"2026-11-14 20:05:12.00 +0100","bug_type":"309"}
+{"exception":{"type":"EXC_BREAKPOINT","signal":"SIGTRAP"}}
+IPS
+  "$SR" --crash-dir "$R/crashes-neg" "$R/dx12-normal.log" >"$R/brk-neg.txt" 2>&1 || true
+  check "dx12 report: EXC_BAD_ACCESS, stale, untimestamped and non-game .ips do not trigger breakpoint classification" \
+    eval 'sdx_in "$R/brk-neg.txt" "^  Renderer +DirectX 12 on Mullion" && ! grep -qE "DirectX 12 breakpoint crash|DirectX 12 present stall" "$R/brk-neg.txt"'
+
+  # 11. DirectX 12 frame-latency / present stall classification (real Mullion lines only:
+  # MULLION-GPU-HUNG present=yes without subsequent completion or device removal)
+  { sdx_head "$SDX_MULLION"; sdx_st 1
+    echo 'warn:  MULLION-GPU-HUNG at=20:05:00.000 queue=1 cmdbuf=4812 waitedMs=10000 status=scheduled(3) encoders=2/0/0 present=yes flight=swtor_RC2.exe.flight'
+    echo 'mullion: window at=20:05:05.000 active=0 visibility=0x0 why=resign'; } >"$R/stall-hung.log"
+  "$SR" "$R/stall-hung.log" >"$R/stall-hung.txt" 2>&1 || true
+  check "dx12 report: MULLION-GPU-HUNG present=yes with no completion flagged as frame-latency / present stall" \
+    eval 'sdx_in "$R/stall-hung.txt" "^  DirectX 12 present stall +likely frame-latency / present stall \(stuck present command buffer \(MULLION-GPU-HUNG\); last Mullion activity: MULLION-GPU-HUNG present=yes \(status scheduled\(3\), waited 10000 ms\) with no completion\)$"'
+
+  mkdir -p "$R/crashes-hang" "$R/crashes-spin"
+  cat >"$R/crashes-hang/swtor_RC2.exe-2026-11-14-200512.hang" <<'HANG'
+Date/Time:        2026-11-14 20:05:12.000 +0100
+Command:          swtor_RC2.exe
+Event:            hang
+HANG
+  cat >"$R/crashes-spin/swtor_RC2.exe-2026-11-14-200512.spin" <<'SPIN'
+Date/Time:        2026-11-14 20:05:12.000 +0100
+Command:          swtor_RC2.exe
+Event:            spin
+SPIN
+  cat >"$R/hold-kill.log" <<'HOLD'
+2026-11-14 20:05:12 [201] game ended after 0:05:12 (lang=en-us): signal 9 (SIGKILL)
+HOLD
+  cat >"$R/hold-term.log" <<'HOLD'
+2026-11-14 20:05:12 [202] game ended after 0:05:12 (lang=en-us): signal 15 (SIGTERM)
+HOLD
+  cat >"$R/hold-abrt.log" <<'HOLD'
+2026-11-14 20:05:12 [203] game ended after 0:05:12 (lang=en-us): signal 6 (SIGABRT)
+HOLD
+  "$SR" --crash-dir "$R/crashes-hang" "$R/stall-hung.log" >"$R/stall-hang.txt" 2>&1 || true
+  "$SR" --crash-dir "$R/crashes-spin" "$R/stall-hung.log" >"$R/stall-spin.txt" 2>&1 || true
+  "$SR" --hold-log "$R/hold-kill.log" "$R/stall-hung.log" >"$R/stall-kill.txt" 2>&1 || true
+  "$SR" --hold-log "$R/hold-abrt.log" "$R/stall-hung.log" >"$R/stall-abrt.txt" 2>&1 || true
+  check "dx12 report: MULLION-GPU-HUNG present=yes + hang report cites both in present stall row" \
+    eval 'sdx_in "$R/stall-hang.txt" "^  DirectX 12 present stall +likely frame-latency / present stall \(stuck present command buffer \(MULLION-GPU-HUNG\), hang report swtor_RC2\.exe-2026-11-14-200512\.hang; last Mullion activity: MULLION-GPU-HUNG present=yes \(status scheduled\(3\), waited 10000 ms\) with no completion\)$"'
+  check "dx12 report: MULLION-GPU-HUNG present=yes + spin report cites both in present stall row" \
+    eval 'sdx_in "$R/stall-spin.txt" "^  DirectX 12 present stall +likely frame-latency / present stall \(stuck present command buffer \(MULLION-GPU-HUNG\), spin report swtor_RC2\.exe-2026-11-14-200512\.spin; last Mullion activity: MULLION-GPU-HUNG present=yes \(status scheduled\(3\), waited 10000 ms\) with no completion\)$"'
+  check "dx12 report: MULLION-GPU-HUNG present=yes + forced kill (SIGKILL) cites both in present stall row" \
+    eval 'sdx_in "$R/stall-kill.txt" "^  DirectX 12 present stall +likely frame-latency / present stall \(stuck present command buffer \(MULLION-GPU-HUNG\), forced kill \(SIGKILL\) in hold\.log; last Mullion activity: MULLION-GPU-HUNG present=yes \(status scheduled\(3\), waited 10000 ms\) with no completion\)$"'
+  check "dx12 report: SIGABRT in hold.log is not mislabelled as a forced kill" \
+    eval 'sdx_in "$R/stall-abrt.txt" "^  DirectX 12 present stall +likely frame-latency / present stall \(stuck present command buffer \(MULLION-GPU-HUNG\);" && ! grep -q "forced kill" "$R/stall-abrt.txt"'
+
+  # Regression: ordinary session without Debug Logging (no STATS lines), with nextDrawable blocked
+  # and present dropped= lines (e.g. Cmd-Tab), ending in SIGTERM or with a recovered .hang report,
+  # must NOT be flagged as a DirectX 12 present stall
+  { sdx_head "$SDX_MULLION"
+    echo 'info:  Mullion: present thread=1'
+    echo 'mullion: nextDrawable blocked 1150 ms got=1 visibility=0x0 at=20:01:10.000'
+    echo 'info:  Mullion: present dropped=4 since=1200 drawableMs=1150 at=20:01:10.005'; } >"$R/ordinary-nodbg.log"
+  "$SR" --hold-log "$R/hold-term.log" --crash-dir "$R/crashes-hang" "$R/ordinary-nodbg.log" >"$R/ordinary-nodbg.txt" 2>&1 || true
+  check "dx12 report: ordinary session without STATS (nextDrawable blocked + present dropped + SIGTERM + .hang) is not flagged as a present stall" \
+    eval 'sdx_in "$R/ordinary-nodbg.txt" "^  Renderer +DirectX 12 on Mullion" && ! grep -q "DirectX 12 present stall" "$R/ordinary-nodbg.txt"'
+
+  # Negative cases for present stall and normal DX12 session
+  cat >"$R/hold-clean.log" <<'HOLD'
+2026-11-14 20:05:12 [204] game ended after 0:05:12 (lang=en-us): exit code 0
+HOLD
+  "$SR" --hold-log "$R/hold-clean.log" "$R/dx12-normal.log" >"$R/dx12-normal.txt" 2>&1 || true
+  check "dx12 report: normal DX12 session triggers none of the new fault rows" \
+    eval 'sdx_in "$R/dx12-normal.txt" "^  Renderer +DirectX 12 on Mullion" && ! grep -qE "Late fence waits|DirectX 12 breakpoint crash|DirectX 12 present stall" "$R/dx12-normal.txt"'
+  check "dx12 report: GPU-HUNG present=yes followed by GPU-ERROR and DEVICE-REMOVED is not flagged as a silent present stall" \
+    eval '! grep -q "DirectX 12 present stall" "$R/mullion.txt"'
+  { cat "$R/stall-hung.log"; sdx_st 2; } >"$R/stall-recovered.log"
+  "$SR" --hold-log "$R/hold-kill.log" --crash-dir "$R/crashes-hang" "$R/stall-recovered.log" >"$R/stall-recovered.txt" 2>&1 || true
+  check "dx12 report: GPU-HUNG present=yes followed by STATS recovery (even with later SIGKILL/.hang) is not flagged as a present stall" \
+    eval 'sdx_in "$R/stall-recovered.txt" "^  Renderer +DirectX 12 on Mullion" && ! grep -q "DirectX 12 present stall" "$R/stall-recovered.txt"'
+  { sdx_head "$SDX_MULLION"; sdx_st 1
+    echo 'warn:  MULLION-GPU-HUNG at=20:05:00.000 queue=1 cmdbuf=4812 waitedMs=10000 status=scheduled(3) encoders=0/1/0 present=no flight=swtor_RC2.exe.flight'; } >"$R/stall-nonpresent.log"
+  "$SR" --hold-log "$R/hold-kill.log" "$R/stall-nonpresent.log" >"$R/stall-nonpresent.txt" 2>&1 || true
+  check "dx12 report: GPU-HUNG with present=no + SIGKILL is not flagged as a present stall" \
+    eval 'sdx_in "$R/stall-nonpresent.txt" "^  Renderer +DirectX 12 on Mullion" && ! grep -q "DirectX 12 present stall" "$R/stall-nonpresent.txt"'
+  "$SR" --hold-log "$R/hold-clean.log" "$R/stall-hung.log" >"$R/stall-clean.txt" 2>&1 || true
+  check "dx12 report: MULLION-GPU-HUNG present=yes with clean exit code 0 is not flagged as a present stall" \
+    eval 'sdx_in "$R/stall-clean.txt" "^  Renderer +DirectX 12 on Mullion" && ! grep -q "DirectX 12 present stall" "$R/stall-clean.txt"'
+
+  # --compare refuses --crash-dir / --crash-report / --hold-log so earlier arms can't pick up later sessions' reports
+  check "dx12 report: --compare refuses --crash-dir and --hold-log (exit 2)" \
+    eval 'rc=0; "$SR" --compare --crash-dir "$R/crashes-brk" "$R/dx12-normal.log" "$R/late-fence.log" >/dev/null 2>&1 || rc=$?; rc2=0; "$SR" --compare --hold-log "$R/hold-kill.log" "$R/dx12-normal.log" "$R/late-fence.log" >/dev/null 2>&1 || rc2=$?; [ "$rc" = 2 ] && [ "$rc2" = 2 ]'
+
+  # 12. DirectX 9 negative case + failing control
+  { echo "SWTOR on Mac 0.1.11: engine cx26 cx-26.3.0-8, d9mt 73511be, started 2026-11-14 20:00:00"
+    sdx_st 1 | sed 's/ | cb=3\.0 rp=12\.0 cp=2\.0 draws=850 | / | rp=1.0 skip=0.0 cb=1.0 draws=1500 | ld=0.0 restore=0.0 savedMiB=0.0 | /'
+    echo 'wine: Unhandled exception 0x80000003 in thread 0124 at address 0000000140001000'; } >"$R/dx9-neg.log"
+  "$SR" --crash-dir "$R/crashes-brk" --hold-log "$R/hold-kill.log" "$R/dx9-neg.log" >"$R/dx9-neg.txt" 2>&1 || true
+  check "dx12 report: DirectX 9 session never triggers DirectX 12 breakpoint or present stall rows" \
+    eval 'sdx_in "$R/dx9-neg.txt" "^  Renderer +DirectX 9 on d9mt 73511be$" && ! grep -qE "DirectX 12 breakpoint crash|DirectX 12 present stall" "$R/dx9-neg.txt"'
+
+  # Failing control: a stand-in that strips the new DX12 diagnostic rows must fail each match
+  printf '#!/bin/bash\n%q "$@" | grep -vE "Late fence waits|DirectX 12 breakpoint crash|DirectX 12 present stall"\n' "$SR" >"$R/sr-broken.sh"
+  chmod 755 "$R/sr-broken.sh"
+  check "dx12 report: failing control (broken reporter without the new rows fails all three classifications)" \
+    eval '! ("$R/sr-broken.sh" "$R/late-fence.log" | piped "Late fence waits") && ! ("$R/sr-broken.sh" "$R/brk-hex.log" | piped "DirectX 12 breakpoint crash") && ! ("$R/sr-broken.sh" "$R/stall-hung.log" | piped "DirectX 12 present stall")'
 }

@@ -869,10 +869,24 @@ renderer_settings "$GAME_SETTINGS_DIR/client_settings.ini" ""
 [ ! -f "$work/renderer" ] || { echo "[Renderer]"; cat "$work/renderer"; } | redact >"$out/game-graphics-settings.txt"
 renderer_settings "$GAME_SETTINGS_DIR/client_settings_DX12.ini" -dx12
 [ ! -f "$work/renderer-dx12" ] || { echo "[Renderer]"; cat "$work/renderer-dx12"; } | redact >"$out/game-graphics-settings-dx12.txt"
+# (redacted like every other file; the list goes into system-info.txt; collected before
+# session-report.sh so it can correlate macOS crash, hang and spin reports with the last session)
+crash_reports >"$work/crash-list"
+while IFS= read -r line; do
+  case "$line" in
+    "add "*) f=${line#add }; add "$f" "crash-reports/${f##*/}" &&
+      echo "  ${f##*/} ($(stat -f '%Sm' -t '%F %R' "$f"), $((($(stat -f %z "$f") + 999) / 1000)) KB)" ;;
+    "skip "*) echo "  left out: ${line#skip }" ;;
+  esac
+done <"$work/crash-list" >"$work/crash-index"
 # the last game session in short (Resources/session-report.sh: frame rate, hitches, compile
-# waits, memory, d9mt's render-pass statistics)
+# waits, memory, d9mt's render-pass statistics, DirectX 12 late fences and hang/crash diagnosis)
 if [ -f "$LOGS/wine.log" ] && [ -x "$RES/session-report.sh" ]; then
-  "$RES/session-report.sh" "$LOGS/wine.log" 2>&1 | redact >"$out/session-report.txt"
+  if [ -f "$LOGS/hold.log" ]; then
+    "$RES/session-report.sh" --crash-dir "$out/crash-reports" --hold-log "$LOGS/hold.log" "$LOGS/wine.log" 2>&1 | redact >"$out/session-report.txt"
+  else
+    "$RES/session-report.sh" --crash-dir "$out/crash-reports" "$LOGS/wine.log" 2>&1 | redact >"$out/session-report.txt"
+  fi
 fi
 # The game starts the wrapper kept, the oldest first, side by side (session-report.sh --mark 60
 # --compare; a before/after test's sessions, its A/B/A arms the last three), from the whole
@@ -888,15 +902,6 @@ if [ ${#kept[@]} -ge 2 ] && [ -x "$RES/session-report.sh" ]; then
   } </dev/null | redact >"$out/sessions-compared.txt" &
   cmp_pid=$!
 fi
-# (redacted like every other file; the list goes into system-info.txt)
-crash_reports >"$work/crash-list"
-while IFS= read -r line; do
-  case "$line" in
-    "add "*) f=${line#add }; add "$f" "crash-reports/${f##*/}" &&
-      echo "  ${f##*/} ($(stat -f '%Sm' -t '%F %R' "$f"), $((($(stat -f %z "$f") + 999) / 1000)) KB)" ;;
-    "skip "*) echo "  left out: ${line#skip }" ;;
-  esac
-done <"$work/crash-list" >"$work/crash-index"
 # Whether macOS ended what the launcher left running (the game's Wine) when it quit, because it
 # is not allowed in the background (Login Items > App Background Activity): som.sh btm-check over the last
 # BTM_DAYS days, next to the GPU query. The check ends its query itself after BTM_TIMEOUT s
