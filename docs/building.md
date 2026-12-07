@@ -210,8 +210,20 @@ request, the version PR's included. A pin older than d9mt's CI (before `45fcedb`
 passes with a note. Exit status 1 means the pin fails; 2 means GitHub didn't answer or d9mt's run
 hasn't finished, which is no verdict: run it again.
 
-`main` pins d9mt `99fb1f0`, d9mt main after jdrly/d9mt#226: the driver `main` builds for 0.1.11.
-Since `b195bc2` it adds:
+`main` pins d9mt `2b73bb9`, d9mt main after jdrly/d9mt#229: the driver `main` builds for 0.1.12.
+Since `99fb1f0` it adds:
+
+- one more field of the `swtor` app profile (default off, with a 0/1 environment override):
+  - opt-in shadow-visit reordering with lazy shadow-map renaming (d9mt ADR-0009; pool cap
+    `D9MT_SHADOW_POOL_SIZE`, default 12; `generic` stays off), `reorderShadowVisits`,
+    `D9MT_REORDER_SHADOW_VISITS`, #229.
+
+It does not change the AIR codegen or the bridge (`bridge/`): the bridge reports `25fc2491…` with
+no lineage, as 0.1.8's to 0.1.11's did, so players keep the shaders 0.1.8 to 0.1.11 compiled. It
+changes only the driver (`d3d9.dll`); `winemetal.so` and `winemetal.dll` are byte for byte
+0.1.11's (and 0.1.10's).
+
+`99fb1f0`, d9mt main after jdrly/d9mt#226, was the driver of 0.1.11. Since `b195bc2` it added:
 
 - three more fields of the `swtor` app profile (eight of its nine fields now differ from `generic`,
   each with a 0/1 environment override):
@@ -353,4 +365,6 @@ fork's SWTOR workflow has a green push run of exactly that commit. The Checks wo
 every pull request. Its exit statuses are the d9mt pin's. Both `build.sh` and `som.sh` also refuse
 a pinned bundle whose `VERSION` names another commit than `MULLION_COMMIT`.
 
-This branch pins the fork's `f52b91e`.
+This branch pins the fork's `6ef43e2` (jdrly/mullion#63: diagnostics-only `MULLION-LATE-FENCE:`
+lines for fence waits past `MULLION_LATE_FENCE_MS`, default 150 ms, `0` disables; shader converter
+unchanged from `f52b91e`, `codegen 4e3ece09bd25`, `airconv 123`).
