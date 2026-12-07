@@ -45,15 +45,15 @@ final class Installer {
     Step(id: 3, title: "Install graphics driver",
          detail: "Metal graphics acceleration", symbol: "cpu.fill"),
     Step(id: 4, title: "Connect launcher",
-         detail: "Links official launcher and Game Mode", symbol: "link"),
+         detail: "Hooks into the launcher and turns on Game Mode", symbol: "link"),
   ]
   static let uninstallSteps = [
     Step(id: 1, title: "Restore official app",
          detail: "Put Broadsword's original files back", symbol: "arrow.uturn.backward"),
     Step(id: 2, title: "Restore game settings",
          detail: "Copy settings back to the official app", symbol: "folder.fill"),
-    Step(id: 3, title: "Remove SWTOR on Mac",
-         detail: "Delete app files and keep logs", symbol: "trash.fill"),
+    Step(id: 3, title: "Remove engine and files",
+         detail: "Delete engine and settings; keep logs", symbol: "trash.fill"),
   ]
   struct Progress: Equatable { var label: String; var done: Int64; var total: Int64 }
 

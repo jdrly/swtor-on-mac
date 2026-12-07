@@ -110,7 +110,7 @@ struct MainView: View {
       Button("Uninstall", role: .destructive) { uninstall() }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("Restores the official SWTOR app and removes SWTOR on Mac. Your game settings and characters are kept.")
+      Text("Restores the official SWTOR app and removes SWTOR on Mac's engine and files. Your game settings and characters are kept.")
     }
     .alert(blocked?.title ?? "", isPresented: Binding(get: { blocked != nil }, set: { if !$0 { blocked = nil } }),
            presenting: blocked) { _ in
@@ -465,7 +465,7 @@ struct Highlights: View {
           item("gamecontroller", "Game Mode", "Prioritizes SWTOR in full screen.")
         }
         GridRow {
-          item("arrow.triangle.2.circlepath", "Auto-repair", "Reconnects automatically after launcher updates.")
+          item("arrow.triangle.2.circlepath", "Auto-repair", "Reconnects after launcher updates when you open this app.")
           item("arrow.uturn.backward", "Reversible", "Uninstall cleanly restores the official app.")
         }
       }

@@ -322,7 +322,7 @@ struct SettingsView: View {
         .dx9Only(settings.dx9Only("fpslimit"))
         Toggle(isOn: settings.toggle("fpsbattery")) {
           Text("Only on battery")
-          Text("Limit FPS only when unplugged.")
+          Text("Limit FPS only when starting on battery.")
         }
         .disabled((settings.values["fpslimit"] ?? "off") == "off")
         .dx9Only(settings.dx9Only("fpsbattery"))
@@ -373,7 +373,7 @@ struct SettingsView: View {
           .disabled(settings.dx12FpsLimitDisabled)
           Toggle(isOn: settings.toggle("dx12fit")) {
             Text("Fit game window to screen")
-            Text("Fills your screen when launching DirectX 12.")
+            Text("Fills your screen when started from Play SWTOR.")
           }
           .disabled(settings.values["dx12"] != "on")
         }
