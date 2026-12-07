@@ -387,9 +387,9 @@ fx_dx12_mullion() {
   check "dx12-mullion: dx12 off removes system32/d3d12core.dll even when .mullion is already gone ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && fx_dxm_stock && [ ! -e "$FX_DXM_CORE" ]'
   # copy failure on system32/d3d12core.dll: refused, no mark, no system32/d3d12core.dll or .new.* left
-  FX_DXM_CP_FAIL=d3d12core.dll fx_dxm set dx12 on
-  check "dx12-mullion: dx12 on, copy of d3d12core.dll fails: refused, no mark, no system32/d3d12core.dll or .new.* left ($FX_RC)" \
-    eval '[ "$FX_RC" != 0 ] && [ ! -e "$FX_DXM_T/.mullion" ] && [ ! -e "$FX_DXM_CORE" ] && ! ls "$FX_DXM_CORE".new.* >/dev/null 2>&1 && grep -qx dx12=off "$FX_DXM_SOM/settings.conf"'
+  FX_DXM_CP_FAIL=system32/d3d12core.dll fx_dxm set dx12 on
+  check "dx12-mullion: dx12 on, copy of system32/d3d12core.dll fails: refused, no mark, no system32/d3d12core.dll or .new.* left ($FX_RC)" \
+    eval '[ "$FX_RC" != 0 ] && grep -q "^@error Could not install d3d12core.dll into .*/system32\.$" "$d/out.txt" && [ ! -e "$FX_DXM_T/.mullion" ] && [ ! -e "$FX_DXM_CORE" ] && ! ls "$FX_DXM_CORE".new.* >/dev/null 2>&1 && grep -qx dx12=off "$FX_DXM_SOM/settings.conf"'
   fx_dxm set dx12 off
   fx_dxm set hud off
   fx_dxm_bundle "$FX_DXM_REL" "$c1" 'airconv 103"$(x)`y`\'
