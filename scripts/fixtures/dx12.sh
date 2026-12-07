@@ -221,11 +221,13 @@ STUB
   local rel_mfiles rel_f rel_mid rel_t="$FX_DX12_SOM/engine/lib/wine/dxgi/dxmt"
   rel_mfiles=$(sed -n '/^MULLION_FILES="/,/"$/p' "$d/release/som.sh" | tr -d '"' | sed 's/^MULLION_FILES=//')
   rm -rf "$d/release/mullion"
-  mkdir -p "$d/release/mullion/x86_64-windows" "$d/release/mullion/x86_64-unix" "$rel_t/x86_64-windows" "$rel_t/x86_64-unix"
+  mkdir -p "$d/release/mullion/x86_64-windows" "$d/release/mullion/x86_64-unix" "$rel_t/x86_64-windows" "$rel_t/x86_64-unix" \
+    "$FX_DX12_SOM/prefix/drive_c/windows/system32"
   for rel_f in $rel_mfiles; do echo "stand-in $rel_f" >"$d/release/mullion/$rel_f"; done
   printf 'v0.5-alpha.3-1-g1111111\ncommit: %s\ncodegen: airconv 103\n' "$(sed -n 's/^MULLION_COMMIT=//p' "$d/release/som.sh")" >"$d/release/mullion/VERSION"
   rel_mid="bundle-$(for rel_f in VERSION $rel_mfiles; do printf '%s  %s\n' "$(shasum -a 256 "$d/release/mullion/$rel_f" | cut -d' ' -f1)" "$rel_f"; done | shasum -a 256 | cut -d' ' -f1)"
   printf '%s\nv0.5-alpha.3-1-g1111111, codegen airconv 103\n' "$rel_mid" >"$rel_t/.mullion"
+  cp "$d/release/mullion/x86_64-windows/d3d12core.dll" "$FX_DX12_SOM/prefix/drive_c/windows/system32/d3d12core.dll"
   SWTOR_ON_MAC_MACOS_VERSION=26.4 fx_dx12_som release set dx12driver gptk
   check "dx12: release build refuses set dx12driver ($FX_RC)" \
     eval '[ "$FX_RC" = 1 ] && grep -q "^@error DirectX 12 Driver selection is in development builds only; releases use Mullion (Metal 3)" "$d/out.txt"'
@@ -641,7 +643,7 @@ fx_dx12_engine_update() {
     "$r/som-lib.sh"
 
   # Seed the cache with the planted engine archive so fetch uses it offline
-  mkdir -p "$root/home/Library/Caches/SWTOR on Mac/downloads"
+  mkdir -p "$root/home/Library/Caches/SWTOR on Mac/downloads" "$som/prefix/drive_c/windows/system32"
   cp "$txz" "$root/home/Library/Caches/SWTOR on Mac/downloads/${txz##*/}"
   printf 'dx12=on\ndx12driver=mullion\nrawmouse=off\nphyskeys=off\nnativefs=off\n' >"$som/settings.conf"
 
@@ -654,7 +656,7 @@ fx_dx12_engine_update() {
     install_engine; install_mullion "$(mullion_wanted)"
   ' - "$r" >"$d/out1.txt" 2>&1 || FX_RC=$?
   check "engine-update: fresh unpack keeps dxgi/dxmt and dxgi/gptk, installs d9mt bridge and bundled Mullion without touching d9mt bridge ($FX_RC)" \
-    eval '[ "$FX_RC" = 0 ] && cmp -s "$r/d9mt/winemetal.so" "$eng/lib/wine/x86_64-unix/winemetal.so" && cmp -s "$r/d9mt/winemetal.dll" "$eng/lib/wine/x86_64-windows/winemetal.dll" && cmp -s "$r/mullion/x86_64-unix/winemetal.so" "$eng/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so" && cmp -s "$r/mullion/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d12.dll" && cmp -s "$src/lib/wine/dxgi/dxmt/x86_64-windows/d3d11.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d11.dll.stock" && cmp -s "$src/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" && [ "$(readlink "$eng/lib/wine/dxgi/gptk/x86_64-unix/d3d12.so")" = ../../../../external/libd3dshared.dylib ]'
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$r/d9mt/winemetal.so" "$eng/lib/wine/x86_64-unix/winemetal.so" && cmp -s "$r/d9mt/winemetal.dll" "$eng/lib/wine/x86_64-windows/winemetal.dll" && cmp -s "$r/mullion/x86_64-unix/winemetal.so" "$eng/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so" && cmp -s "$r/mullion/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d12.dll" && cmp -s "$r/mullion/x86_64-windows/d3d12core.dll" "$som/prefix/drive_c/windows/system32/d3d12core.dll" && cmp -s "$src/lib/wine/dxgi/dxmt/x86_64-windows/d3d11.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d11.dll.stock" && cmp -s "$src/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" && [ "$(readlink "$eng/lib/wine/dxgi/gptk/x86_64-unix/d3d12.so")" = ../../../../external/libd3dshared.dylib ]'
 
   # 2. Same-engine reinstall with updated d9mt bridge + updated Mullion pin + imported GPTK:
   # d9mt bridge updates, Mullion upgrades cleanly, GPTK restores stock, neither clobbers the other
@@ -678,7 +680,7 @@ fx_dx12_engine_update() {
     install_engine; install_mullion "$(mullion_wanted)"
   ' - "$r" >"$d/out2.txt" 2>&1 || FX_RC=$?
   check "engine-update: same-engine reinstall updates d9mt bridge, upgrades bundled Mullion, restores stock gptk, keeps dxmt .stock ($FX_RC)" \
-    eval '[ "$FX_RC" = 0 ] && cmp -s "$r/d9mt/winemetal.so" "$eng/lib/wine/x86_64-unix/winemetal.so" && cmp -s "$r/mullion/x86_64-unix/winemetal.so" "$eng/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so" && cmp -s "$r/mullion/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d12.dll" && cmp -s "$src/lib/wine/dxgi/dxmt/x86_64-windows/d3d11.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d11.dll.stock" && cmp -s "$src/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" && [ ! -e "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12core.dll" ] && [ ! -e "$eng/lib/external/gptk-import" ] && [ "$(readlink "$eng/lib/wine/dxgi/gptk/x86_64-unix/d3d12.so")" = ../../../../external/libd3dshared.dylib ]'
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$r/d9mt/winemetal.so" "$eng/lib/wine/x86_64-unix/winemetal.so" && cmp -s "$r/mullion/x86_64-unix/winemetal.so" "$eng/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so" && cmp -s "$r/mullion/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d12.dll" && cmp -s "$r/mullion/x86_64-windows/d3d12core.dll" "$som/prefix/drive_c/windows/system32/d3d12core.dll" && cmp -s "$src/lib/wine/dxgi/dxmt/x86_64-windows/d3d11.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d11.dll.stock" && cmp -s "$src/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12.dll" && [ ! -e "$eng/lib/wine/dxgi/gptk/x86_64-windows/d3d12core.dll" ] && [ ! -e "$eng/lib/external/gptk-import" ] && [ "$(readlink "$eng/lib/wine/dxgi/gptk/x86_64-unix/d3d12.so")" = ../../../../external/libd3dshared.dylib ]'
 
   # 3. Negative controls: engine archive missing dxgi/dxmt or dxgi/gptk is refused before replacing $ENG
   local bad_src="$d/eng-bad"
@@ -750,6 +752,7 @@ fx_dx12_engine_update() {
   cp "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d10core.dll" "$d/v2-d3d10core.dll"
   cp "$eng/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so" "$d/v2-winemetal.so"
   cp "$eng/lib/wine/dxgi/dxmt/.mullion" "$d/v2-mullion.mark"
+  cp "$som/prefix/drive_c/windows/system32/d3d12core.dll" "$d/v2-d3d12core.dll"
   printf 'SWTOR_DX12=1\nSWTOR_DX12_DRIVER=mullion\n# pre-install v2 env\n' >"$som/env"
   cp "$som/env" "$d/v2-env"
   for f in $mfiles; do printf 'mullion-%s-%s\n' "$c3" "$f" >"$r/mullion/$f"; done
@@ -795,8 +798,52 @@ SH
     # Simulate install_prefix failure before write_env
     exit 1
   ' - "$r" >"$d/out6.txt" 2>&1 || FX_RC=$?
-  check "engine-update: same-engine reinstall rollback restores dxgi/dxmt, .mullion and env after halfway Mullion failure ($FX_RC)" \
-    eval '[ "$FX_RC" != 0 ] && [ -f "$d/rb-witness" ] && cmp -s "$d/v2-d3d10core.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d10core.dll" && cmp -s "$d/v2-winemetal.so" "$eng/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so" && cmp -s "$d/v2-mullion.mark" "$eng/lib/wine/dxgi/dxmt/.mullion" && cmp -s "$d/v2-env" "$som/env"'
+  check "engine-update: same-engine reinstall rollback restores dxgi/dxmt, system32/d3d12core.dll, .mullion and env after halfway Mullion failure ($FX_RC)" \
+    eval '[ "$FX_RC" != 0 ] && [ -f "$d/rb-witness" ] && cmp -s "$d/v2-d3d10core.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d10core.dll" && cmp -s "$d/v2-winemetal.so" "$eng/lib/wine/dxgi/dxmt/x86_64-unix/winemetal.so" && cmp -s "$d/v2-d3d12core.dll" "$som/prefix/drive_c/windows/system32/d3d12core.dll" && cmp -s "$d/v2-mullion.mark" "$eng/lib/wine/dxgi/dxmt/.mullion" && cmp -s "$d/v2-env" "$som/env"'
+
+  # 4b. Late failure after install_mullion succeeds with c3 (overwriting system32/d3d12core.dll):
+  # restore_d9mt puts v2's system32/d3d12core.dll, dxgi/dxmt, .mullion and env back byte-for-byte.
+  rm -f "$d/rb-core-witness"
+  FX_RC=0
+  PATH="$d/rb-bin:$PATH" RB_FAIL=0 SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 /bin/bash -c '
+    set -euo pipefail
+    RES="$1"; W="$2"; . "$RES/som-lib.sh"; RES="$1"; load_settings
+    CREATED="" MOVED="" WRAPPER_PHASE="" FIRST_INSTALL="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED="" DXMT_SAVED=""
+    trap on_install_exit EXIT
+    backup_d9mt
+    install_engine
+    install_mullion "$(mullion_wanted)"
+    # Witness that install_mullion overwrote system32/d3d12core.dll with c3 before failure
+    if cmp -s "$RES/mullion/x86_64-windows/d3d12core.dll" "$SOM/$MULLION_CORE_REL"; then
+      echo overwritten >"$W"
+    fi
+    # Simulate a later install step failing
+    exit 1
+  ' - "$r" "$d/rb-core-witness" >"$d/out6b.txt" 2>&1 || FX_RC=$?
+  check "engine-update: late failure after install_mullion overwrites system32/d3d12core.dll restores v2 d3d12core.dll byte-for-byte ($FX_RC)" \
+    eval '[ "$FX_RC" != 0 ] && [ -f "$d/rb-core-witness" ] && cmp -s "$d/v2-d3d12core.dll" "$som/prefix/drive_c/windows/system32/d3d12core.dll" && cmp -s "$d/v2-d3d10core.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d10core.dll" && cmp -s "$d/v2-mullion.mark" "$eng/lib/wine/dxgi/dxmt/.mullion" && cmp -s "$d/v2-env" "$som/env"'
+
+  # 4c. Late failure when no system32/d3d12core.dll existed before: install_mullion adds c3's
+  # system32/d3d12core.dll, then a later step fails -> restore_d9mt removes system32/d3d12core.dll.
+  rm -f "$som/prefix/drive_c/windows/system32/d3d12core.dll" "$d/rb-core-added-witness"
+  FX_RC=0
+  PATH="$d/rb-bin:$PATH" RB_FAIL=0 SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 /bin/bash -c '
+    set -euo pipefail
+    RES="$1"; W="$2"; . "$RES/som-lib.sh"; RES="$1"; load_settings
+    CREATED="" MOVED="" WRAPPER_PHASE="" FIRST_INSTALL="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED="" DXMT_SAVED=""
+    trap on_install_exit EXIT
+    backup_d9mt
+    install_engine
+    install_mullion "$(mullion_wanted)"
+    # Witness that install_mullion added c3 system32/d3d12core.dll where none existed before
+    if cmp -s "$RES/mullion/x86_64-windows/d3d12core.dll" "$SOM/$MULLION_CORE_REL"; then
+      echo added >"$W"
+    fi
+    # Simulate a later install step failing
+    exit 1
+  ' - "$r" "$d/rb-core-added-witness" >"$d/out6c.txt" 2>&1 || FX_RC=$?
+  check "engine-update: late failure after install_mullion adds system32/d3d12core.dll where none existed removes it on rollback ($FX_RC)" \
+    eval '[ "$FX_RC" != 0 ] && [ -f "$d/rb-core-added-witness" ] && [ ! -e "$som/prefix/drive_c/windows/system32/d3d12core.dll" ] && cmp -s "$d/v2-d3d10core.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d10core.dll" && cmp -s "$d/v2-mullion.mark" "$eng/lib/wine/dxgi/dxmt/.mullion" && cmp -s "$d/v2-env" "$som/env"'
 
   # 5. Late same-engine reinstall failure with active GPTK import: install_engine runs gptk_restore
   # (deleting gptk-import) and write_env clears SWTOR_DX12_LIBD3DSHARED, then a late step fails ->
@@ -843,5 +890,5 @@ SH
     write_env
   ' - "$r" >"$d/out8.txt" 2>&1 || FX_RC=$?
   check "engine-update: release install over dev dx12driver=gptk installs bundled Mullion and writes mullion-mtl3 + dxgi=dxmt ($FX_RC)" \
-    eval '[ "$FX_RC" = 0 ] && [ ! -e "$eng/lib/external/gptk-import" ] && cmp -s "$r/mullion/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d12.dll" && grep -qx SWTOR_DX12=1 "$som/env" && grep -qx SWTOR_DX12_DRIVER=mullion-mtl3 "$som/env" && ( set -a; . "$som/env"; set +a; printf "%s\n" "$WINE_COMPATDB" ) | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt" && ! grep -q SWTOR_DX12_LIBD3DSHARED "$som/env"'
+    eval '[ "$FX_RC" = 0 ] && [ ! -e "$eng/lib/external/gptk-import" ] && cmp -s "$r/mullion/x86_64-windows/d3d12.dll" "$eng/lib/wine/dxgi/dxmt/x86_64-windows/d3d12.dll" && cmp -s "$r/mullion/x86_64-windows/d3d12core.dll" "$som/prefix/drive_c/windows/system32/d3d12core.dll" && grep -qx SWTOR_DX12=1 "$som/env" && grep -qx SWTOR_DX12_DRIVER=mullion-mtl3 "$som/env" && ( set -a; . "$som/env"; set +a; printf "%s\n" "$WINE_COMPATDB" ) | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt" && ! grep -q SWTOR_DX12_LIBD3DSHARED "$som/env"'
 }

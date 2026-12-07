@@ -187,10 +187,11 @@ With the setting on:
 - with a Mullion driver, the setting installs the bundled Mullion build from
   `Contents/Resources/mullion/` (`MULLION_*` in `som.sh`: commit `6ef43e2`, signed and notarized
   with the app; `VERSION` checked against `MULLION_COMMIT`) over the engine's
-  `dxgi/dxmt` tree, the engine's own files kept as `<name>.stock` (see [What it
+  `dxgi/dxmt` tree, the engine's own files kept as `<name>.stock`, and also places Mullion's
+  `d3d12core.dll` in the prefix's `system32` (see [What it
   changes](how-it-works.md#what-it-changes)). A bundle or tree that isn't the expected one is
   refused with the reason, and the setting stays as it was. Another driver or turning the setting
-  off puts the engine's own tree back. If Reinstall can't install Mullion,
+  off puts the engine's own tree back and removes `d3d12core.dll` from `system32`. If Reinstall can't install Mullion,
   it says so and goes on: `env` then leaves DirectX 12 out, with a line saying why, and the game
   starts as `swtor.exe`. Mullion's logs (`swtor_RC2_<dll>.log`), its flight record
   (`swtor_RC2.exe.flight`, written when the GPU removes the device) and its trace log

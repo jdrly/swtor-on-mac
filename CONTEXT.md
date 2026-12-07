@@ -83,7 +83,9 @@ _Avoid_: “Wine version” for the engine as a whole, “bottle”.
 
 **Prefix**
 `prefix/`: the game's Wine prefix, an APFS clone of Broadsword's, updated for the engine, with
-d9mt's `d3d9.dll` in `system32` (docs/how-it-works.md, *What it changes*).
+d9mt's `d3d9.dll` in `system32`, plus Mullion's `d3d12core.dll` in `system32` while DirectX 12
+is on with Mullion (removed when DirectX 12 is off or switched away from Mullion)
+(docs/how-it-works.md, *What it changes*).
 
 **Install, Reinstall, Update to X.Y.Z**
 Install sets everything up, all or nothing (ADR-0003). Reinstall is Install again; it is safe to

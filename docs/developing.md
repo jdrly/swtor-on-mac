@@ -268,15 +268,19 @@ if Metal 4 is selected in a development build) and `Mullion (local build)` (plus
   `Contents/Resources/Licenses/mullion/`.
 - Installed setup (`som.sh`, `install_mullion`): only while DirectX 12 is on with a Mullion driver
   on macOS 26.4+, `som.sh` copies `MULLION_FILES` directly from `Contents/Resources/mullion/` into
-  `engine/lib/wine/dxgi/dxmt/` (no runtime download):
+  `engine/lib/wine/dxgi/dxmt/` (no runtime download), and also copies `d3d12core.dll` into
+  `prefix/drive_c/windows/system32/d3d12core.dll` (Wine's `compatdb` `dxgi=dxmt` tree does not
+  route `d3d12core.dll` and the stock engine has no placeholder for it, so `d3d12.dll` imports it
+  from `system32`):
   - Keeps the engine's original `d3d10core.dll`, `d3d11.dll`, `dxgi.dll` and `winemetal.dll` as
     `<name>.stock` (verified by SHA-256).
   - Replaces `dxgi/dxmt/x86_64-unix/winemetal.so` (which starts as a symlink to the main tree)
     with Mullion's own file via atomic rename, never writing through the symlink.
   - Removes stale files from older pins (`MULLION_OLD_FILES`: `nvapi64.dll`, `nvngx.dll`) and
-    writes `engine/lib/wine/dxgi/dxmt/.mullion` (`bundle-<sha256>`).
+    writes `engine/lib/wine/dxgi/dxmt/.mullion` (`bundle-<sha256>`). `mullion_ready` checks both
+    `.mullion` and that `prefix/drive_c/windows/system32/d3d12core.dll` matches the bundled copy.
   - Turning DirectX 12 off (or switching to D3DMetal) restores the `.stock` files and the symlink
-    and removes `.mullion`.
+    and removes `prefix/drive_c/windows/system32/d3d12core.dll` and `.mullion`.
 - Compatdb rule in `env` (`WINE_COMPATDB`):
 
   ```text
@@ -328,7 +332,8 @@ engine, so their native bridges and DXGI trees **must stay strictly isolated**:
 ```text
 ~/Library/Application Support/SWTOR on Mac/
 ├── prefix/drive_c/windows/system32/
-│   └── d3d9.dll                          <- d9mt PE driver (swtor.exe via d3d9=n,b; swtor_RC2.exe overrides d3d9=b)
+│   ├── d3d9.dll                          <- d9mt PE driver (swtor.exe via d3d9=n,b; swtor_RC2.exe overrides d3d9=b)
+│   └── d3d12core.dll                     <- Mullion only while DirectX 12 is on (not routed by compatdb dxgi=dxmt)
 └── engine/lib/
     ├── wine/
     │   ├── x86_64-unix/

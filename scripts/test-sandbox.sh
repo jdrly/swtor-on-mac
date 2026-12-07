@@ -860,6 +860,42 @@ if [ "$CHANNEL" = dev ]; then
   check "ab: status with none" eval '"$AB" | grep "switches: none" >/dev/null'
 fi
 
+if [ "$(st dx12_supported)" = yes ]; then
+  echo "== 4f. DirectX 12 on Mullion: swtor_RC2.exe loads d3d12.dll and d3d12core.dll (real Wine)"
+  som set dx12 on >"$SANDBOX/dx12-on.txt" 2>&1 || { tail -20 "$SANDBOX/dx12-on.txt"; bad "set dx12 on exit"; }
+  check "dx12 loader: Mullion installed in dxgi/dxmt and prefix system32/d3d12core.dll" \
+    eval '[ -f "$SOM/engine/lib/wine/dxgi/dxmt/.mullion" ] && cmp -s "$APP/Contents/Resources/mullion/x86_64-windows/d3d12core.dll" "$sys/d3d12core.dll" && [ "$(envv SWTOR_DX12)" = 1 ]'
+  mkdir -p "$SANDBOX/probe-dx12"
+  cp "$SOM/engine/lib/wine/x86_64-windows/rundll32.exe" "$SANDBOX/probe-dx12/swtor_RC2.exe"
+  dx12_load_probe() {
+    ( set -a; . "$SOM/env"; set +a; unset WINEDLLPATH
+      export WINEPREFIX="$SOM/prefix" WINEDLLOVERRIDES="d3d9=b" WINEDEBUG="+loaddll,err+module"
+      export MULLION_LOG_PATH="$LOGS" MULLION_D3D12_METAL4=0
+      "$SOM/engine/bin/wine" "$SANDBOX/probe-dx12/swtor_RC2.exe" "d3d12.dll,NonExistentEntry" ) >"$1" 2>&1 || true
+  }
+  dx12_load_probe "$SANDBOX/dx12-load-ok.txt"
+  cleanup_wine
+  check "dx12 loader: swtor_RC2.exe selects dxgi=dxmt and loads d3d12.dll, d3d12core.dll and winemetal.dll with zero import_dll errors" \
+    eval 'grep -q "dxgi = dxmt" "$SANDBOX/dx12-load-ok.txt" && grep -qF "Loaded L\"C:\\\\windows\\\\system32\\\\d3d12.dll\"" "$SANDBOX/dx12-load-ok.txt" && grep -qF "Loaded L\"C:\\\\windows\\\\system32\\\\d3d12core.dll\"" "$SANDBOX/dx12-load-ok.txt" && grep -qF "Loaded L\"C:\\\\windows\\\\system32\\\\winemetal.dll\"" "$SANDBOX/dx12-load-ok.txt" && ! grep -q "err:module:import_dll" "$SANDBOX/dx12-load-ok.txt"'
+  # Control (the 0.1.11 bug): without prefix system32/d3d12core.dll, the exact same probe fails
+  # to resolve d3d12core.dll even though dxgi/dxmt/x86_64-windows/d3d12core.dll is present
+  rm -f "$sys/d3d12core.dll"
+  dx12_load_probe "$SANDBOX/dx12-load-ctrl.txt"
+  cleanup_wine
+  check "dx12 loader: control: removing system32/d3d12core.dll reproduces import_dll failure for d3d12core.dll" \
+    eval 'grep -q "err:module:import_dll Library d3d12core.dll" "$SANDBOX/dx12-load-ctrl.txt" && ! grep -qF "Loaded L\"C:\\\\windows\\\\system32\\\\d3d12.dll\"" "$SANDBOX/dx12-load-ctrl.txt"'
+  # Self-heal: set dx12 on repairs the missing system32/d3d12core.dll even though .mullion matches
+  som set dx12 on >"$SANDBOX/dx12-heal.txt" 2>&1 || { tail -20 "$SANDBOX/dx12-heal.txt"; bad "set dx12 on self-heal exit"; }
+  check "dx12 loader: self-heal restores system32/d3d12core.dll" \
+    cmp -s "$APP/Contents/Resources/mullion/x86_64-windows/d3d12core.dll" "$sys/d3d12core.dll"
+  som set dx12 off >"$SANDBOX/dx12-off.txt" 2>&1 || { tail -20 "$SANDBOX/dx12-off.txt"; bad "set dx12 off exit"; }
+  check "dx12 loader: set dx12 off removes system32/d3d12core.dll and .mullion" \
+    eval '[ ! -e "$sys/d3d12core.dll" ] && [ ! -e "$SOM/engine/lib/wine/dxgi/dxmt/.mullion" ] && [ "$(envv SWTOR_DX12)" = "<unset>" ]'
+  rm -rf "$SANDBOX/probe-dx12" "$LOGS"/swtor_RC2*.log
+  cleanup_wine
+  check "dx12 loader: no Wine left running" test -z "$(sandbox_wine)"
+fi
+
 echo "== 5. the wrapper hands Wine calls to the app's engine"
 out=$("$BS_WINE/bin/wine64-preloader" "$BS_WINE/bin/wine64" --version 2>&1 || true)
 check "wrapper: engine wine answers ($out)" test "$out" = wine-11.0
@@ -2011,7 +2047,7 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
   # (settings.conf: this version writes every setting it knows, so the ones $PREVV does not know,
   # hudpos, fpslimit, fpsbattery, nativefs, dx12, dx12driver, dx12fps and dx12fit, come in with
   # their defaults, and flushcap, which 0.1.7 to 0.1.9 wrote, goes)
-  check "over $PREVV: settings.conf unchanged but for settings new since $PREVV (hudpos=topcenter, fpslimit=off, fpsbattery=off, nativefs=off, dx12=off, dx12driver=mullion-mtl3, dx12fps=off, dx12fit=on) and no flushcap, dxvk.conf unchanged" eval 'diff <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" "$SANDBOX/prev-settings.conf") <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" -e "^dx12\\." "$SOM/settings.conf") >/dev/null && grep -qx "dx12.hud=$(sed -n "s/^hud=//p" "$SOM/settings.conf")" "$SOM/settings.conf" && grep -qx hudpos=topcenter "$SOM/settings.conf" && grep -qx fpslimit=off "$SOM/settings.conf" && grep -qx fpsbattery=off "$SOM/settings.conf" && ! grep -q "^flushcap=" "$SOM/settings.conf" && grep -qx nativefs=off "$SOM/settings.conf" && grep -qx dx12=off "$SOM/settings.conf" && grep -qx dx12driver=mullion-mtl3 "$SOM/settings.conf" && grep -qx dx12fps=off "$SOM/settings.conf" && grep -qx dx12fit=on "$SOM/settings.conf" && cmp -s "$SANDBOX/prev-dxvk.conf" "$SOM/dxvk.conf"'
+  check "over $PREVV: settings.conf unchanged but for settings new since $PREVV (hudpos=topcenter, fpslimit=off, fpsbattery=off, nativefs=off, dx12=off, dx12driver=mullion-mtl3, dx12fps=off, dx12fit=on) and no flushcap, dxvk.conf unchanged" eval 'diff <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" -e "^dx12\\." "$SANDBOX/prev-settings.conf") <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" -e "^dx12\\." "$SOM/settings.conf") >/dev/null && grep -qx "dx12.hud=$(sed -n "s/^hud=//p" "$SOM/settings.conf")" "$SOM/settings.conf" && grep -qx hudpos=topcenter "$SOM/settings.conf" && grep -qx fpslimit=off "$SOM/settings.conf" && grep -qx fpsbattery=off "$SOM/settings.conf" && ! grep -q "^flushcap=" "$SOM/settings.conf" && grep -qx nativefs=off "$SOM/settings.conf" && grep -qx dx12=off "$SOM/settings.conf" && grep -qx dx12driver=mullion-mtl3 "$SOM/settings.conf" && grep -qx dx12fps=off "$SOM/settings.conf" && grep -qx dx12fit=on "$SOM/settings.conf" && cmp -s "$SANDBOX/prev-dxvk.conf" "$SOM/dxvk.conf"'
   check "over $PREVV: EmulateModeset=y for the prefix ($PREVV had: $prev_emu)" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
   check "over $PREVV: Native fullscreen off: NativeFullscreen=n for swtor.exe, SWTOR_NATIVE_FULLSCREEN=0" eval 'reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\Mac Driver" "\"NativeFullscreen\"=\"n\"" && [ "$(envv SWTOR_NATIVE_FULLSCREEN)" = 0 ]'
   check "over $PREVV: env: the state cache line, the Frame Rate Limit lines (off), the btm-check lines$([ "$CHANNEL" = dev ] && echo " and the A/B include") added, no Fewer GPU Batches line, the rest as before (versions aside)" eval 'diff <(envnorm "$SANDBOX/prev-env") <(envnorm "$SOM/env") >"$SANDBOX/prev-env.diff" && [ "$(envv D9MT_STATE_CACHE)" = "$SANDBOX/usercache/d9mt/state" ] && [ "$(envv SWTOR_FPS_LIMIT)/$(envv SWTOR_FPS_LIMIT_BATTERY)/$(envv SWTOR_FLUSH_CAP)" = "0/0/<unset>" ] && [ "$(envv SWTOR_SOM_SH)/$(envv SWTOR_ON_MAC_ROOT)" = "$SOMSH/$SANDBOX" ] && [ "$(envv SWTOR_SETTINGS_SET)" = dx9 ]'
@@ -2119,7 +2155,7 @@ if [ "$CHANNEL" = release ] && [ -x "$DEV_APP/Contents/Resources/som.sh" ] && [ 
       eval 'play_target | piped "^unavailable DirectX 12 is on with gptk" && play_check | piped "^unavailable DirectX 12 is on with gptk"'
     som install >"$SANDBOX/dev-dx12-upgrade.txt" 2>&1 || { tail -20 "$SANDBOX/dev-dx12-upgrade.txt"; bad "release install over dev dx12driver=gptk exit"; }
     check "over $DEVV: release with carried-over dx12=on and dx12driver=gptk installs Mullion and forces mullion-mtl3 + dxgi=dxmt" \
-      eval '[ -f "$SOM/engine/lib/wine/dxgi/dxmt/.mullion" ] && [ "$(envv SWTOR_DX12)/$(envv SWTOR_DX12_DRIVER)" = 1/mullion-mtl3 ] && envv WINE_COMPATDB | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt" && som settings | piped -x dx12driver=mullion-mtl3 && ! grep -q "^dx12\.dx12driver=" "$SOM/settings.conf" && [ "$(play_target)" = "launch $BS_APP" ]'
+      eval '[ -f "$SOM/engine/lib/wine/dxgi/dxmt/.mullion" ] && cmp -s "$APP/Contents/Resources/mullion/x86_64-windows/d3d12core.dll" "$sys/d3d12core.dll" && [ "$(envv SWTOR_DX12)/$(envv SWTOR_DX12_DRIVER)" = 1/mullion-mtl3 ] && envv WINE_COMPATDB | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt" && som settings | piped -x dx12driver=mullion-mtl3 && ! grep -q "^dx12\.dx12driver=" "$SOM/settings.conf" && [ "$(play_target)" = "launch $BS_APP" ]'
     check "over $DEVV: release refuses set dx12driver" \
       eval '! som set dx12driver gptk >"$SANDBOX/dev-dx12-drv.txt" 2>&1 && grep -q "^@error DirectX 12 Driver selection is in development builds only; releases use Mullion (Metal 3)" "$SANDBOX/dev-dx12-drv.txt"'
     sed -i '' 's/^dx12driver=.*/dx12driver=mullion/' "$SOM/settings.conf"

@@ -41,9 +41,10 @@ fx_dxm_nf() {
 fx_dxm_env() { ( set -a; . "$FX_DXM_SOM/env"; set +a; eval "printf '%s' \"\${$1-<unset>}\"" ); }
 # fx_dxm_stock: the tree is the engine's own, byte for byte as unpacked: the same names (but the
 # .stock copies, and the <name>.new.<pid> a copy that the tests make fail leaves), the same files,
-# the link to the main tree's winemetal.so; no Mullion file and no mark
+# the link to the main tree's winemetal.so; no Mullion file, no system32/d3d12core.dll and no mark
 fx_dxm_stock() {
   local f
+  [ ! -e "$FX_DXM_CORE" ] || return 1
   [ "$(cd "$FX_DXM_ORIG" && find . | sort)" = "$(cd "$FX_DXM_T" && find . ! -name '*.stock' ! -name '*.new.*' | sort)" ] || return 1
   (cd "$FX_DXM_ORIG" && find . -type f) | while read -r f; do cmp -s "$FX_DXM_ORIG/$f" "$FX_DXM_T/$f" || exit 1; done || return 1
   [ "$(readlink "$FX_DXM_T/x86_64-unix/winemetal.so")" = ../../../x86_64-unix/winemetal.so ]
@@ -55,10 +56,12 @@ fx_dxm_id() {
   echo "bundle-$h"
 }
 # fx_dxm_mullion: the tree has the bundled build's files, its own winemetal.so in place of the
-# link, the mark (its payload bundle-<sha256>), no file of the earlier pin
+# link, its d3d12core.dll in prefix system32, the mark (its payload bundle-<sha256>), no file of
+# the earlier pin
 fx_dxm_mullion() {
   local f want="${1:-$(fx_dxm_id "$FX_DXM_REL")}"
   for f in $FX_DXM_FILES; do cmp -s "$FX_DXM_REL/$f" "$FX_DXM_T/$f" || return 1; done
+  cmp -s "$FX_DXM_REL/x86_64-windows/d3d12core.dll" "$FX_DXM_CORE" || return 1
   for f in nvapi64.dll nvngx.dll; do [ ! -e "$FX_DXM_T/x86_64-windows/$f" ] || return 1; done
   [ ! -L "$FX_DXM_T/x86_64-unix/winemetal.so" ] && [ "$(sed -n 1p "$FX_DXM_T/.mullion")" = "$want" ]
 }
@@ -110,12 +113,14 @@ fx_dx12_mullion_start() {
   fx_dx12_som dev set dx12 off
   fx_dx12_som dev set dx12driver mullion
   mfiles=$(sed -n '/^MULLION_FILES="/,/"$/p' "$d/dev/som.sh" | tr -d '"' | sed 's/^MULLION_FILES=//')
-  mkdir -p "$d/dev/mullion/x86_64-windows" "$d/dev/mullion/x86_64-unix" "$t/x86_64-windows" "$t/x86_64-unix"
+  mkdir -p "$d/dev/mullion/x86_64-windows" "$d/dev/mullion/x86_64-unix" "$t/x86_64-windows" "$t/x86_64-unix" \
+    "$FX_DX12_SOM/prefix/drive_c/windows/system32"
   for f in $mfiles; do echo "stand-in $f" >"$d/dev/mullion/$f"; done
   printf 'v0.5-alpha.3-1-g1111111\ncommit: %s\ncodegen: airconv 103\n' "$(sed -n 's/^MULLION_COMMIT=//p' "$d/dev/som.sh")" >"$d/dev/mullion/VERSION"
   rm -rf "$d/release/mullion" && cp -R "$d/dev/mullion" "$d/release/mullion"
   mid="bundle-$(for f in VERSION $mfiles; do printf '%s  %s\n' "$(shasum -a 256 "$d/dev/mullion/$f" | cut -d' ' -f1)" "$f"; done | shasum -a 256 | cut -d' ' -f1)"
   { echo "$mid"; echo "v0.5-alpha.3-1-g1111111, codegen airconv 103"; } >"$t/.mullion"
+  cp "$d/dev/mullion/x86_64-windows/d3d12core.dll" "$FX_DX12_SOM/prefix/drive_c/windows/system32/d3d12core.dll"
   rm -f "$t/x86_64-windows/d3d12.dll" "$t/x86_64-unix/winemetal.so"
   printf 'Mullion d3d12' >"$t/x86_64-windows/d3d12.dll"; printf 'Mullion bridge' >"$t/x86_64-unix/winemetal.so"
   # (the driver files line as session-report.sh reads it: each file's first 12 hex digits)
@@ -183,8 +188,8 @@ fx_dx12_mullion_start() {
   fx_dx12_som dev set dx12fps 30
   fx_dx12_som dev set dx12driver gptk
   fx_dx12_game "$win"
-  check "dx12 mullion: back on D3DMetal: no Mullion switch or option (a frame rate limit set), the mark gone, d9mt's files line ($FX_RC)" \
-    eval '[ "$FX_RC" = 0 ] && [ "$(fx_dx12_seen MULLION_LOG_PATH)/$(fx_dx12_seen MULLION_TRACE_DIR)/$(fx_dx12_seen MULLION_D3D12_METAL4)/$(fx_dx12_seen MULLION_SESSION_HEADER)/$(fx_dx12_seen MULLION_STATS)/$(fx_dx12_seen MULLION_MEMSTATS)/$(fx_dx12_seen MULLION_CONFIG)" = "<unset>/<unset>/<unset>/<unset>/<unset>/<unset>/<unset>" ] && ! grep -q MULLION_CONFIG "$FX_DX12_SOM/env" && [ ! -e "$t/.mullion" ] && grep -q "^SWTOR on Mac d9mt files: " "$logs/wine.log" && ! grep -q "driver files" "$logs/wine.log"'
+  check "dx12 mullion: back on D3DMetal: no Mullion switch or option (a frame rate limit set), the mark and system32/d3d12core.dll gone, d9mt's files line ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && [ "$(fx_dx12_seen MULLION_LOG_PATH)/$(fx_dx12_seen MULLION_TRACE_DIR)/$(fx_dx12_seen MULLION_D3D12_METAL4)/$(fx_dx12_seen MULLION_SESSION_HEADER)/$(fx_dx12_seen MULLION_STATS)/$(fx_dx12_seen MULLION_MEMSTATS)/$(fx_dx12_seen MULLION_CONFIG)" = "<unset>/<unset>/<unset>/<unset>/<unset>/<unset>/<unset>" ] && ! grep -q MULLION_CONFIG "$FX_DX12_SOM/env" && [ ! -e "$t/.mullion" ] && [ ! -e "$FX_DX12_SOM/prefix/drive_c/windows/system32/d3d12core.dll" ] && grep -q "^SWTOR on Mac d9mt files: " "$logs/wine.log" && ! grep -q "driver files" "$logs/wine.log"'
   fx_dx12_som dev set dx12fps off
   fx_dx12_som dev set dx12 off
 }
@@ -211,7 +216,8 @@ fx_dx12_mullion() {
   FX_DXM_SOM="$d/root/home/Library/Application Support/SWTOR on Mac"
   e="$FX_DXM_SOM/engine"
   FX_DXM_T="$e/lib/wine/dxgi/dxmt"
-  mkdir -p "$e/lib/wine/x86_64-unix" "$FX_DXM_SOM/prefix"
+  FX_DXM_CORE="$FX_DXM_SOM/prefix/drive_c/windows/system32/d3d12core.dll"
+  mkdir -p "$e/lib/wine/x86_64-unix" "$FX_DXM_SOM/prefix/drive_c/windows/system32"
   fx_dxm_val ENGINE_SHA256 "$r/som.sh" >"$e/.som-source"
   tar -xJf "$engine" -C "$d/orig" --strip-components 5 wine/lib/wine/dxgi/dxmt
   # (and its D3DMetal's Info.plist, which env names on a D3DMetal driver, and its own Mac
@@ -360,7 +366,32 @@ fx_dx12_mullion() {
   fx_dxm set dx12 on
   check "dx12-mullion: re-signed bundle (same commit, new winemetal.so bytes) replaces installed bridge ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && grep -q "^Installing Mullion " "$d/out.txt" && fx_dxm_mullion'
+  # 0.1.11 self-heal: .mullion matches mullion_id and dxgi/dxmt/x86_64-windows/d3d12core.dll is
+  # present, EXCEPT prefix system32/d3d12core.dll is missing (the 0.1.11 state): mullion_ready
+  # must be false, and set dx12 on heals it without requiring a commit bump
+  rm -f "$FX_DXM_CORE"
+  fx_dxm set hud on
+  check "dx12-mullion: 0.1.11 state (missing system32/d3d12core.dll despite matching .mullion): mullion_ready is false, env falls back to swtor.exe ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && [ "$(fx_dxm_env SWTOR_DX12)" = "<unset>" ] && grep -q "not ready: the game starts as swtor.exe" "$FX_DXM_SOM/env"'
+  fx_dxm set dx12 on
+  check "dx12-mullion: 0.1.11 self-heal: set dx12 on installs system32/d3d12core.dll and re-enables DirectX 12 in env ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Installing Mullion " "$d/out.txt" && fx_dxm_mullion && [ "$(fx_dxm_env SWTOR_DX12)" = 1 ]'
+  # stale/modified system32/d3d12core.dll: mullion_ready is false and set dx12 on replaces it
+  printf 'stale-d3d12core\n' >"$FX_DXM_CORE"
+  fx_dxm set dx12 on
+  check "dx12-mullion: stale system32/d3d12core.dll: mullion_ready is false and set dx12 on replaces it ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Installing Mullion " "$d/out.txt" && fx_dxm_mullion'
+  # interrupted install: .mullion already gone while system32/d3d12core.dll remains -> dx12 off removes it
+  rm -f "$FX_DXM_T/.mullion"
   fx_dxm set dx12 off
+  check "dx12-mullion: dx12 off removes system32/d3d12core.dll even when .mullion is already gone ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && fx_dxm_stock && [ ! -e "$FX_DXM_CORE" ]'
+  # copy failure on system32/d3d12core.dll: refused, no mark, no system32/d3d12core.dll or .new.* left
+  FX_DXM_CP_FAIL=system32/d3d12core.dll fx_dxm set dx12 on
+  check "dx12-mullion: dx12 on, copy of system32/d3d12core.dll fails: refused, no mark, no system32/d3d12core.dll or .new.* left ($FX_RC)" \
+    eval '[ "$FX_RC" != 0 ] && grep -q "^@error Could not install d3d12core.dll into .*/system32\.$" "$d/out.txt" && [ ! -e "$FX_DXM_T/.mullion" ] && [ ! -e "$FX_DXM_CORE" ] && ! ls "$FX_DXM_CORE".new.* >/dev/null 2>&1 && grep -qx dx12=off "$FX_DXM_SOM/settings.conf"'
+  fx_dxm set dx12 off
+  fx_dxm set hud off
   fx_dxm_bundle "$FX_DXM_REL" "$c1" 'airconv 103"$(x)`y`\'
 
   # build.sh fetch() security check: checksum mismatch inside $(fetch ...) must fail non-zero and
