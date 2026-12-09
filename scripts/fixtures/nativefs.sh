@@ -149,6 +149,17 @@ fx_nativefs() {
   fx_nf_report fight
   check "nativefs: report: a fight is flagged, counted once" \
     eval 'fx_nf_in fight "^    warning +a fight over the window size$" && fx_nf_in fight "^    failures +fight 1$" && fx_nf_in fight "^    exits \(by reason\) +1 \(fight 1\)$"'
+  { echo "$head"; echo 'SWTOR on Mac native fullscreen: on'; echo "$on"
+    echo '0124:warn:nativefs:reconcile NATIVEFS: skipped (screen has notch)'; } >"$d/notch.log"
+  fx_nf_report notch
+  check "nativefs: report, notched display: skipped reason shown, no warning" \
+    eval 'fx_nf_in notch "^    entries +0 entered, 0 started$" && fx_nf_in notch "^    skipped +screen has notch$" && ! fx_nf_in notch "^    warning "'
+  { echo "$head"; echo 'SWTOR on Mac native fullscreen: on'; echo "$on"; echo "$enter"; echo "$entered"
+    echo '0124:warn:nativefs:reconcile NATIVEFS: exit reason=size-mismatch'
+    echo '0124:warn:nativefs:did_exit NATIVEFS: exited frame=(0,0)-(1512,982) in 520 ms'; } >"$d/sizemismatch.log"
+  fx_nf_report sizemismatch
+  check "nativefs: report, size-mismatch: exit reason shown, no failure, no warning" \
+    eval 'fx_nf_in sizemismatch "^    exits \(by reason\) +1 \(size-mismatch 1\)$" && fx_nf_in sizemismatch "^    failures +none$" && ! fx_nf_in sizemismatch "^    warning "'
   { echo "$head"; echo 'SWTOR on Mac native fullscreen: on'; } >"$d/unconfirmed.log"
   fx_nf_report unconfirmed
   check "nativefs: report: the wrapper's on without the driver's NATIVEFS: on is flagged" \

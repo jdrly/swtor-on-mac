@@ -37,7 +37,7 @@ ALLOWED = re.compile(r"^(_macdrv_compute_keyboard_layout|_macdrv_GetKeyNameText|
                      r"|___macdrv_(set_cursor_position|get_cursor_position|clip_cursor)_block_invoke(_\d+)?"
                      r"|_nfs_(step|qualifies|is_game_fullscreen|displays_allow|exit_reason|facts_equal|wait_until"
                      r"|reason_name|enter_failed|exit_failed|declined|taken_over|correction|displays_changed)"
-                     r"|_nativefs_(log|rects_close|screen_id|screen_for_rect|wine_rect)"
+                     r"|_nativefs_(log|rects_close|screen_id|screen_for_rect|screen_has_notch|wine_rect)"
                      r"|_macdrv_nativefs_start|___macdrv_nativefs_start_block_invoke)$")
 
 
