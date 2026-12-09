@@ -85,9 +85,9 @@ int main(void)
     {
         static const char *names[] = { "parent", "hidden", "minimized", "disabled", "no foreground",
                                        "maximized", "titled", "covers no screen", "captured",
-                                       "shared Spaces, 2 screens" };
+                                       "shared Spaces, 2 screens", "screen has notch" };
         int i;
-        for (i = 0; i < 10; i++)
+        for (i = 0; i < 11; i++)
         {
             memset(&s, 0, sizeof(s));
             f = game();
@@ -103,6 +103,7 @@ int main(void)
             case 7: f.screen = 0; break;
             case 8: f.displays_captured = 1; break;
             case 9: f.separate_spaces = 0; f.screens = 2; break;
+            case 10: f.screen_has_notch = 1; break;
             }
             act(&s, f, 0);
             CHECK(act(&s, f, 5) != NFS_ENTER, names[i]);
@@ -112,6 +113,11 @@ int main(void)
     f = game(); f.displays_captured = 1;
     d = step(&s, &f, 0);
     CHECK(d.action == NFS_NOTHING && d.skipped && !strcmp(d.skipped, "displays captured"), "captured: skipped, named");
+    memset(&s, 0, sizeof(s));
+    f = game(); f.screen_has_notch = 1;
+    d = step(&s, &f, 0);
+    CHECK(d.action == NFS_NOTHING && d.skipped && !strcmp(d.skipped, "screen has notch"), "notch: skipped, named");
+    CHECK(act(&s, f, 5) == NFS_NOTHING, "notch: still does not enter after 5 s");
     memset(&s, 0, sizeof(s));
     f = game(); f.separate_spaces = 0; f.screens = 2;
     d = step(&s, &f, 0);
@@ -291,6 +297,63 @@ int main(void)
     nfs_exit_failed(&s, 10.8);
     CHECK(act(&s, in_space(f), 11.0) == NFS_NOTHING, "exit failed, but the game is fullscreen again: stay");
     CHECK(s.exit_failures == 0, "... and the failure is forgotten");
+
+    /* non-notched external screen enters; moving onto a notched display while in a Space exits */
+    memset(&s, 0, sizeof(s));
+    f = game(); f.screen = 2; f.screens = 2; f.screen_has_notch = 0;
+    act(&s, f, 0);
+    CHECK(act(&s, f, 0.3) == NFS_ENTER, "external non-notched screen: enters");
+    g = in_space(f); g.space_screen = 2;
+    CHECK(act(&s, g, 1.0) == NFS_NOTHING, "external non-notched screen in Space: stays");
+    g.screen_has_notch = 1;
+    CHECK(act(&s, g, 10.0) == NFS_WAIT, "moved onto notched display: wait 150 ms");
+    d = step(&s, &g, 10.15);
+    CHECK(d.action == NFS_EXIT && d.reason == NFS_REASON_DISPLAY_CHANGE,
+          "moved onto notched display: exit, reason display-change");
+
+    /* post-entry size-mismatch (e.g. menu bar kept visible in full screen): wait 150 ms, then
+       exit with size-mismatch, decline, stay out, and only re-enter after a mode switch */
+    f = game();
+    settle_in_space(&s, f);
+    g = in_space(f); g.request_is_content = 0;
+    d = step(&s, &g, 10.0);
+    CHECK(d.action == NFS_WAIT && d.at > 10.149 && d.at < 10.151, "size-mismatch: wait 150 ms");
+    CHECK(!s.declined, "size-mismatch: not declined while waiting");
+    d = step(&s, &g, 10.15);
+    CHECK(d.action == NFS_EXIT && d.reason == NFS_REASON_SIZE_MISMATCH && !strcmp(nfs_reason_name(d.reason), "size-mismatch"),
+          "size-mismatch after 150 ms: exit, reason size-mismatch");
+    CHECK(s.declined == 1, "size-mismatch: declined set");
+    /* after exiting back to borderless fullscreen: stays out until a mode switch */
+    act(&s, f, 11.0);
+    CHECK(act(&s, f, 20.0) == NFS_NOTHING, "after size-mismatch exit: stays out");
+    g = f; g.borderless = 0;
+    act(&s, g, 21.0);
+    act(&s, f, 22.0);
+    CHECK(act(&s, f, 22.3) == NFS_ENTER, "after size-mismatch and mode switch: enters again");
+
+    /* transient 50 ms size-mismatch that resolves: stays without exiting or declining */
+    f = game();
+    settle_in_space(&s, f);
+    g = in_space(f); g.request_is_content = 0;
+    CHECK(act(&s, g, 10.0) == NFS_WAIT, "transient mismatch: wait");
+    g.request_is_content = 1;
+    CHECK(act(&s, g, 10.05) == NFS_NOTHING && !s.declined, "transient mismatch resolved at 50 ms: stays");
+
+    /* size-mismatch exit fails once: retries once after 1 s with the same reason, then stuck */
+    f = game();
+    settle_in_space(&s, f);
+    g = in_space(f); g.request_is_content = 0;
+    act(&s, g, 10.0);
+    d = step(&s, &g, 10.15);
+    CHECK(d.action == NFS_EXIT && d.reason == NFS_REASON_SIZE_MISMATCH, "size-mismatch: first exit");
+    CHECK(nfs_exit_failed(&s, 10.8) == 1, "size-mismatch exit failed: retry");
+    d = step(&s, &g, 11.0);
+    CHECK(d.action == NFS_WAIT && d.at > 11.79 && d.at < 11.81, "size-mismatch exit failed: wait 1 s");
+    d = step(&s, &g, 11.8);
+    CHECK(d.action == NFS_EXIT && d.retry && d.reason == NFS_REASON_SIZE_MISMATCH,
+          "size-mismatch exit failed: retry once with reason size-mismatch");
+    CHECK(nfs_exit_failed(&s, 12.4) == 2, "size-mismatch retry failed: stuck");
+    CHECK(act(&s, g, 13.0) == NFS_NOTHING, "size-mismatch stuck: nothing more");
 
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

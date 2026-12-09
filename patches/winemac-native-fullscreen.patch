@@ -10,17 +10,21 @@ no new code path runs.
   records the window's facts and asks it; only it starts a transition. A window qualifies when
   it is top-level, shown, not minimized, disabled or maximized, borderless as Wine last asked,
   its requested content covers exactly one screen (within a point) or equals the content of the
-  Space it is in, the displays aren't captured, the player hasn't left this Space by hand, and
-  "Displays have separate Spaces" is on or one screen is attached. It enters after 300 ms of
-  qualifying, with the app active and the window on the active Space; it leaves after 150 ms of
-  not qualifying, or for a request on another screen (then enters there). A failed entry backs
-  off 2 s, 3 tries at most; a failed exit is retried once after 1 s. A real display change
-  holds everything for 1 s.
+  Space it is in, the displays aren't captured, the screen has no camera notch
+  (safeAreaInsets.top == 0), the player hasn't left this Space by hand, and "Displays have
+  separate Spaces" is on or one screen is attached. It enters after 300 ms of qualifying, with
+  the app active and the window on the active Space; it leaves after 150 ms of not qualifying,
+  for a request on another screen (then enters there), or when AppKit's Space content differs
+  from Wine's full-screen request (size-mismatch, e.g. with the menu bar kept visible in full
+  screen: stays out until the next mode switch without posting the shrunk frame to Wine). A
+  failed entry backs off 2 s, 3 tries at most; a failed exit is retried once after 1 s. A real
+  display change holds everything for 1 s.
 - In the Space AppKit owns the frame: Wine's frame and style requests are recorded, not
-  applied. Where the Space's content differs from the request (a notch), Wine is told the real
-  frame once per request; more than 3 such corrections in 2 s leave the Space ("fight") and keep
-  it left. On the way out the pending style applies first, then the frame of Wine's latest
-  request; the frame saved at entry is never posted to Wine.
+  applied. If AppKit gives a Space shorter than Wine's full-screen request, the driver leaves
+  the Space (size-mismatch) instead of sending the shrunk rect to Wine; if a correction is ever
+  posted, more than 3 in 2 s leave the Space ("fight") and keep it left. On the way out the
+  pending style applies first, then the frame of Wine's latest request; the frame saved at
+  entry is never posted to Wine.
 - Quiet transitions: for a transition the driver started (or took over from the player's own
   entry of the game's window), no resize-start query, no min/max query, no resize-ended event,
   no frames while AppKit animates, and frame posts without the size-move pair. The main thread
@@ -173,7 +177,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.h b/dlls/winemac.drv/cocoa_window.h
 diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
-@@ -393,6 +393,347 @@
+@@ -393,6 +393,365 @@
  @end
  
  
@@ -212,6 +216,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +    int maximized;
 +    int borderless;         /* Wine's last style request has no title bar */
 +    unsigned int screen;    /* the screen whose frame Wine's last request covers (within 1 pt), 0: none */
++    int screen_has_notch;   /* that screen (or the Space's screen) has a camera housing (safeAreaInsets.top > 0) */
 +    int request_is_content; /* in a Space: the request equals the window's content there (within 1 pt) */
 +    int request_off_screens; /* the request lies on no screen (its display went away) */
 +    int displays_captured;
@@ -234,7 +239,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +    double settle_until;    /* a real display change: nothing starts before this */
 +    double retry_at;        /* a failed entry: no entry before this */
 +    int failed_enters;
-+    int declined;           /* the player left the Space by hand, or a fight: stay out */
++    int declined;           /* the player left the Space by hand, a fight, or size-mismatch: stay out */
 +    int fight_pending;      /* leave for a fight */
 +    double corrections[NFS_FIGHT_COUNT + 1];
 +    int exit_failures;      /* 1: retry once at exit_retry_at; 2: stuck */
@@ -250,6 +255,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +    NFS_REASON_HIDDEN,
 +    NFS_REASON_OTHER_SCREEN,
 +    NFS_REASON_DISPLAY_CHANGE,
++    NFS_REASON_SIZE_MISMATCH,
 +    NFS_REASON_FIGHT,
 +    NFS_REASON_OTHER,
 +};
@@ -271,6 +277,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +    case NFS_REASON_HIDDEN: return "hidden";
 +    case NFS_REASON_OTHER_SCREEN: return "other-screen";
 +    case NFS_REASON_DISPLAY_CHANGE: return "display-change";
++    case NFS_REASON_SIZE_MISMATCH: return "size-mismatch";
 +    case NFS_REASON_FIGHT: return "fight";
 +    case NFS_REASON_OTHER: return "other";
 +    default: return "none";
@@ -288,7 +295,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +
 +static inline int nfs_displays_allow(const struct nfs_facts *f)
 +{
-+    return !f->displays_captured && (f->separate_spaces || f->screens == 1);
++    return !f->displays_captured && !f->screen_has_notch && (f->separate_spaces || f->screens == 1);
 +}
 +
 +/* Q1-Q8 */
@@ -305,6 +312,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +        return NFS_REASON_DISPLAY_CHANGE;
 +    if (!f->borderless || !(f->screen || f->request_is_content)) return NFS_REASON_WINDOWED;
 +    if (!nfs_displays_allow(f)) return NFS_REASON_DISPLAY_CHANGE;
++    if (nfs_is_game_fullscreen(f) && !f->request_is_content) return NFS_REASON_SIZE_MISMATCH;
 +    return NFS_REASON_OTHER;
 +}
 +
@@ -313,6 +321,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +    return a->option == b->option && a->top_level == b->top_level && a->ordered_in == b->ordered_in &&
 +           a->minimized == b->minimized && a->disabled == b->disabled && a->no_foreground == b->no_foreground &&
 +           a->maximized == b->maximized && a->borderless == b->borderless && a->screen == b->screen &&
++           a->screen_has_notch == b->screen_has_notch &&
 +           a->request_is_content == b->request_is_content && a->request_off_screens == b->request_off_screens &&
 +           a->displays_captured == b->displays_captured &&
 +           a->separate_spaces == b->separate_spaces && a->screens == b->screens &&
@@ -364,8 +373,9 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +    {
 +        int qualifies = nfs_qualifies(f, s);
 +        int other_screen = qualifies && f->screen && f->screen != f->space_screen;
++        int size_mismatch = qualifies && !other_screen && !f->request_is_content;
 +
-+        if (!s->fight_pending && qualifies && !other_screen)
++        if (!s->fight_pending && qualifies && !other_screen && !size_mismatch)
 +        {
 +            s->exit_failures = 0; /* nothing to leave for (any more) */
 +            return none;          /* stay */
@@ -381,11 +391,13 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +        }
 +        if (s->fight_pending) return d;
 +        if (now < s->changed_at + NFS_EXIT_STABLE) return nfs_wait_until(s->changed_at + NFS_EXIT_STABLE);
++        if (size_mismatch) s->declined = 1;
 +        return d;
 +    }
 +
 +    if (!nfs_is_game_fullscreen(f) || s->declined) return none;
 +    if (f->displays_captured) { d.skipped = "displays captured"; return d; }
++    if (f->screen_has_notch) { d.skipped = "screen has notch"; return d; }
 +    if (!nfs_displays_allow(f)) { d.skipped = "displays share one Space"; return d; }
 +    if (s->failed_enters >= NFS_ENTER_TRIES) return none;
 +    if (now < s->retry_at) return nfs_wait_until(s->retry_at);
@@ -492,6 +504,16 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +    return 0;
 +}
 +
++/* Non-zero if the screen with this NSScreenNumber has a camera housing (notch). */
++static int nativefs_screen_has_notch(unsigned int screen_id)
++{
++    if (!screen_id) return 0;
++    for (NSScreen* screen in [NSScreen screens])
++        if (nativefs_screen_id(screen) == screen_id)
++            return [screen safeAreaInsets].top > 0;
++    return 0;
++}
++
 +/* A Cocoa content rect as Wine's rect, "(left,top)-(right,bottom)". */
 +static NSString* nativefs_wine_rect(NSRect rect)
 +{
@@ -521,7 +543,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
  @interface WineWindow ()
  
  @property (readwrite, nonatomic) BOOL disabled;
-@@ -1026,6 +1367,7 @@
+@@ -1026,6 +1385,7 @@
          WineContentView* contentView;
          NSTrackingArea* trackingArea;
          NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
@@ -529,7 +551,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
  
          [[WineApplicationController sharedController] flipRect:&window_frame];
  
-@@ -1055,6 +1397,11 @@
+@@ -1055,6 +1415,11 @@
          window->savedContentMaxSize = NSMakeSize(FLT_MAX, FLT_MAX);
          window->resizable = wf->resizable;
          window->_lastDisplayTime = [[NSDate distantPast] timeIntervalSinceReferenceDate];
@@ -541,7 +563,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
  
          [window registerForDraggedTypes:@[(NSString*)kUTTypeData, (NSString*)kUTTypeContent]];
  
-@@ -1162,9 +1509,10 @@
+@@ -1162,9 +1527,10 @@
      {
          NSUInteger style = [self styleMask];
  
@@ -555,7 +577,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          {
              behavior |= NSWindowCollectionBehaviorFullScreenPrimary;
              behavior &= ~NSWindowCollectionBehaviorFullScreenAuxiliary;
-@@ -1192,6 +1540,21 @@
+@@ -1192,6 +1558,21 @@
          NSUInteger currentStyle = [self styleMask];
          NSUInteger newStyle = style_mask_for_features(wf) | (currentStyle & ~usedStyles);
  
@@ -577,7 +599,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          self.preventsAppActivation = wf->prevents_app_activation;
  
          if (newStyle != currentStyle)
-@@ -1235,6 +1598,8 @@
+@@ -1235,6 +1616,8 @@
          resizable = wf->resizable;
          [self adjustFeaturesForState];
          [self setHasShadow:wf->shadow];
@@ -586,7 +608,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
      }
  
      // Indicates if the window would be visible if the app were not hidden.
-@@ -1258,6 +1623,9 @@
+@@ -1258,6 +1641,9 @@
          else
              level = NSNormalWindowLevel;
  
@@ -596,7 +618,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          /* A window covering a screen keeps its level: raised above the menu
             bar, it breaks Mission Control on macOS 27.  The controller hides
             the Dock and menu bar instead, as native games do. */
-@@ -1287,7 +1655,11 @@
+@@ -1287,7 +1673,11 @@
  
      - (void) sendResizeStartQuery
      {
@@ -609,7 +631,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          query->type = QUERY_RESIZE_START;
          query->window = (macdrv_window)[self retain];
  
-@@ -1405,6 +1777,8 @@
+@@ -1405,6 +1795,8 @@
                  [NSApp addWindowsItem:self title:[self title] filename:NO];
          }
          [self adjustFullScreenBehavior:behavior];
@@ -618,7 +640,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
      }
  
      - (BOOL) addChildWineWindow:(WineWindow*)child assumeVisible:(BOOL)assumeVisible
-@@ -1846,6 +2220,8 @@
+@@ -1846,6 +2238,8 @@
              if (![self isExcludedFromWindowsMenu])
                  [NSApp addWindowsItem:self title:[self title] filename:NO];
          }
@@ -627,7 +649,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
      }
  
      - (void) doOrderOut
-@@ -1872,6 +2248,18 @@
+@@ -1872,6 +2266,18 @@
  
          pendingOrderOut = FALSE;
  
@@ -646,7 +668,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          if ([self isMiniaturized])
              pendingMinimize = TRUE;
  
-@@ -1905,6 +2293,8 @@
+@@ -1905,6 +2311,8 @@
                                           event_mask_for_type(WINDOW_MINIMIZE_REQUESTED) |
                                           event_mask_for_type(WINDOW_RESTORE_REQUESTED)
                                 forWindow:self];
@@ -655,7 +677,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
      }
  
      - (BOOL) coversMenuBarScreen
-@@ -1960,6 +2350,18 @@
+@@ -1960,6 +2368,18 @@
  
      - (void) setFrameFromWine:(NSRect)contentRect
      {
@@ -674,7 +696,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          /* Origin is (left, top) in a top-down space.  Need to convert it to
             (left, bottom) in a bottom-up space. */
          [[WineApplicationController sharedController] flipRect:&contentRect];
-@@ -2032,6 +2434,8 @@
+@@ -2032,6 +2452,8 @@
                  }
              }
          }
@@ -683,7 +705,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
      }
  
      - (NSRect) wine_fractionalFrame
-@@ -2052,6 +2456,8 @@
+@@ -2052,6 +2474,8 @@
              if ([parent addChildWineWindow:self])
                  [[WineApplicationController sharedController] adjustWindowLevels];
              [self adjustFullScreenBehavior:[self collectionBehavior]];
@@ -692,7 +714,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          }
      }
  
-@@ -3012,12 +3418,341 @@
+@@ -3012,12 +3436,342 @@
      {
          if (mac_edit_menu == MAC_EDIT_MENU_DISABLED && [[WineApplicationController sharedController] isEditMenuAction:selector])
               return FALSE;
@@ -778,6 +800,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +        f.in_other_space = !nfsInSpace && !nfsTransition && ([self styleMask] & NSWindowStyleMaskFullScreen);
 +        if (nfsInSpace)
 +            f.space_screen = nativefs_screen_id([self screen]);
++        f.screen_has_notch = nativefs_screen_has_notch(f.screen ? f.screen : f.space_screen);
 +        return f;
 +    }
 +
@@ -1034,7 +1057,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
       * ---------- NSWindowDelegate methods ----------
       */
      - (NSSize) window:(NSWindow*)window willUseFullScreenContentSize:(NSSize)proposedSize
-@@ -3025,6 +3760,11 @@
+@@ -3025,6 +3779,11 @@
          macdrv_query* query;
          NSSize size;
  
@@ -1046,7 +1069,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          query = macdrv_create_query();
          query->type = QUERY_MIN_MAX_INFO;
          query->window = (macdrv_window)[self retain];
-@@ -3092,6 +3832,8 @@
+@@ -3092,6 +3851,8 @@
  
      - (void) windowDidEndLiveResize:(NSNotification *)notification
      {
@@ -1055,7 +1078,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          if (!maximized)
          {
              macdrv_event* event = macdrv_create_event(WINDOW_RESIZE_ENDED, self);
-@@ -3104,6 +3846,8 @@
+@@ -3104,6 +3865,8 @@
      {
          enteringFullScreen = FALSE;
          enteredFullScreenTime = [[NSProcessInfo processInfo] systemUptime];
@@ -1064,7 +1087,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          if (pendingOrderOut)
              [self doOrderOut];
      }
-@@ -3111,6 +3855,13 @@
+@@ -3111,6 +3874,13 @@
      - (void) windowDidExitFullScreen:(NSNotification*)notification
      {
          exitingFullScreen = FALSE;
@@ -1078,7 +1101,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          [self setFrameAndWineFrame:nonFullscreenFrame];
          [self windowDidResize:nil];
          if (pendingOrderOut)
-@@ -3121,13 +3872,38 @@
+@@ -3121,13 +3891,38 @@
      {
          enteringFullScreen = FALSE;
          enteredFullScreenTime = 0;
@@ -1117,7 +1140,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          [self windowDidResize:nil];
          if (pendingOrderOut)
              [self doOrderOut];
-@@ -3177,6 +3953,25 @@
+@@ -3177,6 +3972,25 @@
          }
  
          if (ignore_windowResize || exitingFullScreen) return;
@@ -1143,7 +1166,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
  
          if ([self preventResizing])
          {
-@@ -3187,8 +3982,8 @@
+@@ -3187,8 +4001,8 @@
  
          [self postWindowFrameChanged:frame
                            fullscreen:([self styleMask] & NSWindowStyleMaskFullScreen) != 0
@@ -1154,7 +1177,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
  
          [[[self contentView] inputContext] invalidateCharacterCoordinates];
          [self updateFullscreen];
-@@ -3250,11 +4045,18 @@
+@@ -3250,11 +4064,18 @@
      {
          enteringFullScreen = TRUE;
          nonFullscreenFrame = self.wine_fractionalFrame;
@@ -1173,7 +1196,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          [self postWindowFrameChanged:nonFullscreenFrame fullscreen:FALSE resizing:FALSE skipSizeMove:FALSE];
      }
  
-@@ -3266,6 +4068,9 @@
+@@ -3266,6 +4087,9 @@
  
      - (NSSize) windowWillResize:(NSWindow*)sender toSize:(NSSize)frameSize
      {
@@ -1183,7 +1206,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          if ([self inLiveResize])
          {
              if (maximized)
-@@ -3307,7 +4112,12 @@
+@@ -3307,7 +4131,12 @@
      {
          [self endWindowDragging];
  
@@ -1197,7 +1220,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          {
              macdrv_event* event;
              NSRect frame = [self contentRectForFrameRect:self.frame];
-@@ -3333,6 +4143,11 @@
+@@ -3333,6 +4162,11 @@
          NSRect currentContentRect, proposedContentRect, newContentRect, screenRect;
          NSSize maxSize;
  
@@ -1209,7 +1232,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          query = macdrv_create_query();
          query->type = QUERY_MIN_MAX_INFO;
          query->window = (macdrv_window)[self retain];
-@@ -3612,6 +4427,19 @@
+@@ -3612,6 +4446,19 @@
  }
  
  /***********************************************************************

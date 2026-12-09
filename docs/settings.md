@@ -92,8 +92,10 @@ hidden; leave it with Control-Option-Command-F (the Window menu) or the game's d
 Leaving by hand keeps the game out until its next switch to fullscreen. With "Displays have
 separate Spaces" off and more than one screen it doesn't enter (a Space would blank the other
 screens), and after a display change it waits a second before it decides again. On a notched
-MacBook the Space ends below the camera housing, so the game's window is a little shorter than
-the panel.
+MacBook display (where macOS places the Space below the camera housing), or if macOS shrinks the
+Space below the full screen (for example with the menu bar kept visible in full screen), the
+driver skips native fullscreen (or leaves the Space) and keeps borderless fullscreen; an external
+non-notched monitor on the same Mac still uses its own Space.
 
 **Raw mouse-look** ports [SWGL on Mac](https://github.com/jdrly/swgl-on-mac)'s two mouse
 patches to SWTOR. SWTOR has no raw input: while you hold a mouse button it hides the pointer,

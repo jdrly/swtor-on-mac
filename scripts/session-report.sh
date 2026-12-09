@@ -72,8 +72,8 @@
 #             covers, once per shader
 #   the wrapper's "native fullscreen:" line (0.1.9 and later): the Native fullscreen setting, on
 #             or off; NATIVEFS (the app's Mac driver, channel nativefs, on with the setting): the
-#             driver read the option ("NATIVEFS: on"), its entries into and exits from the
-#             game's own Space (by reason), failures, the longest transition; a warning for an
+#             driver read the option ("NATIVEFS: on"), its entries into, skips of, and exits from
+#             the game's own Space (by reason), failures, the longest transition; a warning for an
 #             "enter" without "entered", "stuck", "fight", or the wrapper's "on" without the
 #             driver's
 #   the wrapper's "settings:", "conditions:" and "d9mt files:" lines (0.1.7 and later): the
@@ -479,6 +479,11 @@ analyze() {
       else if (l ~ /^exit failed/) nfxfail++
       else if (l ~ /^stuck/) nfstuck++
       else if (l ~ /^fight/) nffight++
+      else if (l ~ /^skipped \(/) {
+        nfsr = l; sub(/^skipped \(/, "", nfsr); sub(/\).*/, "", nfsr)
+        if (!(nfsr in nfskip)) nfsorder[++nfsn] = nfsr
+        nfskip[nfsr]++
+      }
     }
     # d9mt'"'"'s plan, logged again when the refresh rate or vsync changes: the last one counts
     /D9MT: .* frame cap [0-9]+ fps: / { fcap = $0; sub(/.* frame cap /, "", fcap); sub(/ \[[0-9]+ earlier lines suppressed\]$/, "", fcap) }
@@ -945,8 +950,14 @@ analyze() {
         else if (nfw != "") print "native_fullscreen=" nfw (nfon ? ", but the driver said NATIVEFS: on" : "")
         else print "native_fullscreen=no wrapper line" (nfon ? ", the driver said NATIVEFS: on" : "")
         if (nfpend) nfnoent++
-        if (nfon || nfent || nfexit) {
+        if (nfon || nfent || nfexit || nfsn) {
           printf "nativefs_entries=%d entered, %d started\n", nfentd, nfent
+          if (nfsn) {
+            nfss = ""
+            for (k = 1; k <= nfsn; k++)
+              nfss = nfss (k > 1 ? ", " : "") nfsorder[k] (nfskip[nfsorder[k]] > 1 ? " (" nfskip[nfsorder[k]] ")" : "")
+            print "nativefs_skipped=" nfss
+          }
           nfrs = ""; for (k = 1; k <= nfrn; k++) nfrs = nfrs (k > 1 ? ", " : "") nfrorder[k] " " nfreason[nfrorder[k]]
           printf "nativefs_exits=%d%s\n", nfexit, (nfrs == "" ? "" : " (" nfrs ")")
           if (nfreason["fight"] > nffight) nffight = nfreason["fight"]
@@ -1115,6 +1126,7 @@ report() {
   row "  speed" rawmouse_calibration
   row "Native fullscreen" native_fullscreen
   row "  entries" nativefs_entries
+  row "  skipped" nativefs_skipped
   row "  exits (by reason)" nativefs_exits
   row "  failures" nativefs_failures
   row "  longest transition" nativefs_longest
