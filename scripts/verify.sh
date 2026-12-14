@@ -121,13 +121,16 @@ add_fixture_group() {
 }
 
 collect_changed_files() {
-  local raw f
+  local raw f have_base=0
+  if git rev-parse -q --verify "$BASE^{commit}" >/dev/null 2>&1; then
+    have_base=1
+  else
+    echo "Note: base ref '$BASE' not found; falling back to full scope" >&2
+    WANT_FULL=1
+  fi
   raw=$({
-    if git rev-parse -q --verify "$BASE^{commit}" >/dev/null 2>&1; then
+    if [ "$have_base" = 1 ]; then
       git diff --name-only "$BASE...HEAD" 2>/dev/null || true
-    else
-      echo "Note: base ref '$BASE' not found; falling back to full scope" >&2
-      WANT_FULL=1
     fi
     git diff --cached --name-only 2>/dev/null || true
     git diff --name-only 2>/dev/null || true
@@ -154,16 +157,19 @@ classify_file() {
     src/native/*|src/Info.plist|src/AppIcon.icon/*|src/fonts/*|src/helpers/*|src/entitlements/*)
       AREA_NATIVE=1
       NEED_FULL_BUILD=1
+      add_fixture_group version-table
       case "$f" in
         src/helpers/*) add_fixture_group exception-ports; NEED_BTM=1 ;;
       esac ;;
     scripts/ui-snapshot.sh)
       AREA_SCRIPTS=1
       AREA_NATIVE=1
-      NEED_FULL_BUILD=1 ;;
+      NEED_FULL_BUILD=1
+      add_fixture_group version-table ;;
     scripts/ui-snapshot*)
       AREA_NATIVE=1
-      NEED_FULL_BUILD=1 ;;
+      NEED_FULL_BUILD=1
+      add_fixture_group version-table ;;
     prebuilt/*|patches/*|scripts/*-compare.py|scripts/nativefs-decide-test.c)
       AREA_DRIVERS=1
       NEED_FAST_BUILD=1

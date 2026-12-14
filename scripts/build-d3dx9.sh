@@ -76,7 +76,7 @@ patch_files=()
 for p in $PATCHES; do patch_files+=("patches/$p.patch"); done
 som_sync_patched_tree "$PRISTINE" "$W/src-patched" "$WINE_COMMIT" "${patch_files[@]}"
 
-som_setup_ccache "$W"
+som_setup_ccache ""
 # The cross tools by their target names come first, as shims into llvm-mingw (its wrappers
 # find their clang next to themselves), so configure takes llvm-mingw's, as the engine's
 # build did, and not a mingw-w64 gcc of the system; llvm-mingw's own bin goes last (its clang

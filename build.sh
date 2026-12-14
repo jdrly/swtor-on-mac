@@ -257,14 +257,17 @@ sign_with_entitlements() {
   fi
 }
 
+STAGE_CHANGED=0
+
 install_if_changed() {
   local mode=$1 src=$2 dst=$3
+  [ -f "$src" ] || { echo "Missing source file: $src" >&2; return 1; }
   mkdir -p "$(dirname "$dst")"
   if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
-    return 1
+    return 0
   fi
   install -m "$mode" "$src" "$dst"
-  return 0
+  STAGE_CHANGED=1
 }
 
 write_file_if_changed() {
@@ -272,77 +275,77 @@ write_file_if_changed() {
   mkdir -p "$(dirname "$dst")"
   if [ -f "$dst" ] && cmp -s "$tmp" "$dst"; then
     rm -f "$tmp"
-    return 1
+    return 0
   fi
   mv "$tmp" "$dst"
-  return 0
+  STAGE_CHANGED=1
 }
 
 sync_dir_if_changed() {
-  local src_dir=$1 dst_dir=$2 changed=0 f rel
+  local src_dir=$1 dst_dir=$2 f rel
+  [ -d "$src_dir" ] || { echo "Missing source directory: $src_dir" >&2; return 1; }
   mkdir -p "$dst_dir"
   while IFS= read -r f; do
     rel="${f#"$src_dir"/}"
     if [ ! -f "$dst_dir/$rel" ] || ! cmp -s "$f" "$dst_dir/$rel"; then
       mkdir -p "$dst_dir/$(dirname "$rel")"
       cp "$f" "$dst_dir/$rel"
-      changed=1
+      STAGE_CHANGED=1
     fi
   done < <(find "$src_dir" -type f | LC_ALL=C sort)
   while IFS= read -r f; do
     rel="${f#"$dst_dir"/}"
     if [ ! -f "$src_dir/$rel" ]; then
       rm -f "$f"
-      changed=1
+      STAGE_CHANGED=1
     fi
   done < <(find "$dst_dir" -type f | LC_ALL=C sort)
-  [ "$changed" = 1 ]
 }
 
 stage_licenses() {
-  local L="$1" tmp_readme changed=0 f p
+  local L="$1" tmp_readme f p
   mkdir -p "$L/d9mt/bridge" "$L/sparkle" "$L/winemac" "$L/fonts" "$L/ntdll" "$L/d3dx9" "$L/mullion"
-  install_if_changed 644 LICENSE "$L/SWTOR-on-Mac-LICENSE.txt" && changed=1 || true
-  install_if_changed 644 THIRD_PARTY_NOTICES.md "$L/THIRD_PARTY_NOTICES.md" && changed=1 || true
-  install_if_changed 644 "$D9/LICENSE" "$L/d9mt/LICENSE" && changed=1 || true
-  install_if_changed 644 "$D9/THIRD_PARTY_NOTICES.md" "$L/d9mt/THIRD_PARTY_NOTICES.md" && changed=1 || true
-  sync_dir_if_changed "$D9/LICENSES" "$L/d9mt/LICENSES" && changed=1 || true
-  install_if_changed 644 "$D9/bridge/LICENSE" "$L/d9mt/bridge/LICENSE" && changed=1 || true
-  install_if_changed 644 "$D9/bridge/COPYING.LIB" "$L/d9mt/bridge/COPYING.LIB" && changed=1 || true
-  install_if_changed 644 "$SPARKLE/LICENSE" "$L/sparkle/LICENSE" && changed=1 || true
-  install_if_changed 644 "$WM/COPYING.LIB" "$L/winemac/COPYING.LIB" && changed=1 || true
-  install_if_changed 644 "$WM/LICENSE" "$L/winemac/LICENSE" && changed=1 || true
-  install_if_changed 644 "$WM/VERSION" "$L/winemac/VERSION" && changed=1 || true
+  install_if_changed 644 LICENSE "$L/SWTOR-on-Mac-LICENSE.txt"
+  install_if_changed 644 THIRD_PARTY_NOTICES.md "$L/THIRD_PARTY_NOTICES.md"
+  install_if_changed 644 "$D9/LICENSE" "$L/d9mt/LICENSE"
+  install_if_changed 644 "$D9/THIRD_PARTY_NOTICES.md" "$L/d9mt/THIRD_PARTY_NOTICES.md"
+  sync_dir_if_changed "$D9/LICENSES" "$L/d9mt/LICENSES"
+  install_if_changed 644 "$D9/bridge/LICENSE" "$L/d9mt/bridge/LICENSE"
+  install_if_changed 644 "$D9/bridge/COPYING.LIB" "$L/d9mt/bridge/COPYING.LIB"
+  install_if_changed 644 "$SPARKLE/LICENSE" "$L/sparkle/LICENSE"
+  install_if_changed 644 "$WM/COPYING.LIB" "$L/winemac/COPYING.LIB"
+  install_if_changed 644 "$WM/LICENSE" "$L/winemac/LICENSE"
+  install_if_changed 644 "$WM/VERSION" "$L/winemac/VERSION"
   for p in $WINEMAC_PATCHES; do
-    install_if_changed 644 "patches/$p.patch" "$L/winemac/$p.patch" && changed=1 || true
+    install_if_changed 644 "patches/$p.patch" "$L/winemac/$p.patch"
   done
-  install_if_changed 644 src/fonts/Unbounded-OFL.txt "$L/fonts/Unbounded-OFL.txt" && changed=1 || true
-  install_if_changed 644 src/fonts/JetBrainsMono-OFL.txt "$L/fonts/JetBrainsMono-OFL.txt" && changed=1 || true
-  install_if_changed 644 "$NT/COPYING.LIB" "$L/ntdll/COPYING.LIB" && changed=1 || true
-  install_if_changed 644 "$NT/LICENSE" "$L/ntdll/LICENSE" && changed=1 || true
-  install_if_changed 644 "$NT/VERSION" "$L/ntdll/VERSION" && changed=1 || true
+  install_if_changed 644 src/fonts/Unbounded-OFL.txt "$L/fonts/Unbounded-OFL.txt"
+  install_if_changed 644 src/fonts/JetBrainsMono-OFL.txt "$L/fonts/JetBrainsMono-OFL.txt"
+  install_if_changed 644 "$NT/COPYING.LIB" "$L/ntdll/COPYING.LIB"
+  install_if_changed 644 "$NT/LICENSE" "$L/ntdll/LICENSE"
+  install_if_changed 644 "$NT/VERSION" "$L/ntdll/VERSION"
   for p in $NTDLL_PATCHES; do
-    install_if_changed 644 "patches/$p.patch" "$L/ntdll/$p.patch" && changed=1 || true
+    install_if_changed 644 "patches/$p.patch" "$L/ntdll/$p.patch"
   done
-  install_if_changed 644 "$DX/COPYING.LIB" "$L/d3dx9/COPYING.LIB" && changed=1 || true
-  install_if_changed 644 "$DX/LICENSE" "$L/d3dx9/LICENSE" && changed=1 || true
-  install_if_changed 644 "$DX/VERSION" "$L/d3dx9/VERSION" && changed=1 || true
+  install_if_changed 644 "$DX/COPYING.LIB" "$L/d3dx9/COPYING.LIB"
+  install_if_changed 644 "$DX/LICENSE" "$L/d3dx9/LICENSE"
+  install_if_changed 644 "$DX/VERSION" "$L/d3dx9/VERSION"
   for p in $D3DX9_PATCHES; do
-    install_if_changed 644 "patches/$p.patch" "$L/d3dx9/$p.patch" && changed=1 || true
+    install_if_changed 644 "patches/$p.patch" "$L/d3dx9/$p.patch"
   done
   for f in LICENSE LICENSE-LLVM.txt SOURCE VERSION; do
     if [ -f "$MULLION/$f" ]; then
-      install_if_changed 644 "$MULLION/$f" "$L/mullion/$f" && changed=1 || true
+      install_if_changed 644 "$MULLION/$f" "$L/mullion/$f"
     elif [ -e "$L/mullion/$f" ]; then
       rm -f "$L/mullion/$f"
-      changed=1
+      STAGE_CHANGED=1
     fi
   done
   if [ -d "$MULLION/licenses" ]; then
-    sync_dir_if_changed "$MULLION/licenses" "$L/mullion/licenses" && changed=1 || true
+    sync_dir_if_changed "$MULLION/licenses" "$L/mullion/licenses"
   elif [ -d "$L/mullion/licenses" ]; then
     rm -rf "$L/mullion/licenses"
-    changed=1
+    STAGE_CHANGED=1
   fi
   tmp_readme=$(mktemp "${TMPDIR:-/tmp}/som-readme.XXXXXX")
   cat >"$tmp_readme" <<EOF
@@ -403,16 +406,15 @@ its release) is downloaded at install time from
 https://github.com/jdrly/wine-engine/releases/tag/$(sed -n 's/^ENGINE_NAME=//p' src/som.sh),
 with its source.
 EOF
-  write_file_if_changed "$L/README.txt" "$tmp_readme" && changed=1 || true
-  [ "$changed" = 1 ]
+  write_file_if_changed "$L/README.txt" "$tmp_readme"
 }
 
 stage_metadata() {
-  local R="$1" tmp_props tmp_vers tree SOURCE changed=0
+  local R="$1" tmp_props tmp_vers tree SOURCE
   tmp_props=$(mktemp "${TMPDIR:-/tmp}/som-props.XXXXXX")
   printf 'version=%s\nbuild=%s\nchannel=%s\nauthor=%s\ngithub=%s\nrepo=%s\nfeed=%s\n' "$APP_VERSION" "$BUNDLE_VERSION" \
     "$CHANNEL" "$APP_AUTHOR" "$GITHUB_URL" "$REPO_URL" "$(plutil -extract SUFeedURL raw src/Info.plist)" >"$tmp_props"
-  write_file_if_changed "$R/app.properties" "$tmp_props" && changed=1 || true
+  write_file_if_changed "$R/app.properties" "$tmp_props"
 
   if tree=$(git -C "$ROOT" rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null); then
     if [ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then SOURCE="$tree clean"; else SOURCE="$tree changed"; fi
@@ -427,8 +429,7 @@ stage_metadata() {
     "$(for p in $NTDLL_PATCHES; do printf '%s %s ' "${p#ntdll-}" "$(som_sha256_file "patches/$p.patch" | cut -c1-12)"; done | sed 's/ $//')" \
     "$(for p in $D3DX9_PATCHES; do printf '%s %s ' "${p#d3dx9-}" "$(som_sha256_file "patches/$p.patch" | cut -c1-12)"; done | sed 's/ $//')" \
     "$SPARKLE_VERSION" "$sdk" "$SOURCE" >"$tmp_vers"
-  write_file_if_changed "$R/VERSIONS" "$tmp_vers" && changed=1 || true
-  [ "$changed" = 1 ]
+  write_file_if_changed "$R/VERSIONS" "$tmp_vers"
 }
 
 # Launcher stamp stored outside the .app bundle so binary-diff stays clean.
@@ -486,27 +487,27 @@ fi
 
 if [ "$DO_FAST" = 1 ]; then
   R="$APP/Contents/Resources"
-  changed=0
+  STAGE_CHANGED=0
   changed_machos=()
 
-  install_if_changed 755 src/som.sh "$R/som.sh" && changed=1 || true
-  install_if_changed 755 src/collect-logs.sh "$R/collect-logs.sh" && changed=1 || true
-  install_if_changed 755 scripts/session-report.sh "$R/session-report.sh" && changed=1 || true
+  install_if_changed 755 src/som.sh "$R/som.sh"
+  install_if_changed 755 src/collect-logs.sh "$R/collect-logs.sh"
+  install_if_changed 755 scripts/session-report.sh "$R/session-report.sh"
   if [ "$CHANNEL" = release ]; then
-    if [ -e "$R/d9mt-ab.sh" ]; then rm -f "$R/d9mt-ab.sh"; changed=1; fi
+    if [ -e "$R/d9mt-ab.sh" ]; then rm -f "$R/d9mt-ab.sh"; STAGE_CHANGED=1; fi
   else
-    install_if_changed 755 scripts/d9mt-ab.sh "$R/d9mt-ab.sh" && changed=1 || true
+    install_if_changed 755 scripts/d9mt-ab.sh "$R/d9mt-ab.sh"
   fi
-  install_if_changed 644 src/wine-wrapper.sh "$R/wine-wrapper.sh" && changed=1 || true
-  install_if_changed 644 src/dxvk.conf "$R/dxvk.conf" && changed=1 || true
+  install_if_changed 644 src/wine-wrapper.sh "$R/wine-wrapper.sh"
+  install_if_changed 644 src/dxvk.conf "$R/dxvk.conf"
 
-  install_if_changed 644 "$D9/d3d9.dll" "$R/d9mt/d3d9.dll" && changed=1 || true
-  install_if_changed 644 "$D9/winemetal.dll" "$R/d9mt/winemetal.dll" && changed=1 || true
-  install_if_changed 644 "$D9/VERSION" "$R/d9mt/VERSION" && changed=1 || true
+  install_if_changed 644 "$D9/d3d9.dll" "$R/d9mt/d3d9.dll"
+  install_if_changed 644 "$D9/winemetal.dll" "$R/d9mt/winemetal.dll"
+  install_if_changed 644 "$D9/VERSION" "$R/d9mt/VERSION"
   if ! macho_unchanged "d9mt/winemetal.so" "$D9/winemetal.so" "$R/d9mt/winemetal.so"; then
     install -m 755 "$D9/winemetal.so" "$R/d9mt/winemetal.so"
     changed_machos+=("$R/d9mt/winemetal.so")
-    changed=1
+    STAGE_CHANGED=1
   fi
 
   for f in $MULLION_FILES; do
@@ -516,42 +517,42 @@ if [ "$DO_FAST" = 1 ]; then
           mkdir -p "$(dirname "$R/mullion/$f")"
           install -m 755 "$MULLION/$f" "$R/mullion/$f"
           changed_machos+=("$R/mullion/$f")
-          changed=1
+          STAGE_CHANGED=1
         fi ;;
       *)
-        install_if_changed 644 "$MULLION/$f" "$R/mullion/$f" && changed=1 || true ;;
+        install_if_changed 644 "$MULLION/$f" "$R/mullion/$f" ;;
     esac
   done
-  install_if_changed 644 "$MULLION/VERSION" "$R/mullion/VERSION" && changed=1 || true
+  install_if_changed 644 "$MULLION/VERSION" "$R/mullion/VERSION"
   if [ -n "$MULLION_LOCAL" ]; then
     tmp_local=$(mktemp "${TMPDIR:-/tmp}/som-mlocal.XXXXXX")
     # shellcheck disable=SC2086 # (MULLION_FILES holds paths)
     ( cd "$MULLION" && shasum -a 256 VERSION $MULLION_FILES | shasum -a 256 | cut -d' ' -f1 ) >"$tmp_local"
-    write_file_if_changed "$R/mullion/LOCAL" "$tmp_local" && changed=1 || true
+    write_file_if_changed "$R/mullion/LOCAL" "$tmp_local"
   elif [ -e "$R/mullion/LOCAL" ]; then
     rm -f "$R/mullion/LOCAL"
-    changed=1
+    STAGE_CHANGED=1
   fi
 
   if ! macho_unchanged "wine/winemac.so" "$WM/winemac.so" "$R/wine/winemac.so"; then
     install -m 755 "$WM/winemac.so" "$R/wine/winemac.so"
     changed_machos+=("$R/wine/winemac.so")
-    changed=1
+    STAGE_CHANGED=1
   fi
   for a in x86_64 i386; do
-    install_if_changed 644 "$WM/$a-windows/winemac.drv" "$R/wine/$a-windows/winemac.drv" && changed=1 || true
+    install_if_changed 644 "$WM/$a-windows/winemac.drv" "$R/wine/$a-windows/winemac.drv"
   done
   if ! macho_unchanged "wine/ntdll.so" "$NT/ntdll.so" "$R/wine/ntdll.so"; then
     install -m 755 "$NT/ntdll.so" "$R/wine/ntdll.so"
     changed_machos+=("$R/wine/ntdll.so")
-    changed=1
+    STAGE_CHANGED=1
   fi
-  install_if_changed 644 "$DX/d3dx9_43.dll" "$R/wine/x86_64-windows/d3dx9_43.dll" && changed=1 || true
+  install_if_changed 644 "$DX/d3dx9_43.dll" "$R/wine/x86_64-windows/d3dx9_43.dll"
 
-  stage_licenses "$R/Licenses" && changed=1 || true
-  stage_metadata "$R" && changed=1 || true
+  stage_licenses "$R/Licenses"
+  stage_metadata "$R"
 
-  if [ "$changed" = 1 ] || ! codesign --verify --deep --strict "$APP" 2>/dev/null; then
+  if [ "$STAGE_CHANGED" = 1 ] || ! codesign --verify --deep --strict "$APP" 2>/dev/null; then
     for m in ${changed_machos[@]+"${changed_machos[@]}"}; do
       xattr -c "$m" 2>/dev/null || true
       sign_item "$m"
@@ -565,10 +566,11 @@ if [ "$DO_FAST" = 1 ]; then
   fi
 else
   echo "Assembling $APP"
-  swift_bin="$(som_ensure_swift_binary "$ROOT/src/native" "$CHANNEL" "$MACOS_MIN" "$SPARKLE" "$SPARKLE_VERSION" "$SPARKLE_SHA256" "$sdk")"
+  swift_bin="$(som_ensure_swift_binary "$ROOT/src/native" "$SPARKLE_VERSION" "$SPARKLE_SHA256" "$sdk" "${swift_flags[@]}")"
   helpers_dir="$(som_ensure_helpers "$ROOT/src/helpers/hold-launcher/hold_launcher.c" "$ROOT/src/helpers/setsid-exec/setsid_exec.c" "$MACOS_MIN" "$sdk")"
   icon_dir="$(som_ensure_appicon "$ROOT/src/AppIcon.icon" "$(plutil -extract LSMinimumSystemVersion raw src/Info.plist)" "$sdk")"
 
+  rm -f "$STAMP_FILE" "$MACHO_FILE"
   rm -rf "$APP"
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
   R="$APP/Contents/Resources"
@@ -632,8 +634,8 @@ else
   install -m 755 "$NT/ntdll.so" "$R/wine/ntdll.so"
   install -m 644 "$DX/d3dx9_43.dll" "$R/wine/x86_64-windows/d3dx9_43.dll"
 
-  stage_licenses "$R/Licenses" || true
-  stage_metadata "$R" || true
+  stage_licenses "$R/Licenses"
+  stage_metadata "$R"
 
   # The Liquid Glass icon from Icon Composer's document (cached actool output).
   cp "$icon_dir/Assets.car" "$icon_dir/AppIcon.icns" "$R/"

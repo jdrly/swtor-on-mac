@@ -92,7 +92,7 @@ export MACOSX_DEPLOYMENT_TARGET=26.0
 # reproducible: no object file times in a debug map, so the same LC_UUID every build; the PE
 # sides' link time stamp (lld) is 0
 export ZERO_AR_DATE=1 SOURCE_DATE_EPOCH=0
-som_setup_ccache "$W"
+som_setup_ccache ""
 # The cross tools by their target names (winegcc links through <target>-gcc found on PATH)
 # come first, as shims into llvm-mingw (its wrappers find their clang next to themselves);
 # llvm-mingw's own bin goes last (its clang must not replace the host's).

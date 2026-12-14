@@ -77,7 +77,7 @@ som_sync_patched_tree "$PRISTINE" "$W/src-patched" "$WINE_COMMIT" "${patch_files
 
 export MACOSX_DEPLOYMENT_TARGET=26.0 SDKROOT="$SDK"
 export ZERO_AR_DATE=1 SOURCE_DATE_EPOCH=0
-som_setup_ccache "$W"
+som_setup_ccache ""
 rm -rf "$W/cross-bin" && mkdir "$W/cross-bin"
 for t in "$MINGW/bin/"x86_64-w64-mingw32-* "$MINGW/bin/"i686-w64-mingw32-*; do
   name="${t##*/}"

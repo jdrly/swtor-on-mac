@@ -39,7 +39,7 @@ som_copy_tree() {
 }
 
 som_cache_lock() {
-  local name=$1 timeout=${2:-${SWTOR_ON_MAC_LOCK_TIMEOUT:-300}}
+  local name=$1 timeout=${2:-${SWTOR_ON_MAC_LOCK_TIMEOUT:-1800}}
   local safe locks_dir lockdir reapdir deadline pid missing_ticks=0 reap_ticks=0
   safe=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')
   locks_dir="$SWTOR_ON_MAC_CACHE_DIR/locks"
@@ -64,10 +64,12 @@ som_cache_lock() {
       case "$pid" in
         ''|*[!0-9]*)
           if mkdir "$reapdir" 2>/dev/null; then
-            pid=$(cat "$lockdir/pid" 2>/dev/null || true)
-            case "$pid" in
-              ''|*[!0-9]*) rm -rf "$lockdir" 2>/dev/null || true ;;
-            esac
+            if [ -f "$lockdir/pid" ]; then
+              pid=$(cat "$lockdir/pid" 2>/dev/null || true)
+              case "$pid" in
+                *[!0-9]*) rm -rf "$lockdir" 2>/dev/null || true ;;
+              esac
+            fi
             rmdir "$reapdir" 2>/dev/null || true
             continue
           fi ;;
@@ -304,12 +306,13 @@ som_ensure_helpers() {
 }
 
 som_ensure_swift_binary() {
-  local native_dir=$1 channel=$2 macos_min=$3 sparkle_dir=$4 sparkle_ver=$5 sparkle_sha=$6 sdk=$7
-  local swift_ver key dir part dev_flags=() swift_flags=()
+  local native_dir=$1 sparkle_ver=$2 sparkle_sha=$3 sdk=$4
+  shift 4
+  local swift_ver key dir part
   swift_ver=$(swiftc --version 2>/dev/null | head -n 2)
   key=$({
-    printf 'channel=%s\nmin=%s\nsparkle=%s:%s\nsdk=%s\nswift=%s\n' \
-      "$channel" "$macos_min" "$sparkle_ver" "$sparkle_sha" "$sdk" "$swift_ver"
+    printf 'sparkle=%s:%s\nsdk=%s\nswift=%s\n' "$sparkle_ver" "$sparkle_sha" "$sdk" "$swift_ver"
+    printf 'flag=%s\n' "$@"
     som_hash_tree "$native_dir"
   } | som_sha256_stdin | cut -c1-16)
   dir="$SWTOR_ON_MAC_CACHE_DIR/deps/swift-$key"
@@ -325,10 +328,7 @@ som_ensure_swift_binary() {
   fi
   part="$dir.part.$$"
   rm -rf "$part" && mkdir -p "$part" || { som_cache_unlock "dep-swift-$key"; return 1; }
-  [ "$channel" = release ] || dev_flags=(-D SWTOR_DEV)
-  swift_flags=(-O -parse-as-library ${dev_flags[@]+"${dev_flags[@]}"} -target "arm64-apple-macos$macos_min" \
-    -F "$sparkle_dir" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
-  if ! swiftc "${swift_flags[@]}" -o "$part/SWTORonMac" "$native_dir"/*.swift; then
+  if ! swiftc -O "$@" -o "$part/SWTORonMac" "$native_dir"/*.swift; then
     rm -rf "$part"
     som_cache_unlock "dep-swift-$key"
     return 1
@@ -484,12 +484,16 @@ som_sync_patched_tree() {
 }
 
 som_setup_ccache() {
-  local basedir=$1
+  local basedir=${1:-}
   SOM_CCACHE=""
   if [ -z "${CCACHE_DISABLE+x}" ] && [ "${SWTOR_ON_MAC_NO_CCACHE:-0}" != 1 ] && command -v ccache >/dev/null 2>&1; then
     export CCACHE_DIR="$SWTOR_ON_MAC_CACHE_DIR/ccache"
     export CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-10G}"
-    export CCACHE_BASEDIR="$basedir"
+    if [ -n "$basedir" ]; then
+      export CCACHE_BASEDIR="$basedir"
+    else
+      unset CCACHE_BASEDIR
+    fi
     export CCACHE_NOHASHDIR=true
     export CCACHE_SLOPPINESS=time_macros
     mkdir -p "$CCACHE_DIR"

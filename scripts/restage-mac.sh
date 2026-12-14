@@ -189,6 +189,26 @@ if [ -n "$MULLION_DIR" ]; then
   fi
 fi
 
+if [ -f "$R/VERSIONS" ]; then
+  if tree=$(git -C "$ROOT" rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null); then
+    if [ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then SOURCE="$tree clean"; else SOURCE="$tree changed"; fi
+  else
+    SOURCE=unknown
+  fi
+  cur_source=$(sed -n 's/^source //p' "$R/VERSIONS")
+  if [ "$cur_source" != "$SOURCE" ]; then
+    changed=1
+    changed_files+=("VERSIONS")
+    if [ "$OPT_DRY_RUN" = 1 ]; then
+      echo "[dry-run] update VERSIONS (source $SOURCE)"
+    else
+      tmp_vers=$(mktemp "${TMPDIR:-/tmp}/som-restage-vers.XXXXXX")
+      awk -v s="source $SOURCE" '/^source / { print s; found = 1; next } { print } END { if (!found) print s }' "$R/VERSIONS" >"$tmp_vers"
+      mv "$tmp_vers" "$R/VERSIONS"
+    fi
+  fi
+fi
+
 if [ "$OPT_DRY_RUN" = 1 ]; then
   echo "[dry-run] target=$TARGET channel=$CHANNEL sign=$SIGN_MODE changed=${#changed_files[@]} machos=${#changed_machos[@]}"
   exit 0

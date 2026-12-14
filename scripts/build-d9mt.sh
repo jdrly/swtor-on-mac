@@ -76,7 +76,7 @@ newer_than_min() {  # <version>: true if above MACOS_MIN (trailing ".0"s don't c
 mirror=$(som_ensure_git_mirror d9mt "$REPO" "$COMMIT" 2>/dev/null || true)
 if [ ! -d "$V/.git" ]; then
   if [ -n "$mirror" ] && [ -d "$mirror" ]; then
-    git clone -q --reference-if-able "$mirror" "$REPO" "$V"
+    git clone -q --reference-if-able "$mirror" --dissociate "$REPO" "$V"
   else
     git clone -q "$REPO" "$V"
   fi
