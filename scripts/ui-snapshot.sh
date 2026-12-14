@@ -32,10 +32,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
+# shellcheck source=scripts/cache-env.sh
+. scripts/cache-env.sh
 VD=${VD:-$HOME/Development/personal/swtor-mac-proper/tools/vd/with-vd.sh}
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
-SPARKLE=$(ls -d "$ROOT"/.cache/sparkle-*/ 2>/dev/null | head -1)
-[ -d "$SPARKLE/Sparkle.framework" ] || { echo "Sparkle not in .cache: run ./build.sh once" >&2; exit 1; }
+SPARKLE_VER="$(sed -n 's/^SPARKLE_VERSION=//p' build.sh)"
+SPARKLE_SHA="$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"
+SPARKLE="$(som_sparkle_dir "$SPARKLE_VER" "$SPARKLE_SHA")"
+if [ ! -d "$SPARKLE/Sparkle.framework" ]; then
+  SPARKLE=$(ls -d "$ROOT"/.cache/sparkle-*/ 2>/dev/null | head -1 || true)
+fi
+[ -d "$SPARKLE/Sparkle.framework" ] || { echo "Sparkle not in cache ($SWTOR_ON_MAC_CACHE_DIR): run ./build.sh once" >&2; exit 1; }
 
 B="$ROOT/.cache/ui-snapshot/UISnapshot.app/Contents"
 rm -rf "$ROOT/.cache/ui-snapshot"
@@ -54,9 +61,9 @@ cat >"$B/Info.plist" <<EOF
 </dict></plist>
 EOF
 # the app's icon (as build.sh makes it), for the alerts
-xcrun actool "$ROOT/src/AppIcon.icon" --compile "$B/Resources" --platform macosx \
-  --minimum-deployment-target "$(plutil -extract LSMinimumSystemVersion raw src/Info.plist)" \
-  --app-icon AppIcon --output-partial-info-plist "$ROOT/.cache/ui-snapshot/icon.plist" >/dev/null
+sdk="$(xcrun --sdk macosx --show-sdk-version)"
+icon_dir="$(som_ensure_appicon "$ROOT/src/AppIcon.icon" "$(plutil -extract LSMinimumSystemVersion raw src/Info.plist)" "$sdk")"
+cp "$icon_dir/Assets.car" "$icon_dir/AppIcon.icns" "$B/Resources/"
 install -m 644 src/fonts/*.ttf "$B/Resources/Fonts/"
 printf 'version=0.1.3\nauthor=Jan Drlý\ngithub=https://github.com/jdrly\nrepo=https://github.com/jdrly/swtor-on-mac\n' >"$B/Resources/app.properties"
 printf 'app 0.1.3\nd9mt 2a1bc00\nengine cx-26.3.0-8\n' >"$B/Resources/VERSIONS"

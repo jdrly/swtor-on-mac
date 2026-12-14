@@ -1,5 +1,25 @@
 # Testing without touching the system
 
+## Scoped local verification (`scripts/verify.sh`)
+
+`scripts/verify.sh` classifies changed files relative to `--base` (default `origin/main`) plus
+working-tree edits into only the verification gates they can affect (`docs`, `ci`, `scripts`,
+`native`, `drivers`, or `full`; `--scope auto` is the default, and `--dry-run` prints the plan):
+
+```sh
+scripts/verify.sh                         # auto-classify changes against origin/main
+scripts/verify.sh --scope docs            # docs & release-notes format only (<1 s)
+scripts/verify.sh --scope scripts,drivers # explicit comma- or space-separated areas
+scripts/verify.sh --scope full            # full lint, syntax, build, fixtures and btm
+```
+
+Core script changes (`src/som.sh`, `src/wine-wrapper.sh`, `build.sh`, `scripts/fixtures/lib.sh`)
+and unmapped files automatically fall back to the full fixture suite. Keep verification lean: fix
+real review findings directly without adding bloated or unjustified regression tests, and do not
+re-run multi-round benchmarks on trivial non-performance follow-up deltas.
+
+## Sandbox and fixture suites
+
 `som.sh` takes `SWTOR_ON_MAC_ROOT=/abs/dir` (every path, official install included, under that
 directory) and `SWTOR_ON_MAC_DRY_RUN=1` (print the changes, make none). The app passes both on,
 so `SWTOR_ON_MAC_ROOT=/tmp/x "SWTOR on Mac.app/Contents/MacOS/SWTORonMac"` shows the window for

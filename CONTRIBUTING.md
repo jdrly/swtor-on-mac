@@ -106,6 +106,14 @@ If two sources conflict, report the conflict instead of silently choosing one.
 - A finding describes **one problem with one fix boundary**, not one affected file.
 - Findings stay in the pull request as review threads; never commit a review ledger. Decisions
   that should outlive the review (accepted risks, deferred work) go into the PR description.
+- **Lean verification discipline:** use `scripts/verify.sh` (`--scope auto` by default) to run the
+  checks touched by your diff while iterating. Fix real review findings directly without adding
+  bloated or unjustified regression tests, and do not re-run multi-round benchmarks on trivial
+  non-performance follow-up deltas.
+- **Signed development builds:** local installs (`./build.sh --install`, `scripts/restage-mac.sh`)
+  use Developer ID signing + hardened runtime so macOS Gatekeeper does not prompt in Privacy &
+  Security. Any development DMG sent to the maintainer or players must be signed, notarized and
+  stapled via `scripts/release.sh --dev --no-release` (never an ad-hoc `.zip` or `.dmg`).
 
 ## Definition of Done
 

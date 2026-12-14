@@ -8,11 +8,11 @@
 # scripts/check-mullion-pin.sh. Fixture group dx12-mullion (scripts/test-fixtures.sh), and
 # scripts/test-sandbox.sh's section 17b. Sourced; check and its counters come from lib.sh.
 
-# fx_dxm_cached <url> <sha256>: the path of the verified download in $REPO/.cache
+# fx_dxm_cached <url> <sha256>: the path of the verified download in the shared host cache
 fx_dxm_cached() {
-  local f="$REPO/.cache/$2/${1##*/}"
-  if [ ! -f "$f" ]; then mkdir -p "${f%/*}"; curl -fsSL -o "$f.part" "$1" && mv "$f.part" "$f"; fi
-  [ "$(shasum -a 256 "$f" | cut -d' ' -f1)" = "$2" ] && echo "$f"
+  # shellcheck source=scripts/cache-env.sh
+  command -v som_fetch_verified >/dev/null 2>&1 || . "$REPO/scripts/cache-env.sh"
+  som_fetch_verified "$1" "$2" "" "$REPO"
 }
 fx_dxm_val() { sed -n "/^$1=/{s/^$1=//p;q;}" "$2"; }
 # fx_dxm [som.sh's arguments]: the release build's som.sh in the planted sandbox (or the one in
@@ -394,23 +394,22 @@ fx_dx12_mullion() {
   fx_dxm set hud off
   fx_dxm_bundle "$FX_DXM_REL" "$c1" 'airconv 103"$(x)`y`\'
 
-  # build.sh fetch() security check: checksum mismatch inside $(fetch ...) must fail non-zero and
-  # print nothing to stdout (both cached tamper and fresh bad download)
+  # cache-env.sh som_fetch_verified() security check: checksum mismatch inside $(som_fetch_verified ...)
+  # must fail non-zero and print nothing to stdout (both cached tamper and fresh bad download)
   # shellcheck disable=SC2034 # (fgot/frc are used in check's eval strings)
   local bcache="$d/build-fetch-cache" fcurl="$d/fake-curl" fgot="" frc=0
-  mkdir -p "$bcache/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "$fcurl"
-  printf 'tampered-bytes\n' >"$bcache/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/mullion.tar.xz"
+  mkdir -p "$bcache/downloads/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "$fcurl"
+  printf 'tampered-bytes\n' >"$bcache/downloads/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/mullion.tar.xz"
   printf '#!/bin/sh\nout=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && { out=$2; shift 2; continue; }; shift; done; printf bad-download >"$out"\n' >"$fcurl/curl"
   chmod 755 "$fcurl/curl"
-  sed -n '/^fetch() {/,/^}/p' "$REPO/build.sh" >"$d/build-fetch.sh"
-  fgot=$(bash -c 'set -euo pipefail; CACHE="$1"; . "$2"; x=$(fetch "https://example.invalid/mullion.tar.xz" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"); printf "%s" "$x"' - "$bcache" "$d/build-fetch.sh" 2>"$d/fetch1.err") || frc=$?
-  check "dx12-mullion: build.sh fetch rejects tampered cached archive with non-zero exit and empty stdout ($frc)" \
+  fgot=$(bash -c 'set -euo pipefail; SWTOR_ON_MAC_CACHE_DIR="$1"; . "$2"; x=$(som_fetch_verified "https://example.invalid/mullion.tar.xz" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"); printf "%s" "$x"' - "$bcache" "$REPO/scripts/cache-env.sh" 2>"$d/fetch1.err") || frc=$?
+  check "dx12-mullion: som_fetch_verified rejects tampered cached archive with non-zero exit and empty stdout ($frc)" \
     eval '[ "$frc" != 0 ] && [ -z "$fgot" ] && grep -q "SHA-256 mismatch" "$d/fetch1.err"'
   frc=0
   # shellcheck disable=SC2034 # (used in check's eval string)
-  fgot=$(PATH="$fcurl:$PATH" bash -c 'set -euo pipefail; CACHE="$1"; . "$2"; x=$(fetch "https://example.invalid/fresh.tar.xz" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"); printf "%s" "$x"' - "$bcache" "$d/build-fetch.sh" 2>"$d/fetch2.err") || frc=$?
-  check "dx12-mullion: build.sh fetch rejects bad fresh download, prints nothing, leaves no cached file ($frc)" \
-    eval '[ "$frc" != 0 ] && [ -z "$fgot" ] && grep -q "SHA-256 mismatch" "$d/fetch2.err" && [ ! -e "$bcache/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/fresh.tar.xz" ] && [ ! -e "$bcache/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/fresh.tar.xz.part" ]'
+  fgot=$(PATH="$fcurl:$PATH" bash -c 'set -euo pipefail; SWTOR_ON_MAC_CACHE_DIR="$1"; . "$2"; x=$(som_fetch_verified "https://example.invalid/fresh.tar.xz" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"); printf "%s" "$x"' - "$bcache" "$REPO/scripts/cache-env.sh" 2>"$d/fetch2.err") || frc=$?
+  check "dx12-mullion: som_fetch_verified rejects bad fresh download, prints nothing, leaves no cached file ($frc)" \
+    eval '[ "$frc" != 0 ] && [ -z "$fgot" ] && grep -q "SHA-256 mismatch" "$d/fetch2.err" && [ ! -e "$bcache/downloads/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/fresh.tar.xz" ] && ! ls "$bcache/downloads/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"/fresh.tar.xz.part* >/dev/null 2>&1'
 
   # a missing bundled file: refused, nothing changed
   rm -f "$FX_DXM_REL/x86_64-windows/d3d12.dll"

@@ -45,6 +45,8 @@
 # RELEASE_NOTES (the notes file).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# shellcheck source=scripts/cache-env.sh
+. scripts/cache-env.sh
 MODE="${1:-}"
 DEV_NO_RELEASE=""
 if [ "$MODE" = --dev ] && [ "${2:-}" = --no-release ]; then DEV_NO_RELEASE=1; fi
@@ -72,7 +74,12 @@ DMG="$OUT/SWTOR-on-Mac-$VERSION.dmg"
 NOTES="${RELEASE_NOTES:-release-notes/$VERSION.md}"
 URL_PREFIX="${DOWNLOAD_URL_PREFIX:-https://github.com/$REPO/releases/download/v$VERSION/}"
 FW_REL="Contents/Frameworks/Sparkle.framework"
-SPARKLE_BIN="$PWD/.cache/sparkle-$(sed -n 's/^SPARKLE_VERSION=//p' build.sh)/bin"
+SPARKLE_VER="$(sed -n 's/^SPARKLE_VERSION=//p' build.sh)"
+SPARKLE_SHA="$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"
+SPARKLE_BIN="$(som_sparkle_dir "$SPARKLE_VER" "$SPARKLE_SHA")/bin"
+if [ ! -x "$SPARKLE_BIN/generate_appcast" ] && [ -x "$PWD/.cache/sparkle-$SPARKLE_VER/bin/generate_appcast" ]; then
+  SPARKLE_BIN="$PWD/.cache/sparkle-$SPARKLE_VER/bin"
+fi
 if [ -n "${NOTARY_KEY:-}" ]; then
   notary_auth=(--key "$NOTARY_KEY" --key-id "${NOTARY_KEY_ID:?}" --issuer "${NOTARY_ISSUER:?}")
 else

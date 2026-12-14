@@ -24,8 +24,18 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   `scripts/air-codegen-guard.sh` stops the build unless that file is one line and the line is,
   whole, the recorded id's with no lineage, or a later id's with the lineage of `AIR_LINEAGE`'s
   release. `scripts/build-d9mt.sh --check-air-codegen <file>` runs only that guard.)
-- `build.sh` assembles `dist/SWTOR on Mac.app` with Sparkle (pinned download; ad-hoc signed;
-  `--install` copies it to /Applications). Needs Xcode 27 (macOS 27 SDK); the app runs on
+- `build.sh` assembles `dist/SWTOR on Mac.app` with Sparkle and Mullion from the shared host cache
+  (`SWTOR_ON_MAC_CACHE_DIR`, default `${XDG_CACHE_HOME:-$HOME/.cache}/swtor-on-mac`, managed by
+  `scripts/cache-env.sh` with atomic locking, verified downloads, content-stamped deps and
+  automatic `ccache` wiring for Wine/C builds). Plain `./build.sh` is ad-hoc signed for CI and
+  fixture tests; flags are combinable: `--fast` restages only changed scripts and driver binaries
+  when the launcher stamp (stored outside `.app` under `$SWTOR_ON_MAC_CACHE_DIR/stamps/`) matches
+  and re-signs only changed Mach-Os plus the outer bundle; `--sign` signs inside-out with Developer
+  ID + hardened runtime (failing loudly if the identity is absent); `--adhoc` opts into ad-hoc
+  signing; `--install` copies to `/Applications` with Developer ID signing unless `--adhoc` (or
+  `SWTOR_ON_MAC_ADHOC=1`) is set. `scripts/restage-mac.sh` restages updated scripts and driver
+  binaries directly into `/Applications/SWTOR on Mac.app` (or a target `.app`) with Developer ID
+  signing and `codesign --verify --deep --strict`. Needs Xcode 27 (macOS 27 SDK); the app runs on
   macOS 26 and later. The app's `Resources/VERSIONS` (in Collect Logs too) names its components
   and the source tree it was built from: `source <git tree id of HEAD> clean`, or `changed` when
   the working tree had changes, or `source unknown` outside a git checkout.
@@ -45,11 +55,15 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   update as Sparkle drives it, with its size and a screenshot in each state, and fails when the
   window resizes from inside AppKit's layout pass; its window opens on the main display, so it
   runs only on CI (the Checks workflow, on macOS 27 and 26).
-- `.github/workflows/checks.yml` lints the scripts and builds the app on GitHub's `xcode-27`
-  image (macOS 27 with Xcode 27, a public preview; there is no `macos-27` label). On a pull
-  request into `dx12` it also compiles a development build's window
-  (`SWTOR_ON_MAC_COMPILE_ONLY=1`, which stops after the compile), whose `#if SWTOR_DEV` code the
-  release build leaves out. No workflow signs, notarizes or builds a release.
+- `.github/workflows/checks.yml` lints the scripts, caches the shared host downloads
+  (`~/.cache/swtor-on-mac/downloads` for Sparkle, Mullion and the pinned Wine engine), and builds
+  the app on GitHub's `xcode-27` image (macOS 27 with Xcode 27, a public preview; there is no
+  `macos-27` label). Pure docs-only pull requests (`*.md`, `docs/**`) skip the `build` and
+  `update-window` jobs via a path filter in `lint` while keeping required check semantics clean.
+  Local diff-scoped verification runs through `scripts/verify.sh` (`--scope auto|<area>...|full`);
+  fix review findings directly without adding unjustified regression tests, and do not re-run
+  multi-round benchmarks on trivial non-performance follow-up deltas. No workflow signs, notarizes
+  or builds a release.
 
 - `scripts/build-winemac.sh` builds Wine's Mac driver (`winemac.so`, x86_64, and its PE sides
   `x86_64-windows/` and `i386-windows/winemac.drv`) from the sources the engine is built from
@@ -191,8 +205,11 @@ no feed. The other modes refuse dev versions. `build.sh` stops on any version th
 
 Local development builds are numbered with the next release (for example `0.1.11-dev.909` while
 `0.1.10` is the latest release), and stay on my Mac:
-`SWTOR_ON_MAC_VERSION=0.1.11-dev.909 ./build.sh --install`, then *Update to 0.1.11-dev.909* in the
-app. No `scripts/release.sh`. Its CFBundleVersion, `0.1.10.1909`, sorts above `0.1.10` and below
+`SWTOR_ON_MAC_VERSION=0.1.11-dev.909 ./build.sh --install` (Developer ID signed by default; use
+`./build.sh --fast --install` or `scripts/restage-mac.sh` for fast binary/script restaging), then
+*Update to 0.1.11-dev.909* in the app. Any development DMG sent to the maintainer or players must
+be signed, notarized and stapled via `scripts/release.sh --dev --no-release` (never an ad-hoc
+`.zip` or `.dmg`). Its CFBundleVersion, `0.1.10.1909`, sorts above `0.1.10` and below
 `0.1.11` (historically, `0.1.10-dev.909` mapped to `0.1.9.1909` over `0.1.9`).
 To test a local Mullion build in a development build, pass `SWTOR_ON_MAC_MULLION_DIR=/path/to/mullion`
 (refused for release builds; see [docs/developing.md](developing.md)).

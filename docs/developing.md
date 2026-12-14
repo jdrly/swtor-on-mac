@@ -14,16 +14,24 @@ DirectX 12 in releases and bundled Mullion see
 
 One checkout on `main` builds a single app containing both renderers. All prebuilt binaries for
 DirectX 9 and Wine (`prebuilt/d9mt`, `prebuilt/winemac`, `prebuilt/ntdll`, `prebuilt/d3dx9`) are
-committed, and `build.sh` fetches the pinned Sparkle framework and pinned Mullion archive into
-`.cache/` (verified by SHA-256). Building requires Apple Silicon macOS with Xcode 27 (macOS 27
-SDK); the resulting app runs on macOS 26.0 and later (DirectX 12 requires macOS 26.4+).
+committed, and `build.sh` fetches and caches the pinned Sparkle framework, Mullion archive,
+compiled icon, helpers and Swift binary in the shared host cache (`SWTOR_ON_MAC_CACHE_DIR`,
+default `${XDG_CACHE_HOME:-$HOME/.cache}/swtor-on-mac`, verified by SHA-256 and shared across
+worktrees). Building requires Apple Silicon macOS with Xcode 27 (macOS 27 SDK); the resulting app
+runs on macOS 26.0 and later (DirectX 12 requires macOS 26.4+).
 
 ```sh
-# Release-channel build into dist/SWTOR on Mac.app (APP_VERSION in build.sh, ad-hoc signed)
+# Release-channel build into dist/SWTOR on Mac.app (APP_VERSION in build.sh, ad-hoc signed for CI/fixtures)
 ./build.sh
 
-# Development-channel build into dist/SWTOR on Mac.app (channel=dev, Swift -D SWTOR_DEV)
-SWTOR_ON_MAC_VERSION=0.1.11-dev.1 ./build.sh
+# Fast restage of changed scripts/binaries (<1 s when launcher stamp matches)
+./build.sh --fast
+
+# Development-channel build installed to /Applications (Developer ID signed by default)
+SWTOR_ON_MAC_VERSION=0.1.12-dev.1 ./build.sh --install
+
+# Fast in-place restage into /Applications/SWTOR on Mac.app (Developer ID signed)
+scripts/restage-mac.sh
 ```
 
 **Test in a sandbox first (never against the real install when the sandbox can cover it):**
@@ -370,11 +378,13 @@ and sections 17 and 17b).
 
 ## 5. Fast local test and verification loop
 
-### Lint and bash 3.2 syntax (Linux or macOS)
+### Lint, bash 3.2 syntax, and scoped verification (Linux or macOS)
 
-All scripts run under macOS's `/bin/bash` 3.2 (no bash 4 features):
+All scripts run under macOS's `/bin/bash` 3.2 (no bash 4 features). Run diff-scoped verification
+with `scripts/verify.sh` (`--scope auto` by default), or individual gates directly:
 
 ```sh
+scripts/verify.sh
 git ls-files -z '*.sh' | xargs -0 shellcheck -S warning
 git ls-files -z '*.sh' | xargs -0 -n 1 /bin/bash -n
 actionlint

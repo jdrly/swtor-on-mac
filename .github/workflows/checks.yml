@@ -23,9 +23,12 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      build: ${{ steps.paths.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: shellcheck
@@ -40,6 +43,38 @@ jobs:
           echo "$sha  $RUNNER_TEMP/actionlint.tgz" | sha256sum -c --quiet
           tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
+
+      # Skip the 14-minute macOS build and update-window jobs on pure docs-only pull requests
+      # (*.md, docs/**) without using paths-ignore so required status checks still resolve cleanly.
+      - name: Check changed paths
+        id: paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" != pull_request ]; then
+            echo "build=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if { git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch -q origin "$BASE"; } \
+            && mb=$(git merge-base "$BASE" HEAD) \
+            && git diff --name-only -z --no-renames "$mb" HEAD >"$RUNNER_TEMP/changed.nul"; then
+            build=false
+            while IFS= read -r -d '' f; do
+              if [[ $f != *.md && $f != docs/* ]]; then
+                build=true
+                echo "non-doc change: $f"
+                break
+              fi
+            done <"$RUNNER_TEMP/changed.nul"
+            if [[ $build == false ]]; then
+              echo "docs-only change since $mb; skipping macOS build and update-window" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            echo "could not determine changed files since $BASE; running macOS build"
+            build=true
+          fi
+          echo "build=$build" >>"$GITHUB_OUTPUT"
 
   # The d9mt pin (scripts/build-d9mt.sh's COMMIT, prebuilt/d9mt/VERSION) is a commit of d9mt's
   # main that d9mt's own Checks workflow passed: scripts/check-d9mt-pin.sh. It reads the public
@@ -76,6 +111,8 @@ jobs:
         run: scripts/check-mullion-pin.sh --wait 45
 
   build:
+    needs: [lint]
+    if: ${{ !cancelled() && needs.lint.result == 'success' && needs.lint.outputs.build == 'true' }}
     # build.sh needs the macOS 27 SDK. GitHub has no macos-27 label; its macOS 27 image with
     # Xcode 27 (the default /Applications/Xcode.app) is xcode-27, a public preview
     # (actions/runner-images#14404; .github/actionlint.yaml lists it). macos-26 has only
@@ -90,6 +127,38 @@ jobs:
       # The scripts run under macOS's /bin/bash 3.2, so check their syntax with that one.
       - name: Syntax (bash 3.2)
         run: git ls-files -z '*.sh' | xargs -0 -n 1 /bin/bash -n
+
+      # Shared host download cache (~/.cache/swtor-on-mac/downloads) for Sparkle, Mullion, and
+      # the pinned Wine engine used by build.sh and the dx12-mullion fixture group.
+      - name: Pinned download hashes
+        id: pins
+        run: |
+          {
+            echo "sparkle=$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"
+            echo "mullion=$(sed -n 's/^MULLION_SHA256=//p' src/som.sh)"
+            echo "engine=$(sed -n 's/^ENGINE_SHA256=//p' src/som.sh)"
+          } >>"$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/swtor-on-mac/downloads
+          key: downloads-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.mullion }}-${{ steps.pins.outputs.engine }}
+          restore-keys: |
+            downloads-
+
+      - name: Prune stale cached downloads
+        env:
+          KEEP_SPARKLE: ${{ steps.pins.outputs.sparkle }}
+          KEEP_MULLION: ${{ steps.pins.outputs.mullion }}
+          KEEP_ENGINE: ${{ steps.pins.outputs.engine }}
+        run: |
+          dir="$HOME/.cache/swtor-on-mac/downloads"
+          [ -d "$dir" ] || exit 0
+          for d in "$dir"/*; do
+            [ -d "$d" ] || continue
+            b="${d##*/}"
+            case "$b" in "$KEEP_SPARKLE"|"$KEEP_MULLION"|"$KEEP_ENGINE") ;; *) rm -rf "$d" ;; esac
+          done
 
       - name: Build
         run: ./build.sh
@@ -142,19 +211,6 @@ jobs:
           play="$(SWTOR_ON_MAC_ROOT="$RUNNER_TEMP/sandbox" "dist/SWTOR on Mac.app/Contents/MacOS/SWTORonMac" --play-target)"
           echo "$play"
           grep -q '^unavailable The official SWTOR app was not found' <<<"$play"
-
-      # The pinned download the dx12-mullion group tests against (the engine, 235 MB; Mullion's
-      # archives there are stand-ins it makes), in .cache/<sha256>/ where the group keeps it:
-      # restored while the pin stays the same, saved after a run that passed. Only that folder:
-      # the rest of .cache is build output (compile-check).
-      - name: Pinned downloads for the fixtures
-        id: pins
-        run: echo "engine=$(sed -n 's/^ENGINE_SHA256=//p' src/som.sh)" >>"$GITHUB_OUTPUT"
-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .cache/${{ steps.pins.outputs.engine }}
-          key: fixtures-${{ steps.pins.outputs.engine }}
 
       # The fixture groups (all of them, with their negative controls) on the packaged app, in a
       # new root of their own; the script removes it after a pass and keeps it after a failure.

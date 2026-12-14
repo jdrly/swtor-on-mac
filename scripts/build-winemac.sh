@@ -37,6 +37,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
+# shellcheck source=scripts/cache-env.sh
+. scripts/cache-env.sh
 OUT="$ROOT/prebuilt/winemac"
 PATCHES="winemac-physical-keys winemac-swgl-relative-mouse winemac-swgl-input-thread winemac-swtor-mouse winemac-native-fullscreen"
 W="${WINEMAC_WORK:-/tmp/swtor-on-mac-winemac}"
@@ -56,61 +58,26 @@ ENGINE_WINEMAC_SHA256="$(sed -n 's/^ENGINE_WINEMAC_SHA256=//p' src/som.sh)"
 ENGINE_WINEMAC_PE64_SHA256="$(sed -n 's/^ENGINE_WINEMAC_PE64_SHA256=//p' src/som.sh)"
 ENGINE_WINEMAC_PE32_SHA256="$(sed -n 's/^ENGINE_WINEMAC_PE32_SHA256=//p' src/som.sh)"
 
-fetch() { # url sha256 -> prints path of the verified download
-  local url=$1 sha=$2 dir="$ROOT/.cache/$2" file
-  file="$dir/$(basename "$url")"
-  if [ ! -f "$file" ]; then
-    mkdir -p "$dir"
-    echo "Downloading $url" >&2
-    curl -fL --progress-bar -o "$file.part" "$url"
-    mv "$file.part" "$file"
-  fi
-  echo "$sha  $file" | shasum -a 256 -c --quiet >&2
-  echo "$file"
-}
-
-src_tgz=$(fetch "$WINE_SRC_URL" "$WINE_SRC_SHA256")
-mingw_txz=$(fetch "$MINGW_URL" "$MINGW_SHA256")
-engine_txz=$(fetch "$ENGINE_URL" "$ENGINE_SHA256")
+PRISTINE=$(som_ensure_wine_src "$WINE_COMMIT" "$WINE_SRC_URL" "$WINE_SRC_SHA256" "" "$ROOT")
+MINGW=$(som_ensure_llvm_mingw macos "$MINGW_URL" "$MINGW_SHA256" "$ROOT")
+ENGINE_DIR=$(som_ensure_engine_extract "$ENGINE_URL" "$ENGINE_SHA256" "" "$ROOT" \
+  wine/lib/wine/x86_64-unix/ntdll.so wine/lib/wine/x86_64-unix/win32u.so \
+  wine/lib/wine/x86_64-unix/winemac.so \
+  wine/lib/wine/x86_64-windows/winemac.drv wine/lib/wine/i386-windows/winemac.drv)
+U="$ENGINE_DIR/lib/wine/x86_64-unix"
 
 mkdir -p "$W"
-# (a work dir of an older build, e.g. 0.0.x's Wine 9 sources, is unpacked again)
-if ! grep -qx "Wine version 11.0" "$W/src-pristine/VERSION" 2>/dev/null; then
-  echo "[winemac] unpacking the Wine sources"
-  rm -rf "$W/src-pristine" "$W/x" && mkdir "$W/x"
-  tar -xzf "$src_tgz" -C "$W/x"
-  mv "$W/x/wine-$WINE_COMMIT" "$W/src-pristine" && rm -rf "$W/x"
-fi
-grep -qx "Wine version 11.0" "$W/src-pristine/VERSION"
-if [ ! -x "$W/mingw/bin/x86_64-w64-mingw32-clang" ]; then
-  echo "[winemac] unpacking llvm-mingw"
-  rm -rf "$W/mingw" && mkdir "$W/mingw"
-  tar -xJf "$mingw_txz" -C "$W/mingw" --strip-components 1
-fi
-U="$W/engine/lib/wine/x86_64-unix"
-if [ ! -f "$U/winemac.so" ] || [ ! -f "$W/engine/lib/wine/i386-windows/winemac.drv" ]; then
-  echo "[winemac] unpacking ntdll.so, win32u.so and the Mac driver from the engine"
-  rm -rf "$W/engine" && mkdir -p "$W/engine"
-  tar -xJf "$engine_txz" -C "$W/engine" --strip-components 1 \
-    wine/lib/wine/x86_64-unix/ntdll.so wine/lib/wine/x86_64-unix/win32u.so \
-    wine/lib/wine/x86_64-unix/winemac.so \
-    wine/lib/wine/x86_64-windows/winemac.drv wine/lib/wine/i386-windows/winemac.drv
-fi
 check_engine_file() { # <file> <sha256> <name in src/som.sh>
-  [ "$(shasum -a 256 "$1" | cut -d' ' -f1)" = "$2" ] ||
-    { echo "The engine's ${1#"$W/engine/"} is not the one src/som.sh expects ($3)" >&2; exit 1; }
+  [ "$(som_sha256_file "$1")" = "$2" ] ||
+    { echo "The engine's ${1#"$ENGINE_DIR/"} is not the one src/som.sh expects ($3)" >&2; exit 1; }
 }
 check_engine_file "$U/winemac.so" "$ENGINE_WINEMAC_SHA256" ENGINE_WINEMAC_SHA256
-check_engine_file "$W/engine/lib/wine/x86_64-windows/winemac.drv" "$ENGINE_WINEMAC_PE64_SHA256" ENGINE_WINEMAC_PE64_SHA256
-check_engine_file "$W/engine/lib/wine/i386-windows/winemac.drv" "$ENGINE_WINEMAC_PE32_SHA256" ENGINE_WINEMAC_PE32_SHA256
+check_engine_file "$ENGINE_DIR/lib/wine/x86_64-windows/winemac.drv" "$ENGINE_WINEMAC_PE64_SHA256" ENGINE_WINEMAC_PE64_SHA256
+check_engine_file "$ENGINE_DIR/lib/wine/i386-windows/winemac.drv" "$ENGINE_WINEMAC_PE32_SHA256" ENGINE_WINEMAC_PE32_SHA256
 
-# Source trees as APFS clones of the pristine one
-for v in stock patched; do
-  rm -rf "$W/src-$v" && cp -c -R "$W/src-pristine" "$W/src-$v"
-done
-for p in $PATCHES; do
-  patch -d "$W/src-patched" -p1 --quiet --posix <"patches/$p.patch"
-done
+patch_files=()
+for p in $PATCHES; do patch_files+=("patches/$p.patch"); done
+som_sync_patched_tree "$PRISTINE" "$W/src-patched" "$WINE_COMMIT" "${patch_files[@]}"
 # Cursor hiding must stay athei's blank-cursor image: [NSCursor hide] or CGDisplayHideCursor
 # turn the cursor plane off and on, which drops full-screen Metal out of direct presentation
 # (the right-click hitch of SWTOR on Mac 0.0.x). None of the patches may bring them in.
@@ -125,15 +92,22 @@ export MACOSX_DEPLOYMENT_TARGET=26.0
 # reproducible: no object file times in a debug map, so the same LC_UUID every build; the PE
 # sides' link time stamp (lld) is 0
 export ZERO_AR_DATE=1 SOURCE_DATE_EPOCH=0
+som_setup_ccache ""
 # The cross tools by their target names (winegcc links through <target>-gcc found on PATH)
 # come first, as shims into llvm-mingw (its wrappers find their clang next to themselves);
 # llvm-mingw's own bin goes last (its clang must not replace the host's).
 rm -rf "$W/cross-bin" && mkdir "$W/cross-bin"
-for t in "$W/mingw/bin/"x86_64-w64-mingw32-* "$W/mingw/bin/"i686-w64-mingw32-*; do
-  printf '#!/bin/sh\nexec "%s" "$@"\n' "$t" >"$W/cross-bin/${t##*/}"
-  chmod 755 "$W/cross-bin/${t##*/}"
+for t in "$MINGW/bin/"x86_64-w64-mingw32-* "$MINGW/bin/"i686-w64-mingw32-*; do
+  name="${t##*/}"
+  case "$SOM_CCACHE:$name" in
+    ccache:*-gcc|ccache:*-g++|ccache:*-clang|ccache:*-clang++)
+      printf '#!/bin/sh\nexec ccache "%s" "$@"\n' "$t" >"$W/cross-bin/$name" ;;
+    *)
+      printf '#!/bin/sh\nexec "%s" "$@"\n' "$t" >"$W/cross-bin/$name" ;;
+  esac
+  chmod 755 "$W/cross-bin/$name"
 done
-PATH="$W/cross-bin:$(brew --prefix bison)/bin:$PATH:$W/mingw/bin"   # flex: /usr/bin's
+PATH="$W/cross-bin:$(brew --prefix bison)/bin:$PATH:$MINGW/bin"   # flex: /usr/bin's
 export PATH
 NCPU="$(sysctl -n hw.ncpu)"
 without="--without-freetype --without-gnutls --without-sdl --without-unwind --without-opencl --without-alsa
@@ -147,15 +121,23 @@ without="--without-freetype --without-gnutls --without-sdl --without-unwind --wi
 # path, so none of configure's default -g -O2): the engine's Wine is built unoptimized.
 for v in stock patched; do
   echo "[winemac] building $v (log: $W/build-$v/make.log)"
-  rm -rf "$W/build-$v" && mkdir "$W/build-$v"
-  # ($without: word splitting on purpose)
-  # shellcheck disable=SC2086
+  if [ "$v" = stock ]; then src_dir="$PRISTINE"; else src_dir="$W/src-patched"; fi
+  cfg_stamp="$WINE_COMMIT|$MINGW_SHA256|$ENGINE_SHA256|$SOM_CCACHE|$src_dir"
+  if [ ! -f "$W/build-$v/Makefile" ] || [ "$(cat "$W/build-$v/.som-config-stamp" 2>/dev/null || true)" != "$cfg_stamp" ]; then
+    rm -rf "$W/build-$v" && mkdir -p "$W/build-$v"
+    # ($without: word splitting on purpose)
+    # shellcheck disable=SC2086
+    ( cd "$W/build-$v" &&
+      "$src_dir/configure" --build=x86_64-apple-darwin --host=x86_64-apple-darwin --enable-archs=i386,x86_64 \
+        --with-mingw --with-coreaudio $without CC="${SOM_CCACHE:+$SOM_CCACHE }clang -arch x86_64" CFLAGS="" \
+        x86_64_CC="$W/cross-bin/x86_64-w64-mingw32-clang" i386_CC="$W/cross-bin/i686-w64-mingw32-clang" \
+        x86_64_CFLAGS="-g -O2 -ffile-prefix-map=$src_dir=/winemac/src -ffile-prefix-map=$W=/winemac" \
+        i386_CFLAGS="-g -O2 -ffile-prefix-map=$src_dir=/winemac/src -ffile-prefix-map=$W=/winemac" \
+        >configure.log 2>&1 ) ||
+      { tail -30 "$W/build-$v/configure.log" 2>/dev/null; exit 1; }
+    printf '%s\n' "$cfg_stamp" >"$W/build-$v/.som-config-stamp"
+  fi
   ( cd "$W/build-$v" &&
-    "$W/src-$v/configure" --build=x86_64-apple-darwin --host=x86_64-apple-darwin --enable-archs=i386,x86_64 \
-      --with-mingw --with-coreaudio $without CC="clang -arch x86_64" CFLAGS="" \
-      x86_64_CC="$W/mingw/bin/x86_64-w64-mingw32-clang" i386_CC="$W/mingw/bin/i686-w64-mingw32-clang" \
-      x86_64_CFLAGS="-g -O2 -ffile-prefix-map=$W=/winemac" i386_CFLAGS="-g -O2 -ffile-prefix-map=$W=/winemac" \
-      >configure.log 2>&1 &&
     # Link-only copies of the engine's ntdll.so and win32u.so (their ids are already the
     # @rpath names the engine's winemac.so refers to); make must not rebuild them (-o).
     mkdir -p dlls/ntdll dlls/win32u &&
@@ -174,12 +156,12 @@ done
 # code differs by a few bytes, the debug info by its source paths; no exports either way), and
 # the patched one the same imports plus the kernel32 calls that start the input thread
 pe_facts() { # <file>: imports, then the section names without debug info and build id
-  "$W/mingw/bin/llvm-readobj" --coff-imports "$1" | grep -E '^ *(Name|Symbol):' | sort
-  "$W/mingw/bin/llvm-objdump" -h "$1" | awk '$1 ~ /^[0-9]+$/ && $2 !~ /^\.(debug_|buildid)/ { print "section", $2 }'
+  "$MINGW/bin/llvm-readobj" --coff-imports "$1" | grep -E '^ *(Name|Symbol):' | sort
+  "$MINGW/bin/llvm-objdump" -h "$1" | awk '$1 ~ /^[0-9]+$/ && $2 !~ /^\.(debug_|buildid)/ { print "section", $2 }'
 }
-pe_text() { "$W/mingw/bin/llvm-objdump" -h "$1" | awk '$2 == ".text" { print $3 }'; }
+pe_text() { "$MINGW/bin/llvm-objdump" -h "$1" | awk '$2 == ".text" { print $3 }'; }
 for a in x86_64 i386; do
-  e="$W/engine/lib/wine/$a-windows/winemac.drv" s="$W/out/stock/$a-windows/winemac.drv" p="$W/out/patched/$a-windows/winemac.drv"
+  e="$ENGINE_DIR/lib/wine/$a-windows/winemac.drv" s="$W/out/stock/$a-windows/winemac.drv" p="$W/out/patched/$a-windows/winemac.drv"
   if ! diff <(pe_facts "$e") <(pe_facts "$s") >/dev/null; then
     diff <(pe_facts "$e") <(pe_facts "$s") >&2 || true
     echo "The stock $a-windows/winemac.drv rebuild differs from the engine's in imports or sections: check the toolchain" >&2; exit 1
@@ -203,13 +185,13 @@ install -m 755 "$W/out/patched/winemac.so" "$OUT/winemac.so"
 # dir mapped to /winemac, and linked with time stamp 0: the files do not depend on where or
 # when they were built)
 for a in x86_64 i386; do
-  "$W/mingw/bin/llvm-strip" --strip-debug -o "$OUT/$a-windows/winemac.drv" "$W/out/patched/$a-windows/winemac.drv"
+  "$MINGW/bin/llvm-strip" --strip-debug -o "$OUT/$a-windows/winemac.drv" "$W/out/patched/$a-windows/winemac.drv"
   chmod 644 "$OUT/$a-windows/winemac.drv"
 done
 # No debug map; then an ad-hoc signature (the release signs the app's copy with its Developer ID)
 strip -S -x "$OUT/winemac.so"
 codesign --force --sign - "$OUT/winemac.so" 2>/dev/null
-cp "$W/src-pristine/COPYING.LIB" "$W/src-pristine/LICENSE" "$OUT/"
+cp "$PRISTINE/COPYING.LIB" "$PRISTINE/LICENSE" "$OUT/"
 cat >"$OUT/VERSION" <<EOF
 winemac.so: Wine's Mac driver (x86_64 unix side) for the $ENGINE_NAME engine
 sources: athei/wine $WINE_COMMIT (codeload tar.gz sha256 $WINE_SRC_SHA256)
