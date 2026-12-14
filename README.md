@@ -79,67 +79,39 @@ Uninstall and every Settings pane.
 
 ## Current version
 
-The current release is [0.1.11.1](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.11.1),
-published on 7 December 2026. Every release lists its changes on the
+The current release is [0.1.12](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.12),
+published on 14 December 2026. Every release lists its changes on the
 [releases page](https://github.com/jdrly/swtor-on-mac/releases) and on
 [swonmac.com](https://swonmac.com).
 
-0.1.11.1 fixes DirectX 12 startup on Mullion: Wine's `compatdb` `dxgi=dxmt` tree does not route
-`d3d12core.dll`, so `d3d12.dll` (which imports `d3d12core.dll`) failed to load on clean 0.1.11
-installs. The installer now also places Mullion's `d3d12core.dll` into the prefix's `system32`
-while DirectX 12 is on (and removes it when DirectX 12 is off), and existing 0.1.11 installs
-repair automatically on *Update to 0.1.11.1*. Everything else — DirectX 9, d9mt, Mullion and your
-shader caches — is unchanged from [0.1.11](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.11).
+0.1.12 fixes a Native fullscreen freeze on notched MacBook displays by skipping notched screens and
+leaving shrunk macOS Spaces cleanly ([#183](https://github.com/jdrly/swtor-on-mac/pull/183)),
+trims player-facing copy across the main window and Settings
+([#179](https://github.com/jdrly/swtor-on-mac/pull/179)), improves DirectX 12 crash and stall
+classification in *Collect Logs…* ([#178](https://github.com/jdrly/swtor-on-mac/pull/178)), and
+carries the 0.1.11.1 `system32/d3d12core.dll` DirectX 12 startup fix onto `main`
+([#182](https://github.com/jdrly/swtor-on-mac/pull/182)).
 
-0.1.11 brought experimental DirectX 12 support into regular releases on macOS 26.4 and later
-([#170](https://github.com/jdrly/swtor-on-mac/pull/170),
-[#173](https://github.com/jdrly/swtor-on-mac/pull/173)). *DirectX 12 (experimental)* in Settings >
-Graphics is off by default and runs Broadsword's DirectX 12 client on Mullion
-[`f52b91e`](https://github.com/jdrly/mullion/tree/f52b91e0ea32712a335efdc1c775e8e5715cbb62) (Metal 3),
-which is bundled and signed inside the app with no extra download. DirectX 9 and DirectX 12
-each keep their own settings set in `settings.conf`, and releases add *DirectX 12 Frame Rate Limit*
-and *Fit game window to screen* (on by default). DirectX 9 stays on macOS 26.0 and later; macOS
-26.0 to 26.3 hides the DirectX 12 controls and falls back to DirectX 9 automatically
-([ADR 0009](docs/adr/0009-dx12-in-releases-and-bundled-mullion.md), [docs/settings.md](docs/settings.md#directx-12-experimental-macos-264-or-later)).
-
-On DirectX 9, 0.1.11 keeps the shader compiler of 0.1.8 to 0.1.10 (AIR codegen `25fc2491`, no
-lineage), so existing DirectX 9 shaders stay in the cache and don't compile again after the update.
-Its graphics driver, d9mt
-[`99fb1f0`](https://github.com/jdrly/d9mt/tree/99fb1f09e8afa0453970b0b2565123ad5bd296b1)
-([#172](https://github.com/jdrly/swtor-on-mac/pull/172)), adds three optimizations to the `swtor`
-app profile (each with a 0/1 environment override) and one generic fix:
-
-- The auto depth-stencil buffer discarded at `EndScene` and `Present` while every window starts
-  with a full clear of it ([jdrly/d9mt#223](https://github.com/jdrly/d9mt/pull/223)).
-- Render passes whose draws neither test nor write depth or stencil leave the depth-stencil
-  attachment out ([jdrly/d9mt#225](https://github.com/jdrly/d9mt/pull/225)).
-- Shader constant and spec data uploads packed at 16 bytes instead of 256
-  ([jdrly/d9mt#226](https://github.com/jdrly/d9mt/pull/226)).
-- On the generic path, a vertex shader with relative addressing no longer reads another draw's
-  constants when it indexes directly past the registers the game set
-  ([jdrly/d9mt#224](https://github.com/jdrly/d9mt/pull/224)).
-
-The installer now also installs SWTOR on Mac's build of Wine's `d3dx9_43.dll` (keeping the
-engine's copy as `.stock`) for cheaper effect calls: inline copies for common sizes, skipping
-unchanged shader constant tables ([#165](https://github.com/jdrly/swtor-on-mac/pull/165)), and
-leaving effect parameters clean when the game writes values they already hold
-([#166](https://github.com/jdrly/swtor-on-mac/pull/166)). Running the game at a fullscreen
-resolution that differs from the desktop's (such as 1080p on a 4K display) now scales to fill the
-whole screen with aligned mouse input instead of drawing into the top-left quarter
-(`EmulateModeset=y`, [#167](https://github.com/jdrly/swtor-on-mac/pull/167)). Player-facing text
-across the main window, Settings and alerts has been tightened
-([#175](https://github.com/jdrly/swtor-on-mac/pull/175)), and
-[docs/developing.md](docs/developing.md) adds a unified DirectX 9 and DirectX 12 local development
-guide ([#171](https://github.com/jdrly/swtor-on-mac/pull/171)).
+It pins d9mt
+[`2b73bb9`](https://github.com/jdrly/d9mt/tree/2b73bb93f8648322b6b030633a8aee62f61f6a0b)
+([jdrly/d9mt#229](https://github.com/jdrly/d9mt/pull/229): opt-in `D9MT_REORDER_SHADOW_VISITS=1`
+shadow-visit reordering, off by default) and Mullion
+[`6ef43e2`](https://github.com/jdrly/mullion/tree/6ef43e235112917c637085a277b782d1332f848b)
+([jdrly/mullion#63](https://github.com/jdrly/mullion/pull/63): diagnostics-only `MULLION-LATE-FENCE:`
+logging for fence waits over 150 ms)
+([#180](https://github.com/jdrly/swtor-on-mac/pull/180)). Both keep their shader compilers from
+0.1.11 (d9mt keeps the AIR codegen `25fc2491` of 0.1.8 to 0.1.11; Mullion keeps the shader
+converter `4e3ece09bd25` of `f52b91e`), so existing DirectX 9 and DirectX 12 shader caches stay
+valid without recompiling.
 
 [docs/building.md](docs/building.md#d9mt-pin) lists everything the d9mt pin brings, and
 [docs/building.md](docs/building.md#mullion-pin) covers the Mullion pin.
 
-`main` is building 0.1.12 with d9mt
-[`2b73bb9`](https://github.com/jdrly/d9mt/tree/2b73bb93f8648322b6b030633a8aee62f61f6a0b) and
-Mullion [`6ef43e2`](https://github.com/jdrly/mullion/tree/6ef43e235112917c637085a277b782d1332f848b).
-Both keep their shader compilers from 0.1.11 (d9mt keeps the AIR codegen `25fc2491` of 0.1.8 to
-0.1.11; Mullion keeps the shader converter of `f52b91e`), so existing shader caches stay valid.
+Earlier releases: [0.1.11.1](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.11.1) fixed
+DirectX 12 startup by installing Mullion's `d3d12core.dll` into the prefix's `system32`, and
+[0.1.11](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.11) introduced experimental
+DirectX 12 on Mullion (macOS 26.4+), DirectX 9 frame-memory and `d3dx9_43.dll` optimizations, and
+scaled lower-resolution fullscreen (`EmulateModeset=y`).
 
 ## Install
 
@@ -506,7 +478,7 @@ are built on my Mac.
 | Wine sources for the Mac driver and `ntdll.so`, athei/wine `d23b397` | [athei/wine](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0), codeload tar.gz; the same archive in [jdrly/wine-engine](https://github.com/jdrly/wine-engine/releases/download/cx-26.3.0-8/wine-d23b39774528237cafe49f9a073286f854b779c0-source.tar.gz) | `7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e` |
 | llvm-mingw 20261006, only to configure that build | [mstorsjo/llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261006) | `a7a19b11048e89372637d26279cdb7c430ed3cf8c1e224310421312bf986ebf6` |
 
-Release 0.1.11.1 was built from the `release/0.1.11.1` branch with the d9mt and Mullion builds
+Release 0.1.12 was built from `main` with d9mt `2b73bb9` and Mullion `6ef43e2`. Release 0.1.11.1 was built from the `release/0.1.11.1` branch with the d9mt and Mullion builds
 0.1.11 shipped. Release 0.1.11 was built from `main` with d9mt `99fb1f0` and Mullion `f52b91e`. Release 0.1.10 was built from `main` with d9mt `b195bc2`. Release 0.1.9 was built from `main` with d9mt `9b64581`. Release 0.1.8 was built from `main` with d9mt `f5439a6`. Release 0.1.7.1 was built from `main` with d9mt `1d33ea4`, as was release 0.1.7. Release 0.1.6 was built from `main` with d9mt `b532e9c`. Release 0.1.5.1 was built from the
 `release/0.1.5` branch with the d9mt build it shipped.
 
