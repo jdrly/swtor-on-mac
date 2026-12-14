@@ -1091,7 +1091,7 @@ install_engine() {
   copy_atomic "$RES/d9mt/winemetal.dll" "$w/x86_64-windows/winemetal.dll" 644
   install_ntdll
   install_d3dx9
-  install_winemac "$(winemac_wanted)"
+  install_winemac "$(winemac_wanted)" install
   gptk_restore
 }
 
@@ -1204,7 +1204,7 @@ install_winemac() {
     cmp -s "$src" "$w/$f" || copy_atomic "$src" "$w/$f" "$mode"
   done
   # the manifest says which (written by install; a settings change updates it)
-  if [ -f "$MANIFEST" ]; then
+  if [ "${2:-}" != install ] && [ -f "$MANIFEST" ]; then
     plutil -replace winemac -string "$([ "$1" = on ] && echo app || echo stock)" "$MANIFEST"
     plutil -replace winemac_sha256 -string "$(sha256 "$w/x86_64-unix/winemac.so")" "$MANIFEST"
   fi
@@ -1874,19 +1874,81 @@ write_dxvk_conf() {
   fi
 }
 
+HOOK_DIR="" HOOK_PATHS="" HOOK_READY="" HOOK_COMMITTED="" MANIFEST_TMP=""
+
+hook_checkpoint() {
+  if [ -n "$ROOT" ] && [ "${SWTOR_ON_MAC_TEST_FAIL:-}" = "$1" ]; then
+    echo "Injected failure at $1"
+    return 1
+  fi
+}
+
+begin_hook() {
+  local f
+  BIN_REAL_EXISTED=$([ -d "$BS_WINE/bin-real" ] && echo true || echo false)
+  if [ -z "$DRY" ]; then
+    [ ! -L "$BS_WINE/bin-real" ] && [ ! -L "$BS_WINE/bin" ] || die "Unexpected link in Broadsword's Wine folder."
+    [ -w "$BS_WINE/bin" ] || die "Cannot write to Broadsword's Wine folder."
+    if [ -e "$BS_WINE/bin-real" ]; then
+      [ -d "$BS_WINE/bin-real" ] && [ -w "$BS_WINE/bin-real" ] || die "Cannot write to bin-real in Broadsword's Wine folder."
+    fi
+    HOOK_DIR=$(mktemp -d "$BS_WINE/.som.XXXXXX")
+    mkdir "$HOOK_DIR/bin" "$HOOK_DIR/bin-real"
+    for f in $HOOK_PATHS; do
+      if [ -e "$BS_WINE/$f" ] || [ -L "$BS_WINE/$f" ]; then
+        [ ! -d "$BS_WINE/$f" ] && { [ -f "$BS_WINE/$f" ] || [ -L "$BS_WINE/$f" ]; } ||
+          die "Unexpected file in Broadsword's Wine folder ($f)."
+        cp -R -P -p "$BS_WINE/$f" "$HOOK_DIR/$f"
+      fi
+    done
+    HOOK_READY=1
+  fi
+  run mkdir -p "$BS_WINE/bin-real"
+}
+
+finish_hook() {
+  local f failed=""
+  if [ -n "$HOOK_READY" ] && [ -z "$HOOK_COMMITTED" ]; then
+    for f in $HOOK_PATHS; do
+      if [ -e "$HOOK_DIR/$f" ] || [ -L "$HOOK_DIR/$f" ]; then
+        mv -f "$HOOK_DIR/$f" "$BS_WINE/$f" || failed=1
+      else
+        rm -f "$BS_WINE/$f" || failed=1
+      fi
+    done
+    if [ "$BIN_REAL_EXISTED" = false ]; then rmdir "$BS_WINE/bin-real" 2>/dev/null || true; fi
+  fi
+  if [ -n "$failed" ]; then
+    warn "Could not restore the whole launcher hook. Kept its backup in $HOOK_DIR." || true
+  elif [ -n "$HOOK_DIR" ]; then
+    rm -rf "$HOOK_DIR" || true
+  fi
+  if [ -n "$MANIFEST_TMP" ]; then rm -f "$MANIFEST_TMP" || true; fi
+}
+
+install_helpers() {
+  local h
+  for h in $1; do
+    if [ -n "$DRY" ]; then copy_atomic "$RES/helpers/$h" "$BS_WINE/bin-real/$h" 755; continue; fi
+    copy_atomic "$RES/helpers/$h" "$HOOK_DIR/new" 755
+    run mv -f "$HOOK_DIR/new" "$BS_WINE/bin-real/$h"
+    hook_checkpoint "$h"
+  done
+}
+
 # Puts the wrapper in place of Broadsword's preloaders; the real ones go to bin-real.
 install_wrapper() {
   local bin="$BS_WINE/bin" real="$BS_WINE/bin-real" b h conf_esc
-  WRAPPER_PHASE=1
-  BIN_REAL_EXISTED=$([ -d "$real" ] && echo true || echo false)
-  run mkdir -p "$real"
+  for b in $PRELOADERS; do HOOK_PATHS="$HOOK_PATHS bin/$b bin-real/$b"; done
+  for h in $HELPERS; do HOOK_PATHS="$HOOK_PATHS bin-real/$h"; done
+  begin_hook
   ORIG_SHAS=""
   for b in $PRELOADERS; do
     if is_macho "$bin/$b"; then
       # Broadsword's real preloader: first install, or the launcher updated its Wine since
       run mv -f "$bin/$b" "$real/$b"
-      MOVED="$MOVED $b"
     fi
+    hook_checkpoint "move-$b"
     if [ -z "$DRY" ]; then
       is_macho "$real/$b" || die "Broadsword's real $b is missing (neither in bin nor in bin-real). Repair the official install first."
       ORIG_SHAS="$ORIG_SHAS $b=$(sha256 "$real/$b")"
@@ -1894,44 +1956,47 @@ install_wrapper() {
   done
   conf_esc=$(printf '%s' "$SOM/env" | sed 's/[&|\\]/\\&/g')
   for b in $PRELOADERS; do
-    sed "s|@CONF@|$conf_esc|" "$RES/wine-wrapper.sh" | put "$bin/$b" 755
+    if [ -n "$DRY" ]; then echo "[dry-run] write $bin/$b"; continue; fi
+    sed "s|@CONF@|$conf_esc|" "$RES/wine-wrapper.sh" | put "$HOOK_DIR/new" 755
+    run mv -f "$HOOK_DIR/new" "$bin/$b"
+    hook_checkpoint "wrapper-$b"
   done
-  # helpers the wrapper runs (replaced atomically too: a running game may be using them)
-  for h in $HELPERS; do
-    copy_atomic "$RES/helpers/$h" "$real/$h" 755
-  done
-  WRAPPER_PHASE=
+  install_helpers "$HELPERS"
+  if [ -z "$DRY" ]; then MANIFEST_TMP=$(mktemp "$SOM/.manifest.XXXXXX"); fi
 }
 
-# Undo a half-done install_wrapper (the real preloaders go back where they were)
-rollback_wrapper() {
-  local b
-  for b in $MOVED; do
-    if [ -f "$BS_WINE/bin-real/$b" ]; then
-      mv -f "$BS_WINE/bin-real/$b" "$BS_WINE/bin/$b" 2>/dev/null && log "rolled back $b"
-    fi
+commit_manifest() {
+  [ -z "$DRY" ] || return 0
+  [ ! -d "$MANIFEST" ] || die "Cannot replace the install manifest."
+  local pair
+  for pair in $ORIG_SHAS; do
+    [ "$(json_get "$MANIFEST_TMP" "original_preloaders_sha256.${pair%%=*}")" = "${pair#*=}" ] ||
+      die "Could not verify the install manifest."
   done
-  if [ "${BIN_REAL_EXISTED:-true}" = false ]; then
-    for b in $HELPERS; do rm -f "$BS_WINE/bin-real/$b"; done
-    rm -f "$BS_WINE/bin-real"/.*.new.* 2>/dev/null || true
-    rmdir "$BS_WINE/bin-real" 2>/dev/null || true
-  fi
+  chmod 644 "$MANIFEST_TMP"
+  trap '' TERM INT HUP
+  mv -f "$MANIFEST_TMP" "$MANIFEST"
+  HOOK_COMMITTED=1 MANIFEST_TMP=""
 }
 
 write_manifest() {
-  local b sha pre="" first=1 user
+  local pair pre="" first=1 user
   # the Wine user in Broadsword's prefix whose game settings were taken over (Uninstall
   # copies them back there); kept from an earlier install
   user=${SETTINGS_USER:-$(json_get "$MANIFEST" settings_user)}
   user=${user:-$(bs_settings_user)}
-  for b in $PRELOADERS; do
-    sha=$(echo "$ORIG_SHAS" | tr ' ' '\n' | sed -n "s/^$b=//p")
+  for pair in $ORIG_SHAS; do
     [ $first = 1 ] || pre="$pre,"
     pre="$pre
-    \"$b\": \"$sha\""
+    \"${pair%%=*}\": \"${pair#*=}\""
     first=0
   done
-  put "$MANIFEST" 644 <<EOF
+  if [ -n "$DRY" ]; then echo "[dry-run] write $MANIFEST"; return; fi
+  local driver ntdll d3dx9
+  driver=$(sha256 "$ENG/lib/wine/x86_64-unix/winemac.so")
+  ntdll=$(sha256 "$ENG/lib/wine/x86_64-unix/ntdll.so")
+  d3dx9=$(sha256 "$ENG/lib/wine/x86_64-windows/d3dx9_43.dll")
+  cat >"$MANIFEST_TMP" <<EOF
 {
   "app": "SWTOR on Mac",
   "version": "$VERSION",
@@ -1941,11 +2006,11 @@ write_manifest() {
   "engine": "$ENGINE_NAME",
   "engine_sha256": "$ENGINE_SHA256",
   "winemac": "$([ "$(winemac_wanted)" = on ] && echo app || echo stock)",
-  "winemac_sha256": "$([ -n "$DRY" ] || sha256 "$ENG/lib/wine/x86_64-unix/winemac.so")",
+  "winemac_sha256": "$driver",
   "ntdll": "app",
-  "ntdll_sha256": "$([ -n "$DRY" ] || sha256 "$ENG/lib/wine/x86_64-unix/ntdll.so")",
+  "ntdll_sha256": "$ntdll",
   "d3dx9": "app",
-  "d3dx9_sha256": "$([ -n "$DRY" ] || sha256 "$ENG/lib/wine/x86_64-windows/d3dx9_43.dll")",
+  "d3dx9_sha256": "$d3dx9",
   "broadsword_wine": "$BS_WINE",
   "previous_wrapper": "$WRAPPER_STATE",
   "bin_real_created": $([ "$BIN_REAL_EXISTED" = false ] && echo true || echo false),
@@ -1957,6 +2022,8 @@ write_manifest() {
   "app_files": ["$(echo $APP_FILES | sed 's/ /", "/g')"]
 }
 EOF
+  hook_checkpoint manifest
+  commit_manifest
 }
 
 # --- Game settings (graphics options, UI layouts, key bindings): a new prefix starts with a
@@ -2065,9 +2132,10 @@ recently_changed() {
 
 on_rehook_exit() {
   local st=$?
-  if [ $st -ne 0 ] && [ -z "$DRY" ]; then
-    [ -n "${WRAPPER_PHASE:-}" ] && rollback_wrapper
-    log "rehook failed (status $st)"
+  trap '' TERM INT HUP
+  finish_hook
+  if [ $st -ne 0 ] && [ -z "$DRY$HOOK_COMMITTED" ]; then
+    log "rehook failed (status $st)" || true
     echo "@error SWTOR's launcher updated its Wine and SWTOR on Mac could not hook itself back in. Click Repair the Launcher Hook."
   fi
   if [ -n "${REHOOK_LOCKED:-}" ]; then rmdir "$SOM/.lock" 2>/dev/null || true; fi
@@ -2108,7 +2176,7 @@ rehook_leave() {
 }
 
 cmd_rehook() {
-  local b h leave rc=0
+  local pair h leave rc=0
   SETTLE="${SWTOR_ON_MAC_SETTLE:-20}"
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/rehook.log"; fi
   log "---- rehook $VERSION"
@@ -2143,8 +2211,9 @@ cmd_rehook() {
   # (SWTOR_ON_MAC_TEST_BETWEEN: in a sandbox, a test's command run right here, to stage that.)
   if [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_TEST_BETWEEN:-}" ]; then eval "$SWTOR_ON_MAC_TEST_BETWEEN"; fi
   mkdir "$SOM/.lock" 2>/dev/null || { log "an install or uninstall just started; leaving it alone"; echo "@notice busy"; return 0; }
-  REHOOK_LOCKED=1 MOVED="" WRAPPER_PHASE="" WRAPPER_STATE=replaced
+  REHOOK_LOCKED=1 WRAPPER_STATE=replaced
   trap on_rehook_exit EXIT
+  trap 'exit 143' TERM INT HUP
   if [ ! -f "$MANIFEST" ] || [ ! -f "$SOM/env" ] || [ ! -d "$ENG" ]; then
     log "SWTOR on Mac was uninstalled meanwhile; nothing to do"
     echo "@done not installed"
@@ -2156,21 +2225,25 @@ cmd_rehook() {
   [ -z "$leave" ] || { echo "$leave"; return 0; }
   if [ -z "$REDO" ]; then
     # still hooked in; a launcher update may have removed the helpers next to the real preloaders
-    for h in $NEED; do
-      log "restoring the missing helper $h"
-      run mkdir -p "$BS_WINE/bin-real"
-      copy_atomic "$RES/helpers/$h" "$BS_WINE/bin-real/$h" 755
-    done
+    if [ -n "$NEED" ]; then
+      for h in $NEED; do HOOK_PATHS="$HOOK_PATHS bin-real/$h"; done
+      begin_hook
+      install_helpers "$NEED"
+      HOOK_COMMITTED=1
+    fi
     log "the wrapper is in place"
     echo "@done in place"
     return 0
   fi
   install_wrapper
   if [ -z "$DRY" ]; then
-    for b in $PRELOADERS; do
-      plutil -replace "original_preloaders_sha256.$b" -string "$(echo "$ORIG_SHAS" | tr ' ' '\n' | sed -n "s/^$b=//p")" "$MANIFEST"
+    cp "$MANIFEST" "$MANIFEST_TMP"
+    for pair in $ORIG_SHAS; do
+      plutil -replace "original_preloaders_sha256.${pair%%=*}" -string "${pair#*=}" "$MANIFEST_TMP"
+      hook_checkpoint manifest
     done
-    plutil -replace rewrapped -string "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$MANIFEST"
+    plutil -replace rewrapped -string "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$MANIFEST_TMP"
+    commit_manifest
   fi
   log "the wrapper is back in place"
   echo "@done rehooked"
@@ -2407,10 +2480,10 @@ rollback_upgrade() {
 on_install_exit() {
   local st=$?
   trap '' TERM INT HUP   # a second Cancel doesn't cut the rollback short
-  if [ $st -ne 0 ] && [ -z "$DRY" ]; then
+  finish_hook
+  if [ $st -ne 0 ] && [ -z "$DRY$HOOK_COMMITTED" ]; then
     if [ -n "${FETCH_PID:-}" ]; then kill "$FETCH_PID" 2>/dev/null || true; fi
     stop_wine >/dev/null 2>&1 || true
-    [ -n "${WRAPPER_PHASE:-}" ] && rollback_wrapper
     # all or nothing: what this run created goes again (a previous install stays)
     local c
     [ -n "${FIRST_INSTALL:-}" ] && CREATED="engine prefix gamemode dxvk.conf env settings.conf dev-defaults"
@@ -2419,7 +2492,7 @@ on_install_exit() {
     done
     [ -z "${UPGRADE:-}" ] || rollback_upgrade
     restore_d9mt
-    rm -rf "$SOM"/*.new "$SOM/gamemode"/.SWTOR.app.new.* 2>/dev/null || true
+    rm -rf "$ENG.new" "$SOM/prefix.new" "$SOM/gamemode/.SWTOR.app.new.$$" 2>/dev/null || true
     log "install failed (status $st)"
   fi
   rmdir "$SOM/.lock" 2>/dev/null || true
@@ -2461,7 +2534,7 @@ cmd_fetch_engine() {
 }
 
 cmd_install() {
-  CREATED="" MOVED="" WRAPPER_PHASE="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED="" DXMT_SAVED=""
+  CREATED="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED="" DXMT_SAVED=""
   [ -f "$MANIFEST" ] || FIRST_INSTALL=1
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/install.log"; fi
   log "---- install $VERSION (d9mt $D9MT_VERSION, engine $ENGINE_ID $ENGINE_NAME) root=${ROOT:-/} dry=${DRY:-0} force=${FORCE:-0}"
@@ -2519,7 +2592,7 @@ cmd_install() {
 }
 
 cmd_uninstall() {
-  MOVED="" WRAPPER_STATE=""
+  WRAPPER_STATE=""
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/install.log"; fi
   log "---- uninstall $VERSION root=${ROOT:-/} dry=${DRY:-0} force=${FORCE:-0}"
   phase 1
@@ -2558,7 +2631,6 @@ cmd_uninstall() {
     for h in $HELPERS; do
       if [ -e "$real/$h" ]; then run rm -f "$real/$h"; fi
     done
-    run rm -f "$real"/.*.new.* 2>/dev/null || true
     if [ -z "$DRY" ]; then
       left=$(ls -A "$real" 2>/dev/null || true)
       if [ -z "$left" ]; then rmdir "$real"; log "+ rmdir $real"

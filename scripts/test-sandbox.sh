@@ -481,6 +481,10 @@ check "fail: no engine/prefix left" test ! -e "$SOM/engine" -a ! -e "$SOM/prefix
 check "fail: no engine download left half-done" eval '! ls -d "$SOM"/*.new >/dev/null 2>&1'
 check "fail: no Wine left running" test -z "$(sandbox_wine)"
 
+echo "== 3b. hook and manifest rollback"
+. scripts/fixtures/hook.sh
+fx_hook "$SOMSH" "$SANDBOX/hook"
+
 echo "== 4. install"
 t0=$SECONDS
 som install >"$SANDBOX/install.txt" 2>&1 || { tail -20 "$SANDBOX/install.txt"; bad "install exit"; }
