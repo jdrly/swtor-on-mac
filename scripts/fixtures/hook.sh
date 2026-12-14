@@ -1,4 +1,4 @@
-# shellcheck shell=bash
+#!/bin/bash
 fx_hook() {
   local script=$1 d=$2 state point cmd before rc b
   local home="$2/home" bin real som

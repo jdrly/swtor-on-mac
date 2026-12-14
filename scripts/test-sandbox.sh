@@ -482,7 +482,6 @@ check "fail: no engine download left half-done" eval '! ls -d "$SOM"/*.new >/dev
 check "fail: no Wine left running" test -z "$(sandbox_wine)"
 
 echo "== 3b. hook and manifest rollback"
-# shellcheck source=scripts/fixtures/hook.sh
 . scripts/fixtures/hook.sh
 fx_hook "$SOMSH" "$SANDBOX/hook"
 
