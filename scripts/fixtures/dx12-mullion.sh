@@ -308,11 +308,9 @@ fx_dx12_mullion() {
   check "dx12-mullion: dev build: back to mullion-mtl3: installed from bundled Resources/mullion/ ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && grep -q "^Installing Mullion " "$d/out.txt" && fx_dxm_mullion'
 
-  # a restore that stops halfway (a copy fails): refused, and env no longer starts the game on
-  # Mullion, whose tree is now mixed
   FX_DXM_CP_FAIL=d3d11.dll fx_dxm set dx12 off
-  check "dx12-mullion: dx12 off, a copy fails halfway: refused, the mark gone, env starts no DirectX 12 on the mixed tree ($FX_RC)" \
-    eval '[ "$FX_RC" != 0 ] && [ ! -e "$FX_DXM_T/.mullion" ] && [ "$(fx_dxm_env SWTOR_DX12)" = "<unset>" ] && ! grep -q swtor-dx12 "$FX_DXM_SOM/env" && grep -qx dx12=on "$FX_DXM_SOM/settings.conf"'
+  check "dx12-mullion: a failed switch off restores the full Mullion tree and keeps DirectX 12 on ($FX_RC)" \
+    eval '[ "$FX_RC" != 0 ] && fx_dxm_mullion && [ "$(fx_dxm_env SWTOR_DX12)" = 1 ] && grep -qx dx12=on "$FX_DXM_SOM/settings.conf"'
   fx_dxm set dx12 off
   check "dx12-mullion: dx12 off: the engine's own tree back, byte for byte, no DirectX 12 in env ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && fx_dxm_stock && [ "$(fx_dxm_env SWTOR_DX12)" = "<unset>" ] && ! grep -q swtor-dx12 "$FX_DXM_SOM/env"'
@@ -322,7 +320,7 @@ fx_dx12_mullion() {
   check "dx12-mullion: dx12 on, a copy fails halfway: refused, no mark, the engine's d3d11.dll, no DirectX 12 in env ($FX_RC)" \
     eval '[ "$FX_RC" != 0 ] && [ ! -e "$FX_DXM_T/.mullion" ] && cmp -s "$FX_DXM_ORIG/x86_64-windows/d3d11.dll" "$FX_DXM_T/x86_64-windows/d3d11.dll" && [ "$(fx_dxm_env SWTOR_DX12)" = "<unset>" ] && grep -qx dx12=off "$FX_DXM_SOM/settings.conf"'
   fx_dxm set dx12 off
-  check "dx12-mullion: dx12 off again: the half-installed tree is the engine's own ($FX_RC)" eval '[ "$FX_RC" = 0 ] && fx_dxm_stock'
+  check "dx12-mullion: dx12 off again: the tree stays the engine's own ($FX_RC)" eval '[ "$FX_RC" = 0 ] && fx_dxm_stock'
 
   # an update from the build that pinned Mullion v0.5-alpha.3: the tree has that release, with
   # the NVIDIA shims my fork doesn't build. Off puts the engine's own back; on installs my fork's

@@ -728,22 +728,71 @@ dx12_reg() {
   fi
 }
 
-# The end of a settings change: if it failed after its copy was made, settings.conf,
-# dxvk.conf and user.reg as they were, and env made again from them, for the drivers the engine
-# has now (a failed switch may have removed Mullion already: env then doesn't start it)
+SET_KEPT="" SET_COPIED="" SET_PATHS="" SET_DRIVER=""
+
+keep_settings() {
+  local w=engine/lib/wine t=engine/lib/wine/dxgi/dxmt e f files="" saved
+  SET_KEPT=$(mktemp -d "$SOM/.set.XXXXXX")
+  case "$1" in
+    physkeys|rawmouse|nativefs)
+      for e in $WINEMAC_FILES; do files="$files $w/${e%%:*}.stock"; done
+      for f in $(winemac_order "$SET_DRIVER"); do files="$files $w/$f"; done
+      files="$files install-manifest.json prefix/user.reg settings.conf env" ;;
+    dx12|dx12driver)
+      if [ "$SET_DRIVER" = on ]; then
+        for e in $ENGINE_DXMT_FILES; do files="$files $t/${e%%:*}.stock"; done
+        for f in $MULLION_FILES; do files="$files $t/$f"; done
+        files="$files $MULLION_CORE_REL"
+        for f in $MULLION_OLD_FILES; do files="$files $t/$f"; done
+        files="$files $t/.mullion settings.conf prefix/user.reg env"
+      else
+        files="$t/.mullion env $MULLION_CORE_REL"
+        for e in $ENGINE_DXMT_FILES; do files="$files $t/${e%%:*}"; done
+        for f in $(mullion_only_files); do files="$files $t/$f"; done
+        files="$files $t/x86_64-unix/winemetal.so settings.conf prefix/user.reg"
+      fi ;;
+    *) files="settings.conf prefix/user.reg" ;;
+  esac
+  for f in $files dxvk.conf; do
+    [ ! -e "$SOM/$f.new.$$" ] && [ ! -L "$SOM/$f.new.$$" ] || die "Cannot stage $SOM/$f."
+    saved="$SET_KEPT/${f//\//_}"
+    if [ -e "$SOM/$f" ] || [ -L "$SOM/$f" ]; then
+      [ ! -d "$SOM/$f" ] && { [ -f "$SOM/$f" ] || [ -L "$SOM/$f" ]; } ||
+        die "Unexpected file at $SOM/$f."
+      case "$f" in *.stock) [ ! -L "$SOM/$f" ] || die "Unexpected link at $SOM/$f." ;; esac
+      cp -RPp "$SOM/$f" "$saved" || die "Could not keep a copy of $SOM/$f."
+    fi
+    SET_PATHS="$f $SET_PATHS"
+  done
+  SET_COPIED=1
+}
+
 on_set_exit() {
-  local st=$? f
+  local st=$? f saved failed=""
+  trap '' TERM INT HUP
   set +e
   [ -z "$DRY" ] || return $st
-  if [ $st -ne 0 ] && [ -n "${SET_COPIED:-}" ]; then
-    for f in settings.conf dxvk.conf prefix/user.reg; do
-      [ ! -f "$SET_KEPT/${f##*/}" ] || mv -f "$SET_KEPT/${f##*/}" "$SOM/$f"
+  if [ $st -ne 0 ] && [ -n "$SET_COPIED" ]; then
+    for f in $SET_PATHS; do
+      rm -f "$SOM/$f.new.$$"
+      saved="$SET_KEPT/${f//\//_}"
+      if [ -e "$saved" ] || [ -L "$saved" ]; then
+        if [ ! -L "$saved" ] && [ ! -L "$SOM/$f" ] && cmp -s "$saved" "$SOM/$f"; then continue; fi
+        mv -f "$saved" "$SOM/$f" || failed=1
+      elif [ -n "$SET_DRIVER" ]; then
+        rm -f "$SOM/$f" || failed=1
+      fi
     done
-    # (from the settings put back, read again; unread, env stays as it is)
-    load_settings && ( set -e; write_env >/dev/null )
-    log "set failed (status $st): settings.conf, dxvk.conf and user.reg as they were, env made from them"
+    if [ -z "$SET_DRIVER" ]; then
+      load_settings && ( set -e; write_env >/dev/null )
+    fi
+    log "set failed (status $st)"
   fi
-  rm -rf "$SET_KEPT"
+  if [ -n "$failed" ]; then
+    warn "Could not restore all settings. Kept the remaining backups in $SET_KEPT."
+  elif [ -n "$SET_KEPT" ]; then
+    rm -rf "$SET_KEPT"
+  fi
   rmdir "$SOM/.lock" 2>/dev/null || true
 }
 
@@ -767,7 +816,6 @@ cmd_set() {
       ! running_now || die "Quit the SWTOR launcher and the game to change $([ "$key" = retina ] && echo "Retina mode" || echo "this setting")." ;;
   esac
   lock
-  SET_KEPT="$SOM/set-before.new"
   trap on_set_exit EXIT
   # (read again with the lock: a change that finished since som.sh started is kept)
   load_settings || die "$SETTINGS_ERROR"
@@ -783,17 +831,11 @@ cmd_set() {
     fi
     die "The installed SWTOR on Mac is an earlier build of $VERSION. Click Reinstall first, then change DirectX 12's settings."
   fi
-  # a copy of the files a change rewrites (settings.conf, dxvk.conf, the prefix's user.reg), put
-  # back if it fails half way: the window, the next game start and the registry
-  # never disagree about the set (on_set_exit)
-  if [ -z "$DRY" ]; then
-    rm -rf "$SET_KEPT"
-    mkdir "$SET_KEPT" || die "Could not keep a copy of the settings in $SET_KEPT."
-    for f in settings.conf dxvk.conf prefix/user.reg; do
-      [ ! -f "$SOM/$f" ] || cp -p "$SOM/$f" "$SET_KEPT/${f##*/}" || die "Could not keep a copy of $SOM/$f."
-    done
-    SET_COPIED=1
-  fi
+  case "$key" in
+    physkeys|rawmouse|nativefs) SET_DRIVER=$(winemac_wanted "$key" "$value") ;;
+    dx12|dx12driver) SET_DRIVER=$(mullion_wanted "$key" "$value") ;;
+  esac
+  if [ -z "$DRY" ]; then keep_settings "$key"; fi
   # (a setting of the DirectX 12 set changes only its lines and env's DirectX 12 ones)
   if [ "$(settings_set)" = dx12 ] && ! in_list "$key" "$SETTINGS_GLOBAL"; then
     write_settings "$key" "$value"
@@ -804,16 +846,16 @@ cmd_set() {
   case "$key" in
     retina) set_reg 'Software\\Wine\\Mac Driver' RetinaMode "$([ "$value" = on ] && echo y || echo n)" ;;
     physkeys)
-      install_winemac "$(winemac_wanted physkeys "$value")"
+      install_winemac "$SET_DRIVER"
       set_reg 'Software\\Wine\\AppDefaults\\swtor.exe\\Mac Driver' PhysicalKeyboard "$([ "$value" = on ] && echo y || echo n)" ;;
     rawmouse)
-      install_winemac "$(winemac_wanted rawmouse "$value")"
+      install_winemac "$SET_DRIVER"
       set_reg 'Software\\Wine\\AppDefaults\\swtor.exe\\Mac Driver' RawMouseWhenCursorHidden "$([ "$value" = on ] && echo y || echo n)" ;;
     mousespeed) set_reg 'Software\\Wine\\AppDefaults\\swtor.exe\\Mac Driver' RawMouseGameControllerScale "$value" ;;
     nativefs)
-      install_winemac "$(winemac_wanted nativefs "$value")"
+      install_winemac "$SET_DRIVER"
       set_reg 'Software\\Wine\\AppDefaults\\swtor.exe\\Mac Driver' NativeFullscreen "$([ "$value" = on ] && echo y || echo n)" ;;
-    dx12|dx12driver) install_mullion "$(mullion_wanted "$key" "$value")" ;;
+    dx12|dx12driver) install_mullion "$SET_DRIVER" ;;
   esac
   write_settings "$key" "$value"
   # (swtor_RC2.exe's values: the DirectX 12 set's, from the settings just written)
@@ -1166,6 +1208,14 @@ WINEMAC_FILES="x86_64-unix/winemac.so:$ENGINE_WINEMAC_SHA256:755
 x86_64-windows/winemac.drv:$ENGINE_WINEMAC_PE64_SHA256:644
 i386-windows/winemac.drv:$ENGINE_WINEMAC_PE32_SHA256:644"
 
+winemac_order() {
+  if [ "$1" = on ]; then
+    echo "x86_64-windows/winemac.drv i386-windows/winemac.drv x86_64-unix/winemac.so"
+  else
+    echo "x86_64-unix/winemac.so x86_64-windows/winemac.drv i386-windows/winemac.drv"
+  fi
+}
+
 # install_winemac <on|off>: the engine's Mac driver. On: the app's build of it
 # (Resources/wine/: winemac.so, x86_64-windows/ and i386-windows/winemac.drv; scripts/
 # build-winemac.sh with patches/ in the repository: the PhysicalKeyboard, raw mouse-look and
@@ -1175,7 +1225,7 @@ i386-windows/winemac.drv:$ENGINE_WINEMAC_PE32_SHA256:644"
 # first when switching to the app's build and last when switching back (a PE side of the
 # app's build only uses what the unix side says it has, see patches/winemac-swtor-mouse.patch).
 install_winemac() {
-  local w="$ENG/lib/wine" e f sha mode src order
+  local w="$ENG/lib/wine" e f sha mode src manifest driver
   if [ -n "$DRY" ]; then echo "[dry-run] engine's Mac driver: $([ "$1" = on ] && echo "the app's" || echo "the engine's own")"; return; fi
   for e in $WINEMAC_FILES; do
     f=${e%%:*} sha=${e#*:} sha=${sha%%:*}
@@ -1193,20 +1243,22 @@ install_winemac() {
       [ -f "$RES/wine/${f#x86_64-unix/}" ] || die "This app has no Mac driver build ($RES/wine/${f#x86_64-unix/})."
     done
     say "Installing the app's Mac driver (game keys by keyboard position, raw mouse-look, native fullscreen) into the engine"
-    order="x86_64-windows/winemac.drv i386-windows/winemac.drv x86_64-unix/winemac.so"
   else
     say "Using the engine's own Mac driver"
-    order="x86_64-unix/winemac.so x86_64-windows/winemac.drv i386-windows/winemac.drv"
   fi
-  for f in $order; do
+  for f in $(winemac_order "$1"); do
     mode=$(printf '%s\n' "$WINEMAC_FILES" | awk -F: -v f="$f" '$1 == f { print $3 }')
     if [ "$1" = on ]; then src="$RES/wine/${f#x86_64-unix/}"; else src="$w/$f.stock"; fi
-    cmp -s "$src" "$w/$f" || copy_atomic "$src" "$w/$f" "$mode"
+    cmp -s "$src" "$w/$f" || copy_atomic "$src" "$w/$f" "$mode" || die "Could not install $f into $w."
   done
   # the manifest says which (written by install; a settings change updates it)
   if [ "${2:-}" != install ] && [ -f "$MANIFEST" ]; then
-    plutil -replace winemac -string "$([ "$1" = on ] && echo app || echo stock)" "$MANIFEST"
-    plutil -replace winemac_sha256 -string "$(sha256 "$w/x86_64-unix/winemac.so")" "$MANIFEST"
+    manifest="$SET_KEPT/manifest.new"
+    cp -p "$MANIFEST" "$manifest"
+    driver=$(sha256 "$w/x86_64-unix/winemac.so")
+    plutil -replace winemac -string "$([ "$1" = on ] && echo app || echo stock)" "$manifest"
+    plutil -replace winemac_sha256 -string "$driver" "$manifest"
+    mv -f "$manifest" "$MANIFEST"
   fi
 }
 
@@ -1253,6 +1305,14 @@ mullion_version() {
   echo "$title${v:+, $v}"
 }
 
+mullion_only_files() {
+  local f
+  for f in $MULLION_FILES $MULLION_OLD_FILES; do
+    case " $(printf '%s ' $ENGINE_DXMT_FILES)x86_64-unix/winemetal.so: " in *" $f:"*) continue ;; esac
+    echo "$f"
+  done
+}
+
 # install_mullion <on|off>: the engine's dxmt tree, which only the DirectX 12 rule for
 # swtor_RC2.exe gives a process (write_env; the rule for every other process says wined3d), plus
 # Mullion's d3d12core.dll in prefix/drive_c/windows/system32 (compatdb's dxgi=dxmt tree does not
@@ -1283,9 +1343,6 @@ install_mullion() {
       run rm -f "$core" || die "Could not remove $core."
       changed=1
     fi
-    for f in "$core".new.*; do
-      [ ! -e "$f" ] || run rm -f "$f" || true
-    done
     for e in $ENGINE_DXMT_FILES; do
       f=${e%%:*}
       [ -f "$t/$f.stock" ] && ! cmp -s "$t/$f.stock" "$t/$f" || continue
@@ -1294,9 +1351,7 @@ install_mullion() {
     done
     # (Mullion's own files, this pin's and an earlier one's: not the engine's, and not the
     # link, put back below)
-    for f in $MULLION_FILES $MULLION_OLD_FILES; do
-      # shellcheck disable=SC2086 # (the list's lines as words)
-      case " $(printf '%s ' $ENGINE_DXMT_FILES)x86_64-unix/winemetal.so: " in *" $f:"*) continue ;; esac
+    for f in $(mullion_only_files); do
       if [ -e "$t/$f" ]; then run rm -f "$t/$f" || die "Could not remove $t/$f."; changed=1; fi
     done
     f="$t/x86_64-unix/winemetal.so"

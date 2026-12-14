@@ -7,8 +7,6 @@
 # - the switch: DirectX 12 on and off swaps the values shown; each set keeps its own values,
 #   swtor_RC2.exe's and env's DirectX 12 lines the DirectX 12 set's; a global setting (Retina) has
 #   one value; a DX9-only setting can't change while DirectX 12's set is in effect
-# - a change that fails half way puts the files back, env made for the drivers there are; a
-#   failed copy leaves no lock; an earlier version's install can't change DirectX 12's set
 # - a reader of 0.1.9 (its setting(): key=value, the last line) still gets the DirectX 9 set
 # - the set in effect named in env and wine.log, and in the session report
 # Sourced; check, piped and the counters come from lib.sh.
@@ -136,14 +134,14 @@ REG
   fx_ss_som set dx12 off
   chmod u+w "$FX_SS_SOM/prefix"
   check "settings-sets: a switch that fails: an error, settings.conf, env and user.reg as they were, no copy left ($FX_RC)" \
-    eval '[ "$FX_RC" != 0 ] && cmp -s "$d/settings.before" "$FX_SS_SOM/settings.conf" && cmp -s "$d/env.before" "$FX_SS_SOM/env" && cmp -s "$d/user.reg.before" "$FX_SS_SOM/prefix/user.reg" && [ ! -e "$FX_SS_SOM/set-before.new" ] && [ ! -e "$FX_SS_SOM/.lock" ]'
+    eval '[ "$FX_RC" != 0 ] && cmp -s "$d/settings.before" "$FX_SS_SOM/settings.conf" && cmp -s "$d/env.before" "$FX_SS_SOM/env" && cmp -s "$d/user.reg.before" "$FX_SS_SOM/prefix/user.reg" && ! ls -d "$FX_SS_SOM"/.set.* >/dev/null 2>&1 && [ ! -e "$FX_SS_SOM/.lock" ]'
   fx_ss_som set dx12 off
   # (a copy that can't be made: refused, and no lock left for the next check to find)
   chmod 000 "$FX_SS_SOM/dxvk.conf"
   fx_ss_som set debug on
   chmod 644 "$FX_SS_SOM/dxvk.conf"
   check "settings-sets: a copy that fails: an error, no lock or copy left ($FX_RC)" \
-    eval '[ "$FX_RC" != 0 ] && [ ! -e "$FX_SS_SOM/.lock" ] && [ ! -e "$FX_SS_SOM/set-before.new" ] && fx_ss_conf debug=off'
+    eval '[ "$FX_RC" != 0 ] && [ ! -e "$FX_SS_SOM/.lock" ] && ! ls -d "$FX_SS_SOM"/.set.* >/dev/null 2>&1 && fx_ss_conf debug=off'
   fx_ss_som rehook
   check "settings-sets: ...the next hook check isn't told busy" eval '! piped -q "^@notice busy" "$d/out.txt"'
 
@@ -154,8 +152,6 @@ REG
   done
   check "settings-sets: a reader of 0.1.9 gets the DirectX 9 set's value of every key from the new file${bad:+ (not:$bad)}" test -z "$bad"
 
-  # 6. a switch off Mullion that fails after Mullion went: settings.conf (DirectX 12 on, on
-  # Mullion) and user.reg as they were, and env doesn't start the game on the missing Mullion
   sed -i.bak 's/^dx12driver=gptk$/dx12driver=mullion/' "$FX_SS_SOM/settings.conf" && rm -f "$FX_SS_SOM/settings.conf.bak"
   local mfiles f mid
   mfiles=$(sed -n '/^MULLION_FILES="/,/"$/p' "$d/dev/som.sh" | tr -d '"' | sed 's/^MULLION_FILES=//')
@@ -178,11 +174,12 @@ REG
     eval '[ "$FX_RC" = 0 ] && grep -qx SWTOR_DX12_DRIVER=mullion-mtl3 "$FX_SS_SOM/env" && ( set -a; . "$FX_SS_SOM/env"; set +a; printf "%s\n" "$WINE_COMPATDB" ) | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt" && ! grep -q "^dx12\.dx12driver=" "$FX_SS_SOM/settings.conf"'
   fx_ss_rel set hud off
   cp "$FX_SS_SOM/settings.conf" "$d/settings.before"; cp "$FX_SS_SOM/prefix/user.reg" "$d/user.reg.before"
+  cp "$FX_SS_SOM/env" "$d/env.before"
   chmod a-w "$FX_SS_SOM/prefix"
   fx_ss_som set dx12 off
   chmod u+w "$FX_SS_SOM/prefix"
-  check "settings-sets: a switch off Mullion that fails: settings.conf and user.reg as they were, Mullion gone, env doesn't start it ($FX_RC)" \
-    eval '[ "$FX_RC" != 0 ] && cmp -s "$d/settings.before" "$FX_SS_SOM/settings.conf" && cmp -s "$d/user.reg.before" "$FX_SS_SOM/prefix/user.reg" && [ ! -e "$FX_SS_SOM/engine/lib/wine/dxgi/dxmt/.mullion" ] && [ ! -e "$FX_SS_SOM/prefix/drive_c/windows/system32/d3d12core.dll" ] && ! grep -q "^SWTOR_DX12" "$FX_SS_SOM/env" && grep -q "not ready: the game starts as swtor.exe" "$FX_SS_SOM/env"'
+  check "settings-sets: a failed switch off Mullion restores settings, registry, env, marker and core ($FX_RC)" \
+    eval '[ "$FX_RC" != 0 ] && cmp -s "$d/settings.before" "$FX_SS_SOM/settings.conf" && cmp -s "$d/user.reg.before" "$FX_SS_SOM/prefix/user.reg" && cmp -s "$d/env.before" "$FX_SS_SOM/env" && grep -qx "$mid" "$FX_SS_SOM/engine/lib/wine/dxgi/dxmt/.mullion" && cmp -s "$d/dev/mullion/x86_64-windows/d3d12core.dll" "$FX_SS_SOM/prefix/drive_c/windows/system32/d3d12core.dll"'
 
   # 7. an install of an earlier version with DirectX 12 on (one set; swtor_RC2.exe given
   # swtor.exe's values): the hook check makes the two sets in settings.conf and changes nothing

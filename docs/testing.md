@@ -36,7 +36,8 @@ install, uninstall and the wrapper, never while a wineserver of theirs runs, nev
 prefix's, never Broadsword's `mac_wine`), the Wine session (a `mac_wine`-like call that starts
 it returns at once although its system process lives on, `-p10`, nothing of the caller
 inherited, one start for two calls at once), a failed
-install, a Reinstall whose Wine setup fails (d9mt's bridge and `d3d9.dll` stay as they were), Collect Logs, what Play SWTOR would open, *Game keys by keyboard position* and *Raw
+install, failed Mac driver and DirectX 12 switches (section 3c compares the whole planted install
+after failures between driver swaps and after settings, registry, `env` and `dxvk.conf` writes), a Reinstall whose Wine setup fails (d9mt's bridge and `d3d9.dll` stay as they were), Collect Logs, what Play SWTOR would open, *Game keys by keyboard position* and *Raw
 mouse-look* (the Mac driver's three files and the registry values, and what the game sees: a
 probe program run as `swtor.exe` with Czech, German and US layouts, picked through the
 driver's `WINEMAC_TEST_KEYBOARD_LAYOUT` test hook without changing the Mac's input source; the
@@ -97,8 +98,8 @@ the settings kept per renderer (group `settings-sets`: on a planted
 install, an earlier version's `settings.conf` seeding both sets; DirectX 12 on and off swapping
 the values shown, each set keeping its own, Retina one value for both, `swtor_RC2.exe`'s and
 `env`'s DirectX 12 lines DirectX 12's; a DirectX 9-only setting refused while DirectX 12's set is
-in effect; a change failing half way put back, a switch off Mullion leaving no `env` that starts
-it, a failed copy leaving no lock; the hook check writing only `settings.conf`, and an earlier
+in effect; a change failing half way put back, a failed switch off Mullion restoring Mullion and the
+original `env`, a failed copy leaving no lock; the hook check writing only `settings.conf`, and an earlier
 version's install refusing DirectX 12's set until Update; a reader of 0.1.9 getting the DirectX 9
 set; macOS 26.3 staying on `dx9`; the set in the session report. Settings greying out the DirectX 9-only rows is checked on
 the Mac, by hand), DirectX 12 settings, the macOS 26.4 floor and engine-update `dxmt`/`gptk`

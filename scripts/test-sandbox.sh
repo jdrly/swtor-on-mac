@@ -485,6 +485,10 @@ echo "== 3b. hook and manifest rollback"
 . scripts/fixtures/hook.sh
 fx_hook "$SOMSH" "$SANDBOX/hook"
 
+echo "== 3c. settings and driver rollback"
+. scripts/fixtures/settings-rollback.sh
+fx_settings_rollback "$SOMSH" "$SANDBOX/settings-rollback"
+
 echo "== 4. install"
 t0=$SECONDS
 som install >"$SANDBOX/install.txt" 2>&1 || { tail -20 "$SANDBOX/install.txt"; bad "install exit"; }

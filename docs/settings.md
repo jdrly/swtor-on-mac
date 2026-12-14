@@ -171,7 +171,9 @@ runs). `settings.conf` is only ever written from a read of it that succeeded.
 The files made from the settings hold both sets: `swtor.exe`'s values in the prefix, Retina mode,
 `env`'s game settings and `dxvk.conf` are DirectX 9's; `swtor_RC2.exe`'s values and `env`'s
 `SWTOR_DX12_HUD` lines are DirectX 12's. A change that fails half way puts `settings.conf`,
-`dxvk.conf` and `user.reg` back and makes `env` again from them, for the drivers the engine has.
+`dxvk.conf` and `user.reg` back. If the change can switch the Mac driver or the DirectX 12
+driver, it also restores the affected driver files, the install manifest if changed and the exact
+previous `env`. For other settings it makes `env` again from the restored settings.
 
 | Setting | Default | What it changes |
 |---|---|---|
