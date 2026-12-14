@@ -1103,8 +1103,8 @@ report() {
   row "Memory profile" memory_profile
   row "Pipeline wait budget" wait_budget
   row "A/B switches (d9mt-ab.sh)" ab
-  row "Frame Rate Limit" fps_limit
   row "Overlay" overlay
+  row "Frame Rate Limit" fps_limit
   row "  d9mt's frame cap" fps_cap
   row "d9mt's flush cap" flush_cap_d9mt
   row "GPU path" gpu_path

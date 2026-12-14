@@ -18,16 +18,15 @@ CONF="@CONF@"
 REAL="$(cd "$(dirname "$0")/../bin-real" && pwd)/$(basename "$0")"
 
 # the preloader runs more than once per process; only act the first time
-unset D9MT_OVERLAY D9MT_OVERLAY_POS D9MT_OVERLAY_OFFSET
 [ -n "$SWTOR_WRAPPED" ] && exec "$REAL" "$@"
 export SWTOR_WRAPPED=1
-unset WINE_D3DX9_SKIP_EQUAL_SETS
+unset WINE_D3DX9_SKIP_EQUAL_SETS D9MT_OVERLAY D9MT_OVERLAY_POS D9MT_OVERLAY_OFFSET
 [ -f "$CONF" ] && set -a && . "$CONF" && set +a
 overlay_lines=""
 [ "$SWTOR_OVERLAY_ENABLED" != 1 ] || overlay_lines=$SWTOR_OVERLAY_LINES
 overlay_lines=${D9MT_OVERLAY-$overlay_lines}
-overlay_pos=${D9MT_OVERLAY_POS-${SWTOR_OVERLAY_POS:-top-right}}
-overlay_offset=${D9MT_OVERLAY_OFFSET-${SWTOR_OVERLAY_OFFSET:-0,0}}
+overlay_pos=${D9MT_OVERLAY_POS:-${SWTOR_OVERLAY_POS:-top-right}}
+overlay_offset=${D9MT_OVERLAY_OFFSET:-${SWTOR_OVERLAY_OFFSET:-0,0}}
 unset D9MT_OVERLAY D9MT_OVERLAY_POS D9MT_OVERLAY_OFFSET
 skip_equal_sets=1
 if [ "${WINE_D3DX9_SKIP_EQUAL_SETS:-}" = 0 ] && grep -qF d9mt-ab.env "$CONF" 2>/dev/null; then
