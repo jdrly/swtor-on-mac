@@ -817,6 +817,7 @@ cmd_set() {
   esac
   lock
   trap on_set_exit EXIT
+  trap 'exit 143' TERM INT HUP
   # (read again with the lock: a change that finished since som.sh started is kept)
   load_settings || die "$SETTINGS_ERROR"
   # (with the lock: the DirectX 12 switch can't change meanwhile)
@@ -840,6 +841,7 @@ cmd_set() {
   if [ "$(settings_set)" = dx12 ] && ! in_list "$key" "$SETTINGS_GLOBAL"; then
     write_settings "$key" "$value"
     write_env >/dev/null
+    SET_COPIED=""
     echo "@done $key=$value (DirectX 12). It takes effect the next time the game starts."
     return 0
   fi
@@ -862,6 +864,7 @@ cmd_set() {
   case "$key" in physkeys|rawmouse|mousespeed|nativefs|dx12) dx12_reg ;; esac
   write_env >/dev/null
   write_dxvk_conf
+  SET_COPIED=""
   echo "@done $key=$value. It takes effect the next time the game starts."
 }
 

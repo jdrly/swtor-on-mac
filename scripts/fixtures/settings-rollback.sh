@@ -40,6 +40,7 @@ mv() {
   command mv "$@" || return 1
   if [ "${!#}" = "$SOM/${FAIL_AFTER:-}" ] && [ ! -f "$ROOT/injected" ]; then
     touch "$ROOT/injected"
+    if [ "$FAIL_AFTER" = engine/lib/wine/x86_64-windows/winemac.drv ]; then kill -TERM "$$"; fi
     return 1
   fi
 }
