@@ -128,6 +128,14 @@ switches cost on DirectX 12 has not been measured.
   d9mt's and DXVK's environment, paths left out), and the power source, energy mode and
   macOS's thermal warnings at the start; (after 0.1.9) macOS's memory pressure level, free
   percentage and swap in use at the start too;
+- **Attempt ID** and **Wine child** for both renderers. Each launch gets a random local ID
+  that links its `wine.log` to one exit in `hold.log`, even after rotation. The report shows
+  elapsed milliseconds and the exit code or signal. A literal exit code 137 is distinct from
+  signal 9 (SIGKILL). With `start.exe` this describes the child the helper waited for, which
+  can end before the game. The report looks beside `wine.log` and its numbered copies for
+  `hold.log`. Use `--hold-log` to specify another file for a single session. Older logs without
+  IDs use the start time in single-session mode only. Missing or ambiguous matches give
+  `unknown`;
 - **Measurement**: every frame time in the log comes from d9mt's profiling or Mullion's
   `MULLION_STATS`, which Debug Logging turns on, so it is *instrumented*, not ordinary play's;
   with Debug Logging off the log has no frame times (the Metal HUD shows them);

@@ -192,6 +192,11 @@ docs/how-it-works.md; `src/som.sh`).
 _Avoid_: “BTM” (Background Task Management) in the window's text and release notes; it is fine in
 code.
 
+**Attempt ID**
+A random value the wrapper makes for one game start. The session report uses it to match
+`wine.log` to the exit or signal that `hold-launcher` recorded in `hold.log`
+(docs/logs-and-debugging.md).
+
 **Session report**
 `session-report.sh`: a summary of the last game session from `wine.log` (frame rate, hitches,
 compile waits, memory, the GPU's failures, d9mt's pipeline state cache), for d9mt and Mullion;

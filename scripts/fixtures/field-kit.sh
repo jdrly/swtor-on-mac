@@ -353,6 +353,12 @@ SL
   mkdir -p "$L" "$som/prefix/drive_c/users/u/AppData/Local/SWTOR/swtor/settings" "$R/zip"
   : >"$som/prefix/drive_c/users/u/AppData/Local/SWTOR/swtor/settings/${acct}_Account.ini"
   cp "$R/a.log" "$L/wine.log.2"; cp "$R/b.log" "$L/wine.log.1"; cp "$R/a2.log" "$L/wine.log"
+  echo "SWTOR on Mac attempt: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" >>"$L/wine.log.1"
+  echo "SWTOR on Mac attempt: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" >>"$L/wine.log"
+  cat >"$L/hold.log" <<'HOLD'
+2026-11-02 20:05:12 [201] game ended after 0:05:12 attempt=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb elapsed_ms=312001 (lang=en-us): exit code 137
+2026-11-02 20:05:12 [202] game ended after 0:05:12 attempt=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa elapsed_ms=312090 (lang=en-us): signal 9 (SIGKILL)
+HOLD
   echo "warn:  something about $acct" >>"$L/wine.log.1"
   # the game's settings in the app's prefix (user crossover): client_settings.ini (CRLF, as the
   # game writes it) with its [Renderer] section, a value of another form, an account name, and a
@@ -381,6 +387,8 @@ SL
   check "collect: one zip" test -n "$zd"
   zd=${zd:-$R/none}
   check "collect: the kept starts side by side, the oldest first" eval 'fk_in "$zd/sessions-compared.txt" "^ +A: wine\.log\.3 +B: wine\.log\.2 +C: wine\.log\.1 +D: wine\.log$" && fk_in "$zd/sessions-compared.txt" "^    Game start +2026-11-01 19:00:00$"'
+  check "collect: matching exits in the latest session and the comparison" \
+    eval 'fk_in "$zd/session-report.txt" "^  Wine child +exit code 137, 312001 ms$" && fk_in "$zd/sessions-compared.txt" "^    Wine child +signal 9 \(SIGKILL\), 312090 ms$"'
   check "collect: each arm's interval from the mark" fk_in "$zd/sessions-compared.txt" '^    Interval +STATS t 16-75, 60 s from 5 s after the mark at 20:01:01\.500; 60 lines$'
   check "collect: the last three as A/B/A" fk_in "$zd/sessions-compared.txt" '^The last three as A/B/A \(B, C, D: wine\.log\.2, wine\.log\.1, wine\.log\):$'
   check "collect: a cut log keeps the wrapper's first lines" eval 'head -1 "$zd/logs/wine.log.3" | piped -x "SWTOR on Mac 0.1.7-dev.2: engine cx26 cx-26.3.0-8, d9mt 1111111, started 2026-11-01 19:00:00" && sed -n 6p "$zd/logs/wine.log.3" | piped "^\[SWTOR on Mac: only the last 5 MB of wine.log.3\]$"'

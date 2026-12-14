@@ -421,6 +421,11 @@ static void pass_on(int sig)
 
 static int run_game(const char *holdlog, const char *note, char **argv)
 {
+    char attempt[33] = "unknown";
+    const char *id = getenv("SWTOR_ATTEMPT_ID");
+    if (id && strlen(id) == 32 && strspn(id, "0123456789abcdefABCDEF") == 32)
+        memcpy(attempt, id, sizeof(attempt));
+    unsetenv("SWTOR_ATTEMPT_ID");
     sigset_t block, old;
     sigemptyset(&block);
     for (size_t i = 0; i < sizeof(game_signals) / sizeof(*game_signals); i++) sigaddset(&block, game_signals[i]);
@@ -455,7 +460,7 @@ static int run_game(const char *holdlog, const char *note, char **argv)
     int st = 0;
     while (waitpid(pid, &st, 0) < 0)
         if (errno != EINTR) { st = -1; break; }
-    long long s = (now_ms() - t0) / 1000;
+    long long elapsed = now_ms() - t0, s = elapsed / 1000;
     char how[64], name[16] = "?";
     if (st == -1) snprintf(how, sizeof(how), "end unknown (%s)", strerror(errno));
     else if (WIFSIGNALED(st)) {
@@ -467,7 +472,8 @@ static int run_game(const char *holdlog, const char *note, char **argv)
     } else snprintf(how, sizeof(how), "exit code %d", WEXITSTATUS(st));
     FILE *f = fopen(holdlog, "a");
     if (f) {
-        logf_to(f, "game ended after %lld:%02lld:%02lld (%s): %s", s / 3600, s / 60 % 60, s % 60, note, how);
+        logf_to(f, "game ended after %lld:%02lld:%02lld attempt=%s elapsed_ms=%lld (%s): %s",
+                s / 3600, s / 60 % 60, s % 60, attempt, elapsed, note, how);
         fclose(f);
     }
     if (st != -1 && WIFSIGNALED(st)) {

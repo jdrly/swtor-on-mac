@@ -98,4 +98,24 @@ fx_d9mt_ab() {
   fx_ab reset --clean
   check "d9mt-ab: reset --clean: air-legacy's caches go with the other test caches ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && [ ! -e "$c" ] && [ -d "$FX_AB_SOM" ]'
+
+  mkdir -p "$d/bin" "$d/bin-real"
+  sed "s|@CONF@|$FX_AB_SOM/env|" "$REPO/src/wine-wrapper.sh" >"$d/bin/wrapper"
+  printf '#!/bin/bash\nexit 0\n' >"$d/bin-real/hold-launcher"
+  printf '#!/bin/bash\necho "$WINE_D3DX9_SKIP_EQUAL_SETS" >"$SWTOR_ENGINE/result"\n' >"$d/bin/wine"
+  chmod +x "$d/bin/wine" "$d/bin-real/hold-launcher"
+  printf 'SWTOR_ENGINE="%s"\nSWTOR_LOG_DIR="%s/logs"\nSWTOR_LOG_FILTER=.\n' "$d" "$d" >>"$FX_AB_SOM/env"
+  local value
+  for value in 0 1 PRIVATE_VALUE; do
+    echo "WINE_D3DX9_SKIP_EQUAL_SETS=$value" >"$FX_AB_SOM/d9mt-ab.env"
+    /bin/bash "$d/bin/wrapper" loader start.exe /exec swtor.exe -set username PRIVATE_ACCOUNT
+    check "d9mt-ab: start.exe gets the validated equal-sets switch ($value)" \
+      test "$(cat "$d/result")" = "$([ "$value" = 0 ] && echo 0 || echo 1)"
+  done
+  check "d9mt-ab: no invalid value or account in wrapper logs" eval '! grep -rE "PRIVATE_VALUE|PRIVATE_ACCOUNT" "$d/logs"'
+  sed '/d9mt-ab.env/d' "$FX_AB_SOM/env" >"$d/release"
+  mv "$d/release" "$FX_AB_SOM/env"
+  echo WINE_D3DX9_SKIP_EQUAL_SETS=0 >"$FX_AB_SOM/d9mt-ab.env"
+  WINE_D3DX9_SKIP_EQUAL_SETS=0 /bin/bash "$d/bin/wrapper" loader swtor.exe
+  check "d9mt-ab: release ignores inherited and leftover overrides" test "$(cat "$d/result")" = 1
 }
