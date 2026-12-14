@@ -193,6 +193,7 @@ if [ -n "$ROOT" ]; then LAUNCHCTL="${SWTOR_ON_MAC_LAUNCHCTL:-}"; else LAUNCHCTL=
 # builds' d9mt A/B switches (Resources/d9mt-ab.sh, see write_env)
 APP_FILES="engine prefix gamemode dxvk.conf env settings.conf agent last-update-check update-available dev-defaults frameworks upgrade-backup d9mt-backup d9mt-ab.env"
 LOGFILE=/dev/null
+DIED="" LAST_ERR_LINE="" LAST_ERR_CMD=""
 
 # The engine (one at a time) and the file every Wine process of it runs from: its loader
 # (CrossOver's ntdll names its winetemp-<inode>-<size>-... links after that file).
@@ -211,7 +212,19 @@ say() { echo "$*"; log "$*"; }
 step() { echo "@step $*"; log "== $*"; }
 phase() { echo "@phase $1"; }
 warn() { echo "@warn $*"; log "WARNING: $*"; }
-die() { echo "@error $*"; log "ERROR: $*"; exit 1; }
+die() { DIED=1; echo "@error $*"; log "ERROR: $*"; exit 1; }
+
+watch_errors() {
+  set -E
+  trap 'LAST_ERR_LINE=$LINENO LAST_ERR_CMD=$BASH_COMMAND' ERR
+}
+
+log_unexpected() {
+  local cmd=${LAST_ERR_CMD%%[[:space:]]*}
+  [ "$2" -ne 0 ] && [ -z "$DIED" ] || return 0
+  case $cmd in ''|*[!a-zA-Z0-9_-]*) cmd=unknown ;; esac
+  log "ERROR: $1 failed (status $2) at line ${LAST_ERR_LINE:-unknown}: $cmd" || true
+}
 
 # run <command...>: a change to the system (only printed in a dry run)
 run() {
@@ -938,8 +951,23 @@ backup_foreign() {
 # for the next try.
 FETCH_TRIES=4
 FETCH_SECOND_TRIES=2
-# is_archive <file>: it starts as an xz archive (the engine and Mullion) does
-is_archive() { [ "$(head -c 6 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = fd377a585a00 ]; }
+in_downloads() ( cd "$dir" 2>/dev/null && "$@" ) 2>>"$LOGFILE"
+
+download_unavailable() {
+  die "The $label download was removed or cannot be read. Check your security software or antivirus exclusions for ~/Library/Caches/SWTOR on Mac/downloads and ~/Library/Application Support/SWTOR on Mac, then try again."
+}
+
+is_archive() {
+  local magic
+  magic=$(in_downloads head -c 6 "$part" | od -An -tx1 | tr -d ' \n') || download_unavailable
+  [ "$magic" = fd377a585a00 ]
+}
+
+download_hash_failed() {
+  in_downloads head -c 1 "$1" >/dev/null || download_unavailable
+  die "Could not verify the $label download with shasum. Check install.log for details and try again."
+}
+
 mb() { echo $((($1 + 524288) / 1048576)); }
 thousands() { echo "$1" | sed -e :a -e 's/^\([0-9]\{1,\}\)\([0-9]\{3\}\)/\1,\2/;ta'; }   # 234978748 -> 234,978,748
 
@@ -954,8 +982,8 @@ fetch_source() {
   for try in $(seq 1 "$tries"); do
     # a partial download is resumed only if it is the start of the archive
     if [ -f "$f.part" ]; then
-      GOT=$(stat -f %z "$f.part")
-      if [ "$GOT" -gt "$size" ] || ! is_archive "$f.part"; then
+      GOT=$(in_downloads stat -f %z "$part") || download_unavailable
+      if [ "$GOT" -gt "$size" ] || ! is_archive; then
         log "attempt $try: the partial download ($GOT bytes) is not the start of the file; starting over"
         rm -f "$f.part"
       elif [ "$GOT" -eq "$size" ]; then
@@ -983,26 +1011,28 @@ fetch_source() {
       33) log "attempt $try: the server can't resume; starting over"; rm -f "$f.part"; GOT=0; continue ;;
     esac
     if [ ! -s "$f.part" ]; then
+      [ "$CURL_RC" -ne 0 ] || [ -r "$f.part" ] || download_unavailable
       # nothing arrived (no connection, a timeout, a server error): try again, unless the
       # server said the file isn't there (HTTP 4xx)
       case "$http" in 4??) break ;; esac
     else
-      [ "$GOT" -lt "$size" ] && is_archive "$f.part" || break   # complete, or not the file: judged below
+      [ "$GOT" -lt "$size" ] && is_archive || break   # complete, or not the file: judged below
     fi
     [ "$try" -eq "$tries" ] || sleep 2
   done
   rm -f "$info"
   if [ ! -s "$f.part" ]; then
+    [ "$CURL_RC" -ne 0 ] || [ -r "$f.part" ] || download_unavailable
     rm -f "$f.part"; OUT=empty
-  elif ! is_archive "$f.part"; then
-    START=$(head -c 200 "$f.part" | LC_ALL=C tr -c '[:print:]' ' ' | tr -s ' ')
+  elif ! is_archive; then
+    START=$(in_downloads head -c 200 "$part" | LC_ALL=C tr -c '[:print:]' ' ' | tr -s ' ') || download_unavailable
     log "not the file: $GOT bytes starting with: $START"
     rm -f "$f.part"
     case "$START" in *[Hh][Tt][Mm][Ll]*|*'<?xml'*) OUT=page ;; *) OUT=notfile ;; esac
   elif [ "$GOT" -lt "$size" ]; then
     OUT=stopped
   else
-    ACTUAL=$(sha256 "$f.part")
+    ACTUAL=$(in_downloads sha256 "$part") || download_hash_failed "$part"
     if [ "$GOT" -eq "$size" ] && [ "$ACTUAL" = "$sha" ]; then
       OUT=ok
     else
@@ -1014,9 +1044,12 @@ fetch_source() {
 
 fetch() {
   local url=$1 sha=$2 size=$3 label=$4 second=${5:-} dir="$CACHE/downloads" f manual have=""
+  local name part
   f="$dir/$(basename "$url")"
+  name="./${f##*/}"
+  part="$name.part"
   FETCHED=$f
-  [ ! -f "$f" ] || have=$(sha256 "$f")
+  [ ! -f "$f" ] || have=$(in_downloads sha256 "$name") || download_hash_failed "$name"
   if [ "$have" = "$sha" ]; then
     say "$label: using the verified download in the cache"
     return
@@ -1044,7 +1077,11 @@ fetch() {
   manual="Or download $url in your browser, put the file into $dir and try again. It must be that exact file: $(thousands "$size") bytes, with the sha256 $sha."
   case "$OUT" in
     ok)
-      mv -f "$f.part" "$f"
+      [ -r "$f.part" ] || download_unavailable
+      if ! in_downloads mv -f "$part" "$name"; then
+        [ -r "$f.part" ] || download_unavailable
+        die "Could not save the verified $label download. Check permissions in ~/Library/Caches/SWTOR on Mac/downloads and try again."
+      fi
       log "verified $f (sha256 $sha)"
       return ;;
     empty)
@@ -2538,6 +2575,7 @@ rollback_upgrade() {
 on_install_exit() {
   local st=$?
   trap '' TERM INT HUP   # a second Cancel doesn't cut the rollback short
+  log_unexpected install "$st"
   finish_hook
   if [ $st -ne 0 ] && [ -z "$DRY$HOOK_COMMITTED" ]; then
     if [ -n "${FETCH_PID:-}" ]; then kill "$FETCH_PID" 2>/dev/null || true; fi
@@ -2585,8 +2623,9 @@ cmd_fetch_engine() {
   local url="$ENGINE_URL" api="$ENGINE_API_URL"
   if [ -n "$ROOT" ]; then url="${SWTOR_ON_MAC_ENGINE_URL:-$ENGINE_URL}"; api="${SWTOR_ON_MAC_ENGINE_API_URL:-$ENGINE_API_URL}"; fi
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/install.log"; fi
+  watch_errors
+  trap 'log_unexpected fetch-engine "$?"; [ -z "${FETCH_PID:-}" ] || kill "$FETCH_PID" 2>/dev/null || true' EXIT
   log "---- fetch-engine $url"
-  trap '[ -z "${FETCH_PID:-}" ] || kill "$FETCH_PID" 2>/dev/null || true' EXIT
   fetch "$url" "$ENGINE_SHA256" "$ENGINE_SIZE" "Wine engine" "$api"
   echo "@done $FETCHED"
 }
@@ -2595,6 +2634,8 @@ cmd_install() {
   CREATED="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED="" DXMT_SAVED=""
   [ -f "$MANIFEST" ] || FIRST_INSTALL=1
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/install.log"; fi
+  watch_errors
+  trap 'log_unexpected install "$?"' EXIT
   log "---- install $VERSION (d9mt $D9MT_VERSION, engine $ENGINE_ID $ENGINE_NAME) root=${ROOT:-/} dry=${DRY:-0} force=${FORCE:-0}"
   phase 1
   step "Checking your Mac"
