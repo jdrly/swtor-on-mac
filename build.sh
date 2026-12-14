@@ -30,19 +30,50 @@
 # Built with the macOS 27 SDK (Xcode 27; the design follows the SDK the app links against)
 # for macOS 26.0 and later.
 #
-#   ./build.sh                 build into dist/, ad-hoc signed
-#   ./build.sh --install       also copy the app to /Applications
+#   ./build.sh                 build into dist/, ad-hoc signed (for CI & fixture tests)
+#   ./build.sh --fast          restage only changed scripts/binaries when launcher stamp matches
+#   ./build.sh --sign          sign with Developer ID + hardened runtime (fails if identity missing)
+#   ./build.sh --adhoc         force ad-hoc signing (explicit opt-in)
+#   ./build.sh --install       copy to /Applications (Developer ID signed unless --adhoc)
+#
+# Flags are combinable (e.g. ./build.sh --fast --install).
 #
 # SWTOR_ON_MAC_COMPILE_ONLY=1 compiles the window (src/native) for the channel of
 # SWTOR_ON_MAC_VERSION into .cache/compile-check and stops, without optimizing and with dist/ left
 # as it is. Checks uses it to compile a development build's #if SWTOR_DEV code next to the
 # release build.
 #
-# Signing for distribution (Developer ID, hardened runtime, notarization) is
+# Signing for distribution (Developer ID, hardened runtime, notarization, DMG) is
 # scripts/release.sh, which re-signs a copy of dist/ inside out.
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$PWD"
+# shellcheck source=scripts/cache-env.sh
+. scripts/cache-env.sh
+
+OPT_FAST=0
+OPT_SIGN=0
+OPT_ADHOC=0
+OPT_INSTALL=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --fast) OPT_FAST=1 ;;
+    --sign) OPT_SIGN=1 ;;
+    --adhoc) OPT_ADHOC=1 ;;
+    --install) OPT_INSTALL=1 ;;
+    -h|--help)
+      echo "usage: $0 [--fast] [--sign|--adhoc] [--install]"
+      exit 0 ;;
+    *)
+      echo "Unknown option: $1 (supported: --fast, --sign, --adhoc, --install)" >&2
+      exit 2 ;;
+  esac
+  shift
+done
+if [ "$OPT_SIGN" = 1 ] && [ "$OPT_ADHOC" = 1 ]; then
+  echo "--sign and --adhoc cannot be used together" >&2
+  exit 2
+fi
 
 # SWTOR_ON_MAC_VERSION overrides the version for test builds.
 APP_VERSION=${SWTOR_ON_MAC_VERSION:-0.1.12}
@@ -78,31 +109,15 @@ APP_AUTHOR="Jan Drlý"
 GITHUB_URL=https://github.com/jdrly
 REPO_URL=https://github.com/jdrly/swtor-on-mac
 MACOS_MIN=26.0
-CACHE="$ROOT/.cache"
 APP="$ROOT/dist/SWTOR on Mac.app"
+ENT="$ROOT/src/entitlements"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+SIGN_IDENTITY="${SWTOR_ON_MAC_SIGN_IDENTITY:-Developer ID Application: Jan Drly (3JT82CY6ZK)}"
 
 # Pinned dependencies. Bump the version and sha256 together.
 SPARKLE_VERSION=2.10.0
 SPARKLE_URL=https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz
 SPARKLE_SHA256=c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c
-
-fetch() { # url sha256 -> prints path of the verified download
-  local url=$1 sha=$2 dir="$CACHE/$2" file got
-  file="$dir/$(basename "$url")"
-  if [ ! -f "$file" ]; then
-    mkdir -p "$dir" || return 1
-    echo "Downloading $url" >&2
-    curl -fL --progress-bar -o "$file.part" "$url" || { rm -f "$file.part"; return 1; }
-    got=$(shasum -a 256 "$file.part" | cut -d' ' -f1) || { rm -f "$file.part"; return 1; }
-    [ "$got" = "$sha" ] || { echo "SHA-256 mismatch for $url (expected $sha, got ${got:-none})" >&2; rm -f "$file.part"; return 1; }
-    mv "$file.part" "$file" || return 1
-  else
-    got=$(shasum -a 256 "$file" | cut -d' ' -f1) || return 1
-    [ "$got" = "$sha" ] || { echo "SHA-256 mismatch for $file (expected $sha, got ${got:-none})" >&2; return 1; }
-  fi
-  echo "$file"
-}
 
 sdk="$(xcrun --sdk macosx --show-sdk-version)"
 case "$sdk" in 2[7-9]*|[3-9]*) ;; *) echo "Needs the macOS 27 SDK (Xcode 27); found $sdk" >&2; exit 1 ;; esac
@@ -119,7 +134,7 @@ for f in $WINEMAC_FILES VERSION COPYING.LIB LICENSE; do
 done
 # the build must be of the patches as they are now
 for p in $WINEMAC_PATCHES; do
-  grep -q "patches/$p.patch sha256 $(shasum -a 256 "patches/$p.patch" | cut -d' ' -f1)" "$WM/VERSION" ||
+  grep -q "patches/$p.patch sha256 $(som_sha256_file "patches/$p.patch")" "$WM/VERSION" ||
     { echo "$WM was not built from patches/$p.patch as it is now; run scripts/build-winemac.sh" >&2; exit 1; }
 done
 WINEMAC_COMMIT="$(sed -n 's/^WINE_COMMIT=//p' scripts/build-winemac.sh)"
@@ -130,7 +145,7 @@ for f in ntdll.so VERSION COPYING.LIB LICENSE; do
   [ -f "$NT/$f" ] || { echo "Missing $NT/$f; run scripts/build-ntdll.sh" >&2; exit 1; }
 done
 for p in $NTDLL_PATCHES; do
-  grep -q "patches/$p.patch sha256 $(shasum -a 256 "patches/$p.patch" | cut -d' ' -f1)" "$NT/VERSION" ||
+  grep -q "patches/$p.patch sha256 $(som_sha256_file "patches/$p.patch")" "$NT/VERSION" ||
     { echo "$NT was not built from patches/$p.patch as it is now; run scripts/build-ntdll.sh" >&2; exit 1; }
 done
 DX=prebuilt/d3dx9
@@ -140,19 +155,12 @@ for f in d3dx9_43.dll VERSION COPYING.LIB LICENSE; do
   [ -f "$DX/$f" ] || { echo "Missing $DX/$f; run scripts/build-d3dx9.sh" >&2; exit 1; }
 done
 for p in $D3DX9_PATCHES; do
-  grep -q "patches/$p.patch sha256 $(shasum -a 256 "patches/$p.patch" | cut -d' ' -f1)" "$DX/VERSION" ||
+  grep -q "patches/$p.patch sha256 $(som_sha256_file "patches/$p.patch")" "$DX/VERSION" ||
     { echo "$DX was not built from patches/$p.patch as it is now; run scripts/build-d3dx9.sh" >&2; exit 1; }
 done
 
-# Sparkle (app updates, as in SWGL on Mac): the framework goes into the app, its tools
-# (generate_appcast, BinaryDelta, generate_keys) are used from here by scripts/release.sh.
-SPARKLE="$CACHE/sparkle-$SPARKLE_VERSION"
-if [ ! -d "$SPARKLE/Sparkle.framework" ]; then
-  sparkle_txz=$(fetch "$SPARKLE_URL" "$SPARKLE_SHA256")
-  rm -rf "$SPARKLE.part" && mkdir -p "$SPARKLE.part"
-  tar -xJf "$sparkle_txz" -C "$SPARKLE.part"
-  rm -rf "$SPARKLE" && mv "$SPARKLE.part" "$SPARKLE"
-fi
+# Sparkle (app updates, as in SWGL on Mac): unpacked once into the shared host cache.
+SPARKLE="$(som_ensure_sparkle "$SPARKLE_VERSION" "$SPARKLE_URL" "$SPARKLE_SHA256" "$ROOT")"
 
 # The window's compiler flags. Development builds compile their dev-only UI (badge, About line,
 # Settings texts and settings) in with SWTOR_DEV; a release binary has none of it.
@@ -160,16 +168,49 @@ dev_flags=(); [ "$CHANNEL" = release ] || dev_flags=(-D SWTOR_DEV)
 swift_flags=(-parse-as-library ${dev_flags[@]+"${dev_flags[@]}"} -target "arm64-apple-macos$MACOS_MIN" -F "$SPARKLE" -framework Sparkle
   -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
 if [ -n "${SWTOR_ON_MAC_COMPILE_ONLY:-}" ]; then
-  rm -rf "$CACHE/compile-check" && mkdir -p "$CACHE/compile-check"
-  swiftc "${swift_flags[@]}" -o "$CACHE/compile-check/SWTORonMac" src/native/*.swift
+  rm -rf "$ROOT/.cache/compile-check" && mkdir -p "$ROOT/.cache/compile-check"
+  swiftc "${swift_flags[@]}" -o "$ROOT/.cache/compile-check/SWTORonMac" src/native/*.swift
   echo "The window compiles ($CHANNEL channel, $APP_VERSION)"
   exit 0
 fi
 
+# Resolve signing mode:
+# - --sign: Developer ID required (fails loudly if identity absent)
+# - --adhoc or SWTOR_ON_MAC_ADHOC=1: ad-hoc signing
+# - --install: Developer ID whenever identity is present; falls back to ad-hoc with notice only on CI
+# - plain ./build.sh: ad-hoc by default (CI & fixture tests)
+has_sign_identity() {
+  security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$SIGN_IDENTITY"
+}
+
+SIGN_MODE=adhoc
+if [ "$OPT_SIGN" = 1 ]; then
+  if ! has_sign_identity; then
+    echo "Signing identity not found in keychain: $SIGN_IDENTITY" >&2
+    exit 1
+  fi
+  SIGN_MODE=devid
+elif [ "$OPT_ADHOC" = 1 ] || [ "${SWTOR_ON_MAC_ADHOC:-0}" = 1 ]; then
+  SIGN_MODE=adhoc
+  if [ "$OPT_INSTALL" = 1 ]; then
+    echo "Notice: installing ad-hoc signed build (--adhoc / SWTOR_ON_MAC_ADHOC=1)" >&2
+  fi
+elif [ "$OPT_INSTALL" = 1 ]; then
+  if has_sign_identity; then
+    SIGN_MODE=devid
+  elif [ -n "${CI:-}" ]; then
+    SIGN_MODE=adhoc
+    echo "Notice: signing identity '$SIGN_IDENTITY' not available on CI; falling back to ad-hoc signing" >&2
+  else
+    echo "Signing identity not found in keychain: $SIGN_IDENTITY (unlock keychain, set SWTOR_ON_MAC_SIGN_IDENTITY, or pass --adhoc)" >&2
+    exit 1
+  fi
+fi
+
 # Mullion (DirectX 12 driver, pinned in src/som.sh MULLION_*): downloaded and sha256-verified
-# here into .cache/, then bundled into Contents/Resources/mullion/ so the app is self-contained
-# and signed/notarized as a unit. SWTOR_ON_MAC_MULLION_DIR points a development build at a local
-# Mullion tree (refused for release builds).
+# into the shared host cache, then bundled into Contents/Resources/mullion/ so the app is
+# self-contained and signed/notarized as a unit. SWTOR_ON_MAC_MULLION_DIR points a development
+# build at a local Mullion tree (refused for release builds).
 MULLION_COMMIT="$(sed -n 's/^MULLION_COMMIT=//p' src/som.sh)"
 MULLION_URL="$(sed -n 's/^MULLION_URL=//p' src/som.sh)"
 MULLION_SHA256="$(sed -n 's/^MULLION_SHA256=//p' src/som.sh)"
@@ -184,11 +225,7 @@ if [ -n "${SWTOR_ON_MAC_MULLION_DIR:-}" ]; then
   MULLION_LOCAL=1
   echo "Using local Mullion from $MULLION (development build)"
 else
-  MULLION="$CACHE/mullion-$MULLION_COMMIT"
-  mullion_txz=$(fetch "$MULLION_URL" "$MULLION_SHA256")
-  rm -rf "$MULLION.part" && mkdir -p "$MULLION.part"
-  tar -xJf "$mullion_txz" -C "$MULLION.part"
-  rm -rf "$MULLION" && mv "$MULLION.part" "$MULLION"
+  MULLION="$(som_ensure_mullion "$MULLION_COMMIT" "$MULLION_URL" "$MULLION_SHA256" "$ROOT")"
 fi
 for f in $MULLION_FILES VERSION; do
   [ -f "$MULLION/$f" ] || { echo "Missing $MULLION/$f (Mullion)" >&2; exit 1; }
@@ -203,106 +240,112 @@ if [ -z "$MULLION_LOCAL" ]; then
   [ -d "$MULLION/licenses" ] || { echo "Missing $MULLION/licenses (Mullion licenses)" >&2; exit 1; }
 fi
 
-echo "Assembling $APP"
-rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-R="$APP/Contents/Resources"
-sed -e "s/@VERSION@/$APP_VERSION/g" -e "s/@BUILD@/$BUNDLE_VERSION/g" -e "s/@CHANNEL@/$CHANNEL/g" \
-  src/Info.plist >"$APP/Contents/Info.plist"
-# Development builds: no automatic update checks (Sparkle's, and the wrapper's via som.sh);
-# SWTOR on Mac > Check for Updates… still works and offers only newer versions (see above).
-[ "$CHANNEL" = release ] || plutil -replace SUEnableAutomaticChecks -bool NO "$APP/Contents/Info.plist"
-plutil -lint -s "$APP/Contents/Info.plist"
-printf 'APPL????' >"$APP/Contents/PkgInfo"
+sign_item() {
+  if [ "$SIGN_MODE" = devid ]; then
+    codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" "$@"
+  else
+    codesign --force --sign - "$@"
+  fi
+}
 
-NB="$CACHE/native-build"
-rm -rf "$NB" && mkdir -p "$NB"
-swiftc -O "${swift_flags[@]}" -o "$APP/Contents/MacOS/SWTORonMac" src/native/*.swift
-# Sparkle without its XPC services (they are only for sandboxed apps); its license ships with it.
-mkdir -p "$APP/Contents/Frameworks"
-ditto "$SPARKLE/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
-rm -rf "$APP/Contents/Frameworks/Sparkle.framework/XPCServices" \
-  "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices"
+sign_with_entitlements() {
+  local ent=$1 target=$2
+  if [ "$SIGN_MODE" = devid ]; then
+    codesign --force --timestamp --options runtime --entitlements "$ent" --sign "$SIGN_IDENTITY" "$target"
+  else
+    codesign --force --sign - "$target"
+  fi
+}
 
-install -m 755 src/som.sh "$R/som.sh"
-install -m 755 src/collect-logs.sh "$R/collect-logs.sh"
-install -m 755 scripts/session-report.sh "$R/session-report.sh"
-# Development builds: d9mt's A/B switches for test sessions (only their env reads its file)
-[ "$CHANNEL" = release ] || install -m 755 scripts/d9mt-ab.sh "$R/d9mt-ab.sh"
-install -m 644 src/wine-wrapper.sh "$R/wine-wrapper.sh"
-# The site's typefaces (Brand.swift; Info.plist's ATSApplicationFontsPath registers them)
-mkdir -p "$R/Fonts"
-install -m 644 src/fonts/Unbounded-Variable.ttf src/fonts/JetBrainsMono-Variable.ttf "$R/Fonts/"
-install -m 644 src/dxvk.conf "$R/dxvk.conf"
+install_if_changed() {
+  local mode=$1 src=$2 dst=$3
+  mkdir -p "$(dirname "$dst")"
+  if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
+    return 1
+  fi
+  install -m "$mode" "$src" "$dst"
+  return 0
+}
 
-# Helpers the wrapper runs from Broadsword's Wine/bin-real. Universal: the launcher and its
-# Wine run under Rosetta.
-mkdir -p "$R/helpers"
-clang -O2 -arch x86_64 -arch arm64 -mmacosx-version-min=$MACOS_MIN \
-  -o "$R/helpers/hold-launcher" src/helpers/hold-launcher/hold_launcher.c
-clang -O2 -arch x86_64 -arch arm64 -mmacosx-version-min=$MACOS_MIN \
-  -o "$R/helpers/setsid-exec" src/helpers/setsid-exec/setsid_exec.c
+write_file_if_changed() {
+  local dst=$1 tmp=$2
+  mkdir -p "$(dirname "$dst")"
+  if [ -f "$dst" ] && cmp -s "$tmp" "$dst"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  mv "$tmp" "$dst"
+  return 0
+}
 
-# d9mt: d3d9.dll for the app's prefix, the winemetal bridge for the app's engine copy
-mkdir -p "$R/d9mt"
-install -m 644 "$D9/d3d9.dll" "$R/d9mt/d3d9.dll"
-install -m 644 "$D9/winemetal.dll" "$R/d9mt/winemetal.dll"
-install -m 755 "$D9/winemetal.so" "$R/d9mt/winemetal.so"
-install -m 644 "$D9/VERSION" "$R/d9mt/VERSION"
+sync_dir_if_changed() {
+  local src_dir=$1 dst_dir=$2 changed=0 f rel
+  mkdir -p "$dst_dir"
+  while IFS= read -r f; do
+    rel="${f#"$src_dir"/}"
+    if [ ! -f "$dst_dir/$rel" ] || ! cmp -s "$f" "$dst_dir/$rel"; then
+      mkdir -p "$dst_dir/$(dirname "$rel")"
+      cp "$f" "$dst_dir/$rel"
+      changed=1
+    fi
+  done < <(find "$src_dir" -type f | LC_ALL=C sort)
+  while IFS= read -r f; do
+    rel="${f#"$dst_dir"/}"
+    if [ ! -f "$src_dir/$rel" ]; then
+      rm -f "$f"
+      changed=1
+    fi
+  done < <(find "$dst_dir" -type f | LC_ALL=C sort)
+  [ "$changed" = 1 ]
+}
 
-# Mullion (DirectX 12 driver, macOS 26.4+): installed into the engine's dxgi/dxmt tree when
-# DirectX 12 is on with a Mullion driver (som.sh install_mullion)
-mkdir -p "$R/mullion/x86_64-windows" "$R/mullion/x86_64-unix"
-for f in $MULLION_FILES; do
-  case "$f" in *.so) mode=755 ;; *) mode=644 ;; esac
-  install -m "$mode" "$MULLION/$f" "$R/mullion/$f"
-done
-install -m 644 "$MULLION/VERSION" "$R/mullion/VERSION"
-if [ -n "$MULLION_LOCAL" ]; then
-  # shellcheck disable=SC2086 # (MULLION_FILES holds paths)
-  ( cd "$R/mullion" && shasum -a 256 VERSION $MULLION_FILES | shasum -a 256 | cut -d' ' -f1 ) >"$R/mullion/LOCAL"
-fi
-
-# Wine's Mac driver with the PhysicalKeyboard and raw mouse-look options; the installer puts
-# it into its engine copy while "Game keys by keyboard position" or "Raw mouse-look" is on
-mkdir -p "$R/wine/x86_64-windows" "$R/wine/i386-windows"
-install -m 755 "$WM/winemac.so" "$R/wine/winemac.so"
-for a in x86_64 i386; do
-  install -m 644 "$WM/$a-windows/winemac.drv" "$R/wine/$a-windows/winemac.drv"
-done
-# the engine's ntdll.so with the msync alert_fd fix; the installer puts it into its engine copy
-install -m 755 "$NT/ntdll.so" "$R/wine/ntdll.so"
-# the engine's d3dx9_43.dll (PE side) with cheaper copies, the WINE_D3DX9_COUNTERS line and
-# WINE_D3DX9_SKIP_EQUAL_SETS; the installer puts it into its engine copy
-install -m 644 "$DX/d3dx9_43.dll" "$R/wine/x86_64-windows/d3dx9_43.dll"
-
-# Licenses: the app's own (zlib), the overview of what is bundled and what is downloaded
-# (THIRD_PARTY_NOTICES.md), d9mt's (zlib; its bridge LGPL-2.1-or-later; third parties), Sparkle's
-L="$R/Licenses"
-mkdir -p "$L/d9mt/bridge"
-cp LICENSE "$L/SWTOR-on-Mac-LICENSE.txt"
-cp THIRD_PARTY_NOTICES.md "$L/THIRD_PARTY_NOTICES.md"
-cp -R "$D9/LICENSE" "$D9/LICENSES" "$D9/THIRD_PARTY_NOTICES.md" "$L/d9mt/"
-cp "$D9/bridge/LICENSE" "$D9/bridge/COPYING.LIB" "$L/d9mt/bridge/"
-mkdir -p "$L/sparkle"
-cp "$SPARKLE/LICENSE" "$L/sparkle/LICENSE"
-mkdir -p "$L/winemac"
-cp "$WM/COPYING.LIB" "$WM/LICENSE" "$WM/VERSION" "$L/winemac/"
-for p in $WINEMAC_PATCHES; do cp "patches/$p.patch" "$L/winemac/"; done
-mkdir -p "$L/fonts"
-cp src/fonts/Unbounded-OFL.txt src/fonts/JetBrainsMono-OFL.txt "$L/fonts/"
-mkdir -p "$L/ntdll"
-cp "$NT/COPYING.LIB" "$NT/LICENSE" "$NT/VERSION" "$L/ntdll/"
-for p in $NTDLL_PATCHES; do cp "patches/$p.patch" "$L/ntdll/"; done
-mkdir -p "$L/d3dx9"
-cp "$DX/COPYING.LIB" "$DX/LICENSE" "$DX/VERSION" "$L/d3dx9/"
-for p in $D3DX9_PATCHES; do cp "patches/$p.patch" "$L/d3dx9/"; done
-mkdir -p "$L/mullion"
-for f in LICENSE LICENSE-LLVM.txt SOURCE VERSION; do
-  [ ! -f "$MULLION/$f" ] || cp "$MULLION/$f" "$L/mullion/"
-done
-[ ! -d "$MULLION/licenses" ] || cp -R "$MULLION/licenses" "$L/mullion/"
-cat >"$L/README.txt" <<EOF
+stage_licenses() {
+  local L="$1" tmp_readme changed=0 f p
+  mkdir -p "$L/d9mt/bridge" "$L/sparkle" "$L/winemac" "$L/fonts" "$L/ntdll" "$L/d3dx9" "$L/mullion"
+  install_if_changed 644 LICENSE "$L/SWTOR-on-Mac-LICENSE.txt" && changed=1 || true
+  install_if_changed 644 THIRD_PARTY_NOTICES.md "$L/THIRD_PARTY_NOTICES.md" && changed=1 || true
+  install_if_changed 644 "$D9/LICENSE" "$L/d9mt/LICENSE" && changed=1 || true
+  install_if_changed 644 "$D9/THIRD_PARTY_NOTICES.md" "$L/d9mt/THIRD_PARTY_NOTICES.md" && changed=1 || true
+  sync_dir_if_changed "$D9/LICENSES" "$L/d9mt/LICENSES" && changed=1 || true
+  install_if_changed 644 "$D9/bridge/LICENSE" "$L/d9mt/bridge/LICENSE" && changed=1 || true
+  install_if_changed 644 "$D9/bridge/COPYING.LIB" "$L/d9mt/bridge/COPYING.LIB" && changed=1 || true
+  install_if_changed 644 "$SPARKLE/LICENSE" "$L/sparkle/LICENSE" && changed=1 || true
+  install_if_changed 644 "$WM/COPYING.LIB" "$L/winemac/COPYING.LIB" && changed=1 || true
+  install_if_changed 644 "$WM/LICENSE" "$L/winemac/LICENSE" && changed=1 || true
+  install_if_changed 644 "$WM/VERSION" "$L/winemac/VERSION" && changed=1 || true
+  for p in $WINEMAC_PATCHES; do
+    install_if_changed 644 "patches/$p.patch" "$L/winemac/$p.patch" && changed=1 || true
+  done
+  install_if_changed 644 src/fonts/Unbounded-OFL.txt "$L/fonts/Unbounded-OFL.txt" && changed=1 || true
+  install_if_changed 644 src/fonts/JetBrainsMono-OFL.txt "$L/fonts/JetBrainsMono-OFL.txt" && changed=1 || true
+  install_if_changed 644 "$NT/COPYING.LIB" "$L/ntdll/COPYING.LIB" && changed=1 || true
+  install_if_changed 644 "$NT/LICENSE" "$L/ntdll/LICENSE" && changed=1 || true
+  install_if_changed 644 "$NT/VERSION" "$L/ntdll/VERSION" && changed=1 || true
+  for p in $NTDLL_PATCHES; do
+    install_if_changed 644 "patches/$p.patch" "$L/ntdll/$p.patch" && changed=1 || true
+  done
+  install_if_changed 644 "$DX/COPYING.LIB" "$L/d3dx9/COPYING.LIB" && changed=1 || true
+  install_if_changed 644 "$DX/LICENSE" "$L/d3dx9/LICENSE" && changed=1 || true
+  install_if_changed 644 "$DX/VERSION" "$L/d3dx9/VERSION" && changed=1 || true
+  for p in $D3DX9_PATCHES; do
+    install_if_changed 644 "patches/$p.patch" "$L/d3dx9/$p.patch" && changed=1 || true
+  done
+  for f in LICENSE LICENSE-LLVM.txt SOURCE VERSION; do
+    if [ -f "$MULLION/$f" ]; then
+      install_if_changed 644 "$MULLION/$f" "$L/mullion/$f" && changed=1 || true
+    elif [ -e "$L/mullion/$f" ]; then
+      rm -f "$L/mullion/$f"
+      changed=1
+    fi
+  done
+  if [ -d "$MULLION/licenses" ]; then
+    sync_dir_if_changed "$MULLION/licenses" "$L/mullion/licenses" && changed=1 || true
+  elif [ -d "$L/mullion/licenses" ]; then
+    rm -rf "$L/mullion/licenses"
+    changed=1
+  fi
+  tmp_readme=$(mktemp "${TMPDIR:-/tmp}/som-readme.XXXXXX")
+  cat >"$tmp_readme" <<EOF
 SWTOR on Mac $APP_VERSION - licenses
 
 SWTOR on Mac's own code (the app, som.sh, collect-logs.sh, the Wine wrapper, hold-launcher,
@@ -360,53 +403,264 @@ its release) is downloaded at install time from
 https://github.com/jdrly/wine-engine/releases/tag/$(sed -n 's/^ENGINE_NAME=//p' src/som.sh),
 with its source.
 EOF
+  write_file_if_changed "$L/README.txt" "$tmp_readme" && changed=1 || true
+  [ "$changed" = 1 ]
+}
 
-# feed: Sparkle's feed, also read by the Wine wrapper's daily update check (via som.sh)
-# channel: release, or dev (development build: Debug Logging on by default, no automatic
-# update checks; som.sh and the app read it)
-printf 'version=%s\nbuild=%s\nchannel=%s\nauthor=%s\ngithub=%s\nrepo=%s\nfeed=%s\n' "$APP_VERSION" "$BUNDLE_VERSION" \
-  "$CHANNEL" "$APP_AUTHOR" "$GITHUB_URL" "$REPO_URL" "$(plutil -extract SUFeedURL raw src/Info.plist)" >"$R/app.properties"
-# source: the git tree id of HEAD the app was built from, and "changed" when the working tree
-# had changes (tracked or untracked, outside .gitignore), so the app isn't that tree; "unknown"
-# outside a git checkout. scripts/release-receipt.sh checks it against the commit to be tagged.
-if tree=$(git -C "$ROOT" rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null); then
-  if [ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then SOURCE="$tree clean"; else SOURCE="$tree changed"; fi
-else
-  SOURCE=unknown
+stage_metadata() {
+  local R="$1" tmp_props tmp_vers tree SOURCE changed=0
+  tmp_props=$(mktemp "${TMPDIR:-/tmp}/som-props.XXXXXX")
+  printf 'version=%s\nbuild=%s\nchannel=%s\nauthor=%s\ngithub=%s\nrepo=%s\nfeed=%s\n' "$APP_VERSION" "$BUNDLE_VERSION" \
+    "$CHANNEL" "$APP_AUTHOR" "$GITHUB_URL" "$REPO_URL" "$(plutil -extract SUFeedURL raw src/Info.plist)" >"$tmp_props"
+  write_file_if_changed "$R/app.properties" "$tmp_props" && changed=1 || true
+
+  if tree=$(git -C "$ROOT" rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null); then
+    if [ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then SOURCE="$tree clean"; else SOURCE="$tree changed"; fi
+  else
+    SOURCE=unknown
+  fi
+  tmp_vers=$(mktemp "${TMPDIR:-/tmp}/som-vers.XXXXXX")
+  printf 'app %s\nd9mt %s\nmullion %s\nengine %s\nwinemac %s\nntdll %s\nd3dx9 %s\nsparkle %s\nsdk %s\nsource %s\n' "$APP_VERSION" "$(cat "$D9/VERSION")" \
+    "$([ -n "$MULLION_LOCAL" ] && echo "local-$(cut -c1-12 "$R/mullion/LOCAL")" || echo "${MULLION_COMMIT:0:7}")" \
+    "$(sed -n 's/^ENGINE_NAME=//p' src/som.sh)" \
+    "$(for p in $WINEMAC_PATCHES; do printf '%s %s ' "${p#winemac-}" "$(som_sha256_file "patches/$p.patch" | cut -c1-12)"; done | sed 's/ $//')" \
+    "$(for p in $NTDLL_PATCHES; do printf '%s %s ' "${p#ntdll-}" "$(som_sha256_file "patches/$p.patch" | cut -c1-12)"; done | sed 's/ $//')" \
+    "$(for p in $D3DX9_PATCHES; do printf '%s %s ' "${p#d3dx9-}" "$(som_sha256_file "patches/$p.patch" | cut -c1-12)"; done | sed 's/ $//')" \
+    "$SPARKLE_VERSION" "$sdk" "$SOURCE" >"$tmp_vers"
+  write_file_if_changed "$R/VERSIONS" "$tmp_vers" && changed=1 || true
+  [ "$changed" = 1 ]
+}
+
+# Launcher stamp stored outside the .app bundle so binary-diff stays clean.
+STAMPS_DIR="$SWTOR_ON_MAC_CACHE_DIR/stamps"
+WORKTREE_ID="$(printf '%s' "$APP" | som_sha256_stdin | cut -c1-16)"
+STAMP_FILE="$STAMPS_DIR/app-$WORKTREE_ID.stamp"
+MACHO_FILE="$STAMPS_DIR/app-$WORKTREE_ID.macho"
+swiftc_ver="$(swiftc --version 2>/dev/null | head -n 2)"
+clang_ver="$(clang --version 2>/dev/null | head -n 2)"
+LAUNCHER_STAMP=$({
+  printf 'sparkle=%s:%s\nchannel=%s\napp_ver=%s\nbundle_ver=%s\nmin=%s\nsdk=%s\nsign=%s:%s\nswift=%s\nclang=%s\n' \
+    "$SPARKLE_VERSION" "$SPARKLE_SHA256" "$CHANNEL" "$APP_VERSION" "$BUNDLE_VERSION" \
+    "$MACOS_MIN" "$sdk" "$SIGN_MODE" "$([ "$SIGN_MODE" = devid ] && echo "$SIGN_IDENTITY" || echo adhoc)" \
+    "$swiftc_ver" "$clang_ver"
+  printf 'info=%s\n' "$(som_sha256_file src/Info.plist)"
+  som_hash_tree src/native
+  som_hash_tree src/AppIcon.icon
+  som_hash_tree src/helpers
+  som_hash_tree src/fonts
+  som_hash_tree src/entitlements
+} | som_sha256_stdin)
+
+write_macho_sidecar() {
+  local R="$1"
+  mkdir -p "$STAMPS_DIR"
+  {
+    printf 'd9mt/winemetal.so %s %s\n' "$(som_sha256_file "$D9/winemetal.so")" "$(som_sha256_file "$R/d9mt/winemetal.so")"
+    printf 'mullion/x86_64-unix/winemetal.so %s %s\n' "$(som_sha256_file "$MULLION/x86_64-unix/winemetal.so")" "$(som_sha256_file "$R/mullion/x86_64-unix/winemetal.so")"
+    printf 'wine/winemac.so %s %s\n' "$(som_sha256_file "$WM/winemac.so")" "$(som_sha256_file "$R/wine/winemac.so")"
+    printf 'wine/ntdll.so %s %s\n' "$(som_sha256_file "$NT/ntdll.so")" "$(som_sha256_file "$R/wine/ntdll.so")"
+  } >"$MACHO_FILE"
+}
+
+macho_unchanged() {
+  local rel=$1 src=$2 dst=$3 line rec_src rec_dst
+  [ -f "$dst" ] && [ -f "$MACHO_FILE" ] || return 1
+  line=$(awk -v k="$rel" '$1 == k { print $2, $3; exit }' "$MACHO_FILE")
+  [ -n "$line" ] || return 1
+  rec_src="${line%% *}"
+  rec_dst="${line#* }"
+  [ "$(som_sha256_file "$src")" = "$rec_src" ] && [ "$(som_sha256_file "$dst")" = "$rec_dst" ]
+}
+
+DO_FAST=0
+if [ "$OPT_FAST" = 1 ]; then
+  if [ -d "$APP" ] && [ -x "$APP/Contents/MacOS/SWTORonMac" ] &&
+     [ -d "$APP/Contents/Frameworks/Sparkle.framework" ] &&
+     [ -f "$APP/Contents/Resources/Assets.car" ] &&
+     [ -f "$STAMP_FILE" ] && [ "$(cat "$STAMP_FILE" 2>/dev/null || true)" = "$LAUNCHER_STAMP" ]; then
+    DO_FAST=1
+  else
+    echo "Fast restage: launcher stamp changed or dist/ missing; running full build"
+  fi
 fi
-printf 'app %s\nd9mt %s\nmullion %s\nengine %s\nwinemac %s\nntdll %s\nd3dx9 %s\nsparkle %s\nsdk %s\nsource %s\n' "$APP_VERSION" "$(cat "$D9/VERSION")" \
-  "$([ -n "$MULLION_LOCAL" ] && echo "local-$(cut -c1-12 "$R/mullion/LOCAL")" || echo "${MULLION_COMMIT:0:7}")" \
-  "$(sed -n 's/^ENGINE_NAME=//p' src/som.sh)" \
-  "$(for p in $WINEMAC_PATCHES; do printf '%s %s ' "${p#winemac-}" "$(shasum -a 256 "patches/$p.patch" | cut -c1-12)"; done | sed 's/ $//')" \
-  "$(for p in $NTDLL_PATCHES; do printf '%s %s ' "${p#ntdll-}" "$(shasum -a 256 "patches/$p.patch" | cut -c1-12)"; done | sed 's/ $//')" \
-  "$(for p in $D3DX9_PATCHES; do printf '%s %s ' "${p#d3dx9-}" "$(shasum -a 256 "patches/$p.patch" | cut -c1-12)"; done | sed 's/ $//')" \
-  "$SPARKLE_VERSION" "$sdk" "$SOURCE" >"$R/VERSIONS"
 
-# The Liquid Glass icon from Icon Composer's document (Assets.car, CFBundleIconName), plus the
-# .icns actool makes from it (CFBundleIconFile). actool needs absolute paths.
-icon="$CACHE/AppIcon"
-rm -rf "$icon"
-mkdir -p "$icon"
-xcrun actool "$ROOT/src/AppIcon.icon" --compile "$icon" --platform macosx \
-  --minimum-deployment-target "$(plutil -extract LSMinimumSystemVersion raw src/Info.plist)" \
-  --app-icon AppIcon --output-partial-info-plist "$icon/partial.plist" >"$icon/actool.txt"
-[ -f "$icon/Assets.car" ] && [ -f "$icon/AppIcon.icns" ] || { cat "$icon/actool.txt" >&2; exit 1; }
-cp "$icon/Assets.car" "$icon/AppIcon.icns" "$R/"
+if [ "$DO_FAST" = 1 ]; then
+  R="$APP/Contents/Resources"
+  changed=0
+  changed_machos=()
 
-xattr -cr "$APP"
-# Ad-hoc signatures (Developer ID: scripts/release.sh). The helpers keep their own signature
-# when the installer copies them into Broadsword's Wine folder.
-for h in "$R/helpers/"*; do codesign --force --sign - "$h"; done
-codesign --force --sign - "$R/mullion/x86_64-unix/winemetal.so"
-# Sparkle without its XPC services no longer matches its own signature (release.sh signs it
-# for real, in the same order).
-fw="$APP/Contents/Frameworks/Sparkle.framework"
-for f in "$fw/Versions/B/Autoupdate" "$fw/Versions/B/Updater.app" "$fw"; do codesign --force --sign - "$f"; done
-codesign --force --sign - "$APP"
-codesign --verify --strict "$APP"
-echo "Built $APP ($(du -sh "$APP" | cut -f1))"
+  install_if_changed 755 src/som.sh "$R/som.sh" && changed=1 || true
+  install_if_changed 755 src/collect-logs.sh "$R/collect-logs.sh" && changed=1 || true
+  install_if_changed 755 scripts/session-report.sh "$R/session-report.sh" && changed=1 || true
+  if [ "$CHANNEL" = release ]; then
+    if [ -e "$R/d9mt-ab.sh" ]; then rm -f "$R/d9mt-ab.sh"; changed=1; fi
+  else
+    install_if_changed 755 scripts/d9mt-ab.sh "$R/d9mt-ab.sh" && changed=1 || true
+  fi
+  install_if_changed 644 src/wine-wrapper.sh "$R/wine-wrapper.sh" && changed=1 || true
+  install_if_changed 644 src/dxvk.conf "$R/dxvk.conf" && changed=1 || true
 
-if [ "${1:-}" = --install ]; then
+  install_if_changed 644 "$D9/d3d9.dll" "$R/d9mt/d3d9.dll" && changed=1 || true
+  install_if_changed 644 "$D9/winemetal.dll" "$R/d9mt/winemetal.dll" && changed=1 || true
+  install_if_changed 644 "$D9/VERSION" "$R/d9mt/VERSION" && changed=1 || true
+  if ! macho_unchanged "d9mt/winemetal.so" "$D9/winemetal.so" "$R/d9mt/winemetal.so"; then
+    install -m 755 "$D9/winemetal.so" "$R/d9mt/winemetal.so"
+    changed_machos+=("$R/d9mt/winemetal.so")
+    changed=1
+  fi
+
+  for f in $MULLION_FILES; do
+    case "$f" in
+      *.so)
+        if ! macho_unchanged "mullion/$f" "$MULLION/$f" "$R/mullion/$f"; then
+          mkdir -p "$(dirname "$R/mullion/$f")"
+          install -m 755 "$MULLION/$f" "$R/mullion/$f"
+          changed_machos+=("$R/mullion/$f")
+          changed=1
+        fi ;;
+      *)
+        install_if_changed 644 "$MULLION/$f" "$R/mullion/$f" && changed=1 || true ;;
+    esac
+  done
+  install_if_changed 644 "$MULLION/VERSION" "$R/mullion/VERSION" && changed=1 || true
+  if [ -n "$MULLION_LOCAL" ]; then
+    tmp_local=$(mktemp "${TMPDIR:-/tmp}/som-mlocal.XXXXXX")
+    # shellcheck disable=SC2086 # (MULLION_FILES holds paths)
+    ( cd "$MULLION" && shasum -a 256 VERSION $MULLION_FILES | shasum -a 256 | cut -d' ' -f1 ) >"$tmp_local"
+    write_file_if_changed "$R/mullion/LOCAL" "$tmp_local" && changed=1 || true
+  elif [ -e "$R/mullion/LOCAL" ]; then
+    rm -f "$R/mullion/LOCAL"
+    changed=1
+  fi
+
+  if ! macho_unchanged "wine/winemac.so" "$WM/winemac.so" "$R/wine/winemac.so"; then
+    install -m 755 "$WM/winemac.so" "$R/wine/winemac.so"
+    changed_machos+=("$R/wine/winemac.so")
+    changed=1
+  fi
+  for a in x86_64 i386; do
+    install_if_changed 644 "$WM/$a-windows/winemac.drv" "$R/wine/$a-windows/winemac.drv" && changed=1 || true
+  done
+  if ! macho_unchanged "wine/ntdll.so" "$NT/ntdll.so" "$R/wine/ntdll.so"; then
+    install -m 755 "$NT/ntdll.so" "$R/wine/ntdll.so"
+    changed_machos+=("$R/wine/ntdll.so")
+    changed=1
+  fi
+  install_if_changed 644 "$DX/d3dx9_43.dll" "$R/wine/x86_64-windows/d3dx9_43.dll" && changed=1 || true
+
+  stage_licenses "$R/Licenses" && changed=1 || true
+  stage_metadata "$R" && changed=1 || true
+
+  if [ "$changed" = 1 ] || ! codesign --verify --deep --strict "$APP" 2>/dev/null; then
+    for m in ${changed_machos[@]+"${changed_machos[@]}"}; do
+      xattr -c "$m" 2>/dev/null || true
+      sign_item "$m"
+    done
+    sign_with_entitlements "$ENT/app.plist" "$APP"
+    codesign --verify --deep --strict "$APP"
+    write_macho_sidecar "$R"
+    echo "Restaged $APP (fast, $SIGN_MODE, ${#changed_machos[@]} Mach-O re-signed)"
+  else
+    echo "Up to date: $APP (fast, $SIGN_MODE)"
+  fi
+else
+  echo "Assembling $APP"
+  swift_bin="$(som_ensure_swift_binary "$ROOT/src/native" "$CHANNEL" "$MACOS_MIN" "$SPARKLE" "$SPARKLE_VERSION" "$SPARKLE_SHA256" "$sdk")"
+  helpers_dir="$(som_ensure_helpers "$ROOT/src/helpers/hold-launcher/hold_launcher.c" "$ROOT/src/helpers/setsid-exec/setsid_exec.c" "$MACOS_MIN" "$sdk")"
+  icon_dir="$(som_ensure_appicon "$ROOT/src/AppIcon.icon" "$(plutil -extract LSMinimumSystemVersion raw src/Info.plist)" "$sdk")"
+
+  rm -rf "$APP"
+  mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+  R="$APP/Contents/Resources"
+  sed -e "s/@VERSION@/$APP_VERSION/g" -e "s/@BUILD@/$BUNDLE_VERSION/g" -e "s/@CHANNEL@/$CHANNEL/g" \
+    src/Info.plist >"$APP/Contents/Info.plist"
+  # Development builds: no automatic update checks (Sparkle's, and the wrapper's via som.sh);
+  # SWTOR on Mac > Check for Updates… still works and offers only newer versions (see above).
+  [ "$CHANNEL" = release ] || plutil -replace SUEnableAutomaticChecks -bool NO "$APP/Contents/Info.plist"
+  plutil -lint -s "$APP/Contents/Info.plist"
+  printf 'APPL????' >"$APP/Contents/PkgInfo"
+
+  install -m 755 "$swift_bin" "$APP/Contents/MacOS/SWTORonMac"
+  # Sparkle without its XPC services (they are only for sandboxed apps); its license ships with it.
+  mkdir -p "$APP/Contents/Frameworks"
+  ditto "$SPARKLE/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+  rm -rf "$APP/Contents/Frameworks/Sparkle.framework/XPCServices" \
+    "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices"
+
+  install -m 755 src/som.sh "$R/som.sh"
+  install -m 755 src/collect-logs.sh "$R/collect-logs.sh"
+  install -m 755 scripts/session-report.sh "$R/session-report.sh"
+  # Development builds: d9mt's A/B switches for test sessions (only their env reads its file)
+  [ "$CHANNEL" = release ] || install -m 755 scripts/d9mt-ab.sh "$R/d9mt-ab.sh"
+  install -m 644 src/wine-wrapper.sh "$R/wine-wrapper.sh"
+  # The site's typefaces (Brand.swift; Info.plist's ATSApplicationFontsPath registers them)
+  mkdir -p "$R/Fonts"
+  install -m 644 src/fonts/Unbounded-Variable.ttf src/fonts/JetBrainsMono-Variable.ttf "$R/Fonts/"
+  install -m 644 src/dxvk.conf "$R/dxvk.conf"
+
+  # Helpers the wrapper runs from Broadsword's Wine/bin-real (cached universal binaries).
+  mkdir -p "$R/helpers"
+  install -m 755 "$helpers_dir/hold-launcher" "$R/helpers/hold-launcher"
+  install -m 755 "$helpers_dir/setsid-exec" "$R/helpers/setsid-exec"
+
+  # d9mt: d3d9.dll for the app's prefix, the winemetal bridge for the app's engine copy
+  mkdir -p "$R/d9mt"
+  install -m 644 "$D9/d3d9.dll" "$R/d9mt/d3d9.dll"
+  install -m 644 "$D9/winemetal.dll" "$R/d9mt/winemetal.dll"
+  install -m 755 "$D9/winemetal.so" "$R/d9mt/winemetal.so"
+  install -m 644 "$D9/VERSION" "$R/d9mt/VERSION"
+
+  # Mullion (DirectX 12 driver, macOS 26.4+): installed into the engine's dxgi/dxmt tree when
+  # DirectX 12 is on with a Mullion driver (som.sh install_mullion)
+  mkdir -p "$R/mullion/x86_64-windows" "$R/mullion/x86_64-unix"
+  for f in $MULLION_FILES; do
+    case "$f" in *.so) mode=755 ;; *) mode=644 ;; esac
+    install -m "$mode" "$MULLION/$f" "$R/mullion/$f"
+  done
+  install -m 644 "$MULLION/VERSION" "$R/mullion/VERSION"
+  if [ -n "$MULLION_LOCAL" ]; then
+    # shellcheck disable=SC2086 # (MULLION_FILES holds paths)
+    ( cd "$MULLION" && shasum -a 256 VERSION $MULLION_FILES | shasum -a 256 | cut -d' ' -f1 ) >"$R/mullion/LOCAL"
+  fi
+
+  # Wine's Mac driver, ntdll.so, and d3dx9_43.dll
+  mkdir -p "$R/wine/x86_64-windows" "$R/wine/i386-windows"
+  install -m 755 "$WM/winemac.so" "$R/wine/winemac.so"
+  for a in x86_64 i386; do
+    install -m 644 "$WM/$a-windows/winemac.drv" "$R/wine/$a-windows/winemac.drv"
+  done
+  install -m 755 "$NT/ntdll.so" "$R/wine/ntdll.so"
+  install -m 644 "$DX/d3dx9_43.dll" "$R/wine/x86_64-windows/d3dx9_43.dll"
+
+  stage_licenses "$R/Licenses" || true
+  stage_metadata "$R" || true
+
+  # The Liquid Glass icon from Icon Composer's document (cached actool output).
+  cp "$icon_dir/Assets.car" "$icon_dir/AppIcon.icns" "$R/"
+
+  xattr -cr "$APP"
+  # Sign inside out (Developer ID + hardened runtime when --sign or --install; ad-hoc otherwise).
+  for h in "$R/helpers/"*; do sign_with_entitlements "$ENT/helpers.plist" "$h"; done
+  if [ "$SIGN_MODE" = devid ]; then
+    sign_item "$R/d9mt/winemetal.so"
+    sign_item "$R/mullion/x86_64-unix/winemetal.so"
+    sign_item "$R/wine/winemac.so"
+    sign_item "$R/wine/ntdll.so"
+  else
+    sign_item "$R/mullion/x86_64-unix/winemetal.so"
+  fi
+  fw="$APP/Contents/Frameworks/Sparkle.framework"
+  for f in "$fw/Versions/B/Autoupdate" "$fw/Versions/B/Updater.app" "$fw"; do sign_item "$f"; done
+  sign_with_entitlements "$ENT/app.plist" "$APP"
+  codesign --verify --deep --strict "$APP"
+
+  mkdir -p "$STAMPS_DIR"
+  printf '%s\n' "$LAUNCHER_STAMP" >"$STAMP_FILE"
+  write_macho_sidecar "$R"
+  echo "Built $APP ($(du -sh "$APP" | cut -f1), $SIGN_MODE)"
+fi
+
+if [ "$OPT_INSTALL" = 1 ]; then
   rm -rf "/Applications/SWTOR on Mac.app"
   ditto "$APP" "/Applications/SWTOR on Mac.app"
   echo "Installed to /Applications/SWTOR on Mac.app"

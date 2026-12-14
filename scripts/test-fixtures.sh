@@ -76,6 +76,9 @@ REPO="$PWD"
 # ok, bad, check, piped and the job runner's rules (owned_path)
 # shellcheck source=scripts/fixtures/lib.sh
 . scripts/fixtures/lib.sh
+# Resolve the shared host cache before HOME is redirected to the empty fixture home below.
+# shellcheck source=scripts/cache-env.sh
+. scripts/cache-env.sh
 pass=0 fail=0
 # shellcheck source=scripts/fixtures/session-report.sh
 . scripts/fixtures/session-report.sh

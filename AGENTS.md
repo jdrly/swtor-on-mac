@@ -16,6 +16,14 @@ how it works, building, testing, releasing). Look the answer up there before ask
   create releases, issues or labels without the maintainer's approval: this repository is public.
 - Never put game files, Broadsword's launcher or Wine, account data or signing material into the
   repository, an issue or a pull request.
+- **Signed development builds only:** local installs use Developer ID signing (`./build.sh --install`
+  or `scripts/restage-mac.sh`); never deliver an ad-hoc `.zip` or `.dmg` to the maintainer or
+  players. Any development DMG shared for testing must be signed, notarized and stapled via
+  `scripts/release.sh --dev --no-release`.
+- **Lean verification:** run diff-scoped verification (`scripts/verify.sh`, defaulting to
+  `--scope auto`) while iterating and keep fixes focused. Fix real review findings directly without
+  adding bloated or unjustified regression tests, and do not re-run multi-round benchmarks on
+  trivial non-performance follow-up deltas.
 
 ## Agent skills
 

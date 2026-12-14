@@ -37,6 +37,9 @@ set -euo pipefail
 START="$PWD"
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
+# shellcheck source=scripts/cache-env.sh
+. scripts/cache-env.sh
+export D9MT_CACHE_DIR="${D9MT_CACHE_DIR:-$SWTOR_ON_MAC_CACHE_DIR/d9mt}"
 REPO="${D9MT_SRC:-https://github.com/jdrly/d9mt.git}"
 COMMIT=2b73bb93f8648322b6b030633a8aee62f61f6a0b
 MACOS_MIN=26.0
@@ -70,10 +73,21 @@ newer_than_min() {  # <version>: true if above MACOS_MIN (trailing ".0"s don't c
   [ "$v" != "$m" ] && [ "$(printf '%s\n%s\n' "$v" "$m" | sort -V | tail -1)" = "$v" ]
 }
 
-[ -d "$V/.git" ] || git clone -q "$REPO" "$V"
+mirror=$(som_ensure_git_mirror d9mt "$REPO" "$COMMIT" 2>/dev/null || true)
+if [ ! -d "$V/.git" ]; then
+  if [ -n "$mirror" ] && [ -d "$mirror" ]; then
+    git clone -q --reference-if-able "$mirror" "$REPO" "$V"
+  else
+    git clone -q "$REPO" "$V"
+  fi
+fi
 if [ "$(git -C "$V" rev-parse HEAD)" != "$COMMIT" ]; then
   [ -z "$(git -C "$V" status --porcelain --untracked-files=no)" ] || { echo "$V has local changes" >&2; exit 1; }
-  git -C "$V" fetch -q origin
+  if [ -n "$mirror" ] && [ -d "$mirror" ]; then
+    git -C "$V" fetch -q "$mirror" "$COMMIT" 2>/dev/null || git -C "$V" fetch -q origin
+  else
+    git -C "$V" fetch -q origin
+  fi
   git -C "$V" checkout -q --detach "$COMMIT"
 fi
 

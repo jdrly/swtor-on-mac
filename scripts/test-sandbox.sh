@@ -36,6 +36,8 @@ cd "$(dirname "$0")/.."
 # bridge_moved, bridge_pinned, bridge_prefix_extra (sections 14d, 15 and 16)
 # shellcheck source=scripts/fixtures/bridge.sh
 . scripts/fixtures/bridge.sh
+# shellcheck source=scripts/cache-env.sh
+. scripts/cache-env.sh
 pass=0 fail=0
 APP="$(cd "${1:-dist/SWTOR on Mac.app}" && pwd)"
 SOMSH="$APP/Contents/Resources/som.sh"
@@ -1657,10 +1659,8 @@ fi
 
 # The engines' downloads, verified, from the repository's cache (fetched once): the installs
 # below take them from the sandbox's download cache instead of downloading them each time.
-cached() { # <url> <sha256>: the path of the verified download in .cache
-  local f="$REPO/.cache/$2/${1##*/}"
-  if [ ! -f "$f" ]; then mkdir -p "${f%/*}"; curl -fsSL -o "$f.part" "$1" && mv "$f.part" "$f"; fi
-  [ "$(shasum -a 256 "$f" | cut -d' ' -f1)" = "$2" ] && echo "$f"
+cached() { # <url> <sha256>: the path of the verified download in the shared host cache
+  som_fetch_verified "$1" "$2" "" "$REPO"
 }
 val() { sed -n "/^$1=/{s/^$1=//p;q;}" "$2"; }   # (the first one; no pipe to head, see has)
 DLC="$H/Library/Caches/SWTOR on Mac/downloads"
