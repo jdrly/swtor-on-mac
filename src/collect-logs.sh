@@ -882,11 +882,7 @@ done <"$work/crash-list" >"$work/crash-index"
 # the last game session in short (Resources/session-report.sh: frame rate, hitches, compile
 # waits, memory, d9mt's render-pass statistics, DirectX 12 late fences and hang/crash diagnosis)
 if [ -f "$LOGS/wine.log" ] && [ -x "$RES/session-report.sh" ]; then
-  if [ -f "$LOGS/hold.log" ]; then
-    "$RES/session-report.sh" --crash-dir "$out/crash-reports" --hold-log "$LOGS/hold.log" "$LOGS/wine.log" 2>&1 | redact >"$out/session-report.txt"
-  else
-    "$RES/session-report.sh" --crash-dir "$out/crash-reports" "$LOGS/wine.log" 2>&1 | redact >"$out/session-report.txt"
-  fi
+  "$RES/session-report.sh" --crash-dir "$out/crash-reports" --hold-log "$LOGS/hold.log" "$LOGS/wine.log" 2>&1 | redact >"$out/session-report.txt"
 fi
 # The game starts the wrapper kept, the oldest first, side by side (session-report.sh --mark 60
 # --compare; a before/after test's sessions, its A/B/A arms the last three), from the whole

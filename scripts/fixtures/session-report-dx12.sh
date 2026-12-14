@@ -417,6 +417,44 @@ HOLD
   check "dx12 report: DirectX 9 session never triggers DirectX 12 breakpoint or present stall rows" \
     eval 'sdx_in "$R/dx9-neg.txt" "^  Renderer +DirectX 9 on d9mt 73511be$" && ! grep -qE "DirectX 12 breakpoint crash|DirectX 12 present stall" "$R/dx9-neg.txt"'
 
+  check "report: a unique legacy DirectX 9 exit matches by time" sdx_in "$R/dx9-neg.txt" '^  Wine child +signal 9 \(SIGKILL\)$'
+  { echo "SWTOR on Mac attempt: PRIVATE_VALUE"; cat "$R/stall-hung.log"; } >"$R/bad-id.log"
+  "$SR" --hold-log "$R/hold-kill.log" "$R/bad-id.log" >"$R/bad-id.txt"
+  check "report: an invalid ID is neither echoed nor matched by time" \
+    eval 'sdx_in "$R/bad-id.txt" "^  Wine child +unknown$" && ! grep -Eq "PRIVATE_VALUE|SIGKILL" "$R/bad-id.txt"'
+
+  local a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  { echo "SWTOR on Mac attempt: $a"; cat "$R/dx9-neg.log"; } >"$R/wine.log.1"
+  { echo "SWTOR on Mac attempt: $b"; cat "$R/stall-hung.log"; } >"$R/wine.log"
+  cat >"$R/hold.log" <<HOLD
+2026-11-14 20:05:12 [201] game ended after 0:05:12 attempt=$b elapsed_ms=312001 (lang=en-us): exit code 137
+2026-11-14 20:05:12 [202] game ended after 0:05:12 attempt=$a elapsed_ms=312090 (lang=en-us): signal 9 (SIGKILL)
+HOLD
+  "$SR" --hold-log "$R/hold.log" "$R/wine.log.1" >"$R/rotated.txt"
+  "$SR" --hold-log "$R/hold.log" "$R/wine.log" >"$R/current.txt"
+  check "report: same start time, rotated DirectX 9 log matches the second exit" \
+    sdx_in "$R/rotated.txt" '^  Wine child +signal 9 \(SIGKILL\), 312090 ms$'
+  check "report: DirectX 12 literal 137 is not a forced kill" \
+    eval 'sdx_in "$R/current.txt" "^  Wine child +exit code 137, 312001 ms$" && ! grep -q SIGKILL "$R/current.txt"'
+  cp "$R/dx9-neg.log" "$R/wine.log.2"
+  "$SR" --hold-log "$R/hold-kill.log" "$R/wine.log.2" >"$R/mixed-ids.txt"
+  check "report: tagged siblings do not obscure a legacy exit" sdx_in "$R/mixed-ids.txt" 'Wine child +signal 9'
+  cp "$R/stall-hung.log" "$R/wine.log.3"
+  "$SR" --hold-log "$R/hold-kill.log" "$R/wine.log.2" >"$R/legacy-pair.txt"
+  check "report: same-second legacy siblings cannot share one exit" sdx_in "$R/legacy-pair.txt" 'Wine child +unknown$'
+  "$SR" --hold-log "$R/hold-kill.log" "$R/stall-hung.log" >"$R/saved.txt"
+  check "report: saved session ignores unrelated rotations" sdx_in "$R/saved.txt" 'Wine child +signal 9'
+  cat "$R/hold-kill.log" "$R/hold-clean.log" >"$R/ambiguous.log"
+  "$SR" --hold-log "$R/ambiguous.log" "$R/stall-hung.log" >"$R/legacy.txt"
+  check "report: conflicting legacy exits give no kill evidence" \
+    eval 'sdx_in "$R/legacy.txt" "^  Wine child +unknown$" && ! grep -q SIGKILL "$R/legacy.txt"'
+  "$SR" --hold-log "$R/hold-kill.log" "$R/wine.log" >"$R/missing.txt"
+  check "report: an unmatched ID never falls back to timestamps" sdx_in "$R/missing.txt" '^  Wine child +unknown$'
+  echo "2026-11-14 20:05:12 [203] game ended after 0:05:12 attempt=$b elapsed_ms=1 (not given): signal 9 (SIGKILL)" >>"$R/hold.log"
+  "$SR" --hold-log "$R/hold.log" "$R/wine.log" >"$R/duplicate.txt"
+  check "report: duplicate ID gives no kill evidence" \
+    eval 'sdx_in "$R/duplicate.txt" "^  Wine child +unknown$" && ! grep -q SIGKILL "$R/duplicate.txt"'
+
   # Failing control: a stand-in that strips the new DX12 diagnostic rows must fail each match
   printf '#!/bin/bash\n%q "$@" | grep -vE "Late fence waits|DirectX 12 breakpoint crash|DirectX 12 present stall"\n' "$SR" >"$R/sr-broken.sh"
   chmod 755 "$R/sr-broken.sh"

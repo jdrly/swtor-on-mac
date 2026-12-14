@@ -317,6 +317,9 @@ analyze() {
       header = 1
       if (index($0, ", d9mt ")) { d9id = $0; sub(/.*, d9mt /, "", d9id); sub(/, started .*/, "", d9id) }
     }
+    /^SWTOR on Mac attempt:/ {
+      attempt = (++ids == 1 && NF == 5 && length($5) == 32 && $5 ~ /^[[:xdigit:]]+$/) ? $5 : "unknown"
+    }
     /^SWTOR on Mac settings: / { settings = $0; sub(/^SWTOR on Mac settings: /, "", settings) }
     /^SWTOR on Mac settings set: / { sset = $0; sub(/^SWTOR on Mac settings set: /, "", sset) }
     /^SWTOR on Mac conditions: / { conds = $0; sub(/^SWTOR on Mac conditions: /, "", conds) }
@@ -705,6 +708,7 @@ analyze() {
     }
     END {
       print "stats=" nall + 0
+      if (ids) print "attempt=" attempt
       # the renderer: DirectX 12 by the wrapper'"'"'s line or Mullion'"'"'s header, else DirectX 9 on d9mt
       mull = drv ~ /^mullion/ || (drv == "" && msess)
       rclass = mull ? "mullion" : drv ~ /^gptk/ ? "d3dmetal" : drv != "" ? "dx12" : "dx9"
@@ -994,7 +998,7 @@ build_of() {
   sed -n '1,5s/^SWTOR on Mac \([^:]*\): engine [^ ]* \([^,]*\), d9mt \([^,]*\), started .*/\1 \2 d9mt \3/p' "$1" | head -1
 }
 started_of() {
-  sed -n '1,5s/^SWTOR on Mac [^:]*: engine .*, started \(.*\)$/\1/p' "$1" | head -1
+  sed -nE '1,5s/^SWTOR on Mac [^:]*: engine .*, started ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2})$/\1/p; 5q' "$1" | head -1
 }
 
 # The analysis files, one per session (AN[0] alone, or 2 to 5 side by side), the logs' names;
@@ -1150,6 +1154,8 @@ ident() {
 Renderer|renderer
 SWTOR on Mac, Wine engine, d9mt|build
 Game start|started
+Attempt ID|attempt
+Wine child|outcome
 d9mt files (SHA-256)|d9mt_files
 Driver files (SHA-256)|driver_files
 Settings at the start|settings
@@ -1320,24 +1326,21 @@ inspect_crash_report() {
     }' "$f" 2>/dev/null
 }
 
-# inspect_hold_log <hold.log> <started>: classifies the matching game-ended line
 inspect_hold_log() {
-  LC_ALL=C awk -v started="$2" '
-    /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9] .* game ended after / {
-      ts = $1 " " $2
-      if (started != "") {
-        if (ts >= started && line == "") line = $0
-      } else {
-        line = $0
-      }
+  LC_ALL=C awk -v started="$2" -v id="$3" '
+    /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9] \[[0-9]+\] game ended after / {
+      if (id != "") {
+        if (id == "unknown" || $8 != "attempt=" id) next
+        if ($9 ~ /^elapsed_ms=[0-9]+$/ && length($9) <= 29) elapsed = ", " substr($9, 12) " ms"
+      } else if (started == "" || ($1 " " $2) < started || $8 !~ /^\(/) next
+      matches++
+      how = $0; sub(/.*\): /, "", how)
     }
     END {
-      if (line == "") exit
-      how = line; sub(/.*\): /, "", how)
-      if (how ~ /SIGTRAP/) print "brk=SIGTRAP in hold.log"
-      else if (match(how, /SIG(KILL|TERM)/)) print "kill=forced kill (" substr(how, RSTART, RLENGTH) ") in hold.log"
-      else if (how ~ /^exit code 0$/) print "clean=1"
-    }' "$1" 2>/dev/null
+      if (matches != 1 || (id != "" && elapsed == "") ||
+          !(how ~ /^exit code [0-9]+$/ || how ~ /^signal [0-9]+ \(SIG[A-Z0-9]+\)(, core dumped)?$/)) print "unknown"
+      else print how elapsed
+    }' "$1" 2>/dev/null || echo unknown
 }
 
 # classify_dx12 <analysis>: correlates DirectX 12 breakpoint crashes and present stalls with
@@ -1358,17 +1361,12 @@ classify_dx12() {
   pres_pending=$(get last_present_pending "$an")
   pres_desc=$(get last_present_desc "$an")
 
-  if [ -n "$HOLD_LOG" ] && [ -r "$HOLD_LOG" ]; then
-    while IFS= read -r line; do
-      case "$line" in
-        brk=*) hold_brk=${line#brk=} ;;
-        kill=*) hold_kill=${line#kill=} ;;
-        clean=*) hold_clean=${line#clean=} ;;
-      esac
-    done <<EOF
-$(inspect_hold_log "$HOLD_LOG" "$started")
-EOF
-  fi
+  case "$(get outcome "$an")" in
+    "signal 5 (SIGTRAP)"*) hold_brk="SIGTRAP in hold.log" ;;
+    "signal 9 (SIGKILL)"*) hold_kill="forced kill (SIGKILL) in hold.log" ;;
+    "signal 15 (SIGTERM)"*) hold_kill="forced kill (SIGTERM) in hold.log" ;;
+    "exit code 0"|"exit code 0,"*) hold_clean=1 ;;
+  esac
 
   : >"$tmp/crashes"
   for ((i = 0; i < ${#CRASH_REPORTS[@]}; i++)); do
@@ -1446,6 +1444,25 @@ EOF
 analysis() {
   analyze "$1" >"$2"
   { echo "build=$(build_of "$1")"; echo "started=$(started_of "$1")"; } >>"$2"
+  local id hold="$HOLD_LOG" started sibling dir=""
+  id=$(get attempt "$2")
+  case "${1##*/}" in wine.log|wine.log.[1-4]) dir=$(dirname "$1") ;; esac
+  if [ -n "$dir" ] && { [ -n "$id" ] || [ -z "$COMPARE" ]; }; then
+    hold=${hold:-$dir/hold.log}
+  fi
+  if [ -f "$hold" ]; then
+    started=$(get started "$2")
+    if [ -n "$dir" ] && [ -z "$id" ] && [ -n "$started" ]; then
+      for sibling in "$dir"/wine.log{,.1,.2,.3,.4}; do
+        [ -f "$sibling" ] && ! [ "$sibling" -ef "$1" ] || continue
+        head -n 12 "$sibling" | LC_ALL=C grep -a '^SWTOR on Mac attempt:' >/dev/null && continue
+        if [ "$(started_of "$sibling")" = "$started" ]; then started=""; break; fi
+      done
+    fi
+    echo "outcome=$(inspect_hold_log "$hold" "$started" "$id")" >>"$2"
+  elif [ -n "$id" ] || [ -n "$HOLD_LOG" ]; then
+    echo "outcome=unknown" >>"$2"
+  fi
   classify_dx12 "$2"
 }
 

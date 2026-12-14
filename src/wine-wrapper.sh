@@ -20,7 +20,13 @@ REAL="$(cd "$(dirname "$0")/../bin-real" && pwd)/$(basename "$0")"
 # the preloader runs more than once per process; only act the first time
 [ -n "$SWTOR_WRAPPED" ] && exec "$REAL" "$@"
 export SWTOR_WRAPPED=1
+unset WINE_D3DX9_SKIP_EQUAL_SETS
 [ -f "$CONF" ] && set -a && . "$CONF" && set +a
+skip_equal_sets=1
+if [ "${WINE_D3DX9_SKIP_EQUAL_SETS:-}" = 0 ] && grep -qF d9mt-ab.env "$CONF" 2>/dev/null; then
+  skip_equal_sets=0
+fi
+unset WINE_D3DX9_SKIP_EQUAL_SETS
 LOG_DIR="${SWTOR_LOG_DIR:-$HOME/Library/Logs/SWTOR on Mac}"
 # a missing engine (SWTOR on Mac half removed): run Broadsword's Wine instead
 [ -n "$SWTOR_ENGINE" ] && [ ! -x "$SWTOR_ENGINE/bin/wine" ] && SWTOR_ENGINE=
@@ -360,9 +366,12 @@ if [ -n "$SWTOR_ENGINE" ]; then
         SWTOR_GAMEMODE_APP="" SWTOR_NATIVE_FULLSCREEN=0
       fi
       game_lang "$@"
+      attempt=$(/usr/bin/uuidgen 2>/dev/null)
+      attempt=${attempt//-/}
+      case "$attempt" in *[!0-9A-Fa-f]*|'') attempt=unknown ;; esac
       # The engine's d3dx9 (the app's build): a value set again unchanged leaves the effect
       # parameter clean, so the next commit doesn't rerun its preshaders or upload it again
-      export WINE_D3DX9_SKIP_EQUAL_SETS=1
+      export WINE_D3DX9_SKIP_EQUAL_SETS=$skip_equal_sets
       # (and the locale the game gets: a German one once failed where English worked)
       { date; env | grep -E '^(WINE|DYLD_|SWTOR_|DXVK_|MTL_|D9MT_|D3DM_|MULLION_|LANG=|LC_)' | sort
         echo "game language (from the launcher): $game_lang"; } > "$LOG_DIR/effective-env.txt"
@@ -379,13 +388,19 @@ if [ -n "$SWTOR_ENGINE" ]; then
         files=d9mt_files
         case "$game_exe $SWTOR_DX12_DRIVER" in "swtor_RC2.exe mullion"*) files=driver_files ;; esac
         # (before stderr goes to wine.log: the job control's messages, if any, go nowhere)
+        exec >/dev/null 2>/dev/null
         session_diag "$files" 2>/dev/null
-        rotate_wine_log
-        exec >/dev/null 2>"$LOG_DIR/wine.log"
+        set -C
+        for _ in 1 2 3; do
+          rotate_wine_log
+          exec 2>"$LOG_DIR/wine.log" && break
+        done
+        set +C
         # what this session runs on (session-report.sh shows it)
         echo "SWTOR on Mac ${SWTOR_ON_MAC_VERSION:-?}: engine ${SWTOR_ENGINE_ID:-cx24} ${SWTOR_ENGINE_NAME:-${SWTOR_ENGINE##*/}}, d9mt ${SWTOR_D9MT:-?}, started $(date '+%Y-%m-%d %H:%M:%S')" >&2
         # a development build's d9mt A/B switches (d9mt-ab.sh), if any
         [ -z "$SWTOR_D9MT_AB" ] || echo "SWTOR on Mac d9mt-ab: $SWTOR_D9MT_AB" >&2
+        echo "SWTOR on Mac attempt: $attempt" >&2
         # the Frame Rate Limit, if one is set (d9mt's own "frame cap" line follows)
         [ -z "$fps_note" ] || echo "SWTOR on Mac frame rate limit: $fps_note" >&2
         # DirectX 12, if on: the client and its driver, or why swtor.exe runs instead
@@ -458,6 +473,7 @@ if [ -n "$SWTOR_ENGINE" ]; then
       # (an older hold-launcher without --run-game: the game in this process, no line)
       hl="$(dirname "$REAL")/hold-launcher"
       if grep -q -a -F -e '--run-game' "$hl" 2>/dev/null; then
+        export SWTOR_ATTEMPT_ID=$attempt
         exec "$hl" --run-game "$LOG_DIR/hold.log" "$game_lang" "$SWTOR_ENGINE/bin/wine" "$@"
       fi
       exec "$SWTOR_ENGINE/bin/wine" "$@"

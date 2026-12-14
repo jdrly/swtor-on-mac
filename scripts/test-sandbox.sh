@@ -816,7 +816,7 @@ if command -v x86_64-w64-mingw32-gcc >/dev/null; then
   check "game end: gamemode.log names the link" eval 'tail -1 "$LOGS/gamemode.log" | piped -F -- "/wine -> $SOM/gamemode/SWTOR.app/Contents/MacOS/swtor.exe (command: swtor.exe ...)"'
   st=0; wait "$pe_pid" || st=$?
   check "game end: the launcher's child ends with the game, with its exit code (7: $st)" eval '[ "$st" = 7 ] && { [ -z "$gpid" ] || ! alive "$gpid"; }'
-  check "game end: hold.log: run time, language, exit code" eval 'grep "game ended" "$LOGS/hold.log" | tail -1 | piped -E "game ended after 0:00:0[5-9] \(lang=en-us\): exit code 7\$"'
+  check "game end: hold.log: run time, language, exit code" eval 'grep "game ended" "$LOGS/hold.log" | tail -1 | piped -E "game ended after 0:00:0[5-9] attempt=[[:xdigit:]]{32} elapsed_ms=[0-9]+ \(lang=en-us\): exit code 7\$"'
   # TERM to the launcher's child: the game gets it and ends, nothing of it stays
   pe_start 60000
   g=$(pe_game || true); gpid=${g%% *}
@@ -1141,17 +1141,26 @@ start_game() { LANG=de_DE.UTF-8 LC_TIME=de_DE.UTF-8 "$U/bin/wine64-preloader" "$
   -set username TESTACCOUNT -set password SECRETTOKEN -set lang de-de -set torsets main,de-de >/dev/null 2>&1; }
 echo 5 >"$U/game-exit"; st=0; start_game || st=$?
 check "wrapper: the launcher sees the game's exit code (5: $st)" test "$st" = 5
-check "wrapper: hold.log: the game's run time, language and exit code" eval 'tail -1 "$U/logs/hold.log" | piped -E "game ended after 0:00:0[0-3] \(lang=de-de torsets=main,de-de\): exit code 5\$"'
+check "wrapper: hold.log: the game's run time, language and exit code" eval 'tail -1 "$U/logs/hold.log" | piped -E "game ended after 0:00:0[0-3] attempt=[[:xdigit:]]{32} elapsed_ms=[0-9]+ \(lang=de-de torsets=main,de-de\): exit code 5\$"'
 check "wrapper: the game's parent wrote that line (hold-launcher, in the wrapper's place)" eval 'grep -q "\[$(cut -d" " -f2 "$U/game-pids")\] game ended" "$U/logs/hold.log"'
 check "wrapper: effective-env.txt: the locale and the game's language" eval 'grep -qx LANG=de_DE.UTF-8 "$U/logs/effective-env.txt" && grep -qx LC_TIME=de_DE.UTF-8 "$U/logs/effective-env.txt" && grep -qx "game language (from the launcher): lang=de-de torsets=main,de-de" "$U/logs/effective-env.txt"'
 check "wrapper: effective-env.txt: d3dx9's equal sets left clean, for the game" grep -qx WINE_D3DX9_SKIP_EQUAL_SETS=1 "$U/logs/effective-env.txt"
 rm -f "$U/game-exit"; game
 check "wrapper: the failed start's wine.log kept as wine.log.1, the new one in wine.log" eval 'grep -qx "SWTOR on Mac game language: lang=de-de torsets=main,de-de, LANG=de_DE.UTF-8" "$U/logs/wine.log.1" && grep -q "^SWTOR on Mac game language: not given, " "$U/logs/wine.log"'
-check "wrapper: hold.log: the working start's exit code 0" eval 'tail -1 "$U/logs/hold.log" | piped -E "game ended after 0:00:0[0-3] \(not given\): exit code 0\$"'
+check "wrapper: hold.log: the working start's exit code 0" eval 'tail -1 "$U/logs/hold.log" | piped -E "game ended after 0:00:0[0-3] attempt=[[:xdigit:]]{32} elapsed_ms=[0-9]+ \(not given\): exit code 0\$"'
 echo USR1 >"$U/game-signal"; st=0; start_game || st=$?; rm -f "$U/game-signal"
 check "wrapper: a game ended by a signal: logged, and the launcher sees it (158: $st)" eval '[ "$st" = 158 ] && tail -1 "$U/logs/hold.log" | piped -E "\): signal 30 \(SIGUSR1\)\$"'
 for i in 1 2 3 4; do game; done
 check "wrapper: the last 4 starts before this one kept, no more" eval '[ "$(cd "$U/logs" && ls wine.log*)" = "$(printf "wine.log\nwine.log.1\nwine.log.2\nwine.log.3\nwine.log.4")" ] && grep -q "lang=de-de" "$U/logs/wine.log.4" && ! grep -q "lang=de-de" "$U/logs/wine.log.3"'
+echo KILL >"$U/game-signal"; st=0
+"$U/bin/wine64-preloader" "$U/bin/wine64" start.exe /exec swtor.exe -set username TESTACCOUNT >/dev/null 2>&1 || st=$?
+rm -f "$U/game-signal"
+check "wrapper: start.exe child killed" test "$st" = 137
+echo 137 >"$U/game-exit"; st=0; start_game || st=$?; rm -f "$U/game-exit"
+check "wrapper: literal exit 137" test "$st" = 137
+"$APP/Contents/Resources/session-report.sh" --compare "$U/logs/wine.log.1" "$U/logs/wine.log" >"$U/outcomes"
+check "wrapper: two statuses of 137, distinct outcomes after rotation" \
+  eval 'grep "Wine child" "$U/outcomes" | piped -E "signal 9 \(SIGKILL\), [0-9]+ ms" && grep -qE "Wine child +exit code 137, [0-9]+ ms" "$U/outcomes"'
 check "wrapper: no account name or token in the logs" eval '! grep -rq -e TESTACCOUNT -e SECRETTOKEN "$U/logs"'
 # TERM, INT, HUP and QUIT for the launcher's child (hold-launcher) go on to the game; killed by
 # TERM, it ends and leaves nothing behind
