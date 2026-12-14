@@ -28,7 +28,11 @@ How SWTOR on Mac updates itself and the installed setup, and how development bui
   address on GitHub's asset servers). A web page instead of the file (a captive portal, a
   proxy, a VPN or a content filter) or a changed file is named as such, with the size that
   arrived, and `install.log` records each try (curl's status, the HTTP code, the size, the
-  checksum). If it keeps failing,
+  checksum). If the download disappears or becomes unreadable, Install stops without trying
+  another address. Check your security software’s exclusions for
+  `~/Library/Caches/SWTOR on Mac/downloads` and `~/Library/Application Support/SWTOR on Mac`
+  before trying again. Install reports checksum tool and save failures separately.
+  If the connection keeps failing,
   download [the engine](https://github.com/jdrly/wine-engine/releases/download/cx-26.3.0-8/wine-cx-26.3.0-8-macos-x86_64.tar.xz)
   in a browser, put the file into `~/Library/Caches/SWTOR on Mac/downloads/` and try again: a
   file there with the right checksum (234,978,748 bytes, sha256

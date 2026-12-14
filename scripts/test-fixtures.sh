@@ -94,6 +94,7 @@ pass=0 fail=0
 . scripts/fixtures/eval-exit.sh
 # shellcheck source=scripts/fixtures/bridge.sh
 . scripts/fixtures/bridge.sh
+. scripts/fixtures/fetch-errors.sh
 # shellcheck source=scripts/fixtures/system-reports.sh
 . scripts/fixtures/system-reports.sh
 # shellcheck source=scripts/fixtures/self.sh
@@ -130,7 +131,7 @@ APP="dist/SWTOR on Mac.app"
 if [ $# -gt 0 ] && [ -d "$1" ]; then APP=$1; shift; fi
 APP="$(cd "$APP" 2>/dev/null && pwd)" || { echo "no app at $APP; run ./build.sh" >&2; exit 1; }
 [ -x "$APP/Contents/Resources/session-report.sh" ] || { echo "no session-report.sh in $APP" >&2; exit 1; }
-FX_ALL="session-report session-report-dx12 field-kit job-sandbox orphan-as is-launcher eval-exit bridge system-reports d9mt-pin mullion-pin air-codegen d9mt-ab nativefs flushcap release-receipt version-table exception-ports dx12 dx12-mullion dx12-gptk settings-sets self"
+FX_ALL="session-report session-report-dx12 field-kit job-sandbox orphan-as is-launcher eval-exit bridge fetch-errors system-reports d9mt-pin mullion-pin air-codegen d9mt-ab nativefs flushcap release-receipt version-table exception-ports dx12 dx12-mullion dx12-gptk settings-sets self"
 FX_GROUPS="${*:-$FX_ALL}"
 for g in $FX_GROUPS; do
   case " $FX_ALL " in *" $g "*) ;; *) echo "unknown group $g (groups: $FX_ALL)" >&2; exit 2 ;; esac
@@ -172,6 +173,7 @@ for g in $FX_GROUPS; do
     is-launcher) fx_is_launcher ;;
     eval-exit) fx_eval_exit "$REPO/scripts/test-sandbox.sh" "$ROOT/eval-exit" ;;
     bridge) fx_bridge "$APP" "$ROOT/bridge" ;;
+    fetch-errors) fx_fetch_errors "$APP/Contents/Resources/som.sh" "$ROOT/fetch-errors" ;;
     system-reports) fx_system_reports "$APP/Contents/Resources/collect-logs.sh" "$ROOT/system-reports" ;;
     d9mt-pin) fx_d9mt_pin "$REPO/scripts/check-d9mt-pin.sh" "$REPO" "$ROOT/d9mt-pin" ;;
     mullion-pin) fx_mullion_pin "$REPO/scripts/check-mullion-pin.sh" "$REPO" "$ROOT/mullion-pin" ;;

@@ -1685,6 +1685,8 @@ seed() { mkdir -p "$DLC"; cp -c "$@" "$DLC/"; }
 NEW_ENGINE=$(cached "$(val ENGINE_URL "$SOMSH")" "$(val ENGINE_SHA256 "$SOMSH")")
 
 echo "== 10b. the engine download (a local server that misbehaves; som.sh fetch-engine, no Wine)"
+. scripts/fixtures/fetch-errors.sh
+fx_fetch_errors "$SOMSH" "$SANDBOX/fetch-errors"
 # What a captive portal, a proxy or a broken connection does to the 235 MB download: the
 # messages, what is logged, a resume where it stopped, and the second address (GitHub's API,
 # here /assets/<mode>, which answers only with Accept: application/octet-stream). (curl alone
