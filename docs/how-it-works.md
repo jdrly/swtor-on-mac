@@ -181,6 +181,11 @@ first, touches Broadsword's folder last, and rolls back if anything fails. If Br
 folder holds a Wine wrapper that is not SWTOR on Mac's (for example the developer's own setup),
 it says so and leaves it alone unless you confirm; it then keeps a copy in `backup/`.
 
+Install, Reinstall and the hook check keep a temporary copy of the preloaders, wrappers and
+helpers they replace until the new install manifest is in place. If a step fails or you cancel
+before then, they restore the hook as they found it and leave the previous manifest untouched.
+This does not cover a power loss, a forced kill or the launcher changing its Wine at the same time.
+
 ## Launcher updates (the hook check when the app opens)
 
 The official launcher sometimes updates its own Wine and puts Broadsword's preloaders back in
