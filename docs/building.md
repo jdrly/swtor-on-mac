@@ -210,7 +210,7 @@ request, the version PR's included. A pin older than d9mt's CI (before `45fcedb`
 passes with a note. Exit status 1 means the pin fails; 2 means GitHub didn't answer or d9mt's run
 hasn't finished, which is no verdict: run it again.
 
-`main` pins d9mt `2b73bb9`, d9mt main after jdrly/d9mt#229: the driver `main` builds for 0.1.12.
+`2b73bb9`, d9mt main after jdrly/d9mt#229, is the driver of 0.1.12.
 Since `99fb1f0` it adds:
 
 - one more field of the `swtor` app profile (default off, with a 0/1 environment override):
@@ -365,6 +365,6 @@ fork's SWTOR workflow has a green push run of exactly that commit. The Checks wo
 every pull request. Its exit statuses are the d9mt pin's. Both `build.sh` and `som.sh` also refuse
 a pinned bundle whose `VERSION` names another commit than `MULLION_COMMIT`.
 
-This branch pins the fork's `6ef43e2` (jdrly/mullion#63: diagnostics-only `MULLION-LATE-FENCE:`
+Release 0.1.12 pins the fork's `6ef43e2` (jdrly/mullion#63: diagnostics-only `MULLION-LATE-FENCE:`
 lines for fence waits past `MULLION_LATE_FENCE_MS`, default 150 ms, `0` disables; shader converter
 unchanged from `f52b91e`, `codegen 4e3ece09bd25`, `airconv 123`).
