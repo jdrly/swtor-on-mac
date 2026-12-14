@@ -1444,16 +1444,18 @@ EOF
 analysis() {
   analyze "$1" >"$2"
   { echo "build=$(build_of "$1")"; echo "started=$(started_of "$1")"; } >>"$2"
-  local id hold=$HOLD_LOG started sibling
+  local id hold="$HOLD_LOG" started sibling dir=""
   id=$(get attempt "$2")
-  if [ -z "$hold" ] && { [ -n "$id" ] || [ -z "$COMPARE" ]; }; then
-    case "${1##*/}" in wine.log|wine.log.[1-4]) hold="$(dirname "$1")/hold.log" ;; esac
+  case "${1##*/}" in wine.log|wine.log.[1-4]) dir=$(dirname "$1") ;; esac
+  if [ -n "$dir" ] && { [ -n "$id" ] || [ -z "$COMPARE" ]; }; then
+    hold=${hold:-$dir/hold.log}
   fi
-  if [ -n "$hold" ] && [ -f "$hold" ]; then
+  if [ -f "$hold" ]; then
     started=$(get started "$2")
-    if [ -z "$id" ] && [ -n "$started" ]; then
-      for sibling in "$(dirname "$1")"/wine.log{,.1,.2,.3,.4}; do
+    if [ -n "$dir" ] && [ -z "$id" ] && [ -n "$started" ]; then
+      for sibling in "$dir"/wine.log{,.1,.2,.3,.4}; do
         [ -f "$sibling" ] && ! [ "$sibling" -ef "$1" ] || continue
+        head -n 12 "$sibling" | LC_ALL=C grep -a '^SWTOR on Mac attempt:' >/dev/null && continue
         if [ "$(started_of "$sibling")" = "$started" ]; then started=""; break; fi
       done
     fi

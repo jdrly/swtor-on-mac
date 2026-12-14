@@ -436,6 +436,14 @@ HOLD
     sdx_in "$R/rotated.txt" '^  Wine child +signal 9 \(SIGKILL\), 312090 ms$'
   check "report: DirectX 12 literal 137 is not a forced kill" \
     eval 'sdx_in "$R/current.txt" "^  Wine child +exit code 137, 312001 ms$" && ! grep -q SIGKILL "$R/current.txt"'
+  cp "$R/dx9-neg.log" "$R/wine.log.2"
+  "$SR" --hold-log "$R/hold-kill.log" "$R/wine.log.2" >"$R/mixed-ids.txt"
+  check "report: tagged siblings do not obscure a legacy exit" sdx_in "$R/mixed-ids.txt" 'Wine child +signal 9'
+  cp "$R/stall-hung.log" "$R/wine.log.3"
+  "$SR" --hold-log "$R/hold-kill.log" "$R/wine.log.2" >"$R/legacy-pair.txt"
+  check "report: same-second legacy siblings cannot share one exit" sdx_in "$R/legacy-pair.txt" 'Wine child +unknown$'
+  "$SR" --hold-log "$R/hold-kill.log" "$R/stall-hung.log" >"$R/saved.txt"
+  check "report: saved session ignores unrelated rotations" sdx_in "$R/saved.txt" 'Wine child +signal 9'
   cat "$R/hold-kill.log" "$R/hold-clean.log" >"$R/ambiguous.log"
   "$SR" --hold-log "$R/ambiguous.log" "$R/stall-hung.log" >"$R/legacy.txt"
   check "report: conflicting legacy exits give no kill evidence" \
