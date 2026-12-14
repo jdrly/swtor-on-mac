@@ -193,6 +193,7 @@ if [ -n "$ROOT" ]; then LAUNCHCTL="${SWTOR_ON_MAC_LAUNCHCTL:-}"; else LAUNCHCTL=
 # builds' d9mt A/B switches (Resources/d9mt-ab.sh, see write_env)
 APP_FILES="engine prefix gamemode dxvk.conf env settings.conf agent last-update-check update-available dev-defaults frameworks upgrade-backup d9mt-backup d9mt-ab.env"
 LOGFILE=/dev/null
+DIED="" LAST_ERR_LINE="" LAST_ERR_CMD=""
 
 # The engine (one at a time) and the file every Wine process of it runs from: its loader
 # (CrossOver's ntdll names its winetemp-<inode>-<size>-... links after that file).
@@ -214,7 +215,6 @@ warn() { echo "@warn $*"; log "WARNING: $*"; }
 die() { DIED=1; echo "@error $*"; log "ERROR: $*"; exit 1; }
 
 watch_errors() {
-  DIED="" LAST_ERR_LINE="" LAST_ERR_CMD=""
   set -E
   trap 'LAST_ERR_LINE=$LINENO LAST_ERR_CMD=$BASH_COMMAND' ERR
 }
