@@ -1888,8 +1888,10 @@ begin_hook() {
   BIN_REAL_EXISTED=$([ -d "$BS_WINE/bin-real" ] && echo true || echo false)
   if [ -z "$DRY" ]; then
     [ ! -L "$BS_WINE/bin-real" ] && [ ! -L "$BS_WINE/bin" ] || die "Unexpected link in Broadsword's Wine folder."
-    [ -w "$BS_WINE/bin" ] && { [ "$BIN_REAL_EXISTED" = false ] || [ -w "$BS_WINE/bin-real" ]; } ||
-      die "Cannot write to Broadsword's Wine folder."
+    [ -w "$BS_WINE/bin" ] || die "Cannot write to Broadsword's Wine folder."
+    if [ -e "$BS_WINE/bin-real" ]; then
+      [ -d "$BS_WINE/bin-real" ] && [ -w "$BS_WINE/bin-real" ] || die "Cannot write to bin-real in Broadsword's Wine folder."
+    fi
     HOOK_DIR=$(mktemp -d "$BS_WINE/.som.XXXXXX")
     mkdir "$HOOK_DIR/bin" "$HOOK_DIR/bin-real"
     for f in $HOOK_PATHS; do
@@ -1927,6 +1929,7 @@ finish_hook() {
 install_helpers() {
   local h
   for h in $1; do
+    if [ -n "$DRY" ]; then copy_atomic "$RES/helpers/$h" "$BS_WINE/bin-real/$h" 755; continue; fi
     copy_atomic "$RES/helpers/$h" "$HOOK_DIR/new" 755
     run mv -f "$HOOK_DIR/new" "$BS_WINE/bin-real/$h"
     hook_checkpoint "$h"
@@ -1953,6 +1956,7 @@ install_wrapper() {
   done
   conf_esc=$(printf '%s' "$SOM/env" | sed 's/[&|\\]/\\&/g')
   for b in $PRELOADERS; do
+    if [ -n "$DRY" ]; then echo "[dry-run] write $bin/$b"; continue; fi
     sed "s|@CONF@|$conf_esc|" "$RES/wine-wrapper.sh" | put "$HOOK_DIR/new" 755
     run mv -f "$HOOK_DIR/new" "$bin/$b"
     hook_checkpoint "wrapper-$b"

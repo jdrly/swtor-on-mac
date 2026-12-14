@@ -44,7 +44,13 @@ EOF
     cmd=install
     case "$state" in
       reinstall)
-        HOME="$home" SWTOR_ON_MAC_TEST_FAIL=manifest env -u SWTOR_ON_MAC_ROOT /bin/bash "$d/som.sh" install >"$d/out"
+        if HOME="$home" SWTOR_ON_MAC_TEST_FAIL=manifest env -u SWTOR_ON_MAC_ROOT /bin/bash "$d/som.sh" install >"$d/out" 2>&1; then
+          ok "install ignores failure injection without SWTOR_ON_MAC_ROOT"
+        else
+          bad "install failed without SWTOR_ON_MAC_ROOT"
+          tail "$d/out"
+          return
+        fi
         echo old >>"$bin/wine-preloader"
         chmod 711 "$bin/wine-preloader"
         echo old >"$real/setsid-exec"
