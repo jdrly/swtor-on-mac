@@ -127,6 +127,26 @@ messages. With the setting on:
   game's Space, holding the button turns the camera again. Mission Control isn't covered: macOS
   doesn't tell apps it opened.
 
+## Performance overlay (DirectX 9)
+
+These settings are available through `som.sh set <key> <value>`. The Settings window controls
+are still pending. Drawing the overlay requires [d9mt overlay support](https://github.com/jdrly/d9mt/issues/132).
+The overlay and *Show Metal HUD* work independently. You can enable either, both or neither.
+
+| Key | Default | Accepted values |
+|---|---|---|
+| `overlay` | `off` | `on` or `off`. Turning it off keeps the other three choices. |
+| `overlaylines` | `fps,frametime,draws,version` | One or more of `fps`, `frametime`, `gpu`, `draws`, `cpu`, `switches`, `version`, separated by commas without spaces. Only the first occurrence of each is kept. |
+| `overlaypos` | `top-right` | `top-left`, `top-center`, `top-right`, `center-left`, `center`, `center-right`, `bottom-left`, `bottom-center`, `bottom-right` |
+| `overlayoffset` | `0,0` | `x,y` in points from the anchor. Each must be an integer from −4096 through 4096. |
+
+Older settings files use the defaults for missing keys. The wrapper reads `SWTOR_OVERLAY_ENABLED`,
+`SWTOR_OVERLAY_LINES`, `SWTOR_OVERLAY_POS` and `SWTOR_OVERLAY_OFFSET` from `env`. When enabled,
+only the DirectX 9 game (`swtor.exe`) gets `D9MT_OVERLAY`, `D9MT_OVERLAY_POS` and
+`D9MT_OVERLAY_OFFSET`, including when DirectX 12 falls back to DirectX 9.
+The `SWTOR on Mac overlay:` line in `wine.log` and the session report’s *Overlay* row
+show the lines, anchor and offset requested at launch.
+
 ## DirectX 12 (experimental, macOS 26.4 or later)
 
 The Graphics pane has experimental settings at the end to try Broadsword's DirectX 12 client

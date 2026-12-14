@@ -463,6 +463,7 @@ analyze() {
     /D9MT: memory profile/ { mp = $0; sub(/.*memory profile /, "", mp); sub(/:.*/, "", mp) }
     /^SWTOR on Mac d9mt-ab: / { ab = $0; sub(/^SWTOR on Mac d9mt-ab: /, "", ab) }
     /^SWTOR on Mac frame rate limit: / { fpsl = $0; sub(/^SWTOR on Mac frame rate limit: /, "", fpsl) }
+    /^SWTOR on Mac overlay: / { overlay = $0; sub(/^SWTOR on Mac overlay: /, "", overlay) }
     /D9MT: flush cap / { dflc = $0; sub(/.*D9MT: flush cap /, "", dflc) }
     # Native fullscreen: the wrapper names the setting; the Mac driver of the app logs its
     # NATIVEFS lines (channel nativefs, which the wrapper turns on with the setting)
@@ -891,6 +892,7 @@ analyze() {
       if (budget != "") print "wait_budget=" budget
       if (ab != "") print "ab=" ab
       if (fpsl != "") print "fps_limit=" fpsl
+      if (overlay != "") print "overlay=" overlay
       if (fcap != "") print "fps_cap=" fcap
       if (dflc != "") print "flush_cap_d9mt=" dflc
       if (gpfv != "" || gbar != "" || gclr != "") {
@@ -1102,6 +1104,7 @@ report() {
   row "Pipeline wait budget" wait_budget
   row "A/B switches (d9mt-ab.sh)" ab
   row "Frame Rate Limit" fps_limit
+  row "Overlay" overlay
   row "  d9mt's frame cap" fps_cap
   row "d9mt's flush cap" flush_cap_d9mt
   row "GPU path" gpu_path
