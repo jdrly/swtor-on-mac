@@ -509,20 +509,24 @@ status() {
 # A key that left this list is read nowhere, and write_settings leaves it out of the file: flushcap
 # ("Fewer GPU Batches", 0.1.7 to 0.1.9; d9mt's swtor profile caps flushes itself since d9mt #222,
 # so the app never sets D9MT_FLUSH_CAP)
-SETTING_KEYS="retina hud gamemode vsync debug memory updates physkeys rawmouse mousespeed hudpos fpslimit fpsbattery nativefs dx12 dx12driver dx12fps dx12fit"
+SETTING_KEYS="retina hud gamemode vsync debug memory updates physkeys rawmouse mousespeed hudpos fpslimit fpsbattery overlay overlaylines overlaypos overlayoffset nativefs dx12 dx12driver dx12fps dx12fit"
 MOUSE_SPEEDS="0.5 0.75 1 1.25 1.5 1.75 2 2.5 3"
 HUD_POSITIONS="topleft topcenter topright centerleft centered centerright bottomleft bottomcenter bottomright"
+OVERLAY_POSITIONS="top-left top-center top-right center-left center center-right bottom-left bottom-center bottom-right"
 FPS_LIMITS="off 30 40 45 60"
 DX12_DRIVERS="mullion mullion-mtl3 gptk gptk-mtl3"
 setting_default() {
   case "$1" in
     retina|gamemode|vsync|updates|rawmouse|dx12fit) echo on ;;
     debug) if [ "$CHANNEL" = dev ]; then echo on; else echo off; fi ;;
-    hud|physkeys|fpslimit|fpsbattery|nativefs|dx12|dx12fps) echo off ;;
+    hud|overlay|physkeys|fpslimit|fpsbattery|nativefs|dx12|dx12fps) echo off ;;
     dx12driver) echo mullion-mtl3 ;;
     memory) echo auto ;;
     mousespeed) echo 1 ;;
     hudpos) echo topcenter ;;
+    overlaylines) echo fps,frametime,draws,version ;;
+    overlaypos) echo top-right ;;
+    overlayoffset) echo 0,0 ;;
   esac
 }
 # in_list <value> <list>: the value is exactly one of the list's words (not two of them with a
@@ -533,6 +537,8 @@ setting_valid() { # <key> <value>
     retina:on|retina:off|hud:on|hud:off|gamemode:on|gamemode:off|vsync:on|vsync:off) return 0 ;;
     debug:on|debug:off|updates:on|updates:off|physkeys:on|physkeys:off) return 0 ;;
     rawmouse:on|rawmouse:off|fpsbattery:on|fpsbattery:off|dx12:on|dx12:off) return 0 ;;
+    overlay:on|overlay:off) return 0 ;;
+    overlaypos:*) in_list "$2" "$OVERLAY_POSITIONS" && return 0 ;;
     nativefs:on|nativefs:off|dx12fit:on|dx12fit:off) return 0 ;;
     memory:auto|memory:low|memory:medium|memory:high|memory:ultra|memory:unlimited) return 0 ;;
     mousespeed:*) in_list "$2" "$MOUSE_SPEEDS" && return 0 ;;
@@ -541,6 +547,26 @@ setting_valid() { # <key> <value>
     dx12driver:*) in_list "$2" "$DX12_DRIVERS" && return 0 ;;
   esac
   return 1
+}
+validated_setting() {
+  local rest line lines="" x y pair='^[+-]?[0-9]{1,4},[+-]?[0-9]{1,4}$'
+  case "$1" in
+    overlaylines)
+      rest=$2,
+      while [ -n "$rest" ]; do
+        line=${rest%%,*}
+        rest=${rest#*,}
+        in_list "$line" "fps frametime gpu draws cpu switches version" || return 1
+        case ",$lines," in *",$line,"*) ;; *) lines="${lines:+$lines,}$line" ;; esac
+      done
+      echo "$lines" ;;
+    overlayoffset)
+      [[ $2 =~ $pair ]] || return 1
+      x=${2%,*} y=${2#*,}
+      [ "$x" -ge -4096 ] && [ "$x" -le 4096 ] && [ "$y" -ge -4096 ] && [ "$y" -le 4096 ] || return 1
+      echo "$x,$y" ;;
+    *) setting_valid "$1" "$2" && echo "$2" ;;
+  esac
 }
 # Settings per renderer (development builds): DirectX 9 and DirectX 12 each keep a set of their
 # own, and the dx12 switch picks the one in effect; turning it on or off swaps the whole set.
@@ -556,7 +582,7 @@ setting_valid() { # <key> <value>
 # its own) and the DirectX 12 set's as dx12.<key>=value. A DirectX 12 set not written yet starts
 # as the DirectX 9 set (a file of an earlier version), its DX9-only settings off.
 SETTINGS_GLOBAL="debug updates retina dx12 dx12driver dx12fps dx12fit"
-SETTINGS_DX9_ONLY="gamemode vsync memory physkeys rawmouse mousespeed fpslimit fpsbattery nativefs"
+SETTINGS_DX9_ONLY="gamemode vsync memory physkeys rawmouse mousespeed fpslimit fpsbattery overlay overlaylines overlaypos overlayoffset nativefs"
 # load_settings: settings.conf read once, into SETTINGS_TEXT, which every setting this command
 # reads comes from; status 1 if it is there but the read failed. settings.conf is written only
 # from a read that succeeded (at som.sh's start, and again under the lock before a change), so a
@@ -574,11 +600,11 @@ stored() {
   local v
   # (the name compared as it is: no pattern; the last line of it counts)
   v=$(printf '%s\n' "$SETTINGS_TEXT" | awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }')
-  if setting_valid "${1#dx12.}" "$v"; then echo "$v"; fi
+  validated_setting "${1#dx12.}" "$v" || true
 }
 # off_value <key>: a DX9-only setting's value in the DirectX 12 set (what does nothing)
 off_value() {
-  case "$1" in memory) echo auto ;; mousespeed) echo 1 ;; *) echo off ;; esac
+  case "$1" in memory|mousespeed|overlaylines|overlaypos|overlayoffset) setting_default "$1" ;; *) echo off ;; esac
 }
 # set_value <dx9|dx12> <key>: that set's value: the DirectX 12 set's own (a global setting's,
 # or a DX9-only one's off value), else the DirectX 9 set's, else the default
@@ -811,7 +837,7 @@ on_set_exit() {
 
 cmd_set() {
   local key="${1:-}" value="${2:-}"
-  setting_valid "$key" "$value" || { echo "@error Unknown setting: $key=$value"; exit 2; }
+  value=$(validated_setting "$key" "$value") || { echo "@error Unknown setting: $key=${2:-}"; exit 2; }
   if [ "$key" = dx12driver ] && [ "$CHANNEL" != dev ]; then
     die "DirectX 12 Driver selection is in development builds only; releases use Mullion (Metal 3)."
   fi
@@ -1913,6 +1939,11 @@ $hud
 # it later).
 SWTOR_FPS_LIMIT=$fps
 SWTOR_FPS_LIMIT_BATTERY=$([ "$(setting fpsbattery)" = on ] && echo 1 || echo 0)
+
+SWTOR_OVERLAY_ENABLED=$([ "$(setting overlay)" = on ] && echo 1 || echo 0)
+SWTOR_OVERLAY_LINES=$(setting overlaylines)
+SWTOR_OVERLAY_POS=$(setting overlaypos)
+SWTOR_OVERLAY_OFFSET=$(setting overlayoffset)
 
 # Native fullscreen (1: on): NativeFullscreen=y for swtor.exe in the prefix, the app's Mac
 # driver; the wrapper turns on the driver's nativefs debug channel for the game (NATIVEFS: lines

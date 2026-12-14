@@ -39,6 +39,64 @@ cd "$(dirname "$0")/.."
 # shellcheck source=scripts/cache-env.sh
 . scripts/cache-env.sh
 pass=0 fail=0
+if [ "${1:-}" = --overlay ]; then
+  SANDBOX=$(mktemp -d "${TMPDIR:-/tmp}/som-overlay.XXXXXX")
+  trap 'rm -rf "$SANDBOX"' EXIT
+  export SWTOR_ON_MAC_ROOT="$SANDBOX" SWTOR_ON_MAC_MACOS_VERSION=26.4
+  unset SWTOR_ON_MAC_DRY_RUN SWTOR_WRAPPED
+  SOM="$SANDBOX/home/Library/Application Support/SWTOR on Mac"
+  LOGS="$SANDBOX/home/Library/Logs/SWTOR on Mac"
+  mkdir -p "$SOM/engine/bin" "$SANDBOX/bin" "$SANDBOX/bin-real"
+  cp "${2:-src}/som.sh" "${2:-src}/dxvk.conf" "$SANDBOX/"
+  printf 'channel=dev\n' >"$SANDBOX/app.properties"
+  echo '{"settings_sets":"yes"}' >"$SOM/install-manifest.json"
+  sed -n 's/^ENGINE_SHA256=//p' "$SANDBOX/som.sh" >"$SOM/engine/.som-source"
+  printf 'hud=on\nupdates=off\n' >"$SOM/settings.conf"
+  sed "s|@CONF@|$SOM/env|" "${2:-src}/wine-wrapper.sh" >"$SANDBOX/bin/wine64-preloader"
+  printf '%s\n' '#!/bin/bash' 'env | grep -E "^(SWTOR_WRAPPED|D9MT_OVERLAY|MTL_HUD_)" >"$SWTOR_ON_MAC_ROOT/seen"' >"$SOM/engine/bin/wine"
+  printf '%s\n' '#!/bin/bash' 'env | grep -E "^(SWTOR_WRAPPED|D9MT_OVERLAY|MTL_HUD_)" >"$SWTOR_ON_MAC_ROOT/session"' >"$SANDBOX/bin-real/hold-launcher"
+  chmod +x "$SOM/engine/bin/wine" "$SANDBOX/bin-real/hold-launcher"
+  overlay_som() { /bin/bash "$SANDBOX/som.sh" "$@"; }
+  overlay_run() {
+    rm -f "$SANDBOX/seen" "$SANDBOX/session"
+    /bin/bash "$SANDBOX/bin/wine64-preloader" wine64 "$@"
+    test -s "$SANDBOX/seen" && test -s "$SANDBOX/session" && ! grep -q '^D9MT_OVERLAY' "$SANDBOX/session"
+  }
+  defaults=$(overlay_som settings | grep '^overlay')
+  check "overlay: legacy settings get defaults" test "$defaults" = $'overlay=off\noverlaylines=fps,frametime,draws,version\noverlaypos=top-right\noverlayoffset=0,0'
+  overlay_som set overlaylines gpu,fps,gpu,cpu,switches
+  overlay_som set overlaypos bottom-center
+  overlay_som set overlayoffset -4096,4096
+  overlay_run swtor.exe
+  check "overlay: HUD alone" eval 'grep -qx MTL_HUD_ENABLED=1 "$SANDBOX/seen" && ! grep -q "^D9MT_OVERLAY" "$SANDBOX/seen" && ! grep -q "^SWTOR on Mac overlay:" "$LOGS/wine.log"'
+  overlay_som set overlay on
+  check "overlay: settings round trip" test "$(overlay_som settings | grep '^overlay')" = $'overlay=on\noverlaylines=gpu,fps,cpu,switches\noverlaypos=bottom-center\noverlayoffset=-4096,4096'
+  cp "$SOM/env" "$SANDBOX/before"
+  for pair in overlay=yes overlaypos=middle overlaylines= 'overlaylines=fps,' overlaylines=fps,,gpu overlaylines=unknown \
+      'overlaylines=fps gpu' 'overlaylines=fps;id' overlayoffset=1 overlayoffset=1,2,3 overlayoffset=-4097,0 overlayoffset=0,4097 overlayoffset=1.5,0; do
+    if overlay_som set "${pair%%=*}" "${pair#*=}" >/dev/null 2>&1; then bad "accepted $pair"; fi
+  done
+  check "overlay: rejected edits keep the generated env free of driver variables" eval 'cmp -s "$SANDBOX/before" "$SOM/env" && ! grep -q D9MT_OVERLAY "$SOM/env"'
+  overlay_run 'C:\swtor\swtor.exe'
+  check "overlay: both displays on for DirectX 9" eval 'grep -qx MTL_HUD_ENABLED=1 "$SANDBOX/seen" && grep -qx D9MT_OVERLAY=gpu,fps,cpu,switches "$SANDBOX/seen" && grep -qx D9MT_OVERLAY_POS=bottom-center "$SANDBOX/seen" && grep -qx D9MT_OVERLAY_OFFSET=-4096,4096 "$SANDBOX/seen"'
+  note='gpu,fps,cpu,switches at bottom-center -4096,4096'
+  check "overlay: logged once" test "$(grep -cFx "SWTOR on Mac overlay: $note" "$LOGS/wine.log")" = 1
+  "${2:-scripts}/session-report.sh" "$LOGS/wine.log" >"$SANDBOX/report"
+  check "overlay: session report" grep -Eq "^ +Overlay +$note$" "$SANDBOX/report"
+  overlay_som set hud off
+  printf 'D9MT_OVERLAY=version\nD9MT_OVERLAY_POS=center\nD9MT_OVERLAY_OFFSET=1,-2\n' >"$SOM/d9mt-ab.env"
+  for cmd in launcher.exe wineboot swtor_RC2.exe; do
+    overlay_run "$cmd"
+    check "overlay: no driver variables for $cmd" eval '! grep -q "^D9MT_OVERLAY" "$SANDBOX/seen"'
+  done
+  printf 'SWTOR_DX12=1\nSWTOR_DX12_DRIVER=gptk\n' >>"$SOM/env"
+  overlay_run start.exe /exec "$SANDBOX/swtor.exe"
+  check "overlay: fallback honors development overrides with HUD off" eval 'grep -qx "SWTOR on Mac overlay: version at center 1,-2" "$LOGS/wine.log" && ! grep -q "^MTL_HUD_ENABLED=" "$SANDBOX/seen"'
+  touch "$SANDBOX/swtor_RC2.exe"
+  overlay_run "$SANDBOX/swtor.exe"
+  check "overlay: DirectX 12 gets no overlay or log line" eval 'grep -q "^SWTOR on Mac DirectX 12: swtor_RC2.exe, driver" "$LOGS/wine.log" && ! grep -q "^D9MT_OVERLAY" "$SANDBOX/seen" && ! grep -q "^SWTOR on Mac overlay:" "$LOGS/wine.log"'
+  exit "$fail"
+fi
 APP="$(cd "${1:-dist/SWTOR on Mac.app}" && pwd)"
 SOMSH="$APP/Contents/Resources/som.sh"
 [ -x "$SOMSH" ] || { echo "no $SOMSH; run ./build.sh" >&2; exit 1; }
@@ -558,7 +616,7 @@ settings_kept() {
   h=$(sed -n 's/^hud=//p' "$old" | tail -1); h=${h:-off}
   hp=$(sed -n 's/^hudpos=//p' "$old" | tail -1); hp=${hp:-topcenter}
   want=$({ grep -v -e '^#' -e '^flushcap=' "$old"
-    for d in hudpos=topcenter fpslimit=off fpsbattery=off nativefs=off dx12=off dx12driver=mullion-mtl3 dx12fps=off dx12fit=on "dx12.hud=$h" "dx12.hudpos=$hp"; do
+    for d in overlay=off overlaylines=fps,frametime,draws,version overlaypos=top-right overlayoffset=0,0 hudpos=topcenter fpslimit=off fpsbattery=off nativefs=off dx12=off dx12driver=mullion-mtl3 dx12fps=off dx12fit=on "dx12.hud=$h" "dx12.hudpos=$hp"; do
       grep -q "^${d%%=*}=" "$old" || echo "$d"
     done; } | sort)
   got=$(grep -v '^#' "$new" | sort)
@@ -985,6 +1043,8 @@ som set vsync on >/dev/null; som set debug off >/dev/null; som set memory auto >
 som set gamemode on >/dev/null; som set updates on >/dev/null
 som set fpslimit off >/dev/null; som set fpsbattery off >/dev/null
 check "settings: back to the defaults" eval '[ "$(som settings | sed -n "s/^debug=//p")" = off ] && grep -qx SWTOR_FPS_LIMIT=0 "$SOM/env"'
+
+check "overlay settings and wrapper" scripts/test-sandbox.sh --overlay "$APP/Contents/Resources"
 
 echo "== 6b. the wrapper's daily update check (stub engine; the game is never started)"
 U="$SANDBOX/update-check"
@@ -2019,7 +2079,7 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
     sed -e "s/$a/V/g; s/$b/V/g" -e 's/^SWTOR_D9MT=.*/SWTOR_D9MT=H/' "$1" |
       { if [ "$CHANNEL" = dev ]; then sed 's/^SWTOR_UPDATE_CHECK=.*/SWTOR_UPDATE_CHECK=X/'; else cat; fi; } |
       grep -v -e '^#' -e '^$' -e '^D9MT_STATE_CACHE=' -e 'd9mt-ab\.env' -e '^SWTOR_FPS_LIMIT=' -e '^SWTOR_FPS_LIMIT_BATTERY=' \
-        -e '^SWTOR_FLUSH_CAP=' -e '^SWTOR_NATIVE_FULLSCREEN=' -e '^SWTOR_SOM_SH=' -e '^SWTOR_ON_MAC_ROOT=' -e '^SWTOR_SETTINGS_SET='
+        -e '^SWTOR_OVERLAY_' -e '^SWTOR_FLUSH_CAP=' -e '^SWTOR_NATIVE_FULLSCREEN=' -e '^SWTOR_SOM_SH=' -e '^SWTOR_ON_MAC_ROOT=' -e '^SWTOR_SETTINGS_SET='
   }
   echo SWTOR_ON_MAC_VERSION=0.1.5 >"$SANDBOX/envnorm-short"; echo SWTOR_ON_MAC_VERSION=0.1.5.1 >"$SANDBOX/envnorm-long"
   check "env comparison: 0.1.5 and 0.1.5.1 come out alike, either one as this version" eval '( PREVV=0.1.5 APPV=0.1.5.1; diff <(envnorm "$SANDBOX/envnorm-short") <(envnorm "$SANDBOX/envnorm-long") ) >/dev/null && ( PREVV=0.1.5.1 APPV=0.1.5; diff <(envnorm "$SANDBOX/envnorm-short") <(envnorm "$SANDBOX/envnorm-long") ) >/dev/null'
@@ -2066,7 +2126,7 @@ if [ -x "$PREV_APP/Contents/Resources/som.sh" ]; then
   # (settings.conf: this version writes every setting it knows, so the ones $PREVV does not know,
   # hudpos, fpslimit, fpsbattery, nativefs, dx12, dx12driver, dx12fps and dx12fit, come in with
   # their defaults, and flushcap, which 0.1.7 to 0.1.9 wrote, goes)
-  check "over $PREVV: settings.conf unchanged but for settings new since $PREVV (hudpos=topcenter, fpslimit=off, fpsbattery=off, nativefs=off, dx12=off, dx12driver=mullion-mtl3, dx12fps=off, dx12fit=on) and no flushcap, dxvk.conf unchanged" eval 'diff <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^flushcap=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" -e "^dx12\\." "$SANDBOX/prev-settings.conf") <(grep -v -e "^hudpos=" -e "^fpslimit=" -e "^fpsbattery=" -e "^nativefs=" -e "^dx12=" -e "^dx12driver=" -e "^dx12fps=" -e "^dx12fit=" -e "^#" -e "^dx12\\." "$SOM/settings.conf") >/dev/null && grep -qx "dx12.hud=$(sed -n "s/^hud=//p" "$SOM/settings.conf")" "$SOM/settings.conf" && grep -qx hudpos=topcenter "$SOM/settings.conf" && grep -qx fpslimit=off "$SOM/settings.conf" && grep -qx fpsbattery=off "$SOM/settings.conf" && ! grep -q "^flushcap=" "$SOM/settings.conf" && grep -qx nativefs=off "$SOM/settings.conf" && grep -qx dx12=off "$SOM/settings.conf" && grep -qx dx12driver=mullion-mtl3 "$SOM/settings.conf" && grep -qx dx12fps=off "$SOM/settings.conf" && grep -qx dx12fit=on "$SOM/settings.conf" && cmp -s "$SANDBOX/prev-dxvk.conf" "$SOM/dxvk.conf"'
+  check "over $PREVV: settings kept with new defaults, dxvk.conf unchanged" eval 'settings_kept "$SANDBOX/prev-settings.conf" "$SOM/settings.conf" && cmp -s "$SANDBOX/prev-dxvk.conf" "$SOM/dxvk.conf"'
   check "over $PREVV: EmulateModeset=y for the prefix ($PREVV had: $prev_emu)" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
   check "over $PREVV: Native fullscreen off: NativeFullscreen=n for swtor.exe, SWTOR_NATIVE_FULLSCREEN=0" eval 'reg_has "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\Mac Driver" "\"NativeFullscreen\"=\"n\"" && [ "$(envv SWTOR_NATIVE_FULLSCREEN)" = 0 ]'
   check "over $PREVV: env: the state cache line, the Frame Rate Limit lines (off), the btm-check lines$([ "$CHANNEL" = dev ] && echo " and the A/B include") added, no Fewer GPU Batches line, the rest as before (versions aside)" eval 'diff <(envnorm "$SANDBOX/prev-env") <(envnorm "$SOM/env") >"$SANDBOX/prev-env.diff" && [ "$(envv D9MT_STATE_CACHE)" = "$SANDBOX/usercache/d9mt/state" ] && [ "$(envv SWTOR_FPS_LIMIT)/$(envv SWTOR_FPS_LIMIT_BATTERY)/$(envv SWTOR_FLUSH_CAP)" = "0/0/<unset>" ] && [ "$(envv SWTOR_SOM_SH)/$(envv SWTOR_ON_MAC_ROOT)" = "$SOMSH/$SANDBOX" ] && [ "$(envv SWTOR_SETTINGS_SET)" = dx9 ]'

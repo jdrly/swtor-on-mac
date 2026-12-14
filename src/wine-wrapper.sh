@@ -20,8 +20,14 @@ REAL="$(cd "$(dirname "$0")/../bin-real" && pwd)/$(basename "$0")"
 # the preloader runs more than once per process; only act the first time
 [ -n "$SWTOR_WRAPPED" ] && exec "$REAL" "$@"
 export SWTOR_WRAPPED=1
-unset WINE_D3DX9_SKIP_EQUAL_SETS
+unset WINE_D3DX9_SKIP_EQUAL_SETS D9MT_OVERLAY D9MT_OVERLAY_POS D9MT_OVERLAY_OFFSET
 [ -f "$CONF" ] && set -a && . "$CONF" && set +a
+overlay_lines=""
+[ "$SWTOR_OVERLAY_ENABLED" != 1 ] || overlay_lines=$SWTOR_OVERLAY_LINES
+overlay_lines=${D9MT_OVERLAY-$overlay_lines}
+overlay_pos=${D9MT_OVERLAY_POS:-${SWTOR_OVERLAY_POS:-top-right}}
+overlay_offset=${D9MT_OVERLAY_OFFSET:-${SWTOR_OVERLAY_OFFSET:-0,0}}
+unset D9MT_OVERLAY D9MT_OVERLAY_POS D9MT_OVERLAY_OFFSET
 skip_equal_sets=1
 if [ "${WINE_D3DX9_SKIP_EQUAL_SETS:-}" = 0 ] && grep -qF d9mt-ab.env "$CONF" 2>/dev/null; then
   skip_equal_sets=0
@@ -92,6 +98,15 @@ fps_limit() {
     fps_note="$SWTOR_FPS_LIMIT fps"
   fi
   export D9MT_FPS_CAP="$SWTOR_FPS_LIMIT"
+}
+
+game_overlay() {
+  [ -n "$overlay_lines" ] || return
+  case "${1##*[/\\]}" in
+    start|start.exe) shift; [ "$1" != /exec ] || shift ;;
+  esac
+  [ "${1##*[/\\]}" = swtor.exe ] || return
+  export D9MT_OVERLAY="$overlay_lines" D9MT_OVERLAY_POS="$overlay_pos" D9MT_OVERLAY_OFFSET="$overlay_offset"
 }
 
 # Native fullscreen (Settings): with SWTOR_NATIVE_FULLSCREEN=1, the Mac driver's nativefs debug
@@ -362,6 +377,7 @@ if [ -n "$SWTOR_ENGINE" ]; then
       if [ "$game_exe" != swtor_RC2.exe ]; then
         native_fullscreen
         fps_limit
+        game_overlay "$@"
       else
         SWTOR_GAMEMODE_APP="" SWTOR_NATIVE_FULLSCREEN=0
       fi
@@ -403,6 +419,7 @@ if [ -n "$SWTOR_ENGINE" ]; then
         echo "SWTOR on Mac attempt: $attempt" >&2
         # the Frame Rate Limit, if one is set (d9mt's own "frame cap" line follows)
         [ -z "$fps_note" ] || echo "SWTOR on Mac frame rate limit: $fps_note" >&2
+        [ -z "$D9MT_OVERLAY" ] || echo "SWTOR on Mac overlay: $D9MT_OVERLAY at $D9MT_OVERLAY_POS $D9MT_OVERLAY_OFFSET" >&2
         # DirectX 12, if on: the client and its driver, or why swtor.exe runs instead
         [ -z "$dx12_note" ] || echo "SWTOR on Mac DirectX 12: $dx12_note" >&2
         # Native fullscreen, on or off, always (the driver's own "NATIVEFS: on" proves it read
