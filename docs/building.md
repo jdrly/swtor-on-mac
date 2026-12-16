@@ -123,8 +123,10 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   clean when a setter writes the value it already holds. A commit then skips uploading
   those unchanged values. The fifth reads `D9MT_SCENE_SCALE` at first effect creation. With
   a scale from 0.5 to 0.9, `SetVector` adjusts `renderTargetSize` and `screenSize` to d9mt's
-  scene dimensions before comparing values. It checks the current backbuffer each time and
-  skips multisampling, mismatched sizes, resolutions below 1280×720 and parameter block
+  scene dimensions before comparing values when the supplied sizes match the backbuffer.
+  It also adjusts `shadowDitherCinematicMutiplier` to disable shadow dither jitter and
+  narrow the seven-tap shadow filter so spatial upscaling doesn't amplify the dither pattern.
+  Both adjustments skip multisampling, backbuffers below 1280×720 and parameter block
   recording. Run `scripts/test-d3dx9-scene-scale.sh` for the C tests with ASan and UBSan.
   The DLL builds on Linux x86_64, not on a Mac:
   the DLL has no unix side, and the engine's PE side was built with llvm-mingw 20261006, whose

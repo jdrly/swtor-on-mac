@@ -3,7 +3,8 @@ wine-build cx-26.3.0-8, Wine 11.0). Part of SWTOR on Mac, https://github.com/jdr
 Applies after d3dx9-equal-sets.patch.
 
 With D9MT_SCENE_SCALE set, give shaders and preshaders the scene dimensions and texel
-steps for renderTargetSize and screenSize. Check the current single-sample backbuffer
+steps for renderTargetSize and screenSize. Disable shadow dither jitter and narrow
+the shadow filter for spatial upscaling. Check the current single-sample backbuffer
 before each adjustment so a reset or an MSAA change takes effect on the next set.
 
 This patch changes Wine's d3dx9 (dlls/d3dx9_36, which d3dx9_43 builds from), licensed under the
@@ -18,7 +19,7 @@ name (scripts/d3dx9-compare.py).
 
 --- a/dlls/d3dx9_36/effect.c
 +++ b/dlls/d3dx9_36/effect.c
-@@ -46,2 +46,118 @@
+@@ -46,2 +46,132 @@
  static BOOL d3dx_skip_equal_sets;
 +static float scene_scale;
 +
@@ -117,19 +118,33 @@ name (scripts/d3dx9-compare.py).
 +    IDirect3DSurface9 *bb;
 +    D3DSURFACE_DESC desc;
 +    unsigned int sw, sh;
++    bool shadow;
 +    HRESULT hr;
 +
-+    if (!name || (strcmp(name, "renderTargetSize") && strcmp(name, "screenSize")))
++    if (!name)
++        return false;
++    shadow = !strcmp(name, "shadowDitherCinematicMutiplier");
++    if (!shadow && (strcmp(name, "renderTargetSize") && strcmp(name, "screenSize")))
 +        return false;
 +    if (FAILED(IDirect3DDevice9_GetBackBuffer(device, 0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)))
 +        return false;
 +    hr = IDirect3DSurface9_GetDesc(bb, &desc);
 +    IDirect3DSurface9_Release(bb);
 +    if (FAILED(hr) || desc.MultiSampleType > D3DMULTISAMPLE_NONE
-+            || vector->x != (float)desc.Width || vector->y != (float)desc.Height
 +            || !compute_scene_scale_dims(desc.Width, desc.Height, scale, &sw, &sh))
 +        return false;
 +
++    if (shadow)
++    {
++        adjusted->x = 0.0f;
++        adjusted->y = vector->y * (0.85f / 1.5f);
++        adjusted->z = 0.0f;
++        adjusted->w = vector->w * (0.85f / 1.5f);
++        return true;
++    }
++
++    if (vector->x != (float)desc.Width || vector->y != (float)desc.Height)
++        return false;
 +    adjusted->x = (float)sw;
 +    adjusted->y = (float)sh;
 +    adjusted->z = (vector->z * vector->x) / sw;
@@ -137,17 +152,17 @@ name (scripts/d3dx9-compare.py).
 +    return true;
 +}
 
-@@ -64,2 +180,4 @@
+@@ -64,2 +194,4 @@
      LARGE_INTEGER freq;
 +    char value[64];
 +    DWORD length;
 
-@@ -67,2 +185,4 @@
+@@ -67,2 +199,4 @@
          return;
 +    length = GetEnvironmentVariableA("D9MT_SCENE_SCALE", value, sizeof(value));
 +    scene_scale = length && length < sizeof(value) ? parse_scene_scale(value) : 0;
      QueryPerformanceFrequency(&freq);
-@@ -3024,2 +3144,8 @@
+@@ -3024,2 +3158,8 @@
                  {
 +                    D3DXVECTOR4 adjusted;
 +

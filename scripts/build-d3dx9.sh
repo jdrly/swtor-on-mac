@@ -11,7 +11,8 @@
 #   d3dx9-equal-sets.patch            with WINE_D3DX9_SKIP_EQUAL_SETS=1, a setter that writes the
 #                                     value a parameter already holds leaves it clean
 #   d3dx9-scene-scale.patch           with D9MT_SCENE_SCALE, use the scene dimensions and texel
-#                                     steps for matching single-sample backbuffer vectors
+#                                     steps for matching single-sample backbuffer vectors,
+#                                     disable shadow jitter and narrow the shadow filter
 #   d3dx9_43.dll                the x86_64 PE DLL, without its debug info
 #   COPYING.LIB, LICENSE        Wine's license texts (LGPL-2.1-or-later), from the same sources
 #   VERSION                     what it was built from
