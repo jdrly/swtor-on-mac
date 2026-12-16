@@ -625,7 +625,7 @@ settings_kept() {
   h=$(sed -n 's/^hud=//p' "$old" | tail -1); h=${h:-off}
   hp=$(sed -n 's/^hudpos=//p' "$old" | tail -1); hp=${hp:-topcenter}
   want=$({ grep -v -e '^#' -e '^flushcap=' "$old"
-    for d in overlay=off overlaylines=fps,frametime,draws,version overlaypos=top-right overlayoffset=0,0 hudpos=topcenter fpslimit=off fpsbattery=off nativefs=off dx12=off dx12driver=mullion-mtl3 dx12fps=off dx12fit=on "dx12.hud=$h" "dx12.hudpos=$hp"; do
+    for d in metalfx=off overlay=off overlaylines=fps,frametime,draws,version overlaypos=top-right overlayoffset=0,0 hudpos=topcenter fpslimit=off fpsbattery=off nativefs=off dx12=off dx12driver=mullion-mtl3 dx12fps=off dx12fit=on "dx12.hud=$h" "dx12.hudpos=$hp"; do
       grep -q "^${d%%=*}=" "$old" || echo "$d"
     done; } | sort)
   got=$(grep -v '^#' "$new" | sort)
