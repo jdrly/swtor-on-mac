@@ -74,34 +74,123 @@ int main(void)
     IDirect3DDevice9 device = {.bb.desc = {3840, 2160, 0}};
     const D3DXVECTOR4 rt = {3840, 2160, .5f / 3840, .5f / 2160};
     const D3DXVECTOR4 screen = {1920, 1080, 1.f / 1920, 1.f / 1080};
+    const D3DXVECTOR4 shadow_rt = {1024, 1024, 1.f / 1024, 1.f / 1024};
+    const D3DXVECTOR4 bloom_rt = {960, 540, 1.f / 960, 1.f / 540};
+    const D3DXVECTOR4 holo_rt = {512, 512, 1.f / 512, 1.f / 512};
+    const D3DXVECTOR4 sub_w = {1279, 720, 1.f / 1279, 1.f / 720};
+    const D3DXVECTOR4 sub_h = {1280, 719, 1.f / 1280, 1.f / 719};
+    const D3DXVECTOR4 nan_rt = {NAN, 2160, 0, 0};
+    const char *shadow_name = "shadowDitherCinematicMutiplier";
+    const D3DXVECTOR4 shadow = {1, 1.5f, 2, 3};
     D3DXVECTOR4 out;
-    assert(!adjust_scene_vector(&device, "other", &rt, .5f, &out) && !device.queries);
+
+    const char *non_matching[] = {
+        NULL, "", "other", "r", "rOther", "s", "sOther", "scOther", "shOther",
+        "shadowDitherCinematicMultiplier"
+    };
+    for (unsigned i = 0; i < sizeof(non_matching) / sizeof(*non_matching); ++i)
+        assert(!adjust_scene_vector(&device, non_matching[i], &rt, .5f, &out));
+    assert(!adjust_scene_vector(NULL, "renderTargetSize", &rt, .5f, &out));
+    assert(!adjust_scene_vector(&device, "renderTargetSize", NULL, .5f, &out));
+    assert(!adjust_scene_vector(&device, "renderTargetSize", &rt, 0, &out));
+    assert(!adjust_scene_vector(&device, "renderTargetSize", &rt, NAN, &out));
+    assert(!adjust_scene_vector(&device, "renderTargetSize", &shadow_rt, .5f, &out));
+    assert(!adjust_scene_vector(&device, "renderTargetSize", &bloom_rt, .5f, &out));
+    assert(!adjust_scene_vector(&device, "renderTargetSize", &holo_rt, .5f, &out));
+    assert(!adjust_scene_vector(&device, "renderTargetSize", &sub_w, .5f, &out));
+    assert(!adjust_scene_vector(&device, "renderTargetSize", &sub_h, .5f, &out));
+    assert(!adjust_scene_vector(&device, "renderTargetSize", &nan_rt, .5f, &out));
+    assert(!device.queries);
+
     assert(adjust_scene_vector(&device, "renderTargetSize", &rt, .5f, &out));
     assert(out.x == 1920 && out.y == 1080 && out.z == .5f / 1920 && out.w == .5f / 1080);
+    assert(device.queries == 1);
+
+    for (unsigned i = 0; i < 16; ++i)
+    {
+        assert(adjust_scene_vector(&device, "renderTargetSize", &rt, .5f, &out));
+        assert(out.x == 1920 && out.y == 1080 && out.z == .5f / 1920 && out.w == .5f / 1080);
+        assert(adjust_scene_vector(&device, "screenSize", &rt, .5f, &out));
+        assert(out.x == 1920 && out.y == 1080 && out.z == .5f / 1920 && out.w == .5f / 1080);
+        assert(adjust_scene_vector(&device, shadow_name, &shadow, .5f, &out));
+        assert(out.x == 0 && out.z == 0 && fabsf(out.y - .85f) < 1e-6f && fabsf(out.w - 1.7f) < 1e-6f);
+        assert(!adjust_scene_vector(&device, "renderTargetSize", &shadow_rt, .5f, &out));
+        assert(!adjust_scene_vector(&device, "renderTargetSize", &bloom_rt, .5f, &out));
+        assert(!adjust_scene_vector(&device, "renderTargetSize", &holo_rt, .5f, &out));
+    }
+    assert(device.queries == 1);
+
     assert(!adjust_scene_vector(&device, "screenSize", &screen, .5f, &out));
+    assert(device.queries == 2);
+    assert(adjust_scene_vector(&device, "renderTargetSize", &rt, .5f, &out));
+    assert(device.queries == 2);
+
     device.bb.desc = (D3DSURFACE_DESC){1920, 1080, 0};
     assert(adjust_scene_vector(&device, "screenSize", &screen, .5f, &out));
     assert(out.x == 960 && out.y == 540 && out.z == 1.f / 960 && out.w == 1.f / 540);
-    device.bb.desc.MultiSampleType = 1;
+    assert(device.queries == 3);
+    assert(adjust_scene_vector(&device, "screenSize", &screen, .5f, &out));
+    assert(adjust_scene_vector(&device, shadow_name, &shadow, .5f, &out));
+    assert(device.queries == 3);
+
+    device.bb.desc.MultiSampleType = 4;
+    invalidate_scene_scale_cache();
     assert(!adjust_scene_vector(&device, "screenSize", &screen, .5f, &out));
+    assert(device.queries == 4);
+    assert(!adjust_scene_vector(&device, "screenSize", &screen, .5f, &out));
+    assert(!adjust_scene_vector(&device, shadow_name, &shadow, .5f, &out));
+    assert(device.queries == 4);
+
     device.bb.desc.MultiSampleType = 0;
+    invalidate_scene_scale_cache();
+    assert(adjust_scene_vector(&device, shadow_name, &shadow, .5f, &out));
+    assert(out.x == 0 && out.z == 0 && fabsf(out.y - .85f) < 1e-6f && fabsf(out.w - 1.7f) < 1e-6f);
+    assert(device.queries == 5);
+    assert(adjust_scene_vector(&device, shadow_name, &shadow, .5f, &out));
+    assert(adjust_scene_vector(&device, "renderTargetSize", &screen, .5f, &out));
+    assert(device.queries == 5);
+
+    device.bb.desc = (D3DSURFACE_DESC){1024, 768, 0};
+    invalidate_scene_scale_cache();
+    assert(!adjust_scene_vector(&device, shadow_name, &shadow, .5f, &out));
+    assert(device.queries == 6);
+    assert(!adjust_scene_vector(&device, shadow_name, &shadow, .5f, &out));
+    assert(device.queries == 6);
+
+    device.bb.desc = (D3DSURFACE_DESC){1920, 1080, 0};
     device.bb.error = -1;
+    invalidate_scene_scale_cache();
     assert(!adjust_scene_vector(&device, "screenSize", &screen, .5f, &out));
+    assert(device.queries == 7);
     device.error = -1;
     assert(!adjust_scene_vector(&device, "screenSize", &screen, .5f, &out));
-    assert(device.queries == 6 && !device.bb.refs);
-    const char *name = "shadowDitherCinematicMutiplier";
-    const D3DXVECTOR4 shadow = {1, 1.5f, 2, 3};
-    device = (IDirect3DDevice9){.bb.desc = {3840, 2160, 0}};
-    assert(!adjust_scene_vector(&device, "shadowDitherCinematicMultiplier", &shadow, .5f, &out));
-    assert(!device.queries);
-    assert(adjust_scene_vector(&device, name, &shadow, .5f, &out));
-    assert(out.x == 0 && out.z == 0 && fabsf(out.y - .85f) < 1e-6f && fabsf(out.w - 1.7f) < 1e-6f);
-    assert(!adjust_scene_vector(&device, name, &shadow, 0, &out));
-    device.bb.desc.MultiSampleType = 4;
-    assert(!adjust_scene_vector(&device, name, &shadow, .5f, &out));
-    device.bb.desc = (D3DSURFACE_DESC){1024, 768, 0};
-    assert(!adjust_scene_vector(&device, name, &shadow, .5f, &out));
-    assert(!device.bb.refs);
+    assert(device.queries == 8);
+    device.bb.error = 0;
+    device.error = 0;
+    assert(adjust_scene_vector(&device, "screenSize", &screen, .5f, &out));
+    assert(device.queries == 9);
+
+    device.error = -1;
+    assert(!adjust_scene_vector(&device, "renderTargetSize", &rt, .5f, &out));
+    assert(device.queries == 10);
+    assert(!adjust_scene_vector(&device, shadow_name, &shadow, .5f, &out));
+    assert(device.queries == 11);
+    device.error = 0;
+    assert(adjust_scene_vector(&device, shadow_name, &shadow, .5f, &out));
+    assert(device.queries == 12);
+    assert(!adjust_scene_vector(&device, shadow_name, &shadow, 0, &out));
+    assert(device.queries == 12);
+
+    IDirect3DDevice9 device2 = {.bb.desc = {2560, 1440, 0}};
+    const D3DXVECTOR4 rt2 = {2560, 1440, .5f / 2560, .5f / 1440};
+    assert(adjust_scene_vector(&device2, "renderTargetSize", &rt2, .67f, &out));
+    assert(out.x == 1728 && out.y == 972 && fabsf(out.z - .5f / 1728) < 1e-6f && fabsf(out.w - .5f / 972) < 1e-6f);
+    assert(device2.queries == 1);
+    assert(adjust_scene_vector(&device2, "renderTargetSize", &rt2, .67f, &out));
+    assert(device2.queries == 1);
+    assert(adjust_scene_vector(&device2, "renderTargetSize", &rt2, .75f, &out));
+    assert(out.x == 1920 && out.y == 1080);
+    assert(device2.queries == 2);
+    assert(!device.bb.refs && !device2.bb.refs);
     puts("D3DX9 scene scale passed");
 }

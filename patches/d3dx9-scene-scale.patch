@@ -4,8 +4,10 @@ Applies after d3dx9-equal-sets.patch.
 
 With D9MT_SCENE_SCALE set, give shaders and preshaders the scene dimensions and texel
 steps for renderTargetSize and screenSize. Disable shadow dither jitter and narrow
-the shadow filter for spatial upscaling. Check the current single-sample backbuffer
-before each adjustment so a reset or an MSAA change takes effect on the next set.
+the shadow filter for spatial upscaling. Reject non-matching parameter names inline
+in SetVector and cache the single-sample backbuffer state per device, invalidating on
+OnLostDevice, OnResetDevice and D3DXCreateEffectEx so resets and MSAA changes take
+effect on the next set without per-call GetBackBuffer locks.
 
 This patch changes Wine's d3dx9 (dlls/d3dx9_36, which d3dx9_43 builds from), licensed under the
 GNU Lesser General Public License 2.1 or later (see the copyright headers of the files it
@@ -19,7 +21,9 @@ name (scripts/d3dx9-compare.py).
 
 --- a/dlls/d3dx9_36/effect.c
 +++ b/dlls/d3dx9_36/effect.c
-@@ -46,2 +46,132 @@
+@@ -44,6 +44,261 @@
+ LONG64 d3dx_counters[D3DX_COUNT_MAX];
+ static LONG64 d3dx_counters_freq;
  static BOOL d3dx_skip_equal_sets;
 +static float scene_scale;
 +
@@ -112,28 +116,154 @@ name (scripts/d3dx9-compare.py).
 +    return *sw < w && *sh < h;
 +}
 +
++struct scene_scale_cache
++{
++    unsigned int seq;
++    unsigned int gen;
++    IDirect3DDevice9 *device;
++    unsigned int scale_bits;
++    unsigned int bb_w;
++    unsigned int bb_h;
++    unsigned int multisample;
++    unsigned int scaled_w;
++    unsigned int scaled_h;
++    unsigned int active;
++};
++
++static unsigned int scene_scale_gen;
++static struct scene_scale_cache scene_scale_cache;
++
++static void invalidate_scene_scale_cache(void)
++{
++    __atomic_fetch_add(&scene_scale_gen, 1u, __ATOMIC_ACQ_REL);
++}
++
++static bool read_scene_scale_cache(unsigned int gen, IDirect3DDevice9 *device, unsigned int scale_bits,
++        struct scene_scale_cache *snap)
++{
++    unsigned int s1 = __atomic_load_n(&scene_scale_cache.seq, __ATOMIC_ACQUIRE);
++
++    if (s1 & 1u)
++        return false;
++    snap->gen = __atomic_load_n(&scene_scale_cache.gen, __ATOMIC_RELAXED);
++    snap->device = __atomic_load_n(&scene_scale_cache.device, __ATOMIC_RELAXED);
++    snap->scale_bits = __atomic_load_n(&scene_scale_cache.scale_bits, __ATOMIC_RELAXED);
++    snap->bb_w = __atomic_load_n(&scene_scale_cache.bb_w, __ATOMIC_RELAXED);
++    snap->bb_h = __atomic_load_n(&scene_scale_cache.bb_h, __ATOMIC_RELAXED);
++    snap->multisample = __atomic_load_n(&scene_scale_cache.multisample, __ATOMIC_RELAXED);
++    snap->scaled_w = __atomic_load_n(&scene_scale_cache.scaled_w, __ATOMIC_RELAXED);
++    snap->scaled_h = __atomic_load_n(&scene_scale_cache.scaled_h, __ATOMIC_RELAXED);
++    snap->active = __atomic_load_n(&scene_scale_cache.active, __ATOMIC_RELAXED);
++    __atomic_thread_fence(__ATOMIC_ACQUIRE);
++    if (__atomic_load_n(&scene_scale_cache.seq, __ATOMIC_RELAXED) != s1)
++        return false;
++    return snap->device == device && snap->gen == gen && snap->scale_bits == scale_bits;
++}
++
++static void write_scene_scale_cache(const struct scene_scale_cache *snap)
++{
++    unsigned int s = __atomic_load_n(&scene_scale_cache.seq, __ATOMIC_RELAXED);
++
++    if ((s & 1u) || !__atomic_compare_exchange_n(&scene_scale_cache.seq, &s, s + 1u,
++            false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
++        return;
++    __atomic_thread_fence(__ATOMIC_RELEASE);
++    if (__atomic_load_n(&scene_scale_gen, __ATOMIC_ACQUIRE) == snap->gen)
++    {
++        __atomic_store_n(&scene_scale_cache.gen, snap->gen, __ATOMIC_RELAXED);
++        __atomic_store_n(&scene_scale_cache.device, snap->device, __ATOMIC_RELAXED);
++        __atomic_store_n(&scene_scale_cache.scale_bits, snap->scale_bits, __ATOMIC_RELAXED);
++        __atomic_store_n(&scene_scale_cache.bb_w, snap->bb_w, __ATOMIC_RELAXED);
++        __atomic_store_n(&scene_scale_cache.bb_h, snap->bb_h, __ATOMIC_RELAXED);
++        __atomic_store_n(&scene_scale_cache.multisample, snap->multisample, __ATOMIC_RELAXED);
++        __atomic_store_n(&scene_scale_cache.scaled_w, snap->scaled_w, __ATOMIC_RELAXED);
++        __atomic_store_n(&scene_scale_cache.scaled_h, snap->scaled_h, __ATOMIC_RELAXED);
++        __atomic_store_n(&scene_scale_cache.active, snap->active, __ATOMIC_RELAXED);
++    }
++    __atomic_store_n(&scene_scale_cache.seq, s + 2u, __ATOMIC_RELEASE);
++}
++
 +static bool adjust_scene_vector(IDirect3DDevice9 *device, const char *name, const D3DXVECTOR4 *vector,
 +        float scale, D3DXVECTOR4 *adjusted)
 +{
-+    IDirect3DSurface9 *bb;
-+    D3DSURFACE_DESC desc;
-+    unsigned int sw, sh;
-+    bool shadow;
-+    HRESULT hr;
++    struct scene_scale_cache snap;
++    unsigned int gen, scale_bits;
++    bool shadow = false, cached;
 +
-+    if (!name)
++    if (!device || !name || !vector || !(scale >= 0.5f && scale <= 0.9f))
 +        return false;
-+    shadow = !strcmp(name, "shadowDitherCinematicMutiplier");
-+    if (!shadow && (strcmp(name, "renderTargetSize") && strcmp(name, "screenSize")))
-+        return false;
-+    if (FAILED(IDirect3DDevice9_GetBackBuffer(device, 0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)))
-+        return false;
-+    hr = IDirect3DSurface9_GetDesc(bb, &desc);
-+    IDirect3DSurface9_Release(bb);
-+    if (FAILED(hr) || desc.MultiSampleType > D3DMULTISAMPLE_NONE
-+            || !compute_scene_scale_dims(desc.Width, desc.Height, scale, &sw, &sh))
++    if (name[0] == 'r')
++    {
++        if (strcmp(name, "renderTargetSize"))
++            return false;
++    }
++    else if (name[0] == 's')
++    {
++        if (name[1] == 'c')
++        {
++            if (strcmp(name, "screenSize"))
++                return false;
++        }
++        else if (name[1] == 'h')
++        {
++            if (strcmp(name, "shadowDitherCinematicMutiplier"))
++                return false;
++            shadow = true;
++        }
++        else
++            return false;
++    }
++    else
 +        return false;
 +
++    if (!shadow && !(vector->x >= 1280.0f && vector->y >= 720.0f))
++        return false;
++
++    memcpy(&scale_bits, &scale, sizeof(scale_bits));
++    gen = __atomic_load_n(&scene_scale_gen, __ATOMIC_ACQUIRE);
++    cached = read_scene_scale_cache(gen, device, scale_bits, &snap);
++
++    if (!cached || (!shadow && (vector->x != (float)snap.bb_w || vector->y != (float)snap.bb_h)))
++    {
++        IDirect3DSurface9 *bb;
++        D3DSURFACE_DESC desc;
++        HRESULT hr;
++
++        if (FAILED(IDirect3DDevice9_GetBackBuffer(device, 0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)))
++        {
++            if (cached)
++                invalidate_scene_scale_cache();
++            return false;
++        }
++        hr = IDirect3DSurface9_GetDesc(bb, &desc);
++        IDirect3DSurface9_Release(bb);
++        if (FAILED(hr))
++        {
++            if (cached)
++                invalidate_scene_scale_cache();
++            return false;
++        }
++        if (!cached || desc.Width != snap.bb_w || desc.Height != snap.bb_h
++                || desc.MultiSampleType != snap.multisample)
++        {
++            unsigned int sw = 0, sh = 0;
++
++            snap.gen = gen;
++            snap.device = device;
++            snap.scale_bits = scale_bits;
++            snap.bb_w = desc.Width;
++            snap.bb_h = desc.Height;
++            snap.multisample = desc.MultiSampleType;
++            snap.active = desc.MultiSampleType == D3DMULTISAMPLE_NONE
++                    && compute_scene_scale_dims(desc.Width, desc.Height, scale, &sw, &sh);
++            snap.scaled_w = sw;
++            snap.scaled_h = sh;
++            write_scene_scale_cache(&snap);
++        }
++    }
++
++    if (!snap.active)
++        return false;
 +    if (shadow)
 +    {
 +        adjusted->x = 0.0f;
@@ -142,32 +272,70 @@ name (scripts/d3dx9-compare.py).
 +        adjusted->w = vector->w * (0.85f / 1.5f);
 +        return true;
 +    }
-+
-+    if (vector->x != (float)desc.Width || vector->y != (float)desc.Height)
++    if (vector->x != (float)snap.bb_w || vector->y != (float)snap.bb_h)
 +        return false;
-+    adjusted->x = (float)sw;
-+    adjusted->y = (float)sh;
-+    adjusted->z = (vector->z * vector->x) / sw;
-+    adjusted->w = (vector->w * vector->y) / sh;
++    adjusted->x = (float)snap.scaled_w;
++    adjusted->y = (float)snap.scaled_h;
++    adjusted->z = (vector->z * vector->x) / snap.scaled_w;
++    adjusted->w = (vector->w * vector->y) / snap.scaled_h;
 +    return true;
 +}
-
-@@ -64,2 +194,4 @@
+ 
+ static BOOL d3dx_env_on(const char *name)
+ {
+@@ -62,9 +317,13 @@
+ {
+     static BOOL checked;
      LARGE_INTEGER freq;
 +    char value[64];
 +    DWORD length;
-
-@@ -67,2 +199,4 @@
+ 
+     if (ReadAcquire((LONG *)&checked))
          return;
 +    length = GetEnvironmentVariableA("D9MT_SCENE_SCALE", value, sizeof(value));
 +    scene_scale = length && length < sizeof(value) ? parse_scene_scale(value) : 0;
      QueryPerformanceFrequency(&freq);
-@@ -3024,2 +3158,8 @@
+     d3dx_counters_freq = freq.QuadPart;
+     WriteRelease((LONG *)&d3dx_skip_equal_sets, d3dx_env_on("WINE_D3DX9_SKIP_EQUAL_SETS"));
+@@ -3022,6 +3281,13 @@
+                 }
+                 if (param->type == D3DXPT_FLOAT)
                  {
 +                    D3DXVECTOR4 adjusted;
 +
 +                    if (scene_scale > 0.0f && vector && param->class == D3DXPC_VECTOR
 +                            && param->columns == 4 && !effect->current_parameter_block
++                            && param->name && (param->name[0] == 'r' || param->name[0] == 's')
 +                            && adjust_scene_vector(effect->device, param->name, vector, scene_scale, &adjusted))
 +                        vector = &adjusted;
                      param_set_data(effect, param, vector, param->columns * sizeof(float));
+                     return D3D_OK;
+                 }
+@@ -4298,6 +4564,8 @@
+     unsigned int i;
+ 
+     TRACE("iface %p.\n", iface);
++    if (scene_scale > 0.0f)
++        invalidate_scene_scale_cache();
+ 
+     for (i = 0; i < effect->params.count; ++i)
+         walk_parameter_tree(&effect->params.parameters[i].param, param_on_lost_device, NULL);
+@@ -4309,6 +4577,9 @@
+ {
+     struct d3dx_effect *This = impl_from_ID3DXEffect(iface);
+ 
++    if (scene_scale > 0.0f)
++        invalidate_scene_scale_cache();
++
+     FIXME("(%p)->(): stub\n", This);
+ 
+     return E_NOTIMPL;
+@@ -6820,6 +7091,8 @@
+     HRESULT hr;
+ 
+     d3dx_settings_init();
++    if (scene_scale > 0.0f)
++        invalidate_scene_scale_cache();
+ 
+     TRACE("effect %p, device %p, data %p, data_size %Iu, defines %p, include %p, flags %#x, errors %p, "
+             "pool %p, skip_constants %s.\n",
