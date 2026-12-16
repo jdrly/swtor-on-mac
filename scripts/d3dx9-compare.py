@@ -35,7 +35,9 @@ import sys
 #   and wine_dbg_printf, Wine's MESSAGE) and the import thunks of its three kernel32 calls;
 # d3dx9-equal-sets.patch: param_set_data and the setters that call it (SetValue, SetBool,
 #   SetFloatArray, SetVector, SetVectorArray, SetMatrix), its variable read with the counters'
+# d3dx9-scene-scale.patch: adjust_scene_vector, called by SetVector, and parsing in D3DXCreateEffectEx
 PATCHED_ONLY = {
+    "adjust_scene_vector",
     "set_value", "set_matrix", "d3dx_effect_SetVector", "d3dx_effect_SetVectorArray", "d3dx_effect_SetMatrix",
     "d3dx_effect_SetMatrixArray", "d3dx_effect_SetMatrixPointerArray", "regstore_set_values", "regstore_set_data",
     "set_constants", "d3dx_create_param_eval",

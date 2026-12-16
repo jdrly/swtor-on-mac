@@ -216,6 +216,7 @@ classify_file() {
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group air-codegen ;;
     scripts/release-receipt.sh|scripts/fixtures/release-receipt.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group release-receipt ;;
+    scripts/test-d3dx9-scene-scale.sh|scripts/d3dx9-scene-scale-test.c|\
     scripts/test-nativefs-decide.sh|scripts/test-metalfx-host.sh|scripts/metalfx-host-test.c|scripts/fixtures/nativefs.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_NATIVEFS_C=1; add_fixture_group nativefs ;;
     scripts/test-btm.sh)
@@ -424,6 +425,7 @@ run_nativefs_decide() {
   fi
   if [ "$DRY_RUN" = 1 ]; then
     echo "[dry-run] nativefs decision test: CC=${cc:-clang} scripts/test-nativefs-decide.sh"
+    echo "[dry-run] D3DX9 scene scale test: CC=${cc:-clang} scripts/test-d3dx9-scene-scale.sh"
     echo "[dry-run] MetalFX host test: CC=${cc:-clang} scripts/test-metalfx-host.sh"
     return 0
   fi
@@ -434,6 +436,7 @@ run_nativefs_decide() {
   echo "[verify] scripts/test-nativefs-decide.sh (CC=$cc)"
   CC="$cc" scripts/test-nativefs-decide.sh
   CC="$cc" scripts/test-metalfx-host.sh
+  CC="$cc" scripts/test-d3dx9-scene-scale.sh
 }
 
 run_pin_check() {

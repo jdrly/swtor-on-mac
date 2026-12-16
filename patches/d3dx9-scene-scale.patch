@@ -1,0 +1,158 @@
+Scene scale for d3dx9_43 of the CrossOver 26.3 engine SWTOR on Mac uses (athei's
+wine-build cx-26.3.0-8, Wine 11.0). Part of SWTOR on Mac, https://github.com/jdrly/swtor-on-mac.
+Applies after d3dx9-equal-sets.patch.
+
+With D9MT_SCENE_SCALE set, give shaders and preshaders the scene dimensions and texel
+steps for renderTargetSize and screenSize. Check the current single-sample backbuffer
+before each adjustment so a reset or an MSAA change takes effect on the next set.
+
+This patch changes Wine's d3dx9 (dlls/d3dx9_36, which d3dx9_43 builds from), licensed under the
+GNU Lesser General Public License 2.1 or later (see the copyright headers of the files it
+changes); the patch and the d3dx9_43.dll built with it are under the same license. Changed by
+Jan Drlý, 2026-12. Applies to the sources that engine is built from (CodeWeavers' CrossOver 26.3
+with athei's patches):
+  https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0
+  (athei/wine@cx-26-patched, named in the release notes of athei/wine-build cx-26.3.0-8)
+Built by scripts/build-d3dx9.sh, which checks that the patches change only the functions they
+name (scripts/d3dx9-compare.py).
+
+--- a/dlls/d3dx9_36/effect.c
++++ b/dlls/d3dx9_36/effect.c
+@@ -46,2 +46,118 @@
+ static BOOL d3dx_skip_equal_sets;
++static float scene_scale;
++
++static float parse_scene_scale(const char *s)
++{
++    double value = 0, divisor = 1;
++    unsigned int exponent = 0;
++    bool negative;
++    float scale;
++
++    if (!s)
++        return 0;
++    while (*s == ' ' || (*s >= '\t' && *s <= '\r'))
++        ++s;
++    if (*s == '+')
++        ++s;
++    while (*s >= '0' && *s <= '9')
++        value = value * 10 + (*s++ - '0');
++    if (*s == '.')
++    {
++        ++s;
++        while (*s >= '0' && *s <= '9')
++        {
++            value = value * 10 + (*s++ - '0');
++            divisor *= 10;
++        }
++    }
++    if (*s == 'e' || *s == 'E')
++    {
++        ++s;
++        negative = *s == '-';
++        if (negative || *s == '+')
++            ++s;
++        if (*s < '0' || *s > '9')
++            return 0;
++        while (*s >= '0' && *s <= '9')
++        {
++            exponent = exponent * 10 + (*s++ - '0');
++            if (exponent > 64)
++                return 0;
++        }
++        while (exponent--)
++        {
++            if (negative)
++                divisor *= 10;
++            else
++                value *= 10;
++        }
++    }
++    if (value > divisor)
++        return 0;
++    scale = value / divisor;
++    return !*s && scale >= 0.5f && scale <= 0.9f ? scale : 0;
++}
++
++static unsigned int scene_even(unsigned int n, float scale)
++{
++    return 2u * (unsigned int)((double)n * scale / 2.0 + 0.5);
++}
++
++static bool compute_scene_scale_dims(unsigned int w, unsigned int h, float scale,
++        unsigned int *sw, unsigned int *sh)
++{
++    unsigned int g = w, b = h, rw, rh;
++
++    if (w < 1280 || h < 720 || !(scale >= 0.5f && scale <= 0.9f))
++        return false;
++    while (b)
++    {
++        unsigned int remainder = g % b;
++        g = b;
++        b = remainder;
++    }
++    rw = w / g;
++    rh = h / g;
++    if (rw <= 64 && rh <= 64)
++    {
++        unsigned int pairs = max((319 + rw) / rw, (179 + rh) / rh);
++        unsigned int factor = scene_even(g, scale);
++
++        factor = max(2 * pairs, factor);
++        *sw = rw * factor;
++        *sh = rh * factor;
++    }
++    else
++    {
++        *sw = min(max(scene_even(w, scale), 640u), w - 2);
++        *sh = min(max(scene_even(h, scale), 360u), h - 2);
++    }
++    return *sw < w && *sh < h;
++}
++
++static bool adjust_scene_vector(IDirect3DDevice9 *device, const char *name, const D3DXVECTOR4 *vector,
++        float scale, D3DXVECTOR4 *adjusted)
++{
++    IDirect3DSurface9 *bb;
++    D3DSURFACE_DESC desc;
++    unsigned int sw, sh;
++    HRESULT hr;
++
++    if (!name || (strcmp(name, "renderTargetSize") && strcmp(name, "screenSize")))
++        return false;
++    if (FAILED(IDirect3DDevice9_GetBackBuffer(device, 0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)))
++        return false;
++    hr = IDirect3DSurface9_GetDesc(bb, &desc);
++    IDirect3DSurface9_Release(bb);
++    if (FAILED(hr) || desc.MultiSampleType > D3DMULTISAMPLE_NONE
++            || vector->x != (float)desc.Width || vector->y != (float)desc.Height
++            || !compute_scene_scale_dims(desc.Width, desc.Height, scale, &sw, &sh))
++        return false;
++
++    adjusted->x = (float)sw;
++    adjusted->y = (float)sh;
++    adjusted->z = (vector->z * vector->x) / sw;
++    adjusted->w = (vector->w * vector->y) / sh;
++    return true;
++}
+
+@@ -64,2 +180,4 @@
+     LARGE_INTEGER freq;
++    char value[64];
++    DWORD length;
+
+@@ -67,2 +185,4 @@
+         return;
++    length = GetEnvironmentVariableA("D9MT_SCENE_SCALE", value, sizeof(value));
++    scene_scale = length && length < sizeof(value) ? parse_scene_scale(value) : 0;
+     QueryPerformanceFrequency(&freq);
+@@ -3024,2 +3144,8 @@
+                 {
++                    D3DXVECTOR4 adjusted;
++
++                    if (scene_scale > 0.0f && vector && param->class == D3DXPC_VECTOR
++                            && param->columns == 4 && !effect->current_parameter_block
++                            && adjust_scene_vector(effect->device, param->name, vector, scene_scale, &adjusted))
++                        vector = &adjusted;
+                     param_set_data(effect, param, vector, param->columns * sizeof(float));

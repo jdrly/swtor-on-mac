@@ -10,9 +10,8 @@
 #                                     counts, off unless WINE_D3DX9_COUNTERS=1
 #   d3dx9-equal-sets.patch            with WINE_D3DX9_SKIP_EQUAL_SETS=1, a setter that writes the
 #                                     value a parameter already holds leaves it clean
-# Without WINE_D3DX9_SKIP_EQUAL_SETS none of them changes what d3dx9 does: the state manager or
-# device gets the same calls. With it, a commit after an equal set skips uploading values the
-# device already holds (the game's Wine wrapper turns it on for SWTOR only).
+#   d3dx9-scene-scale.patch           with D9MT_SCENE_SCALE, use the scene dimensions and texel
+#                                     steps for matching single-sample backbuffer vectors
 #   d3dx9_43.dll                the x86_64 PE DLL, without its debug info
 #   COPYING.LIB, LICENSE        Wine's license texts (LGPL-2.1-or-later), from the same sources
 #   VERSION                     what it was built from
@@ -42,7 +41,7 @@ ROOT="$PWD"
 # shellcheck source=scripts/cache-env.sh
 . scripts/cache-env.sh
 OUT="$ROOT/prebuilt/d3dx9"
-PATCHES="d3dx9-fixed-copies d3dx9-clean-constant-tables d3dx9-counters d3dx9-equal-sets"
+PATCHES="d3dx9-fixed-copies d3dx9-clean-constant-tables d3dx9-counters d3dx9-equal-sets d3dx9-scene-scale"
 W="${D3DX9_WORK:-/tmp/swtor-on-mac-d3dx9}"
 case "$W" in *" "*) echo "D3DX9_WORK must not contain spaces (Wine's makefiles break on them)" >&2; exit 1 ;; esac
 [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || { echo "Builds on Linux x86_64 (llvm-mingw's Linux build)" >&2; exit 1; }
