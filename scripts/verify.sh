@@ -424,6 +424,7 @@ run_nativefs_decide() {
   fi
   if [ "$DRY_RUN" = 1 ]; then
     echo "[dry-run] nativefs decision test: CC=${cc:-clang} scripts/test-nativefs-decide.sh"
+    echo "[dry-run] MetalFX host test: CC=${cc:-clang} scripts/test-metalfx-host.sh"
     return 0
   fi
   if [ -z "$cc" ]; then

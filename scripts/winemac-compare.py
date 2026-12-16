@@ -36,7 +36,7 @@ ALLOWED = re.compile(r"^(_macdrv_compute_keyboard_layout|_macdrv_GetKeyNameText|
                      r"|_find_wineserver|_is_mouse_event_type|_wow64_init|_CG(Rect|Point|Size)\w+"
                      r"|___macdrv_(set_cursor_position|get_cursor_position|clip_cursor)_block_invoke(_\d+)?"
                      r"|_fx_(apply_clip|borderless|step|fit|pixel|pointer|inverse)|_macdrv_fx_(point|warp|clip|refresh_clip)"
-                     r"|_NS(MidX|MidY|MakePoint|PointInRect|MakeRect)|_macdrv_SetWindowStyle|_sync_window_position|_macdrv_client_surface_update|_macdrv_set_(cocoa_window|view)_frame"
+                     r"|_cgpoint_mac_from_win|_NS(MidX|MidY|MakePoint|PointInRect|MakeRect)|_macdrv_SetWindowStyle|_sync_window_position|_macdrv_client_surface_update|_macdrv_set_(cocoa_window|view)_frame"
                      r"|___macdrv_(set_cocoa_window_frame|get_cocoa_window_frame|dispose_view|set_view_(frame|superview|hidden))_block_invoke"
                      r"|_nfs_(step|qualifies|is_game_fullscreen|displays_allow|exit_reason|facts_equal|wait_until"
                      r"|reason_name|enter_failed|exit_failed|declined|taken_over|correction|displays_changed)"

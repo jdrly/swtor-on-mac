@@ -60,8 +60,13 @@ static void lifecycle(void)
     f.visible = true;
     f.foreground = false;
     CHECK(!fx_step(&state, f, &s));
-    f.foreground = true;
-    CHECK(fx_step(&state, f, &s));
+    CHECK(!state.hold_space);
+    f.space = true;
+    CHECK(!fx_step(&state, f, &s) && state.hold_space);
+    f.visible = false;
+    CHECK(!fx_step(&state, f, &s) && !state.hold_space);
+    f.visible = f.foreground = true;
+    CHECK(fx_step(&state, f, &s) && !state.hold_space);
     s.client_w = 3840;
     s.client_h = 2160;
     f.full_monitor = true;
