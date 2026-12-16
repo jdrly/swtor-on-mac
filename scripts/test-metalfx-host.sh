@@ -7,7 +7,6 @@ sed -n '/^+#ifndef D9MT_METALFX_HOST_H$/,/^+#endif$/s/^+//p' patches/winemac-met
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -I"$work" scripts/metalfx-host-test.c -lm -o "$work/test"
 "$work/test"
 sed -n '/^game_metalfx() {/,/^}/p' "${1:-src/wine-wrapper.sh}" >"$work/wrapper.sh"
-# shellcheck disable=SC1091
 . "$work/wrapper.sh"
 export SWTOR_PREFIX="$work"
 ini="$work/drive_c/users/crossover/AppData/Local/SWTOR/swtor/settings/client_settings.ini"
