@@ -40,7 +40,7 @@ ROOT="$PWD"
 # shellcheck source=scripts/cache-env.sh
 . scripts/cache-env.sh
 OUT="$ROOT/prebuilt/winemac"
-PATCHES="winemac-physical-keys winemac-swgl-relative-mouse winemac-swgl-input-thread winemac-swtor-mouse winemac-native-fullscreen"
+PATCHES="winemac-physical-keys winemac-swgl-relative-mouse winemac-swgl-input-thread winemac-swtor-mouse winemac-native-fullscreen winemac-metalfx-host"
 W="${WINEMAC_WORK:-/tmp/swtor-on-mac-winemac}"
 case "$W" in *" "*) echo "WINEMAC_WORK must not contain spaces (Wine's makefiles break on them)" >&2; exit 1 ;; esac
 

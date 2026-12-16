@@ -216,7 +216,7 @@ classify_file() {
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group air-codegen ;;
     scripts/release-receipt.sh|scripts/fixtures/release-receipt.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group release-receipt ;;
-    scripts/test-nativefs-decide.sh|scripts/fixtures/nativefs.sh)
+    scripts/test-nativefs-decide.sh|scripts/test-metalfx-host.sh|scripts/metalfx-host-test.c|scripts/fixtures/nativefs.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_NATIVEFS_C=1; add_fixture_group nativefs ;;
     scripts/test-btm.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_BTM=1 ;;
@@ -424,6 +424,7 @@ run_nativefs_decide() {
   fi
   if [ "$DRY_RUN" = 1 ]; then
     echo "[dry-run] nativefs decision test: CC=${cc:-clang} scripts/test-nativefs-decide.sh"
+    echo "[dry-run] MetalFX host test: CC=${cc:-clang} scripts/test-metalfx-host.sh"
     return 0
   fi
   if [ -z "$cc" ]; then
@@ -432,6 +433,7 @@ run_nativefs_decide() {
   fi
   echo "[verify] scripts/test-nativefs-decide.sh (CC=$cc)"
   CC="$cc" scripts/test-nativefs-decide.sh
+  CC="$cc" scripts/test-metalfx-host.sh
 }
 
 run_pin_check() {

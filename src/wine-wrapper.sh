@@ -22,6 +22,7 @@ REAL="$(cd "$(dirname "$0")/../bin-real" && pwd)/$(basename "$0")"
 export SWTOR_WRAPPED=1
 unset WINE_D3DX9_SKIP_EQUAL_SETS D9MT_OVERLAY D9MT_OVERLAY_POS D9MT_OVERLAY_OFFSET
 [ -f "$CONF" ] && set -a && . "$CONF" && set +a
+unset SWTOR_METALFX_HOST SWTOR_METALFX_FULLSCREEN
 overlay_lines=""
 [ "$SWTOR_OVERLAY_ENABLED" != 1 ] || overlay_lines=$SWTOR_OVERLAY_LINES
 overlay_lines=${D9MT_OVERLAY-$overlay_lines}
@@ -98,6 +99,27 @@ fps_limit() {
     fps_note="$SWTOR_FPS_LIMIT fps"
   fi
   export D9MT_FPS_CAP="$SWTOR_FPS_LIMIT"
+}
+
+game_metalfx() {
+  local ini="$SWTOR_PREFIX/drive_c/users/crossover/AppData/Local/SWTOR/swtor/settings/client_settings.ini" mode
+  [ "${D9MT_METALFX:-}" = 1 ] || return 0
+  case "${1##*[/\\]}" in
+    start|start.exe) shift; [ "$1" != /exec ] || shift ;;
+  esac
+  [ "${1##*[/\\]}" = swtor.exe ] || return 0
+  export SWTOR_METALFX_HOST=1
+  [ -f "$ini" ] || return 0
+  mode=$(LC_ALL=C awk -F= '
+    { gsub(/[[:space:]]/, ""); key=tolower($1) }
+    /^\[/ { renderer=(key=="[renderer]"); next }
+    renderer && NF==2 { value[key]=tolower($2) }
+    END {
+      if (value["fullscreen"]=="true" && value["d3dfullscreen"]=="false" &&
+          value["width"] ~ /^[0-9]+$/ && value["height"] ~ /^[0-9]+$/)
+        print value["width"] "x" value["height"]
+    }' "$ini" 2>/dev/null) || return 0
+  [ -z "$mode" ] || export SWTOR_METALFX_FULLSCREEN="$mode"
 }
 
 game_overlay() {
@@ -378,6 +400,7 @@ if [ -n "$SWTOR_ENGINE" ]; then
         native_fullscreen
         fps_limit
         game_overlay "$@"
+        game_metalfx "$@"
       else
         SWTOR_GAMEMODE_APP="" SWTOR_NATIVE_FULLSCREEN=0
       fi

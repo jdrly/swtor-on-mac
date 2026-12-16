@@ -183,7 +183,9 @@ for g in $FX_GROUPS; do
     dx12-mullion) fx_dx12_mullion "$APP" "$ROOT/dx12-mullion" ;;
     dx12-gptk) fx_dx12_gptk "$APP" "$ROOT/dx12-gptk" ;;
     settings-sets) FX_SS_REPO=$REPO fx_settings_sets "$APP" "$ROOT/settings-sets" ;;
-    nativefs) fx_nativefs "$APP" "$APP/Contents/Resources/wine-wrapper.sh" "$ROOT/nativefs" "$REPO/scripts/test-nativefs-decide.sh" "$REPO/src/native/Settings.swift" ;;
+    nativefs)
+      check "MetalFX host and DX9 wrapper" "$REPO/scripts/test-metalfx-host.sh" "$APP/Contents/Resources/wine-wrapper.sh"
+      fx_nativefs "$APP" "$APP/Contents/Resources/wine-wrapper.sh" "$ROOT/nativefs" "$REPO/scripts/test-nativefs-decide.sh" "$REPO/src/native/Settings.swift" ;;
     flushcap) fx_flushcap "$APP" "$APP/Contents/Resources/wine-wrapper.sh" "$ROOT/flushcap" ;;
     release-receipt) fx_release_receipt "$REPO/scripts/release-receipt.sh" "$REPO/build.sh" "$APP" "$ROOT/release-receipt" ;;
     version-table) fx_version_table "$REPO/build.sh" "$APP/Contents/Resources/wine-wrapper.sh" "$REPO/src/native/App.swift" "$ROOT/version-table" ;;

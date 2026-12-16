@@ -70,14 +70,24 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   (athei/wine at the commit athei/wine-build's release names, pinned sha256; configured like
   athei's build; the engine download pinned in `src/som.sh` for linking) with
   `patches/winemac-physical-keys.patch`, SWGL on Mac's `winemac-swgl-relative-mouse.patch` and
-  `winemac-swgl-input-thread.patch` (unchanged copies), `winemac-swtor-mouse.patch` and
-  `winemac-native-fullscreen.patch`, in that order, into `prebuilt/winemac`, together with an
+  `winemac-swgl-input-thread.patch` (unchanged copies), `winemac-swtor-mouse.patch`,
+  `winemac-native-fullscreen.patch` and `winemac-metalfx-host.patch`, in that order, into `prebuilt/winemac`, together with an
   unpatched build: `scripts/winemac-compare.py` checks that one against the engine's own
   `winemac.so` and that the patches change only the keyboard and mouse functions, the native
-  fullscreen functions (named one by one) and the options; the PE sides are checked by their imports and
+  fullscreen and MetalFX host functions and the options; the PE sides are checked by their imports and
   sections. It also refuses if a patch hides the cursor by turning it off (`[NSCursor hide]`),
   which would cost Direct presentation (Xcode, Rosetta, Homebrew bison; llvm-mingw pinned as in
   athei's build). The build is reproducible (the PE sides without their debug info).
+
+  To test the experimental MetalFX host, use the app’s Mac driver (keep Raw mouse-look,
+  Game keys by keyboard position or Native fullscreen on). In a development build set
+  `D9MT_METALFX=1` in `d9mt-ab.env`. The wrapper sets `SWTOR_METALFX_HOST=1` for `swtor.exe`.
+  The driver also accepts `MetalFXHost=y` under the Mac Driver registry key for that game.
+  Start in *Fullscreen (Windowed)* at desktop resolution and lower the resolution.
+  For a lower-resolution launch the wrapper checks that the DX9 renderer settings request
+  that mode and the saved dimensions match the game window. With a matching d9mt build,
+  the image fills the screen with centered bars where needed. Set `SWTOR_METALFX_TRACE=1`
+  for geometry changes in `wine.log`. There’s no Settings switch.
 
 - `scripts/build-ntdll.sh` builds Wine's `ntdll.so` (the x86_64 unix side) from the same sources
   with `patches/ntdll-msync-alert-fd.patch` and `ntdll-foreign-thread-faults.patch`, in that
