@@ -396,7 +396,11 @@ with these patches:
   `SetInt` already do. A game that sets every parameter again at each effect phase then doesn't
   rerun the shaders' preshaders or upload unchanged constants at the next commit. The device ends
   up with the same values at every draw.
-  The `d3dx9_43.dll` (x86_64) built with all four is always installed.
+- [`patches/d3dx9-scene-scale.patch`](patches/d3dx9-scene-scale.patch) lets shaders and
+  preshaders use the scaled scene dimensions and texel steps when `D9MT_SCENE_SCALE` is set.
+  Only `renderTargetSize` and `screenSize` vectors matching the current single-sample
+  backbuffer qualify.
+  The `d3dx9_43.dll` (x86_64) built with all five patches is always installed.
 - [`patches/winemac-physical-keys.patch`](patches/winemac-physical-keys.patch) for *Game keys by
   keyboard position*. The game sees each key by its position on a US keyboard, while chat still
   types in your layout.
