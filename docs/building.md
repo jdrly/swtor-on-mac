@@ -210,7 +210,12 @@ request, the version PR's included. A pin older than d9mt's CI (before `45fcedb`
 passes with a note. Exit status 1 means the pin fails; 2 means GitHub didn't answer or d9mt's run
 hasn't finished, which is no verdict: run it again.
 
-`2b73bb9`, d9mt main after jdrly/d9mt#229, is the driver of 0.1.12.
+`141f8d0`, d9mt `release/0.1.12.1` (backport of jdrly/d9mt#285 onto `2b73bb9`), is the driver of
+0.1.12.1. It fixes two Metal 4 buffer/residency lifetime bugs (`MtlBufferImpl::owned` extra retain
+and `MtlResidencyTracker::releaseCommitted()` freeing host-backed buffer memory before in-flight
+residency snapshots retire), keeping AIR codegen `25fc2491…` and `bridge/` unchanged from 0.1.12.
+
+`2b73bb9`, d9mt main after jdrly/d9mt#229, was the driver of 0.1.12.
 Since `99fb1f0` it adds:
 
 - one more field of the `swtor` app profile (default off, with a 0/1 environment override):
