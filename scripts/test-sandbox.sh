@@ -83,8 +83,14 @@ if [ "${1:-}" = --overlay ]; then
   check "overlay: logged once" test "$(grep -cFx "SWTOR on Mac overlay: $note" "$LOGS/wine.log")" = 1
   "${2:-scripts}/session-report.sh" "$LOGS/wine.log" >"$SANDBOX/report"
   check "overlay: session report" grep -Eq "^ +Overlay +$note$" "$SANDBOX/report"
+  for pair in quality=0.75 performance=0.50 balanced=0.67; do
+    overlay_som set metalfx "${pair%%=*}"
+    check "MetalFX: $pair for both drivers" eval 'grep -qxF "D9MT_SCENE_SCALE=${pair#*=}" "$SOM/env" && grep -qxF "MULLION_SWTOR_SCENE_SCALE=${pair#*=}" "$SOM/env"'
+  done
+  check "MetalFX: rejects a raw scale" eval '! overlay_som set metalfx 0.75 >/dev/null 2>&1'
   overlay_som set hud off
   printf 'D9MT_OVERLAY=version\nD9MT_OVERLAY_POS=center\nD9MT_OVERLAY_OFFSET=1,-2\n' >"$SOM/d9mt-ab.env"
+  printf 'D9MT_SCENE_SCALE=0.60\nMULLION_SWTOR_SCENE_SCALE=0.80\n' >>"$SOM/d9mt-ab.env"
   for cmd in launcher.exe wineboot swtor_RC2.exe; do
     overlay_run "$cmd"
     check "overlay: no driver variables for $cmd" eval '! grep -q "^D9MT_OVERLAY" "$SANDBOX/seen"'
@@ -95,6 +101,9 @@ if [ "${1:-}" = --overlay ]; then
   touch "$SANDBOX/swtor_RC2.exe"
   overlay_run "$SANDBOX/swtor.exe"
   check "overlay: DirectX 12 gets no overlay or log line" eval 'grep -q "^SWTOR on Mac DirectX 12: swtor_RC2.exe, driver" "$LOGS/wine.log" && ! grep -q "^D9MT_OVERLAY" "$SANDBOX/seen" && ! grep -q "^SWTOR on Mac overlay:" "$LOGS/wine.log"'
+  check "MetalFX: DX12 logs the override" grep -q '^SWTOR on Mac DirectX 12: .*MULLION_SWTOR_SCENE_SCALE=0[.]80' "$LOGS/wine.log"
+  "${2:-scripts}/session-report.sh" "$LOGS/wine.log" >"$SANDBOX/report"
+  check "MetalFX: report shows both development overrides" grep -Eq 'Settings at the start .*D9MT_SCENE_SCALE=0\.60 .*MULLION_SWTOR_SCENE_SCALE=0\.80' "$SANDBOX/report"
   exit "$fail"
 fi
 APP="$(cd "${1:-dist/SWTOR on Mac.app}" && pwd)"

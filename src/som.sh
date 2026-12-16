@@ -509,7 +509,8 @@ status() {
 # A key that left this list is read nowhere, and write_settings leaves it out of the file: flushcap
 # ("Fewer GPU Batches", 0.1.7 to 0.1.9; d9mt's swtor profile caps flushes itself since d9mt #222,
 # so the app never sets D9MT_FLUSH_CAP)
-SETTING_KEYS="retina hud gamemode vsync debug memory updates physkeys rawmouse mousespeed hudpos fpslimit fpsbattery overlay overlaylines overlaypos overlayoffset nativefs dx12 dx12driver dx12fps dx12fit"
+SETTING_KEYS="retina metalfx hud gamemode vsync debug memory updates physkeys rawmouse mousespeed hudpos fpslimit fpsbattery overlay overlaylines overlaypos overlayoffset nativefs dx12 dx12driver dx12fps dx12fit"
+METALFX_MODES="off quality balanced performance"
 MOUSE_SPEEDS="0.5 0.75 1 1.25 1.5 1.75 2 2.5 3"
 HUD_POSITIONS="topleft topcenter topright centerleft centered centerright bottomleft bottomcenter bottomright"
 OVERLAY_POSITIONS="top-left top-center top-right center-left center center-right bottom-left bottom-center bottom-right"
@@ -519,7 +520,7 @@ setting_default() {
   case "$1" in
     retina|gamemode|vsync|updates|rawmouse|dx12fit) echo on ;;
     debug) if [ "$CHANNEL" = dev ]; then echo on; else echo off; fi ;;
-    hud|overlay|physkeys|fpslimit|fpsbattery|nativefs|dx12|dx12fps) echo off ;;
+    metalfx|hud|overlay|physkeys|fpslimit|fpsbattery|nativefs|dx12|dx12fps) echo off ;;
     dx12driver) echo mullion-mtl3 ;;
     memory) echo auto ;;
     mousespeed) echo 1 ;;
@@ -538,6 +539,7 @@ setting_valid() { # <key> <value>
     debug:on|debug:off|updates:on|updates:off|physkeys:on|physkeys:off) return 0 ;;
     rawmouse:on|rawmouse:off|fpsbattery:on|fpsbattery:off|dx12:on|dx12:off) return 0 ;;
     overlay:on|overlay:off) return 0 ;;
+    metalfx:*) in_list "$2" "$METALFX_MODES" && return 0 ;;
     overlaypos:*) in_list "$2" "$OVERLAY_POSITIONS" && return 0 ;;
     nativefs:on|nativefs:off|dx12fit:on|dx12fit:off) return 0 ;;
     memory:auto|memory:low|memory:medium|memory:high|memory:ultra|memory:unlimited) return 0 ;;
@@ -581,7 +583,7 @@ validated_setting() {
 # settings.conf keeps the DirectX 9 set as before (key=value, which a release build reads as
 # its own) and the DirectX 12 set's as dx12.<key>=value. A DirectX 12 set not written yet starts
 # as the DirectX 9 set (a file of an earlier version), its DX9-only settings off.
-SETTINGS_GLOBAL="debug updates retina dx12 dx12driver dx12fps dx12fit"
+SETTINGS_GLOBAL="debug updates retina metalfx dx12 dx12driver dx12fps dx12fit"
 SETTINGS_DX9_ONLY="gamemode vsync memory physkeys rawmouse mousespeed fpslimit fpsbattery overlay overlaylines overlaypos overlayoffset nativefs"
 # load_settings: settings.conf read once, into SETTINGS_TEXT, which every setting this command
 # reads comes from; status 1 if it is there but the read failed. settings.conf is written only
@@ -1812,6 +1814,17 @@ MTL_HUD_ALIGNMENT=$(setting hudpos)"
   else
     hud="#MTL_HUD_ENABLED=1   (off in Settings)"
   fi
+  local scale="" scene_env=""
+  case "$(setting metalfx)" in
+    quality) scale=0.75 ;;
+    balanced) scale=0.67 ;;
+    performance) scale=0.50 ;;
+  esac
+  if [ -n "$scale" ]; then
+    scene_env="
+D9MT_SCENE_SCALE=$scale
+MULLION_SWTOR_SCENE_SCALE=$scale"
+  fi
   fps=$(setting fpslimit)
   [ "$fps" != off ] || fps=0
   if [ "$(setting debug)" = on ]; then
@@ -1931,7 +1944,7 @@ D9MT_STATE_CACHE="${USER_CACHE}d9mt/state"
 $dbg
 
 # Apple's Metal HUD (FPS, frame times)
-$hud
+$hud$scene_env
 
 # Frame Rate Limit (0: off): the wrapper gives the game d9mt's cap, D9MT_FPS_CAP (even frame
 # times; at 30 on a 60 Hz display every frame stays on screen for two refreshes). Only on

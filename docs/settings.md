@@ -36,6 +36,7 @@ the one used last) and the selected pane's settings. Changes take effect the nex
 | Pane | Setting | Default | What it changes |
 |---|---|---|---|
 | Graphics | Retina Mode | on | Wine's Mac driver `RetinaMode` in the prefix's registry (only while the launcher and the game are closed). Off, the game's resolutions go up to the size macOS shows the display at (1920 x 1080 on a 4K display at its default scaling); a higher saved resolution starts at that size |
+| Graphics | MetalFX Upscaling | Off | Keeps the interface at full resolution and upscales only the 3D scene. Quality renders at 75% of each dimension, Balanced at 67% and Performance at 50%. The `metalfx` setting accepts `off`, `quality`, `balanced` and `performance`. |
 | Graphics | Vsync | on | `d3d9.presentInterval = 1` in `dxvk.conf` (off: unset) |
 | Graphics | Frame Rate Limit | Off | `SWTOR_FPS_LIMIT` in `env` (0, 30, 40, 45, 60): the wrapper gives the game d9mt's `D9MT_FPS_CAP`. Even frame times, for less heat and a longer battery life: with vsync, a cap that divides the refresh rate keeps every frame on screen for the same number of refreshes (30 at 60 Hz: two; 40 at 120 Hz: three); 40 and 45 at 60 Hz keep the load even but show frames for one or two refreshes; at or above the refresh rate with vsync on it does nothing. `wine.log` names it (`frame rate limit:`, then d9mt's `frame cap` line) |
 | Graphics | Only on battery | off | `SWTOR_FPS_LIMIT_BATTERY=1` in `env`: the limit only if the Mac draws from its battery when the game starts (the wrapper asks `pmset -g ps` once; nothing watches it while the game runs) |
@@ -169,7 +170,7 @@ set:`, *fell back* for a fallback), and so do the session report's *Settings set
 
 | Kind | Settings | With DirectX 12 on |
 |---|---|---|
-| Global | Debug Logging, Check for updates, Retina Mode, the DirectX 12 settings, and the window's own *Quit SWTOR on Mac after launching* | one value for both (Wine's Mac driver reads `RetinaMode` for the whole prefix, not per program) |
+| Global | Debug Logging, Check for updates, Retina Mode, MetalFX Upscaling, the DirectX 12 settings, and the window's own *Quit SWTOR on Mac after launching* | one value for both (Wine's Mac driver reads `RetinaMode` for the whole prefix, not per program) |
 | Per renderer | Show Metal HUD, Metal HUD Position | DirectX 12's own values |
 | DirectX 9 only | d9mt's: Vsync, Frame Rate Limit, Only on battery, Video Memory Profile | off and greyed out (d9mt doesn't run with the DirectX 12 client), the DirectX 9 values kept |
 | DirectX 9 only, by Jan's test | Game Mode, Native fullscreen, Game keys by keyboard position, Raw mouse-look, Mouse-Look Speed | off and greyed out: the code would apply them to `swtor_RC2.exe` too, but they didn't work with the DirectX 12 client in Jan's tests (2026-11-26) |

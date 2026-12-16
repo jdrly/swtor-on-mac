@@ -100,7 +100,7 @@ REG
       overlayoffset) piped -qx overlayoffset=0,0 "$d/out.txt" ;;
       *) piped -qx "$k=off" "$d/out.txt" ;; esac || exit 1; done ) && [ -n "$dx9only" ] && piped -qx debug=on "$d/out.txt" && piped -qx updates=on "$d/out.txt"'
   check "settings-sets: the file keeps the DirectX 9 set's lines as they were, the DirectX 12 set as dx12.* lines" \
-    eval 'diff <(grep -v -e "^#" -e "^dx12\\." -e "^dx12=" -e "^dx12fit=" -e "^flushcap=" "$d/settings.old") <(grep -v -e "^#" -e "^dx12\\." -e "^dx12=" -e "^dx12fit=" -e "^overlay" "$FX_SS_SOM/settings.conf") >/dev/null && fx_ss_conf dx12.hud=on && fx_ss_conf dx12.hudpos=topleft && [ "$(grep -c "^dx12\\." "$FX_SS_SOM/settings.conf")" = 2 ]'
+    eval 'diff <(grep -v -e "^#" -e "^dx12\\." -e "^dx12=" -e "^dx12fit=" -e "^flushcap=" "$d/settings.old") <(grep -v -e "^#" -e "^dx12\\." -e "^dx12=" -e "^dx12fit=" -e "^overlay" -e "^metalfx=off$" "$FX_SS_SOM/settings.conf") >/dev/null && fx_ss_conf dx12.hud=on && fx_ss_conf dx12.hudpos=topleft && [ "$(grep -c "^dx12\\." "$FX_SS_SOM/settings.conf")" = 2 ]'
   check "settings-sets: migration adds the overlay defaults" \
     eval 'fx_ss_conf overlay=off && fx_ss_conf overlaylines=fps,frametime,draws,version && fx_ss_conf overlaypos=top-right && fx_ss_conf overlayoffset=0,0'
   # (the files hold both sets: swtor.exe's values and env's game settings the DirectX 9 set's,
@@ -109,6 +109,11 @@ REG
     eval 'fx_ss_reg "Software\\\\Wine\\\\AppDefaults\\\\swtor_RC2.exe\\\\Mac Driver" "\"PhysicalKeyboard\"=\"n\"" && fx_ss_reg "Software\\\\Wine\\\\AppDefaults\\\\swtor_RC2.exe\\\\Mac Driver" "\"RawMouseWhenCursorHidden\"=\"n\"" && fx_ss_reg "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\Mac Driver" "\"PhysicalKeyboard\"=\"y\"" && fx_ss_reg "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\Mac Driver" "\"RawMouseGameControllerScale\"=\"1.5\"" && fx_ss_reg "Software\\\\Wine\\\\Mac Driver" "\"RetinaMode\"=\"n\""'
   check "settings-sets: ...env: the set chosen dx12, the DirectX 12 set's HUD for swtor_RC2.exe, the DirectX 9 set's game settings kept" \
     eval 'grep -qx SWTOR_SETTINGS_SET=dx12 "$FX_SS_SOM/env" && grep -qx SWTOR_DX12_HUD=1 "$FX_SS_SOM/env" && grep -qx SWTOR_DX12_HUD_POS=topleft "$FX_SS_SOM/env" && grep -qx SWTOR_FPS_LIMIT=30 "$FX_SS_SOM/env" && grep -qx D9MT_MEMORY_PROFILE=high "$FX_SS_SOM/env"'
+
+  check "settings-sets: MetalFX defaults to off after migration" fx_ss_conf metalfx=off
+  fx_ss_som set metalfx balanced
+  check "settings-sets: MetalFX saved globally from DirectX 12" \
+    eval '[ "$FX_RC" = 0 ] && fx_ss_conf metalfx=balanced && ! grep -q "^dx12\.metalfx=" "$FX_SS_SOM/settings.conf"'
 
   # 2. the DirectX 12 set's own values, a global one shared, and a DX9-only setting refused
   # while DirectX 12's set is chosen
@@ -133,8 +138,12 @@ REG
     eval 'piped -qx hud=on "$d/out.txt" && piped -qx retina=on "$d/out.txt" && piped -qx physkeys=on "$d/out.txt" && piped -qx memory=high "$d/out.txt" && piped -qx fpslimit=30 "$d/out.txt" && piped -qx mousespeed=1.5 "$d/out.txt" && piped -qx settings_set=dx9 "$d/out.txt" && piped -qx debug=off "$d/out.txt"'
   check "settings-sets: ...swtor_RC2.exe's values gone, the DirectX 9 set's in place, env names dx9" \
     eval '! grep -qi swtor_RC2 "$FX_SS_SOM/prefix/user.reg" && fx_ss_reg "Software\\\\Wine\\\\AppDefaults\\\\swtor.exe\\\\Mac Driver" "\"PhysicalKeyboard\"=\"y\"" && fx_ss_reg "Software\\\\Wine\\\\Mac Driver" "\"RetinaMode\"=\"y\"" && grep -qx SWTOR_SETTINGS_SET=dx9 "$FX_SS_SOM/env" && ! grep -q "^SWTOR_DX12_HUD=" "$FX_SS_SOM/env"'
+  check "settings-sets: DirectX 9 sees the MetalFX preset chosen in DirectX 12" test "$(fx_ss_get metalfx)" = balanced
+  fx_ss_som set metalfx quality
   fx_ss_som set dx12 on
   check "settings-sets: DirectX 12 on again: its own HUD off remembered" eval '[ "$(fx_ss_get hud)" = off ]'
+
+  check "settings-sets: DirectX 12 sees the MetalFX preset chosen in DirectX 9" test "$(fx_ss_get metalfx)" = quality
 
   # 4. a switch that fails half way (the prefix can't be written): settings.conf, env and the
   # registry as they were, so the window and the next game start agree
@@ -178,6 +187,9 @@ REG
   fx_ss_rel settings
   check "settings-sets: release build keeps both sets and reports effective dx12driver=mullion-mtl3 over stored mullion ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && piped -qx settings_set=dx12 "$d/out.txt" && piped -qx dx12driver=mullion-mtl3 "$d/out.txt"'
+  fx_ss_rel set metalfx off
+  check "settings-sets: release turns MetalFX off for both drivers" \
+    eval '[ "$FX_RC" = 0 ] && fx_ss_conf metalfx=off && ! grep -q "_SCENE_SCALE=" "$FX_SS_SOM/env"'
   fx_ss_rel set hud on
   check "settings-sets: release build writes SWTOR_DX12_DRIVER=mullion-mtl3 and dxgi=dxmt in env, no dx12.dx12driver line ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && grep -qx SWTOR_DX12_DRIVER=mullion-mtl3 "$FX_SS_SOM/env" && ( set -a; . "$FX_SS_SOM/env"; set +a; printf "%s\n" "$WINE_COMPATDB" ) | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt" && ! grep -q "^dx12\.dx12driver=" "$FX_SS_SOM/settings.conf"'
@@ -237,7 +249,7 @@ REG
   rmdir "$FX_SS_SOM/.lock"
   fx_ss_som rehook
   check "settings-sets: an earlier install with DirectX 12 on: the hook check writes both sets into settings.conf, the DirectX 9 set's lines as they were" \
-    eval 'fx_ss_conf dx12.hud=on && fx_ss_conf dx12.hudpos=topleft && diff <(grep -v -e "^#" -e "^dx12\\." -e "^dx12fit=" -e "^flushcap=" "$d/settings.old" | sed "s/^dx12=off$/dx12=on/") <(grep -v -e "^#" -e "^dx12\\." -e "^dx12fit=" -e "^overlay" "$FX_SS_SOM/settings.conf") >/dev/null'
+    eval 'fx_ss_conf dx12.hud=on && fx_ss_conf dx12.hudpos=topleft && diff <(grep -v -e "^#" -e "^dx12\\." -e "^dx12fit=" -e "^flushcap=" "$d/settings.old" | sed "s/^dx12=off$/dx12=on/") <(grep -v -e "^#" -e "^dx12\\." -e "^dx12fit=" -e "^overlay" -e "^metalfx=off$" "$FX_SS_SOM/settings.conf") >/dev/null'
   check "settings-sets: ...and nothing else: env and user.reg as they were" \
     eval 'cmp -s "$d/env.before" "$FX_SS_SOM/env" && cmp -s "$d/user.reg.before" "$FX_SS_SOM/prefix/user.reg"'
   cp "$FX_SS_SOM/settings.conf" "$d/settings.before"
