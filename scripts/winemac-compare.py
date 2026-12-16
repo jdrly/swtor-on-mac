@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 OPTIONS = ("CursorClippingLocksWindows", "RetinaMode", "PhysicalKeyboard", "RawMouseWhenCursorHidden",
-           "RawMouseMatchPointerSpeed", "NativeFullscreen")
+           "RawMouseMatchPointerSpeed", "NativeFullscreen", "MetalFXHost")
 # what the patches may change: keyboard.c, the option parsing (setup_options, inlined into
 # macdrv_init), the test hook in cocoa_app.m (a block); the mouse patches: mouse.c, the
 # cursor functions of cocoa_app.m, mouse event bookkeeping in cocoa_event.m, the unix call
@@ -35,6 +35,9 @@ ALLOWED = re.compile(r"^(_macdrv_compute_keyboard_layout|_macdrv_GetKeyNameText|
                      r"|_macdrv_\w*(raw|cursor|mouse|game_controller)\w*|_\w*(raw_mouse|raw_moves|thread_cpu|gc_calib|gc_mouse)\w*"
                      r"|_find_wineserver|_is_mouse_event_type|_wow64_init|_CG(Rect|Point|Size)\w+"
                      r"|___macdrv_(set_cursor_position|get_cursor_position|clip_cursor)_block_invoke(_\d+)?"
+                     r"|_fx_(apply_clip|borderless|step|fit|pixel|pointer|inverse)|_macdrv_fx_(point|warp|clip|refresh_clip)"
+                     r"|_NS(MidX|MidY|MakePoint|PointInRect|MakeRect)|_macdrv_SetWindowStyle|_sync_window_position|_macdrv_client_surface_update|_macdrv_set_(cocoa_window|view)_frame"
+                     r"|___macdrv_(set_cocoa_window_frame|get_cocoa_window_frame|dispose_view|set_view_(frame|superview|hidden))_block_invoke"
                      r"|_nfs_(step|qualifies|is_game_fullscreen|displays_allow|exit_reason|facts_equal|wait_until"
                      r"|reason_name|enter_failed|exit_failed|declined|taken_over|correction|displays_changed)"
                      r"|_nativefs_(log|rects_close|screen_id|screen_for_rect|screen_has_notch|wine_rect)"
@@ -113,7 +116,7 @@ if set(r) != set(s):
     problems.append(f"ObjC methods differ: {sorted(set(r) ^ set(s))}")
 if ref["options"] != stock["options"]:
     problems.append("registry options differ between the engine and the stock rebuild")
-for o in ("PhysicalKeyboard", "RawMouseWhenCursorHidden", "RawMouseMatchPointerSpeed", "NativeFullscreen"):
+for o in ("PhysicalKeyboard", "RawMouseWhenCursorHidden", "RawMouseMatchPointerSpeed", "NativeFullscreen", "MetalFXHost"):
     if not patched["options"][o]:
         problems.append(f"the patched build has no {o} option")
 print("exports:", ref["exports"])
@@ -132,11 +135,11 @@ print("patched vs stock, ObjC methods changed:", [k for k in s if s[k] != p.get(
       "| imports changed:", sorted(stock["imports"] ^ patched["imports"]))
 outside = [k for k in changed if not ALLOWED.match(k)]
 if outside:
-    problems.append(f"the patches change functions outside the keyboard and mouse code: {outside}")
+    problems.append(f"the patches change functions outside the driver patch allowlist: {outside}")
 if not sf:
     problems.append("no local symbols in the rebuilds (compare before stripping)")
 if problems:
     print("PROBLEMS:", *problems, sep="\n  ")
     sys.exit(1)
 print("OK: the stock rebuild matches the engine's file; the patches change only the keyboard, mouse and native "
-      "fullscreen code and options")
+      "fullscreen and MetalFX host code and options")
