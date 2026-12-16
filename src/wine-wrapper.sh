@@ -170,7 +170,7 @@ session_settings() {
   printf 'debug-logging=%s hud=%s game-mode=%s native-fullscreen=%s' "$([ -n "$D9MT_PROFILE" ] && echo on || echo off)" \
     "$([ "$MTL_HUD_ENABLED" = 1 ] && echo on || echo off)" "$([ -n "$SWTOR_GAMEMODE_APP" ] && echo on || echo off)" \
     "$([ "$SWTOR_NATIVE_FULLSCREEN" = 1 ] && echo on || echo off)"
-  env | LC_ALL=C grep -E '^(D9MT|DXVK|MTL)_[A-Za-z0-9_]*=' | LC_ALL=C sort | LC_ALL=C awk '{
+  env | LC_ALL=C grep -E '^((D9MT|DXVK|MTL)_[A-Za-z0-9_]*|MULLION_SWTOR_SCENE_SCALE)=' | LC_ALL=C sort | LC_ALL=C awk '{
     n = $0; sub(/=.*/, "", n); v = substr($0, length(n) + 2)
     if (v ~ /[\/\\]/) v = "(a path)"; else { gsub(/[^A-Za-z0-9,.;:_+=-]/, "", v); v = substr(v, 1, 80) }
     printf " %s=%s", n, v }'
@@ -323,7 +323,7 @@ dx12_swap() {
   # gptk tree's links name, not lib/external's (which every other process keeps loading)
   [ -z "${SWTOR_DX12_LIBD3DSHARED:-}" ] || export CX_APPLEGPTK_LIBD3DSHARED_PATH="$SWTOR_DX12_LIBD3DSHARED"
   # (the DXGI tree as compatdb's swtor-dx12 rule in env names it)
-  dx12_note="swtor_RC2.exe, driver ${SWTOR_DX12_DRIVER:-?} (dxgi=$(printf '%s\n' "$WINE_COMPATDB" | sed -n 's/^name=swtor-dx12;exe=swtor_RC2\.exe;dxgi=//p'))${D3DM_MTL4:+, D3DM_MTL4=$D3DM_MTL4}${MULLION_D3D12_METAL4:+, MULLION_D3D12_METAL4=$MULLION_D3D12_METAL4}${MULLION_SESSION_HEADER:+, MULLION_SESSION_HEADER=$MULLION_SESSION_HEADER}${MULLION_STATS:+, MULLION_STATS=$MULLION_STATS}${MULLION_MEMSTATS:+, MULLION_MEMSTATS=$MULLION_MEMSTATS}${MULLION_CONFIG:+, MULLION_CONFIG=$MULLION_CONFIG}${SWTOR_DX12_DRIVER_VERSION:+, $SWTOR_DX12_DRIVER_VERSION}"
+  dx12_note="swtor_RC2.exe, driver ${SWTOR_DX12_DRIVER:-?} (dxgi=$(printf '%s\n' "$WINE_COMPATDB" | sed -n 's/^name=swtor-dx12;exe=swtor_RC2\.exe;dxgi=//p'))${D3DM_MTL4:+, D3DM_MTL4=$D3DM_MTL4}${MULLION_D3D12_METAL4:+, MULLION_D3D12_METAL4=$MULLION_D3D12_METAL4}${MULLION_SWTOR_SCENE_SCALE:+, MULLION_SWTOR_SCENE_SCALE=$MULLION_SWTOR_SCENE_SCALE}${MULLION_SESSION_HEADER:+, MULLION_SESSION_HEADER=$MULLION_SESSION_HEADER}${MULLION_STATS:+, MULLION_STATS=$MULLION_STATS}${MULLION_MEMSTATS:+, MULLION_MEMSTATS=$MULLION_MEMSTATS}${MULLION_CONFIG:+, MULLION_CONFIG=$MULLION_CONFIG}${SWTOR_DX12_DRIVER_VERSION:+, $SWTOR_DX12_DRIVER_VERSION}"
 }
 
 # wine.log is written anew at every game start: keep the last 4 sessions' as wine.log.1 (the

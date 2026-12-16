@@ -98,6 +98,15 @@ final class GameSettings {
     Binding(get: { self.values[key] == "on" }, set: { self.set(key, $0 ? "on" : "off") })
   }
 
+  static let metalfxModes: [(String, String)] = [
+    ("off", "Off"), ("quality", "Quality (75%)"), ("balanced", "Balanced (67%)"),
+    ("performance", "Performance (50%)"),
+  ]
+
+  var metalfx: Binding<String> {
+    Binding(get: { self.values["metalfx"] ?? "off" }, set: { self.set("metalfx", $0) })
+  }
+
   var memory: Binding<String> {
     Binding(get: { self.values["memory"] ?? "auto" }, set: { self.set("memory", $0) })
   }
@@ -306,6 +315,11 @@ struct SettingsView: View {
                : "Sharper graphics on Retina displays.")
         }
         .disabled(settings.running)
+        Picker(selection: settings.metalfx) {
+          ForEach(GameSettings.metalfxModes, id: \.0) { value, title in Text(title).tag(value) }
+        } label: {
+          Text("MetalFX Upscaling")
+        }
         Toggle(isOn: settings.toggle("vsync")) {
           Text("Vsync")
           Text("Reduces screen tearing.")

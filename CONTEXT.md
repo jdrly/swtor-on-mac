@@ -153,6 +153,10 @@ caches (README, *What to expect*; docs/how-it-works.md, *What it changes*).
 
 ## Settings and diagnostics
 
+**MetalFX Upscaling**
+One preset shared by DirectX 9 and DirectX 12. It scales only the 3D scene, keeping the interface
+at full resolution. Off by default (docs/settings.md).
+
 **Raw mouse-look**
 While the game hides the pointer to turn the camera, the mouse's own moves come from
 GameController's `GCMouse` through an input thread of SWTOR on Mac's Mac driver, and the macOS
