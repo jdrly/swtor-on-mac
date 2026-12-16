@@ -90,5 +90,18 @@ int main(void)
     device.error = -1;
     assert(!adjust_scene_vector(&device, "screenSize", &screen, .5f, &out));
     assert(device.queries == 6 && !device.bb.refs);
+    const char *name = "shadowDitherCinematicMutiplier";
+    const D3DXVECTOR4 shadow = {1, 1.5f, 2, 3};
+    device = (IDirect3DDevice9){.bb.desc = {3840, 2160, 0}};
+    assert(!adjust_scene_vector(&device, "shadowDitherCinematicMultiplier", &shadow, .5f, &out));
+    assert(!device.queries);
+    assert(adjust_scene_vector(&device, name, &shadow, .5f, &out));
+    assert(out.x == 0 && out.z == 0 && fabsf(out.y - .85f) < 1e-6f && fabsf(out.w - 1.7f) < 1e-6f);
+    assert(!adjust_scene_vector(&device, name, &shadow, 0, &out));
+    device.bb.desc.MultiSampleType = 4;
+    assert(!adjust_scene_vector(&device, name, &shadow, .5f, &out));
+    device.bb.desc = (D3DSURFACE_DESC){1024, 768, 0};
+    assert(!adjust_scene_vector(&device, name, &shadow, .5f, &out));
+    assert(!device.bb.refs);
     puts("D3DX9 scene scale passed");
 }
