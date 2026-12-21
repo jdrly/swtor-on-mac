@@ -243,7 +243,26 @@ request, the version PR's included. A pin older than d9mt's CI (before `45fcedb`
 passes with a note. Exit status 1 means the pin fails; 2 means GitHub didn't answer or d9mt's run
 hasn't finished, which is no verdict: run it again.
 
-`2b73bb9`, d9mt main after jdrly/d9mt#229, is the driver of 0.1.12.
+`5e29745`, d9mt main after jdrly/d9mt#292, is the driver of 0.1.17.
+Since `2b73bb9` it adds:
+
+- **Direct MetalFX 3D scene scaling (`D9MT_SCENE_SCALE`, #290, #292):** renders only the 3D scene
+  at the chosen scale factor (`0.75`, `0.67`, `0.50`) and runs `MTLFXSpatialScaler` directly into
+  the native-resolution backbuffer before UI draws (eliminating intermediate 4K copies, wasted
+  4K clears, and scaled depth-stencil stores), with separate scene and present scaler pools and
+  managed host aspect-fit presentation (#249, #283, #288).
+- **Residency and memory lifetime fixes (#272, #285, #292):** keeps buffer host memory mapped
+  until residency snapshots retire (shipped in 0.1.12.1), fences residency removals on the exact
+  prior submitted serial, bounds shadow-backing demand, and fixes `LockRect` readback sizing for
+  plain bump surfaces (#255).
+- **Optional overlay, CS, and pacing switches:** performance overlay (#264, #286, with `g_pso_lock`
+  read lock in #292), `D9MT_CS_CONSTANTS` (#274, #292), `D9MT_CS_QUEUE_WAKE` (#271, #292),
+  `D9MT_PROFILE=0` gate fix (#292), and split `STATS`/`ELIG` diagnostics (#281).
+
+It does not change the AIR codegen: the bridge still reports `25fc2491…` with no lineage, as
+0.1.8's to 0.1.12's did, so players keep the shaders 0.1.8 to 0.1.12 compiled.
+
+`2b73bb9`, d9mt main after jdrly/d9mt#229, was the driver of 0.1.12.
 Since `99fb1f0` it adds:
 
 - one more field of the `swtor` app profile (default off, with a 0/1 environment override):
@@ -398,6 +417,13 @@ fork's SWTOR workflow has a green push run of exactly that commit. The Checks wo
 every pull request. Its exit statuses are the d9mt pin's. Both `build.sh` and `som.sh` also refuse
 a pinned bundle whose `VERSION` names another commit than `MULLION_COMMIT`.
 
-Release 0.1.12 pins the fork's `6ef43e2` (jdrly/mullion#63: diagnostics-only `MULLION-LATE-FENCE:`
+Release 0.1.17 pins the fork's `dcaa47a` (jdrly/mullion#138: pass-level parallel MetalFX 3D scene
+scaling `MULLION_SWTOR_SCENE_SCALE` with typeless RT/DS matching and lock-free candidate lookup,
+lossless depth/color compression fixes, `MULLION_D3D12_ASYNC_ARCHIVE` and
+`MULLION_D3D12_QUEUE_RESIDENCY` enabled by default in the `swtor_RC2.exe` profile, ColorSync and
+autorelease leak fixes, and 8 GB Mac working-set allocation guard; shader converter unchanged from
+`f52b91e`, `codegen 4e3ece09bd25`, `airconv 123`).
+
+Release 0.1.12 pinned the fork's `6ef43e2` (jdrly/mullion#63: diagnostics-only `MULLION-LATE-FENCE:`
 lines for fence waits past `MULLION_LATE_FENCE_MS`, default 150 ms, `0` disables; shader converter
 unchanged from `f52b91e`, `codegen 4e3ece09bd25`, `airconv 123`).
