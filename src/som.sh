@@ -2855,7 +2855,7 @@ cmd_fit_window() {
 # fit_window <screen>...: cmd_fit_window's work, with the lock held. The helpers' own log lines
 # (paths, which hold the user's name) go nowhere; the one line it logs has numbers only.
 fit_window() {
-  local kind ini_name ini bak s=1 nfs=0 nonl="" tmp note rc=0 mode
+  local kind ini_name ini bak s=1 nfs=0 nonl="" tmp note rc=0 mode cached="" sysreg="$SOM/prefix/system.reg"
   if dx12_on; then
     if [ "$(setting dx12fit)" != on ]; then echo "@done off"; return 0; fi
     kind=dx12
@@ -2870,20 +2870,74 @@ fit_window() {
   if [ ! -f "$ini" ]; then log "fit-window: no $ini_name yet"; echo "@done no file"; return 0; fi
   [ "$(setting retina)" != on ] || s=2
   [ -z "$(tail -c 1 "$ini" 2>/dev/null)" ] || nonl=1
+  if [ "$nfs" = 1 ] && [ -f "$sysreg" ]; then
+    cached=$(LC_ALL=C awk '
+      function hex(h,    i, d, n) {
+        h = tolower(h); n = 0
+        for (i = 1; i <= length(h); i++) {
+          d = index("0123456789abcdef", substr(h, i, 1))
+          if (!d) return -1
+          n = n * 16 + (d - 1)
+        }
+        return length(h) ? n : -1
+      }
+      { sub(/\r$/, "") }
+      /^\[/ {
+        l = tolower($0)
+        inkey = (l == "[software\\\\wine\\\\mac driver\\\\nativefullscreennotchinsets]" ||
+                 index(l, "[software\\\\wine\\\\mac driver\\\\nativefullscreennotchinsets] ") == 1)
+        next
+      }
+      inkey {
+        l = tolower($0)
+        if (l ~ /^"[^"]+"=dword:[0-9a-f]+$/) {
+          k = substr(l, 2, index(l, "\"=") - 2)
+          v = hex(substr(l, index(l, "=dword:") + 7))
+          if (v < 0) next
+          if (k == "insetcount") count = v
+          else if (k ~ /^insetw[0-9]+$/) w[substr(k, 7) + 0] = v
+          else if (k ~ /^inseth[0-9]+$/) h[substr(k, 7) + 0] = v
+          else if (k ~ /^insettophalf[0-9]+$/) th[substr(k, 13) + 0] = v
+        }
+      }
+      END {
+        if (count > 16) count = 16
+        for (i = 0; i < count; i++)
+          if ((i in w) && (i in h) && (i in th) && w[i] > 0 && h[i] > 0 && th[i] > 0)
+            out = out (out ? " " : "") w[i] "," h[i] "," th[i]
+        print out
+      }' "$sysreg" 2>/dev/null) || cached=""
+  fi
   tmp=$(mktemp "${TMPDIR:-/tmp}/som-fit.XXXXXX") || { echo "@done not written"; return 0; }
-  note=$(LC_ALL=C awk -v kind="$kind" -v s="$s" -v nfs="$nfs" -v nonl="$nonl" -v out="$tmp" -v screens="$*" '
+  note=$(LC_ALL=C awk -v kind="$kind" -v s="$s" -v nfs="$nfs" -v cached="$cached" -v nonl="$nonl" -v out="$tmp" -v screens="$*" '
     function num(v) { return v ~ /^-?[0-9]+(\.[0-9]+)?$/ }
-    function px(v) { v *= s; return v < 0 ? -int(-v + 0.5) : int(v + 0.5) }
+    function pxs(v, sc) { v *= sc; return v < 0 ? -int(-v + 0.5) : int(v + 0.5) }
+    function px(v) { return pxs(v, s) }
+    function match_rect(x, y, w, h, sc) {
+      return old["WindowX"] == pxs(x, sc) && old["WindowY"] == pxs(y, sc) &&
+             old["Width"] == pxs(w, sc) && old["Height"] == pxs(h, sc)
+    }
     function body(l) { sub(/\r$/, "", l); return l }
     function key(l) { l = body(l); sub(/^[ \t]+/, "", l); sub(/[ \t]*=.*/, "", l); return l }
     function val(l) { l = body(l); sub(/^[^=]*=[ \t]*/, "", l); sub(/[ \t]+$/, "", l); return l }
-    function notch_inset(safe_top, vis_top, h,    top) {
+    function notch_inset(safe_top, vis_top, w, h,    k, c, top) {
       if (!nfs || safe_top <= 0) return 0
+      k = int(w + 0.5) "," int(h + 0.5)
+      if (k in cinset) {
+        c = cinset[k]
+        if (c >= safe_top - 0.5 && c <= safe_top + 8)
+          return (c > 0 && c < h) ? c : 0
+      }
       top = (vis_top >= safe_top && vis_top <= safe_top + 8) ? vis_top : safe_top
       return (top > 0 && top < h) ? top : 0
     }
     { line[++nl] = $0 }
     END {
+      nc = split(cached, carg, " ")
+      for (i = 1; i <= nc; i++) {
+        if (split(carg[i], cf, ",") == 3 && num(cf[1]) && num(cf[2]) && num(cf[3]))
+          cinset[cf[1] "," cf[2]] = (cf[3] + 0) / 2
+      }
       ns = split(screens, arg, " ")
       for (i = 1; i <= ns; i++) {
         nf = split(arg[i], f, ",")
@@ -2920,18 +2974,38 @@ fit_window() {
       if (!found) exit 4
       if (kind == "dx9" && (fs_val != "true" || d3dfs_val != "false")) exit 6
       if (!n) exit 5
-      for (i = 1; i <= n; i++) notch[i] = notch_inset(scr[i, 9], scr[i, 10], scr[i, 4])
+      for (i = 1; i <= n; i++) notch[i] = notch_inset(scr[i, 9], scr[i, 10], scr[i, 3], scr[i, 4])
       for (i = 1; i <= n; i++) {
         ex[i] = scr[i, 1]
         ey[i] = scr[i, 2] - notch[1] + notch[i]
         ew[i] = scr[i, 3]
         eh[i] = scr[i, 4] - notch[i]
       }
-      pick = 1
+      pick = 1; matched = 0
       if (("WindowX" in old) && ("WindowY" in old) && ("Width" in old) && ("Height" in old)) {
-        cx = old["WindowX"] + old["Width"] / 2; cy = old["WindowY"] + old["Height"] / 2
-        for (i = n; i >= 1; i--)
-          if (cx >= px(ex[i]) && cx < px(ex[i]) + px(ew[i]) && cy >= px(ey[i]) && cy < px(ey[i]) + px(eh[i])) pick = i
+        os = (s == 2) ? 1 : 2
+        for (i = n; i >= 1; i--) {
+          if (kind == "dx12") {
+            if (match_rect(scr[i, 5], scr[i, 6], scr[i, 7], scr[i, 8], s)) { pick = i; matched = 1 }
+          } else {
+            if (match_rect(ex[i], ey[i], ew[i], eh[i], s)) { pick = i; matched = 1 }
+          }
+        }
+        if (!matched) {
+          for (i = n; i >= 1; i--) {
+            if (kind == "dx12") {
+              if (match_rect(scr[i, 5], scr[i, 6], scr[i, 7], scr[i, 8], os)) { pick = i; matched = 1 }
+            } else if (match_rect(ex[i], ey[i], ew[i], eh[i], os) ||
+                       match_rect(scr[i, 1], scr[i, 2], scr[i, 3], scr[i, 4], os)) {
+              pick = i; matched = 1
+            }
+          }
+        }
+        if (!matched) {
+          cx = old["WindowX"] + old["Width"] / 2; cy = old["WindowY"] + old["Height"] / 2
+          for (i = n; i >= 1; i--)
+            if (cx >= px(ex[i]) && cx < px(ex[i]) + px(ew[i]) && cy >= px(ey[i]) && cy < px(ey[i]) + px(eh[i])) pick = i
+        }
       }
       if (kind == "dx12") {
         new["WindowX"] = px(scr[pick, 5]); new["WindowY"] = px(scr[pick, 6])

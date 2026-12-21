@@ -610,8 +610,37 @@ fx_dx9_fit() {
     eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.orig" && piped -qx "@done fitted" "$d/out.txt" && cmp -s "$FX_DX12_SOM/backup/client_settings.ini" "$d/dx9.orig"'
 
   fx_dx12_som dev fit-window "$mbp_autohide"
-  check "dx9 fit: notched MBP with auto-hidden menu bar (visTop=0) falls back to safeTop=32 (3024x1900) ($FX_RC)" \
+  check "dx9 fit: notched MBP with auto-hidden menu bar (visTop=0, no saved inset) falls back to safeTop=32 (3024x1900) ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && grep -q "^Width = 3024.$" "$ini" && grep -q "^Height = 1900.$" "$ini" && grep -q "^WindowX = 0.$" "$ini" && grep -q "^WindowY = 0.$" "$ini"'
+
+  cat >"$FX_DX12_SOM/prefix/system.reg" <<'SYSREG'
+WINE REGISTRY Version 2
+
+[Software\\Wine\\Mac Driver\\NativeFullscreenNotchInsets] 1763000000
+#time=1dc54a1b2c3d4e5
+"InsetCount"=dword:00000001
+"InsetH0"=dword:000003d6
+"InsetId0"=dword:00000001
+"InsetTopHalf0"=dword:00000042
+"InsetW0"=dword:000005e8
+SYSREG
+  cp -p "$d/dx9.orig" "$ini"
+  fx_dx12_som release fit-window "$mbp_autohide"
+  check "dx9 fit: auto-hidden menu bar with confirmed 33 pt inset in system.reg keeps 3024x1898 (@done fitted already) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.orig" && piped -qx "@done fitted already" "$d/out.txt"'
+
+  cp -p "$d/dx9.full" "$ini"
+  fx_dx12_som release fit-window "$mbp_autohide"
+  check "dx9 fit: auto-hidden menu bar with confirmed 33 pt inset in system.reg syncs 3024x1964 -> 3024x1898 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.orig" && piped -qx "@done fitted" "$d/out.txt"'
+
+  sed 's/"InsetTopHalf0"=dword:00000042/"InsetTopHalf0"=dword:00000064/' "$FX_DX12_SOM/prefix/system.reg" >"$d/sysreg.bad"
+  mv "$d/sysreg.bad" "$FX_DX12_SOM/prefix/system.reg"
+  cp -p "$d/dx9.full" "$ini"
+  fx_dx12_som release fit-window "$mbp_autohide"
+  check "dx9 fit: out-of-range cached inset (50 pt > safeTop+8) in system.reg ignored, falls back to safeTop=32 (3024x1900) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Width = 3024.$" "$ini" && grep -q "^Height = 1900.$" "$ini"'
+  rm -f "$FX_DX12_SOM/prefix/system.reg"
 
   cp -p "$d/dx9.full" "$ini"
   fx_dx12_som dev fit-window "$mbp_oversized"
@@ -662,6 +691,16 @@ fx_dx9_fit() {
   check "dx9 fit: multi-monitor (notched primary + 4K secondary) with NativeFS OFF restores secondary WindowY=0 ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && grep -q "^WindowX = 3024.$" "$ini" && grep -q "^WindowY = 0.$" "$ini" && grep -q "^Width = 3840.$" "$ini" && grep -q "^Height = 2160.$" "$ini"'
 
+  fx_dx9_conf off off off off
+  fx_dx12_som release fit-window "$mbp" "$ext4k_r"
+  check "dx9 fit: multi-monitor Retina ON->OFF keeps game on secondary screen (3024,0 3840x2160 -> 1512,0 1920x1080) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^WindowX = 1512.$" "$ini" && grep -q "^WindowY = 0.$" "$ini" && grep -q "^Width = 1920.$" "$ini" && grep -q "^Height = 1080.$" "$ini"'
+
+  fx_dx9_conf off off on off
+  fx_dx12_som release fit-window "$mbp" "$ext4k_r"
+  check "dx9 fit: multi-monitor Retina OFF->ON keeps game on secondary screen (1512,0 1920x1080 -> 3024,0 3840x2160) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^WindowX = 3024.$" "$ini" && grep -q "^WindowY = 0.$" "$ini" && grep -q "^Width = 3840.$" "$ini" && grep -q "^Height = 2160.$" "$ini"'
+
   fx_dx9_conf off off on on
   printf '%s\r\n' '[Renderer]' 'FullScreen = true' 'D3DFullScreen = false' 'Width = 3024' 'Height = 1964' 'WindowX = 3840' 'WindowY = 0' >"$ini"
   fx_dx12_som release fit-window "$ext4k" "$mbp_r"
@@ -707,8 +746,29 @@ fx_dx9_fit() {
   check "dx9 fit: missing [Renderer] left untouched ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.nosec" && piped -qx "@done no section" "$d/out.txt"'
 
-  check "dx9 fit: restore_game_settings skips interrupted client_settings.ini.new.* files" \
-    eval '[ "$(grep -c "client_settings\.ini\.new\.\*" "$FX_DX12_D/release/som.sh")" -ge 2 ]'
+  local bs_gs="$FX_DX12_D/root/home/Library/Application Support/com.broadsword.swtor/Star Wars - The Old Republic/swtor-precompiled/Libraries/Wine/drive_c/users/tester/AppData/Local/SWTOR/swtor/settings"
+  mkdir -p "$bs_gs" "$d/cp-shim"
+  cat >"$d/cp-shim/cp" <<'SH'
+#!/bin/bash
+if [ "$(uname -s)" != Darwin ]; then
+  out=()
+  for a in "$@"; do [ "$a" = -c ] || out+=("$a"); done
+  exec /bin/cp "${out[@]}"
+fi
+exec /bin/cp "$@"
+SH
+  chmod 755 "$d/cp-shim/cp"
+  printf '%s\r\n' '[Renderer]' 'Width = 3024' 'Height = 1964' >"$ini"
+  printf 'partial-dx9\n' >"$set/client_settings.ini.new.123"
+  printf 'partial-dx12\n' >"$set/client_settings_DX12.ini.new.456"
+  sed '/^if ! load_settings; then$/,$d' "$FX_DX12_D/release/som.sh" >"$d/som-restore.sh"
+  FX_RC=0
+  PATH="$d/cp-shim:$PATH" SWTOR_ON_MAC_ROOT="$FX_DX12_D/root" /bin/bash -c '
+    set -euo pipefail; . "$1"; restore_game_settings
+  ' - "$d/som-restore.sh" >"$d/restore.txt" 2>&1 || FX_RC=$?
+  check "dx9 fit: restore_game_settings copies client_settings.ini back and skips client_settings.ini.new.* ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$bs_gs/client_settings.ini" && [ ! -e "$bs_gs/client_settings.ini.new.123" ] && [ ! -e "$bs_gs/client_settings_DX12.ini.new.456" ]'
+  rm -rf "$set/client_settings.ini.new.123" "$set/client_settings_DX12.ini.new.456" "$FX_DX12_D/root/home/Library/Application Support/com.broadsword.swtor"
 
   local playswift="${REPO:-.}/src/native/Play.swift"
   if [ -f "$playswift" ] && command -v swiftc >/dev/null 2>&1; then
