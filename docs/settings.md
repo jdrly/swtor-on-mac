@@ -218,7 +218,7 @@ With the setting on:
   process keeps wined3d. A rule that names an exe applies after the `exe=*` rules, whatever the
   line order;
 - with a Mullion driver, the setting installs the bundled Mullion build from
-  `Contents/Resources/mullion/` (`MULLION_*` in `som.sh`: commit `6ef43e2`, signed and notarized
+  `Contents/Resources/mullion/` (`MULLION_*` in `som.sh`: commit `dcaa47a`, signed and notarized
   with the app; `VERSION` checked against `MULLION_COMMIT`) over the engine's
   `dxgi/dxmt` tree, the engine's own files kept as `<name>.stock`, and also places Mullion's
   `d3d12core.dll` in the prefix's `system32` (see [What it
@@ -291,9 +291,9 @@ With the setting on:
   for the frames the thread didn't show, and `mullion: nextDrawable blocked <ms> ms` for each
   drawable macOS held 50 ms or more; the session report counts all three;
 - the first DirectX 12 start after an update to a Mullion build with another codegen id (the
-  `VERSION`'s `codegen:` line) converts the game's shaders again, once. `6ef43e2` keeps
-  `f52b91e`'s `4e3ece09bd25` (airconv 123: fork #63 is diagnostics-only and leaves the shader
-  converter unchanged; fork #56 merged upstream's fourth batch, whose converter
+  `VERSION`'s `codegen:` line) converts the game's shaders again, once. `dcaa47a` keeps
+  `6ef43e2`'s and `f52b91e`'s `4e3ece09bd25` (airconv 123: all changes through fork #138 leave the
+  shader converter unchanged; fork #56 merged upstream's fourth batch, whose converter
   generated other code for the game's shaders). Since fork #50 the shader store keeps one
   converter version's conversions in a file of its own, `shaders_<metal>.v<tag>.db` in
   Mullion's cache folder, and that first start removes the other versions' files, the pipeline
@@ -308,8 +308,8 @@ With the setting on:
   validation, which fork #48 traced to validation itself), `e26baa3`'s `22a246eb0364`,
   `9ec669c`'s and `fbbf25e`'s `977550d594f2`, `efee691`'s `c47044c8bf4a`;
 - `wine.log`'s header names it: `SWTOR on Mac DirectX 12: swtor_RC2.exe, driver mullion-mtl3
-  (dxgi=dxmt), MULLION_D3D12_METAL4=0, MULLION_SESSION_HEADER=1, MULLION_STATS=1, MULLION_MEMSTATS=1, Mullion (jdrly/mullion 6ef43e2),
-  v0.5-alpha.3-472-g6ef43e23, codegen 4e3ece09bd25 airconv 123` (the Mullion switches and
+  (dxgi=dxmt), MULLION_D3D12_METAL4=0, MULLION_SESSION_HEADER=1, MULLION_STATS=1, MULLION_MEMSTATS=1, Mullion (jdrly/mullion dcaa47a),
+  v0.5-alpha.3-499-gdcaa47ab, codegen 4e3ece09bd25 airconv 123` (the Mullion switches and
   `MULLION_CONFIG` the client got, the pin, then the `git describe` line and the codegen line of
   the build's `VERSION`), or in development builds `driver mullion (dxgi=dxmt)` or `driver gptk (dxgi=gptk), D3DMetal 4.0b2 (the
   engine's)`, with `MULLION_D3D12_METAL4=0` or `D3DM_MTL4=0` for a Metal 3 driver. The D3DMetal
