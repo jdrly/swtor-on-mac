@@ -1,7 +1,8 @@
-/* nativefs-decide-test.c: the native fullscreen decision of the app's Mac driver (nativefs.h,
-   from patches/winemac-native-fullscreen.patch), tested without AppKit.
-   scripts/test-nativefs-decide.sh builds it with clang and runs it, and builds it again against
-   two broken stubs (-DSTUB_NEVER_ENTER, -DSTUB_IGNORE_DECLINED), which must fail.
+/* nativefs-decide-test.c: the native fullscreen decision and notch geometry helpers of the
+   app's Mac driver (nativefs.h, from patches/winemac-native-fullscreen.patch), tested without
+   AppKit. scripts/test-nativefs-decide.sh builds it with clang and runs it, and builds it again
+   against three broken stubs (-DSTUB_NEVER_ENTER, -DSTUB_IGNORE_DECLINED, -DSTUB_SKIP_NOTCH),
+   which must fail.
    Prints one line per failed check and exits 1 if any failed. */
 #include <stdio.h>
 #include "nativefs.h"
@@ -18,6 +19,17 @@ static struct nfs_decision step(struct nfs_state *s, const struct nfs_facts *f, 
 {
     s->declined = 0;
     return nfs_step(s, f, now);
+}
+#elif defined(STUB_SKIP_NOTCH)
+static struct nfs_decision step(struct nfs_state *s, const struct nfs_facts *f, double now)
+{
+    struct nfs_decision d = nfs_step(s, f, now);
+    if (f->screen_has_notch && d.action == NFS_ENTER)
+    {
+        d.action = NFS_NOTHING;
+        d.skipped = "screen has notch";
+    }
+    return d;
 }
 #else
 #define step nfs_step
@@ -85,9 +97,9 @@ int main(void)
     {
         static const char *names[] = { "parent", "hidden", "minimized", "disabled", "no foreground",
                                        "maximized", "titled", "covers no screen", "captured",
-                                       "shared Spaces, 2 screens", "screen has notch" };
+                                       "shared Spaces, 2 screens" };
         int i;
-        for (i = 0; i < 11; i++)
+        for (i = 0; i < 10; i++)
         {
             memset(&s, 0, sizeof(s));
             f = game();
@@ -103,7 +115,6 @@ int main(void)
             case 7: f.screen = 0; break;
             case 8: f.displays_captured = 1; break;
             case 9: f.separate_spaces = 0; f.screens = 2; break;
-            case 10: f.screen_has_notch = 1; break;
             }
             act(&s, f, 0);
             CHECK(act(&s, f, 5) != NFS_ENTER, names[i]);
@@ -113,11 +124,6 @@ int main(void)
     f = game(); f.displays_captured = 1;
     d = step(&s, &f, 0);
     CHECK(d.action == NFS_NOTHING && d.skipped && !strcmp(d.skipped, "displays captured"), "captured: skipped, named");
-    memset(&s, 0, sizeof(s));
-    f = game(); f.screen_has_notch = 1;
-    d = step(&s, &f, 0);
-    CHECK(d.action == NFS_NOTHING && d.skipped && !strcmp(d.skipped, "screen has notch"), "notch: skipped, named");
-    CHECK(act(&s, f, 5) == NFS_NOTHING, "notch: still does not enter after 5 s");
     memset(&s, 0, sizeof(s));
     f = game(); f.separate_spaces = 0; f.screens = 2;
     d = step(&s, &f, 0);
@@ -298,18 +304,106 @@ int main(void)
     CHECK(act(&s, in_space(f), 11.0) == NFS_NOTHING, "exit failed, but the game is fullscreen again: stay");
     CHECK(s.exit_failures == 0, "... and the failure is forgotten");
 
-    /* non-notched external screen enters; moving onto a notched display while in a Space exits */
+    /* notched display enters its own Space below the notch, stays when request == content,
+       exits cleanly to windowed or other-screen, and still catches unexpected size-mismatch */
+    memset(&s, 0, sizeof(s));
+    f = game(); f.screen = 1; f.screen_has_notch = 1;
+    d = step(&s, &f, 0);
+    CHECK(d.action == NFS_WAIT && d.skipped == NULL, "notched display: waits 300 ms, not skipped");
+    d = step(&s, &f, 0.3);
+    CHECK(d.action == NFS_ENTER && d.skipped == NULL, "notched display: enters after 300 ms");
+    g = in_space(f); g.space_screen = 1; g.request_is_content = 1;
+    CHECK(act(&s, g, 1.0) == NFS_NOTHING, "notched display in Space with matching safe rect: stays");
+    g.borderless = 0; g.screen = 0; g.request_is_content = 0;
+    act(&s, g, 5.0);
+    d = step(&s, &g, 5.15);
+    CHECK(d.action == NFS_EXIT && d.reason == NFS_REASON_WINDOWED, "notched display to windowed: exits cleanly");
+
+    /* external non-notched screen to notched internal screen: exits with other-screen, then enters notched */
     memset(&s, 0, sizeof(s));
     f = game(); f.screen = 2; f.screens = 2; f.screen_has_notch = 0;
     act(&s, f, 0);
     CHECK(act(&s, f, 0.3) == NFS_ENTER, "external non-notched screen: enters");
     g = in_space(f); g.space_screen = 2;
     CHECK(act(&s, g, 1.0) == NFS_NOTHING, "external non-notched screen in Space: stays");
-    g.screen_has_notch = 1;
+    g.screen = 1; g.screen_has_notch = 1; g.request_is_content = 0;
     CHECK(act(&s, g, 10.0) == NFS_WAIT, "moved onto notched display: wait 150 ms");
     d = step(&s, &g, 10.15);
-    CHECK(d.action == NFS_EXIT && d.reason == NFS_REASON_DISPLAY_CHANGE,
-          "moved onto notched display: exit, reason display-change");
+    CHECK(d.action == NFS_EXIT && d.reason == NFS_REASON_OTHER_SCREEN,
+          "moved onto notched display: exit, reason other-screen");
+    f.screen = 1; f.screen_has_notch = 1;
+    act(&s, f, 11.0);
+    CHECK(act(&s, f, 11.3) == NFS_ENTER, "after leaving external Space: enters notched display");
+
+    /* notched display with unexpected extra Space shrinkage: still exits with size-mismatch */
+    f = game(); f.screen_has_notch = 1;
+    settle_in_space(&s, f);
+    g = in_space(f); g.request_is_content = 0;
+    act(&s, g, 10.0);
+    d = step(&s, &g, 10.15);
+    CHECK(d.action == NFS_EXIT && d.reason == NFS_REASON_SIZE_MISMATCH && s.declined == 1,
+          "notched display unexpected shrinkage: exits with size-mismatch and declines");
+
+    /* notch top-inset geometry: 14-inch MacBook Pro (1512x982, visibleFrame maxY=949, safeTop=32) */
+    {
+        int should_cache = -1;
+        double top, actual = 0;
+
+        /* default menu bar: uses visibleFrame top inset 33 pt (982 - 949), NOT 32 pt (950) */
+        top = nfs_notch_top_inset(32.0, 982.0, 949.0, 0, 0.0, &should_cache);
+        CHECK(top == 33.0 && should_cache == 1, "14-inch MBP default: 33 pt inset (1512x949 exact) and cached");
+
+        /* bottom Dock visible (visibleFrame y=70, h=879 -> maxY=949): unchanged 33 pt */
+        top = nfs_notch_top_inset(32.0, 982.0, 949.0, 0, 0.0, &should_cache);
+        CHECK(top == 33.0 && should_cache == 1, "14-inch MBP with bottom Dock: still 33 pt");
+
+        /* inside Space where visibleFrame expands to 982: cached 33 pt stays locked */
+        top = nfs_notch_top_inset(32.0, 982.0, 982.0, 1, 33.0, &should_cache);
+        CHECK(top == 33.0 && should_cache == 0, "14-inch MBP in Space: cached 33 pt stays locked");
+
+        /* Always auto-hide menu bar on desktop (visibleFrame maxY=982, no cache): falls back to 32 pt,
+           then Space content 1512x949 confirms actual inset 33 pt */
+        top = nfs_notch_top_inset(32.0, 982.0, 982.0, 0, 0.0, &should_cache);
+        CHECK(top == 32.0 && should_cache == 0, "Always auto-hide desktop fallback: 32 pt, not cached");
+        CHECK(nfs_space_notch_inset(32.0, 0, 0, 1512, 982, 0, 0, 1512, 949, &actual) == 1 && actual == 33.0,
+              "Space content 1512x949 confirms exact 33 pt inset (3024x1898 1:1)");
+
+        /* non-notched display: never trims and never confirms a notch inset */
+        top = nfs_notch_top_inset(0.0, 1080.0, 1055.0, 0, 0.0, &should_cache);
+        CHECK(top == 0.0 && should_cache == 0, "non-notched display: 0 inset");
+        CHECK(nfs_space_notch_inset(0.0, 0, 0, 1920, 1080, 0, 0, 1920, 1055, &actual) == 0,
+              "non-notched display menu bar shrinkage: rejected (size-mismatch path)");
+
+        /* unexpected shrinkage on notched display (extra 50 pt top, or bottom Dock, or width): rejected */
+        CHECK(nfs_space_notch_inset(32.0, 0, 0, 1512, 982, 0, 0, 1512, 900, &actual) == 0,
+              "notched display excessive top shrink (82 pt): rejected");
+        CHECK(nfs_space_notch_inset(32.0, 0, 0, 1512, 982, 0, 20, 1512, 929, &actual) == 0,
+              "notched display bottom inset (20 pt): rejected");
+        CHECK(nfs_space_notch_inset(32.0, 0, 0, 1512, 982, 0, 0, 1400, 949, &actual) == 0,
+              "notched display width shrink: rejected");
+
+        /* secondary notched display offset in Cocoa coords (external 1920x1080 primary, MBP at y=98) */
+        CHECK(nfs_space_notch_inset(32.0, 1920, 98, 1512, 982, 1920, 98, 1512, 949, &actual) == 1 && actual == 33.0,
+              "secondary notched display at non-zero Cocoa origin: confirms exact 33 pt inset");
+
+        /* EmulateModeset=y Current-mode sync after physical trim changes */
+        CHECK(nfs_emulated_mode_needs_update(3024, 1898, 3024, 1898, 3024, 1964, 1, 0) == 0,
+              "emulated mode: menu bar visible (already 3024x1898): no update");
+        CHECK(nfs_emulated_mode_needs_update(3024, 1900, 3024, 1898, 3024, 1964, 1, 0) == 1,
+              "emulated mode: auto-hide menu bar 32->33 pt (1900->1898): updates Current");
+        CHECK(nfs_emulated_mode_needs_update(3024, 1964, 3024, 1898, 3024, 1964, 1, 0) == 1,
+              "emulated mode: DX12 fallback to swtor.exe (1964->1898): updates Current");
+        CHECK(nfs_emulated_mode_needs_update(1920, 1080, 3024, 1898, 3024, 1964, 1, 0) == 0,
+              "emulated mode: player-chosen 1920x1080: left alone");
+        CHECK(nfs_emulated_mode_needs_update(3024, 1600, 3024, 1898, 3024, 1964, 1, 0) == 0,
+              "emulated mode: player-chosen 3024x1600: left alone");
+        CHECK(nfs_emulated_mode_needs_update(3024, 1898, 3024, 1964, 3024, 1964, 0, 1) == 1,
+              "emulated mode: restoring untrimmed after NativeFullscreen (1898->1964): updates Current");
+        CHECK(nfs_emulated_mode_needs_update(3024, 1600, 3024, 1964, 3024, 1964, 0, 1) == 0,
+              "emulated mode: restoring untrimmed leaves player-chosen 3024x1600 alone");
+        CHECK(nfs_emulated_mode_needs_update(3024, 1898, 3024, 1964, 3024, 1964, 0, 0) == 0,
+              "emulated mode: non-restoring untrimmed refresh leaves Current alone");
+    }
 
     /* post-entry size-mismatch (e.g. menu bar kept visible in full screen): wait 150 ms, then
        exit with size-mismatch, decline, stay out, and only re-enter after a mode switch */

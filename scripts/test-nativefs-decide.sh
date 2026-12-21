@@ -2,8 +2,9 @@
 # test-nativefs-decide.sh: the native fullscreen decision of the app's Mac driver, without AppKit.
 # Cuts the decision (the block between "nativefs decision: begin" and "end") out of
 # patches/winemac-native-fullscreen.patch, builds scripts/nativefs-decide-test.c against it with
-# clang ($CC) and runs it; then builds it against two broken stubs (one that never enters, one
-# that ignores the player's exit), each of which must fail. Needs only a C compiler.
+# clang ($CC) and runs it; then builds it against three broken stubs (one that never enters, one
+# that ignores the player's exit, and one that skips notched displays), each of which must fail.
+# Needs only a C compiler.
 # Exit status: 0 all passed; 1 a check failed, or a stub passed; 70 the build failed.
 set -u
 cd "$(dirname "$0")/.." || exit 70
@@ -35,4 +36,5 @@ run() { # <name> <expect: pass|fail> [cflags...]
 run decide pass
 run never-enter fail -DSTUB_NEVER_ENTER
 run ignore-declined fail -DSTUB_IGNORE_DECLINED
+run skip-notch fail -DSTUB_SKIP_NOTCH
 exit "$rc"

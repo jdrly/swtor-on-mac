@@ -86,17 +86,20 @@ report that it's at least as good as today's fullscreen. With the setting on, th
 without the option ignores it, and then no `NATIVEFS: on` line comes.
 
 What the driver does with it on (`patches/winemac-native-fullscreen.patch`): the game's window
-goes into its Space when it has no title bar and covers exactly one screen, for 300 ms, with
-SWTOR the active app; it comes out when the game goes windowed or hides the window, and moves to
-another screen's Space when the game covers that one. In the Space the Dock and menu bar are
-hidden; leave it with Control-Option-Command-F (the Window menu) or the game's display setting.
-Leaving by hand keeps the game out until its next switch to fullscreen. With "Displays have
-separate Spaces" off and more than one screen it doesn't enter (a Space would blank the other
-screens), and after a display change it waits a second before it decides again. On a notched
-MacBook display (where macOS places the Space below the camera housing), or if macOS shrinks the
-Space below the full screen (for example with the menu bar kept visible in full screen), the
-driver skips native fullscreen (or leaves the Space) and keeps borderless fullscreen; an external
-non-notched monitor on the same Mac still uses its own Space.
+goes into its Space when it has no title bar and covers one screen's full-screen area, for
+300 ms, with SWTOR the active app; it comes out when the game goes windowed or hides the window,
+and moves to another screen's Space when the game covers that one. In the Space the Dock and
+menu bar are hidden; leave it with Control-Option-Command-F (the Window menu) or the game's
+display setting. Leaving by hand keeps the game out until its next switch to fullscreen. With
+"Displays have separate Spaces" off and more than one screen it doesn't enter (a Space would
+blank the other screens), and after a display change it waits a second before it decides again.
+On a notched MacBook display (where macOS always constrains a fullscreen Space below the camera
+housing, e.g. 3024x1898 on a 3024x1964 panel), the driver exposes that safe full-screen area to
+Wine while Native fullscreen is on so the game enters its own Space at exact 1:1 pixels with
+aligned mouse coordinates (and with Native fullscreen off, the game stays borderless fullscreen
+filling around the notch). If macOS still shrinks a Space unexpectedly (for example with the
+menu bar kept visible in full screen on a non-notched display), the driver leaves the Space
+(`size-mismatch`) and keeps borderless fullscreen until the next mode switch.
 
 **Raw mouse-look** ports [SWGL on Mac](https://github.com/jdrly/swgl-on-mac)'s two mouse
 patches to SWTOR. SWTOR has no raw input: while you hold a mouse button it hides the pointer,

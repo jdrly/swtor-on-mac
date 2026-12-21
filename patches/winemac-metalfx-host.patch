@@ -1,17 +1,17 @@
 diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
-index 25c7a4d..af98d22 100644
+index 4b1dd3e..d6a35ef 100644
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
-@@ -989,7 +989,7 @@ - (void) activeSpaceDidChange
+@@ -1007,7 +1007,7 @@ - (void) activeSpaceDidChange
      {
          [self updateFullscreenWindows];
          [self adjustWindowLevels];
 -        if (native_fullscreen)
 +        if (native_fullscreen || metalfx_host)
              [self nativeFullscreenReconcile];
-
+ 
          /* Raw mouse-look (SWTOR on Mac): a Space change can take the target
-@@ -1012,7 +1012,10 @@ - (void) nativeFullscreenReconcile
+@@ -1030,7 +1030,10 @@ - (void) nativeFullscreenReconcile
      {
          for (WineWindow* window in [NSApp windows])
              if ([window isKindOfClass:[WineWindow class]])
@@ -21,100 +21,100 @@ index 25c7a4d..af98d22 100644
 +                if (native_fullscreen) [window nfsReconcile];
 +            }
      }
-
+ 
      /* Native fullscreen: a window went into its Space or came out.  Its frame changed under
-@@ -2180,7 +2183,8 @@ - (void) handleMouseMove:(NSEvent*)anEvent
-                 if (self.clippingCursor)
+@@ -2221,7 +2224,8 @@ - (void) handleMouseMove:(NSEvent*)anEvent
                      [clipCursorHandler clipCursorLocation:&point];
                  [self noteReportedCursorPosition:point];
+                 point.y -= macdrv_nativefs_primary_top_offset();
 -                point = cgpoint_win_from_mac(point);
 +                if (metalfx_host) macdrv_fx_point((macdrv_window)targetWindow, &point, false);
 +                else point = cgpoint_win_from_mac(point);
-
+ 
                  event = macdrv_create_event(MOUSE_MOVED_ABSOLUTE, targetWindow);
                  event->mouse_moved.x = floor(point.x);
-@@ -2352,6 +2356,11 @@ - (void) handleMouseButton:(NSEvent*)theEvent
+@@ -2393,6 +2397,12 @@ - (void) handleMouseButton:(NSEvent*)theEvent
                          }
                      }
                  }
 +                if (process && metalfx_host && !relativeMouseMode)
 +                {
 +                    CGPoint hit = pt;
++                    hit.y -= macdrv_nativefs_primary_top_offset();
 +                    process = macdrv_fx_point((macdrv_window)window, &hit, true);
 +                }
                  if (process)
                      unmatchedMouseDowns |= NSEventMaskFromType(type);
              }
-@@ -2367,7 +2376,8 @@ - (void) handleMouseButton:(NSEvent*)theEvent
-             {
+@@ -2409,7 +2419,8 @@ - (void) handleMouseButton:(NSEvent*)theEvent
                  macdrv_event* event;
-
+ 
+                 pt.y -= macdrv_nativefs_primary_top_offset();
 -                pt = cgpoint_win_from_mac(pt);
 +                if (metalfx_host && !relativeMouseMode) macdrv_fx_point((macdrv_window)window, &pt, false);
 +                else pt = cgpoint_win_from_mac(pt);
-
+ 
                  event = macdrv_create_event(MOUSE_BUTTON, window);
                  event->mouse_button.button = [theEvent buttonNumber];
-@@ -2451,7 +2461,8 @@ - (void) handleScrollWheel:(NSEvent*)theEvent
-                 double x, y;
+@@ -2494,7 +2505,8 @@ - (void) handleScrollWheel:(NSEvent*)theEvent
                  BOOL continuous = FALSE;
-
+ 
+                 pt.y -= macdrv_nativefs_primary_top_offset();
 -                pt = cgpoint_win_from_mac(pt);
 +                if (metalfx_host && !relativeMouseMode) macdrv_fx_point((macdrv_window)window, &pt, false);
 +                else pt = cgpoint_win_from_mac(pt);
-
+ 
                  event = macdrv_create_event(MOUSE_SCROLL, window);
                  event->mouse_scroll.x = floor(pt.x);
-@@ -3147,7 +3158,7 @@ - (void)applicationDidBecomeActive:(NSNotification *)notification
+@@ -3190,7 +3202,7 @@ - (void)applicationDidBecomeActive:(NSNotification *)notification
          // starts over from an absolute baseline.
          forceNextMouseMoveAbsolute = TRUE;
-
+ 
 -        if (native_fullscreen)
 +        if (native_fullscreen || metalfx_host)
              [self nativeFullscreenReconcile];
      }
-
-@@ -3201,6 +3212,7 @@ - (void)applicationDidChangeScreenParameters:(NSNotification *)notification
-         primaryScreenHeightValid = FALSE;
+ 
+@@ -3245,6 +3257,7 @@ - (void)applicationDidChangeScreenParameters:(NSNotification *)notification
+         macdrv_nativefs_invalidate_metrics();
          [self sendDisplaysChanged:FALSE];
          [self adjustWindowLevels];
 +        if (metalfx_host) [self nativeFullscreenReconcile];
-
+ 
          if (native_fullscreen)
          {
-@@ -3240,7 +3252,7 @@ - (void)applicationDidResignActive:(NSNotification *)notification
+@@ -3284,7 +3297,7 @@ - (void)applicationDidResignActive:(NSNotification *)notification
          [self releaseMouseCapture];
          [self updateRelativeMouseMode];
-
+ 
 -        if (native_fullscreen)
 +        if (native_fullscreen || metalfx_host)
              [self nativeFullscreenReconcile];
      }
-
-@@ -3567,7 +3579,9 @@ int macdrv_get_cursor_position(CGPoint *pos)
-     OnMainThread(^{
-         NSPoint location = [NSEvent mouseLocation];
+ 
+@@ -3613,7 +3626,8 @@ int macdrv_get_cursor_position(CGPoint *pos)
          location = [[WineApplicationController sharedController] flippedMouseLocation:location];
--        *pos = cgpoint_win_from_mac(NSPointToCGPoint(location));
-+        *pos = NSPointToCGPoint(location);
+         *pos = NSPointToCGPoint(location);
+         pos->y -= macdrv_nativefs_primary_top_offset();
+-        *pos = cgpoint_win_from_mac(*pos);
 +        if (metalfx_host) macdrv_fx_point(NULL, pos, false);
 +        else *pos = cgpoint_win_from_mac(*pos);
      });
-
+ 
      return TRUE;
-@@ -3597,7 +3611,7 @@ int macdrv_set_cursor_position(CGPoint pos)
-
+@@ -3642,7 +3656,7 @@ int macdrv_set_cursor_position(CGPoint pos)
+     __block int ret;
+ 
      OnMainThread(^{
+-        CGPoint mac_pos = cgpoint_mac_from_win(pos);
++        CGPoint mac_pos = metalfx_host ? macdrv_fx_warp(pos) : cgpoint_mac_from_win(pos);
+         mac_pos.y += macdrv_nativefs_primary_top_offset();
          last_warp_was_stale = FALSE;
--        ret = [[WineApplicationController sharedController] setCursorPosition:cgpoint_mac_from_win(pos)];
-+        ret = [[WineApplicationController sharedController] setCursorPosition:metalfx_host ? macdrv_fx_warp(pos) : cgpoint_mac_from_win(pos)];
-         if (ret && last_warp_was_stale)
-             ret = 2;
-     });
-@@ -3605,6 +3619,50 @@ int macdrv_set_cursor_position(CGPoint pos)
+         ret = [[WineApplicationController sharedController] setCursorPosition:mac_pos];
+@@ -3653,6 +3667,51 @@ int macdrv_set_cursor_position(CGPoint pos)
      return ret;
  }
-
+ 
 +static CGRect fxClipRequest;
 +
 +static int fx_apply_clip(CGRect r)
@@ -138,12 +138,13 @@ index 25c7a4d..af98d22 100644
 +        clipping = FALSE;
 +        for (screen in [NSScreen screens])
 +        {
-+            if (!NSContainsRect(nsrect, [screen frame]))
++            if (!NSContainsRect(nsrect, [controller effectiveFrameForScreen:screen]))
 +            {
 +                clipping = TRUE;
 +                break;
 +            }
 +        }
++        rect.origin.y += macdrv_nativefs_primary_top_offset();
 +    }
 +
 +    if (clipping)
@@ -162,9 +163,9 @@ index 25c7a4d..af98d22 100644
  /***********************************************************************
   *              macdrv_clip_cursor
   *
-@@ -3617,36 +3675,8 @@ int macdrv_clip_cursor(CGRect r)
+@@ -3665,37 +3724,8 @@ int macdrv_clip_cursor(CGRect r)
      __block int ret;
-
+ 
      OnMainThread(^{
 -        WineApplicationController* controller = [WineApplicationController sharedController];
 -        BOOL clipping = FALSE;
@@ -184,12 +185,13 @@ index 25c7a4d..af98d22 100644
 -            clipping = FALSE;
 -            for (screen in [NSScreen screens])
 -            {
--                if (!NSContainsRect(nsrect, [screen frame]))
+-                if (!NSContainsRect(nsrect, [controller effectiveFrameForScreen:screen]))
 -                {
 -                    clipping = TRUE;
 -                    break;
 -                }
 -            }
+-            rect.origin.y += macdrv_nativefs_primary_top_offset();
 -        }
 -
 -        if (clipping)
@@ -199,41 +201,41 @@ index 25c7a4d..af98d22 100644
 +        if (metalfx_host) fxClipRequest = r;
 +        ret = fx_apply_clip(r);
      });
-
+ 
      return ret;
 diff --git a/dlls/winemac.drv/cocoa_event.m b/dlls/winemac.drv/cocoa_event.m
-index c1f660c..bec320c 100644
+index f9ab9e3..40fdd3a 100644
 --- a/dlls/winemac.drv/cocoa_event.m
 +++ b/dlls/winemac.drv/cocoa_event.m
-@@ -347,7 +347,8 @@ - (void) resetMouseEventPositions:(CGPoint)pos
-     {
-         MacDrvEvent* event;
-
+@@ -350,7 +350,8 @@ - (void) resetMouseEventPositions:(CGPoint)pos
+ 
+         if (top_offset)
+             pos.y -= top_offset;
 -        pos = cgpoint_win_from_mac(pos);
 +        if (metalfx_host) macdrv_fx_point(NULL, &pos, false);
 +        else pos = cgpoint_win_from_mac(pos);
-
+ 
          [eventsLock lock];
-
+ 
 diff --git a/dlls/winemac.drv/cocoa_window.h b/dlls/winemac.drv/cocoa_window.h
 index 7d7b2cf..5d6d3d1 100644
 --- a/dlls/winemac.drv/cocoa_window.h
 +++ b/dlls/winemac.drv/cocoa_window.h
 @@ -107,6 +107,7 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
-
+ 
      - (NSInteger) minimumLevelForActive:(BOOL)active;
      - (void) updateFullscreen;
 +    - (void) fxRefresh;
      - (BOOL) coversMenuBarScreen;
-
+ 
      - (void) postKeyEvent:(NSEvent *)theEvent;
 diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
-index 55aa82e..c1ee6e3 100644
+index aa57b05..d143df9 100644
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
 @@ -29,6 +29,102 @@
  #import "cocoa_window.h"
-
+ 
  #include "macdrv_cocoa.h"
 +#ifndef D9MT_METALFX_HOST_H
 +#define D9MT_METALFX_HOST_H
@@ -334,26 +336,26 @@ index 55aa82e..c1ee6e3 100644
  #import "cocoa_app.h"
  #import "cocoa_event.h"
  #import "cocoa_opengl.h"
-@@ -375,11 +471,17 @@ @interface WineContentView : WineBaseView <NSTextInputClient, NSViewLayerContent
+@@ -377,11 +473,17 @@ @interface WineContentView : WineBaseView <NSTextInputClient, NSViewLayerContent
      int backingSize[2];
-
+ 
      WineMetalView *_metalView;
 +@public
 +    BOOL fxPrimary, fxManaged;
 +    NSRect fxRequested;
 +    CGFloat fxOldScale;
-
+ 
  @public void *d3dmetal_client_surface;   /* CW HACK 22435 */
  }
-
+ 
  @property (readonly, nonatomic) BOOL everHadGLContext;
 +    - (BOOL) fxHasMetal;
 +    - (void) fxApply:(NSData*)snapshot scale:(CGFloat)scale;
-
+ 
      - (void) addGLContext:(WineOpenGLContext*)context;
      - (void) removeGLContext:(WineOpenGLContext*)context;
-@@ -735,6 +837,9 @@ static int nativefs_screen_has_notch(unsigned int screen_id)
-
+@@ -999,6 +1101,9 @@ static int nativefs_screen_has_notch(unsigned int screen_id)
+ 
  @interface WineWindow ()
  {
 +    struct fx_state fxState;
@@ -362,10 +364,10 @@ index 55aa82e..c1ee6e3 100644
      struct nfs_state nfs;
      BOOL nfsInSpace;               /* in the driver's Space */
      BOOL nfsTransition;            /* a transition the driver started, or took over from the player */
-@@ -1053,6 +1158,23 @@ - (void) wine_setBackingSize:(const int*)newBackingSize
+@@ -1317,6 +1422,23 @@ - (void) wine_setBackingSize:(const int*)newBackingSize
          }
      }
-
+ 
 +    - (BOOL) fxHasMetal
 +    {
 +        return fxPrimary && _metalView && ![self isHidden];
@@ -386,15 +388,15 @@ index 55aa82e..c1ee6e3 100644
      - (WineMetalView*) newMetalViewWithDevice:(id<MTLDevice>)device
      {
          if (_metalView) return _metalView;
-@@ -1062,6 +1184,7 @@ - (WineMetalView*) newMetalViewWithDevice:(id<MTLDevice>)device
+@@ -1326,6 +1448,7 @@ - (WineMetalView*) newMetalViewWithDevice:(id<MTLDevice>)device
          [self setAutoresizesSubviews:YES];
          [self addSubview:view positioned:NSWindowBelow relativeTo:nil];
          _metalView = view;
 +        if (metalfx_host) [(WineWindow*)self.window fxRefresh];
-
+ 
          [(WineWindow*)self.window windowDidDrawContent];
-
-@@ -1099,6 +1222,12 @@ - (void) setRetinaMode:(BOOL)mode
+ 
+@@ -1363,6 +1486,12 @@ - (void) setRetinaMode:(BOOL)mode
          frame.origin.y *= scale;
          frame.size.width *= scale;
          frame.size.height *= scale;
@@ -407,7 +409,7 @@ index 55aa82e..c1ee6e3 100644
          [self setFrame:frame];
  #pragma clang diagnostic push
  #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-@@ -1185,7 +1314,11 @@ - (void) willRemoveSubview:(NSView*)subview
+@@ -1449,7 +1578,11 @@ - (void) willRemoveSubview:(NSView*)subview
                  [self invalidateHasGLDescendant];
          }
          if (subview == _metalView)
@@ -418,11 +420,11 @@ index 55aa82e..c1ee6e3 100644
 +        }
          [super willRemoveSubview:subview];
      }
-
-@@ -1365,8 +1498,145 @@ - (BOOL) isOpaque
+ 
+@@ -1629,8 +1762,145 @@ - (BOOL) isOpaque
  @end
-
-
+ 
+ 
 +static WineWindow *fxWindow;
 +static struct fx_geometry fxGeometry;
 +static uint32_t fxGeneration;
@@ -455,7 +457,7 @@ index 55aa82e..c1ee6e3 100644
 +}
 +
  @implementation WineWindow
-
+ 
 +    - (void) fxSetFrame:(NSRect)frame borderless:(BOOL)borderless
 +    {
 +        fxWine = frame;
@@ -487,7 +489,7 @@ index 55aa82e..c1ee6e3 100644
 +        NSRect monitor = NSZeroRect;
 +        for (NSScreen *candidate in [NSScreen screens])
 +        {
-+            NSRect frame = candidate.frame;
++            NSRect frame = [[WineApplicationController sharedController] effectiveFrameForScreen:candidate];
 +            [[WineApplicationController sharedController] flipRect:&frame];
 +            if (NSPointInRect(NSMakePoint(NSMidX(fxWine), NSMidY(fxWine)), frame))
 +            {
@@ -563,9 +565,9 @@ index 55aa82e..c1ee6e3 100644
 +    }
 +
      static WineWindow* causing_becomeKeyWindow;
-
+ 
      @synthesize disabled, noForeground, preventsAppActivation, floating, fullscreen, fakingClose, closing, latentParentWindow, hwnd, queue;
-@@ -2238,6 +2508,7 @@ - (void) orderBelow:(WineWindow*)prev orAbove:(WineWindow*)next activate:(BOOL)a
+@@ -2502,6 +2772,7 @@ - (void) orderBelow:(WineWindow*)prev orAbove:(WineWindow*)next activate:(BOOL)a
              if (![self isExcludedFromWindowsMenu])
                  [NSApp addWindowsItem:self title:[self title] filename:NO];
          }
@@ -573,23 +575,23 @@ index 55aa82e..c1ee6e3 100644
          if (native_fullscreen)
              [self nfsReconcile];
      }
-@@ -2249,6 +2520,7 @@ - (void) doOrderOut
+@@ -2513,6 +2784,7 @@ - (void) doOrderOut
          BOOL wasOnActiveSpace = [self isOnActiveSpace];
-
+ 
          [self endWindowDragging];
 +        if (metalfx_host) [self fxUpdate:NO suspend:YES];
          [controller windowWillOrderOut:self];
-
+ 
          if (enteringFullScreen || exitingFullScreen)
-@@ -2624,6 +2896,7 @@ - (void) postWindowFrameChanged:(NSRect)frame fullscreen:(BOOL)isFullscreen resi
+@@ -2888,6 +3160,7 @@ - (void) postWindowFrameChanged:(NSRect)frame fullscreen:(BOOL)isFullscreen resi
          macdrv_event* event;
          NSUInteger style = self.styleMask;
-
+ 
 +        if (metalfx_host && (fxWindow == self || fxState.hold_space)) return;
          if (isFullscreen)
              style |= NSWindowStyleMaskFullScreen;
          else
-@@ -3285,6 +3558,12 @@ - (void) setRetinaMode:(BOOL)mode
+@@ -3549,6 +3822,12 @@ - (void) setRetinaMode:(BOOL)mode
          ignore_windowResize = TRUE;
          [self setFrameAndWineFrame:frame];
          ignore_windowResize = FALSE;
@@ -600,42 +602,42 @@ index 55aa82e..c1ee6e3 100644
 +            [self fxUpdate:YES suspend:NO];
 +        }
      }
-
+ 
      - (void) setMask:(CGRect)rect
-@@ -3665,6 +3944,7 @@ - (void) nfsDidEnter
+@@ -3939,6 +4218,7 @@ - (void) nfsDidEnter
                       NSWidth(content), NSHeight(content), NSWidth(content) * scale, NSHeight(content) * scale,
                       ([[NSProcessInfo processInfo] systemUptime] - nfsTransitionStart) * 1000);
          [[WineApplicationController sharedController] windowDidChangeNativeFullscreen:self];
 +        if (metalfx_host) [self fxRefresh];
          [self nfsReconcile];
      }
-
-@@ -3703,6 +3983,7 @@ - (void) nfsDidExit
+ 
+@@ -3977,6 +4257,7 @@ - (void) nfsDidExit
                       nativefs_wine_rect([self contentRectForFrameRect:[self frame]]),
                       ([[NSProcessInfo processInfo] systemUptime] - nfsTransitionStart) * 1000);
          [[WineApplicationController sharedController] windowDidChangeNativeFullscreen:self];
 +        if (metalfx_host) [self fxRefresh];
          [self nfsReconcile];
      }
-
-@@ -3824,6 +4105,7 @@ - (void)windowDidDeminiaturize:(NSNotification *)notification
+ 
+@@ -4098,6 +4379,7 @@ - (void)windowDidDeminiaturize:(NSNotification *)notification
      {
          WineApplicationController* controller = [WineApplicationController sharedController];
-
+ 
 +        if (metalfx_host) [self fxRefresh];
          if (!ignore_windowDeminiaturize)
              [self postDidUnminimizeEvent];
          ignore_windowDeminiaturize = FALSE;
-@@ -3930,6 +4212,7 @@ - (void) windowDidFailToExitFullScreen:(NSWindow*)window
-
+@@ -4204,6 +4486,7 @@ - (void) windowDidFailToExitFullScreen:(NSWindow*)window
+ 
      - (void)windowDidMiniaturize:(NSNotification *)notification
      {
 +        if (metalfx_host) [self fxUpdate:NO suspend:YES];
          macdrv_event* event;
-
+ 
          if (fullscreen && [self isOnActiveSpace])
-@@ -4129,6 +4412,11 @@ - (NSSize) windowWillResize:(NSWindow*)sender toSize:(NSSize)frameSize
-
+@@ -4403,6 +4686,11 @@ - (NSSize) windowWillResize:(NSWindow*)sender toSize:(NSSize)frameSize
+ 
      - (void) windowWillStartLiveResize:(NSNotification *)notification
      {
 +        if (metalfx_host && ![self nfsNoQueries])
@@ -644,9 +646,9 @@ index 55aa82e..c1ee6e3 100644
 +            [self fxInvalidate];
 +        }
          [self endWindowDragging];
-
+ 
          /* A quiet transition: no resize-start query (the main thread never waits for the
-@@ -4477,12 +4765,21 @@ void macdrv_hide_cocoa_window(macdrv_window w)
+@@ -4771,12 +5059,21 @@ void macdrv_hide_cocoa_window(macdrv_window w)
   *
   * Move a Cocoa window.
   */
@@ -654,7 +656,7 @@ index 55aa82e..c1ee6e3 100644
 +void macdrv_set_cocoa_window_frame(macdrv_window w, const CGRect* new_frame, bool borderless)
  {
      WineWindow* window = (WineWindow*)w;
-
+ 
      OnMainThread(^{
 -        [window setFrameFromWine:NSRectFromCGRect(cgrect_mac_from_win(*new_frame))];
 +        if (!new_frame)
@@ -669,11 +671,11 @@ index 55aa82e..c1ee6e3 100644
 +            [window setFrameFromWine:frame];
      });
  }
-
-@@ -4498,6 +4795,11 @@ void macdrv_get_cocoa_window_frame(macdrv_window w, CGRect* out_frame)
+ 
+@@ -4792,6 +5089,11 @@ void macdrv_get_cocoa_window_frame(macdrv_window w, CGRect* out_frame)
      OnMainThread(^{
          NSRect frame;
-
+ 
 +        if (metalfx_host && !CGRectIsNull([window fxRequest]))
 +        {
 +            *out_frame = cgrect_win_from_mac([window fxRequest]);
@@ -682,7 +684,7 @@ index 55aa82e..c1ee6e3 100644
          frame = [window contentRectForFrameRect:[window wine_fractionalFrame]];
          [[WineApplicationController sharedController] flipRect:&frame];
          *out_frame = cgrect_win_from_mac(NSRectToCGRect(frame));
-@@ -4742,8 +5044,10 @@ void macdrv_dispose_view(macdrv_view v)
+@@ -5036,8 +5338,10 @@ void macdrv_dispose_view(macdrv_view v)
          [nc removeObserver:view
                        name:NSApplicationDidChangeScreenParametersNotification
                      object:NSApp];
@@ -693,7 +695,7 @@ index 55aa82e..c1ee6e3 100644
          [window updateForGLSubviews];
      });
  }
-@@ -4752,7 +5056,7 @@ void macdrv_dispose_view(macdrv_view v)
+@@ -5046,7 +5350,7 @@ void macdrv_dispose_view(macdrv_view v)
  /***********************************************************************
   *              macdrv_set_view_frame
   */
@@ -702,10 +704,10 @@ index 55aa82e..c1ee6e3 100644
  {
  @autoreleasepool
  {
-@@ -4764,6 +5068,12 @@ void macdrv_set_view_frame(macdrv_view v, CGRect rect)
+@@ -5058,6 +5362,12 @@ void macdrv_set_view_frame(macdrv_view v, CGRect rect)
          NSRect newFrame = NSRectFromCGRect(cgrect_mac_from_win(rect));
          NSRect oldFrame = [view frame];
-
+ 
 +        if (metalfx_host)
 +        {
 +            view->fxRequested = newFrame;
@@ -715,10 +717,10 @@ index 55aa82e..c1ee6e3 100644
          if (!NSEqualRects(oldFrame, newFrame))
          {
              [[view superview] setNeedsDisplayInRect:oldFrame];
-@@ -4803,6 +5113,11 @@ void macdrv_set_view_superview(macdrv_view v, macdrv_view s, macdrv_window w, ma
+@@ -5097,6 +5407,11 @@ void macdrv_set_view_superview(macdrv_view v, macdrv_view s, macdrv_window w, ma
          if (!superview)
              superview = [window contentView];
-
+ 
 +        if (metalfx_host && view->fxManaged && !view->fxPrimary)
 +        {
 +            [view fxApply:nil scale:0];
@@ -727,10 +729,10 @@ index 55aa82e..c1ee6e3 100644
          if (superview == [view superview])
          {
              NSArray* subviews = [superview subviews];
-@@ -4823,6 +5138,13 @@ void macdrv_set_view_superview(macdrv_view v, macdrv_view s, macdrv_window w, ma
+@@ -5117,6 +5432,13 @@ void macdrv_set_view_superview(macdrv_view v, macdrv_view s, macdrv_window w, ma
          else
              [superview addSubview:view positioned:NSWindowAbove relativeTo:next];
-
+ 
 +        if (metalfx_host && view->fxManaged && oldWindow != newWindow)
 +            [view fxApply:nil scale:0];
 +        if (metalfx_host)
@@ -741,8 +743,8 @@ index 55aa82e..c1ee6e3 100644
          if (oldWindow != newWindow)
          {
              [oldWindow updateForGLSubviews];
-@@ -4843,6 +5165,7 @@ void macdrv_set_view_hidden(macdrv_view v, bool hidden)
-
+@@ -5137,6 +5459,7 @@ void macdrv_set_view_hidden(macdrv_view v, bool hidden)
+ 
      OnMainThreadAsync(^{
          [view setHidden:hidden];
 +        if (metalfx_host && view->fxPrimary) [(WineWindow*)view.window fxRefresh];
@@ -750,7 +752,7 @@ index 55aa82e..c1ee6e3 100644
      });
  }
 diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
-index 8bdfc35..907bc94 100644
+index 950ef36..d13b6f2 100644
 --- a/dlls/winemac.drv/macdrv_cocoa.h
 +++ b/dlls/winemac.drv/macdrv_cocoa.h
 @@ -145,6 +145,11 @@
@@ -763,9 +765,9 @@ index 8bdfc35..907bc94 100644
 +extern CGRect macdrv_fx_clip(CGRect rect);
 +extern void macdrv_fx_refresh_clip(bool active);
  extern bool native_fullscreen;  /* NativeFullscreen: the game's fullscreen in a Space of its own */
+ extern bool macdrv_nativefs_notch_safe;
  extern bool macdrv_nativefs_warn_on;  /* warn+nativefs, for the Cocoa side */
- extern void macdrv_nativefs_start(void);
-@@ -560,7 +565,7 @@ extern void macdrv_set_cocoa_window_title(macdrv_window w, const UniChar* title,
+@@ -587,7 +592,7 @@ extern void macdrv_set_cocoa_window_title(macdrv_window w, const UniChar* title,
  extern void macdrv_order_cocoa_window(macdrv_window w, macdrv_window prev,
          macdrv_window next, bool activate);
  extern void macdrv_hide_cocoa_window(macdrv_window w);
@@ -774,7 +776,7 @@ index 8bdfc35..907bc94 100644
  extern void macdrv_get_cocoa_window_frame(macdrv_window w, CGRect* out_frame);
  extern void macdrv_set_cocoa_parent_window(macdrv_window w, macdrv_window parent);
  extern void macdrv_window_set_color_image(macdrv_window w, CGImageRef image, CGRect rect, CGRect dirty);
-@@ -573,7 +578,7 @@ extern void macdrv_order_cocoa_window(macdrv_window w, macdrv_window prev,
+@@ -600,7 +605,7 @@ extern void macdrv_order_cocoa_window(macdrv_window w, macdrv_window prev,
  extern void macdrv_set_window_min_max_sizes(macdrv_window w, CGSize min_size, CGSize max_size);
  extern macdrv_view macdrv_create_view(CGRect rect);
  extern void macdrv_dispose_view(macdrv_view v);
@@ -784,18 +786,18 @@ index 8bdfc35..907bc94 100644
  extern void macdrv_set_view_hidden(macdrv_view v, bool hidden);
  extern void macdrv_add_view_opengl_context(macdrv_view v, macdrv_opengl_context c);
 diff --git a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
-index 09fc345..831a648 100644
+index e79b4d3..ae49289 100644
 --- a/dlls/winemac.drv/macdrv_main.c
 +++ b/dlls/winemac.drv/macdrv_main.c
-@@ -67,6 +67,7 @@ double raw_mouse_game_controller_scale = 1.0;
- bool raw_mouse_match_pointer_speed = true;
- /* SWTOR on Mac: off unless the registry turns it on (for swtor.exe only). */
- bool native_fullscreen = false;
+@@ -70,6 +70,7 @@ bool native_fullscreen = false;
+ bool macdrv_nativefs_notch_safe = false;
+ static bool nativefs_pending_display_refresh = false;
+ extern bool macdrv_nativefs_init_session(bool *need_refresh);
 +bool metalfx_host, metalfx_trace;
  BOOL thread_cpu_stats = FALSE;
  bool cursor_clipping_locks_windows = true;
  bool physical_keyboard = false;
-@@ -297,6 +298,7 @@ static inline DWORD get_config_key(HKEY defkey, HKEY appkey, const char *name,
+@@ -300,6 +301,7 @@ static inline DWORD get_config_key(HKEY defkey, HKEY appkey, const char *name,
   */
  static void setup_options(void)
  {
@@ -803,10 +805,10 @@ index 09fc345..831a648 100644
      static const WCHAR macdriverW[] = {'\\','M','a','c',' ','D','r','i','v','e','r',0};
      WCHAR buffer[MAX_PATH + 16], *p, *appname;
      HKEY hkey, appkey = 0;
-@@ -401,6 +403,14 @@ static void setup_options(void)
+@@ -404,6 +406,14 @@ static void setup_options(void)
      if (!get_config_key(hkey, appkey, "NativeFullscreen", buffer, sizeof(buffer)))
          native_fullscreen = IS_OPTION_TRUE(buffer[0]);
-
+ 
 +    if (!wcsicmp(appname, swtor))
 +    {
 +        const char *host = getenv("SWTOR_METALFX_HOST"), *trace = getenv("SWTOR_METALFX_TRACE");
@@ -824,8 +826,8 @@ index 2bf26de..8419564 100644
 +++ b/dlls/winemac.drv/window.c
 @@ -777,6 +777,17 @@ RGNDATA *get_region_data(HRGN hrgn, HDC hdc_lptodp)
  }
-
-
+ 
+ 
 +static bool fx_borderless(struct macdrv_win_data *data)
 +{
 +    DWORD style = NtUserGetWindowLongW(data->hwnd, GWL_STYLE);
@@ -843,14 +845,14 @@ index 2bf26de..8419564 100644
 @@ -794,7 +805,7 @@ static void sync_window_position(struct macdrv_win_data *data, UINT swp_flags, c
          if (frame.size.width < 1 || frame.size.height < 1)
              frame.size.width = frame.size.height = 1;
-
+ 
 -        macdrv_set_cocoa_window_frame(data->cocoa_window, &frame);
 +        macdrv_set_cocoa_window_frame(data->cocoa_window, &frame, metalfx_host && fx_borderless(data));
      }
-
+ 
      if (old_rects &&
 @@ -1185,7 +1196,7 @@ static void macdrv_client_surface_update(struct client_surface *client)
-
+ 
      if (!(data = get_win_data(toplevel))) return;
      OffsetRect(&rect, data->rects.client.left - data->rects.visible.left, data->rects.client.top - data->rects.visible.top);
 -    macdrv_set_view_frame(surface->cocoa_view, cgrect_from_rect(rect));
@@ -861,9 +863,9 @@ index 2bf26de..8419564 100644
 @@ -1470,6 +1481,8 @@ void macdrv_SetWindowStyle(HWND hwnd, INT offset, STYLESTRUCT *style)
      {
          DWORD changed = style->styleNew ^ style->styleOld;
-
+ 
 +        if (metalfx_host && !fx_borderless(data))
 +            macdrv_set_cocoa_window_frame(data->cocoa_window, NULL, false);
          set_cocoa_window_properties(data);
-
+ 
          if (offset == GWL_EXSTYLE && (changed & WS_EX_LAYERED)) /* changing WS_EX_LAYERED resets attributes */
