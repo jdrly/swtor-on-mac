@@ -22,26 +22,35 @@ import sys
 OPTIONS = ("CursorClippingLocksWindows", "RetinaMode", "PhysicalKeyboard", "RawMouseWhenCursorHidden",
            "RawMouseMatchPointerSpeed", "NativeFullscreen", "MetalFXHost")
 # what the patches may change: keyboard.c, the option parsing (setup_options, inlined into
-# macdrv_init), the test hook in cocoa_app.m (a block); the mouse patches: mouse.c, the
-# cursor functions of cocoa_app.m, mouse event bookkeeping in cocoa_event.m, the unix call
-# table's new entry and the init handshake (wow64_init), the blocks of those files, and the
-# static inline CoreGraphics helpers (one more copy where the patches use them); the native
-# fullscreen patch: its decision and helpers in cocoa_window.m (by name) and the block that
-# logs its start
+# macdrv_init), macdrv_init_thread_data, the test hook in cocoa_app.m (a block); the mouse
+# patches: mouse.c, the cursor functions of cocoa_app.m, mouse event bookkeeping in
+# cocoa_event.m, the unix call table's new entry and the init handshake (wow64_init), the blocks
+# of those files, and the static inline CoreGraphics/AppKit helpers (one more copy where the
+# patches use them); the native fullscreen patch: its decision, notch safe-area display helpers
+# (display.c, cocoa_display.m, cocoa_window.m) and the blocks that log/refresh it
 ALLOWED = re.compile(r"^(_macdrv_compute_keyboard_layout|_macdrv_GetKeyNameText|_macdrv_MapVirtualKeyEx|_us_key_char"
-                     r"|_setup_options|_macdrv_init|_macdrv_get_input_source_info"
+                     r"|_setup_options|_macdrv_init|_macdrv_init_thread_data|_macdrv_get_input_source_info"
                      r"|___macdrv_get_input_source_info_block_invoke"
                      r"|_send_mouse_input|_macdrv_(Get|Set)CursorPos|_macdrv_mouse_\w+|_macdrv_(create|release)_event"
                      r"|_macdrv_\w*(raw|cursor|mouse|game_controller)\w*|_\w*(raw_mouse|raw_moves|thread_cpu|gc_calib|gc_mouse)\w*"
                      r"|_find_wineserver|_is_mouse_event_type|_wow64_init|_CG(Rect|Point|Size)\w+"
                      r"|___macdrv_(set_cursor_position|get_cursor_position|clip_cursor)_block_invoke(_\d+)?"
                      r"|_fx_(apply_clip|borderless|step|fit|pixel|pointer|inverse)|_macdrv_fx_(point|warp|clip|refresh_clip)"
-                     r"|_cgpoint_mac_from_win|_NS(MidX|MidY|MakePoint|PointInRect|MakeRect)|_macdrv_SetWindowStyle|_sync_window_position|_macdrv_client_surface_update|_macdrv_set_(cocoa_window|view)_frame"
+                     r"|_cgpoint_mac_from_win|_NS(MidX|MidY|MakePoint|PointInRect|MakeRect|RectFromCGRect|RectToCGRect|Height|Width|MinX|MinY|MaxX|MaxY)"
+                     r"|_macdrv_SetWindowStyle|_sync_window_position|_macdrv_client_surface_update|_macdrv_set_(cocoa_window|view)_frame"
                      r"|___macdrv_(set_cocoa_window_frame|get_cocoa_window_frame|dispose_view|set_view_(frame|superview|hidden))_block_invoke"
                      r"|_nfs_(step|qualifies|is_game_fullscreen|displays_allow|exit_reason|facts_equal|wait_until"
-                     r"|reason_name|enter_failed|exit_failed|declined|taken_over|correction|displays_changed)"
-                     r"|_nativefs_(log|rects_close|screen_id|screen_for_rect|screen_has_notch|wine_rect)"
-                     r"|_macdrv_nativefs_start|___macdrv_nativefs_start_block_invoke)$")
+                     r"|reason_name|enter_failed|exit_failed|declined|taken_over|correction|displays_changed"
+                     r"|notch_top_inset|space_notch_inset)"
+                     r"|_nativefs_(log|rects_close|screen_id|screen_for_rect|screen_has_notch|wine_rect"
+                     r"|is_explorer|swtor_option_enabled|open_volatile_key|delete_volatile_key|session_active"
+                     r"|load_registry_insets|save_registry_insets)"
+                     r"|_macdrv_nativefs_(start|request_display_refresh|primary_top_offset|invalidate_metrics"
+                     r"|effective_screen_rect|confirm_space_inset|get_cached_inset|store_cached_inset"
+                     r"|export_cached_insets|init_session)"
+                     r"|___macdrv_nativefs_(start|request_display_refresh)_block_invoke"
+                     r"|_screen_covered_by_rect|_macdrv_get_monitors|_find_best_display_mode"
+                     r"|_display_get_modes|_display_get_current_mode|_macdrv_displays_changed|_macdrv_UpdateDisplayDevices)$")
 
 
 def run(*args):

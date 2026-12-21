@@ -9,16 +9,23 @@ no new code path runs.
 - One decision (plain C at the top of cocoa_window.m, tested by scripts/test-nativefs-decide.sh): every event
   records the window's facts and asks it; only it starts a transition. A window qualifies when
   it is top-level, shown, not minimized, disabled or maximized, borderless as Wine last asked,
-  its requested content covers exactly one screen (within a point) or equals the content of the
-  Space it is in, the displays aren't captured, the screen has no camera notch
-  (safeAreaInsets.top == 0), the player hasn't left this Space by hand, and "Displays have
-  separate Spaces" is on or one screen is attached. It enters after 300 ms of qualifying, with
-  the app active and the window on the active Space; it leaves after 150 ms of not qualifying,
-  for a request on another screen (then enters there), or when AppKit's Space content differs
-  from Wine's full-screen request (size-mismatch, e.g. with the menu bar kept visible in full
-  screen: stays out until the next mode switch without posting the shrunk frame to Wine). A
-  failed entry backs off 2 s, 3 tries at most; a failed exit is retried once after 1 s. A real
-  display change holds everything for 1 s.
+  its requested content covers one screen's effective full-screen frame (within a point) or equals
+  the content of the Space it is in, the displays aren't captured, the player hasn't left this
+  Space by hand, and "Displays have separate Spaces" is on or one screen is attached. It enters
+  after 300 ms of qualifying, with the app active and the window on the active Space; it leaves
+  after 150 ms of not qualifying, for a request on another screen (then enters there), or when
+  AppKit's Space content differs from Wine's full-screen request (size-mismatch, e.g. with the
+  menu bar kept visible in full screen on a non-notched display: stays out until the next mode
+  switch without posting the shrunk frame to Wine). A failed entry backs off 2 s, 3 tries at
+  most; a failed exit is retried once after 1 s. A real display change holds everything for 1 s.
+- Notched displays (safeAreaInsets.top > 0): macOS WindowServer constrains every toggleFullScreen:
+  Space below the camera housing (e.g. 1512x949 pt / 3024x1898 px on a 1512x982 pt panel). While
+  NativeFullscreen is active, the driver exposes the notched screen's safe full-screen rect
+  (derived from visibleFrame's top inset when >= safeAreaInsets.top, and confirmed against the
+  actual Space content rect on entry to handle 32 pt vs 33 pt exact 1:1 pixels) to Wine across
+  both explorer.exe and the game process, keeping flipRect, cursor coordinates, warping, clipping,
+  and multi-monitor external displays consistent with zero vertical cursor offset. When
+  NativeFullscreen is off, stock full screen.frame behavior around the notch is unchanged.
 - In the Space AppKit owns the frame: Wine's frame and style requests are recorded, not
   applied. If AppKit gives a Space shorter than Wine's full-screen request, the driver leaves
   the Space (size-mismatch) instead of sending the shrunk rect to Wine; if a correction is ever
@@ -37,23 +44,62 @@ no new code path runs.
   doesn't end for a window in a transition the driver started (it is briefly off the active
   Space then).
 - Debug output: warn+nativefs, the NATIVEFS lines (on, enter, entered, exit reason=, exited,
-  resize told wine=, enter failed, exit failed, stuck, declined by user, fight, skipped).
+  resize told wine=, enter failed, exit failed, stuck, declined by user, fight, skipped,
+  notch inset updated).
 
-diff -ru a/dlls/winemac.drv/cocoa_app.h b/dlls/winemac.drv/cocoa_app.h
+diff --git a/dlls/winemac.drv/cocoa_app.h b/dlls/winemac.drv/cocoa_app.h
+index b9b8033..7505a63 100644
 --- a/dlls/winemac.drv/cocoa_app.h
 +++ b/dlls/winemac.drv/cocoa_app.h
-@@ -168,6 +168,7 @@
+@@ -168,7 +168,11 @@ - (void) noteKey:(uint16_t)keyCode pressed:(BOOL)pressed;
  
      - (void) window:(WineWindow*)window isBeingDragged:(BOOL)dragged;
      - (void) windowWillOrderOut:(WineWindow*)window;
 +    - (void) windowDidChangeNativeFullscreen:(WineWindow*)window;
++    - (void) nativeFullscreenNotchInsetChanged;
++    - (void) nativeFullscreenRequestDisplayRefresh;
  
++    - (NSRect) effectiveFrameForScreen:(NSScreen*)screen;
      - (void) flipRect:(NSRect*)rect;
      - (NSPoint) flippedMouseLocation:(NSPoint)point;
-diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+ 
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+index 5f56f13..4b1dd3e 100644
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
-@@ -989,12 +989,15 @@
+@@ -764,12 +764,30 @@ actually off by one (precisely because they were flipped from
+         return point;
+     }
+ 
++    - (NSRect) effectiveFrameForScreen:(NSScreen*)screen
++    {
++        uint32_t display_id;
++
++        if (!screen)
++            return NSZeroRect;
++        if (!macdrv_nativefs_notch_safe)
++            return [screen frame];
++        display_id = [[[screen deviceDescription] objectForKey:@"NSScreenNumber"] unsignedIntValue];
++        return NSRectFromCGRect(macdrv_nativefs_effective_screen_rect(display_id,
++                                                                      NSRectToCGRect([screen frame]),
++                                                                      NSRectToCGRect([screen visibleFrame]),
++                                                                      [screen safeAreaInsets].top,
++                                                                      NULL));
++    }
++
+     - (void) flipRect:(NSRect*)rect
+     {
+         // We don't use -primaryScreenHeight here so there's no chance of having
+         // out-of-date cached info.  This method is called infrequently enough
+         // that getting the screen height each time is not prohibitively expensive.
+-        rect->origin.y = NSMaxY([[NSScreen screens][0] frame]) - NSMaxY(*rect);
++        NSScreen* primary = [[NSScreen screens] firstObject];
++        NSRect primaryFrame = [self effectiveFrameForScreen:primary];
++        rect->origin.y = NSMaxY(primaryFrame) - NSMaxY(*rect);
+     }
+ 
+     - (WineWindow*) frontWineWindow
+@@ -989,12 +1007,15 @@ - (void) activeSpaceDidChange
      {
          [self updateFullscreenWindows];
          [self adjustWindowLevels];
@@ -70,7 +116,7 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
                  [self relativeTargetLeftActiveSpace];
              [self updateRelativeMouseMode];
          }
-@@ -1004,6 +1007,30 @@
+@@ -1004,6 +1025,52 @@ window off screen while the app stays active (an empty desktop). */
         window is on another Space, by a Space change or by a move that came
         first.  The pointer must not stay frozen there, and the button's release
         goes elsewhere, so give up the capture as deactivation does. */
@@ -98,10 +144,32 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
 +        [self adjustWindowLevels];
 +    }
 +
++    - (void) nativeFullscreenNotchInsetChanged
++    {
++        primaryScreenHeightValid = FALSE;
++        macdrv_nativefs_invalidate_metrics();
++        [self sendDisplaysChanged:TRUE];
++        [self adjustWindowLevels];
++        if (native_fullscreen)
++        {
++            for (WineWindow* window in [NSApp windows])
++                if ([window isKindOfClass:[WineWindow class]])
++                    [window nfsDisplaysChanged];
++        }
++        forceNextMouseMoveAbsolute = TRUE;
++    }
++
++    - (void) nativeFullscreenRequestDisplayRefresh
++    {
++        primaryScreenHeightValid = FALSE;
++        macdrv_nativefs_invalidate_metrics();
++        [self sendDisplaysChanged:TRUE];
++    }
++
      - (void) relativeTargetLeftActiveSpace
      {
          if (macdrv_rawmouse_warn_on)
-@@ -1298,7 +1325,7 @@
+@@ -1298,7 +1365,7 @@ - (BOOL) wantsRelativeMouseMode
          return raw_mouse_when_cursor_hidden && clientWantsCursorHidden &&
                 lastTargetWindow && [NSApp isActive] && ![windowsBeingDragged count] &&
                 !(self.clippingCursor && [clipCursorHandler isKindOfClass:[WineEventTapClipCursorHandler class]]) &&
@@ -110,7 +178,16 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
      }
  
      /* CGWarpMouseCursorPosition moves the cursor without an event, but the next
-@@ -2053,7 +2080,8 @@
+@@ -1423,7 +1490,7 @@ deliberate move (re-centring for mouse-look) jumps much further. */
+        the target window is on, as the server clamps it. */
+     - (void) trackRelativeMotionX:(double)dx y:(double)dy
+     {
+-        NSRect frame = [[lastTargetWindow screen] frame];
++        NSRect frame = [self effectiveFrameForScreen:[lastTargetWindow screen]];
+         CGRect bounds = CGRectMake(frame.origin.x, [self primaryScreenHeight] - NSMaxY(frame),
+                                    frame.size.width, frame.size.height);
+ 
+@@ -2053,7 +2120,8 @@ - (void) handleMouseMove:(NSEvent*)anEvent
  
          /* Raw mouse-look (SWTOR on Mac): a window on another Space gets no moves,
             so the pointer over this one isn't the game's hidden one. */
@@ -120,7 +197,31 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
          {
              if (relativeMouseMode)
                  [self relativeTargetLeftActiveSpace];
-@@ -3118,6 +3146,9 @@
+@@ -2152,6 +2220,7 @@ - (void) handleMouseMove:(NSEvent*)anEvent
+                 if (self.clippingCursor)
+                     [clipCursorHandler clipCursorLocation:&point];
+                 [self noteReportedCursorPosition:point];
++                point.y -= macdrv_nativefs_primary_top_offset();
+                 point = cgpoint_win_from_mac(point);
+ 
+                 event = macdrv_create_event(MOUSE_MOVED_ABSOLUTE, targetWindow);
+@@ -2339,6 +2408,7 @@ - (void) handleMouseButton:(NSEvent*)theEvent
+             {
+                 macdrv_event* event;
+ 
++                pt.y -= macdrv_nativefs_primary_top_offset();
+                 pt = cgpoint_win_from_mac(pt);
+ 
+                 event = macdrv_create_event(MOUSE_BUTTON, window);
+@@ -2423,6 +2493,7 @@ - (void) handleScrollWheel:(NSEvent*)theEvent
+                 double x, y;
+                 BOOL continuous = FALSE;
+ 
++                pt.y -= macdrv_nativefs_primary_top_offset();
+                 pt = cgpoint_win_from_mac(pt);
+ 
+                 event = macdrv_create_event(MOUSE_SCROLL, window);
+@@ -3118,6 +3189,9 @@ - (void)applicationDidBecomeActive:(NSNotification *)notification
          // movement deltas are invalidated.  Make sure the next mouse move event
          // starts over from an absolute baseline.
          forceNextMouseMoveAbsolute = TRUE;
@@ -130,7 +231,11 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
      }
  
      /* The parts of the screen configuration that Wine's view of the displays
-@@ -3171,6 +3202,13 @@
+@@ -3168,9 +3242,17 @@ - (void)applicationDidChangeScreenParameters:(NSNotification *)notification
+         lastScreenConfiguration = [config retain];
+ 
+         primaryScreenHeightValid = FALSE;
++        macdrv_nativefs_invalidate_metrics();
          [self sendDisplaysChanged:FALSE];
          [self adjustWindowLevels];
  
@@ -144,7 +249,7 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
          // When the display configuration changes, the cursor position may jump.
          // Accumulated mouse movement deltas are invalidated.  Make sure the next
          // mouse move event starts over from an absolute baseline.
-@@ -3201,6 +3239,9 @@
+@@ -3201,6 +3283,9 @@ - (void)applicationDidResignActive:(NSNotification *)notification
  
          [self releaseMouseCapture];
          [self updateRelativeMouseMode];
@@ -154,10 +259,118 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
      }
  
      - (void) applicationDidUnhide:(NSNotification*)aNotification
-diff -ru a/dlls/winemac.drv/cocoa_window.h b/dlls/winemac.drv/cocoa_window.h
+@@ -3526,7 +3611,9 @@ int macdrv_get_cursor_position(CGPoint *pos)
+     OnMainThread(^{
+         NSPoint location = [NSEvent mouseLocation];
+         location = [[WineApplicationController sharedController] flippedMouseLocation:location];
+-        *pos = cgpoint_win_from_mac(NSPointToCGPoint(location));
++        *pos = NSPointToCGPoint(location);
++        pos->y -= macdrv_nativefs_primary_top_offset();
++        *pos = cgpoint_win_from_mac(*pos);
+     });
+ 
+     return TRUE;
+@@ -3555,8 +3642,10 @@ int macdrv_set_cursor_position(CGPoint pos)
+     __block int ret;
+ 
+     OnMainThread(^{
++        CGPoint mac_pos = cgpoint_mac_from_win(pos);
++        mac_pos.y += macdrv_nativefs_primary_top_offset();
+         last_warp_was_stale = FALSE;
+-        ret = [[WineApplicationController sharedController] setCursorPosition:cgpoint_mac_from_win(pos)];
++        ret = [[WineApplicationController sharedController] setCursorPosition:mac_pos];
+         if (ret && last_warp_was_stale)
+             ret = 2;
+     });
+@@ -3594,12 +3683,13 @@ int macdrv_clip_cursor(CGRect r)
+             clipping = FALSE;
+             for (screen in [NSScreen screens])
+             {
+-                if (!NSContainsRect(nsrect, [screen frame]))
++                if (!NSContainsRect(nsrect, [controller effectiveFrameForScreen:screen]))
+                 {
+                     clipping = TRUE;
+                     break;
+                 }
+             }
++            rect.origin.y += macdrv_nativefs_primary_top_offset();
+         }
+ 
+         if (clipping)
+diff --git a/dlls/winemac.drv/cocoa_cursorclipping.m b/dlls/winemac.drv/cocoa_cursorclipping.m
+index b6151a2..d3b807c 100644
+--- a/dlls/winemac.drv/cocoa_cursorclipping.m
++++ b/dlls/winemac.drv/cocoa_cursorclipping.m
+@@ -442,7 +442,10 @@ + (BOOL) isAvailable
+     + (NSRect) rectForScreenRect:(CGRect)rect inWindow:(NSWindow*)window
+     {
+         NSRect flippedRect = NSRectFromCGRect(rect);
+-        [[WineApplicationController sharedController] flipRect:&flippedRect];
++        NSScreen* primary = [[NSScreen screens] firstObject];
++
++        if (primary)
++            flippedRect.origin.y = NSMaxY([primary frame]) - NSMaxY(flippedRect);
+ 
+         NSRect intersection = NSIntersectionRect([window frame], flippedRect);
+ 
+diff --git a/dlls/winemac.drv/cocoa_display.m b/dlls/winemac.drv/cocoa_display.m
+index a96c27f..53ed08f 100644
+--- a/dlls/winemac.drv/cocoa_display.m
++++ b/dlls/winemac.drv/cocoa_display.m
+@@ -947,7 +947,11 @@ int macdrv_get_monitors(CGDirectDisplayID adapter_id, struct macdrv_monitor** ne
+     if (!screens || screens.count < 1)
+         goto done;
+ 
+-    primary_frame = screens[0].frame;
++    primary_frame = NSRectFromCGRect(macdrv_nativefs_effective_screen_rect(
++        [[screens[0] deviceDescription][@"NSScreenNumber"] unsignedIntValue],
++        NSRectToCGRect(screens[0].frame),
++        NSRectToCGRect(screens[0].visibleFrame),
++        screens[0].safeAreaInsets.top, NULL));
+ 
+     for (i = 0; i < display_id_count; i++)
+     {
+@@ -980,9 +984,18 @@ int macdrv_get_monitors(CGDirectDisplayID adapter_id, struct macdrv_monitor** ne
+                 if (j == 0)
+                     primary_index = monitor_count;
+ 
++                bool trimmed = false;
++                NSRect effective_frame = NSRectFromCGRect(macdrv_nativefs_effective_screen_rect(
++                    screen_displayID,
++                    NSRectToCGRect(screen.frame),
++                    NSRectToCGRect(screen.visibleFrame),
++                    screen.safeAreaInsets.top, &trimmed));
++                NSRect effective_work = NSIntersectionRect(screen.visibleFrame, effective_frame);
++
+                 monitors[monitor_count].id = display_ids[i];
+-                monitors[monitor_count].rc_monitor = cgrect_win_from_mac(convert_display_rect(screen.frame, primary_frame));
+-                monitors[monitor_count].rc_work = cgrect_win_from_mac(convert_display_rect(screen.visibleFrame, primary_frame));
++                monitors[monitor_count].notch_trimmed = trimmed;
++                monitors[monitor_count].rc_monitor = cgrect_win_from_mac(convert_display_rect(effective_frame, primary_frame));
++                monitors[monitor_count].rc_work = cgrect_win_from_mac(convert_display_rect(effective_work, primary_frame));
+ 
+                 vendor_number = CGDisplayVendorNumber(monitors[monitor_count].id);
+                 model_number = CGDisplayModelNumber(monitors[monitor_count].id);
+diff --git a/dlls/winemac.drv/cocoa_event.m b/dlls/winemac.drv/cocoa_event.m
+index c1f660c..f9ab9e3 100644
+--- a/dlls/winemac.drv/cocoa_event.m
++++ b/dlls/winemac.drv/cocoa_event.m
+@@ -346,7 +346,10 @@ - (BOOL) query:(macdrv_query*)query timeout:(NSTimeInterval)timeout
+     - (void) resetMouseEventPositions:(CGPoint)pos
+     {
+         MacDrvEvent* event;
++        double top_offset = macdrv_nativefs_primary_top_offset();
+ 
++        if (top_offset)
++            pos.y -= top_offset;
+         pos = cgpoint_win_from_mac(pos);
+ 
+         [eventsLock lock];
+diff --git a/dlls/winemac.drv/cocoa_window.h b/dlls/winemac.drv/cocoa_window.h
+index ae0acd9..7d7b2cf 100644
 --- a/dlls/winemac.drv/cocoa_window.h
 +++ b/dlls/winemac.drv/cocoa_window.h
-@@ -97,6 +97,8 @@
+@@ -97,6 +97,8 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
     the references that events and queries hold may be the last ones. */
  @property (readonly, nonatomic) BOOL closing;
  @property (readonly, nonatomic) NSRect wine_fractionalFrame;
@@ -166,7 +379,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.h b/dlls/winemac.drv/cocoa_window.h
  
  /* Whether this window, when ordered in and not miniaturized, would appear to
     the user on-screen. That means it has a non-zero size and is not empty-
-@@ -116,4 +118,7 @@
+@@ -116,4 +118,7 @@ - (void) updateForCursorClipping;
  
      - (void) setRetinaMode:(BOOL)mode;
  
@@ -174,10 +387,24 @@ diff -ru a/dlls/winemac.drv/cocoa_window.h b/dlls/winemac.drv/cocoa_window.h
 +    - (void) nfsDisplaysChanged;
 +
  @end
-diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+index 00489b2..66411e3 100644
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
-@@ -393,6 +393,365 @@
+@@ -81,9 +81,11 @@ static BOOL frame_intersects_screens(NSRect frame, NSArray* screens)
+ 
+ static NSScreen* screen_covered_by_rect(NSRect rect, NSArray* screens)
+ {
++    WineApplicationController* controller = [WineApplicationController sharedController];
++
+     for (NSScreen* screen in screens)
+     {
+-        if (NSContainsRect(rect, [screen frame]))
++        if (NSContainsRect(rect, [controller effectiveFrameForScreen:screen]))
+             return screen;
+     }
+     return nil;
+@@ -393,6 +395,604 @@ - (WineMetalView*) newMetalViewWithDevice:(id<MTLDevice>)device;
  @end
  
  
@@ -295,7 +522,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +
 +static inline int nfs_displays_allow(const struct nfs_facts *f)
 +{
-+    return !f->displays_captured && !f->screen_has_notch && (f->separate_spaces || f->screens == 1);
++    return !f->displays_captured && (f->separate_spaces || f->screens == 1);
 +}
 +
 +/* Q1-Q8 */
@@ -397,7 +624,6 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +
 +    if (!nfs_is_game_fullscreen(f) || s->declined) return none;
 +    if (f->displays_captured) { d.skipped = "displays captured"; return d; }
-+    if (f->screen_has_notch) { d.skipped = "screen has notch"; return d; }
 +    if (!nfs_displays_allow(f)) { d.skipped = "displays share one Space"; return d; }
 +    if (s->failed_enters >= NFS_ENTER_TRIES) return none;
 +    if (now < s->retry_at) return nfs_wait_until(s->retry_at);
@@ -464,12 +690,70 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +{
 +    s->settle_until = now + NFS_SETTLE;
 +}
++
++#define NFS_NOTCH_EXTRA_MAX 8.0
++
++static inline double nfs_notch_top_inset(double safe_top, double frame_max_y, double visible_max_y,
++                                         int have_cached, double cached_inset, int *should_cache)
++{
++    double vis_top;
++
++    if (should_cache) *should_cache = 0;
++    if (safe_top <= 0) return 0;
++    if (have_cached && cached_inset >= safe_top - 0.5 && cached_inset <= safe_top + NFS_NOTCH_EXTRA_MAX)
++        return cached_inset;
++    vis_top = frame_max_y - visible_max_y;
++    if (vis_top >= safe_top && vis_top <= safe_top + NFS_NOTCH_EXTRA_MAX)
++    {
++        if (should_cache) *should_cache = 1;
++        return vis_top;
++    }
++    return safe_top;
++}
++
++static inline int nfs_space_notch_inset(double safe_top,
++                                        double frame_x, double frame_y, double frame_w, double frame_h,
++                                        double content_x, double content_y, double content_w, double content_h,
++                                        double *actual_inset)
++{
++    double top;
++    double dx = content_x - frame_x;
++    double dy = content_y - frame_y;
++    double dw = content_w - frame_w;
++
++    if (dx < 0) dx = -dx;
++    if (dy < 0) dy = -dy;
++    if (dw < 0) dw = -dw;
++    if (safe_top <= 0) return 0;
++    if (dx > 0.5 || dy > 0.5 || dw > 0.5) return 0;
++    top = (frame_y + frame_h) - (content_y + content_h);
++    if (top < safe_top - 0.5 || top > safe_top + NFS_NOTCH_EXTRA_MAX) return 0;
++    if (actual_inset) *actual_inset = top;
++    return 1;
++}
 +/* ---------- nativefs decision: end ---------- */
 +
 +/* Native fullscreen (SWTOR on Mac, NativeFullscreen; the decision is above).  While a
 +   window is entering, in or leaving the driver's Space, AppKit owns its frame: Wine's frame and
 +   style requests are recorded, not applied, and read by the decision as "stay" or "leave". */
 +bool macdrv_nativefs_warn_on;
++
++#define NFS_NOTCH_CACHE_MAX 16
++
++struct nfs_notch_cache_entry
++{
++    uint32_t display_id;
++    uint32_t frame_w;
++    uint32_t frame_h;
++    double inset;
++    bool dirty;
++};
++
++static pthread_mutex_t nfs_metrics_mutex = PTHREAD_MUTEX_INITIALIZER;
++static struct nfs_notch_cache_entry nfs_notch_cache[NFS_NOTCH_CACHE_MAX];
++static int nfs_notch_cache_count;
++static bool nfs_primary_top_valid;
++static double nfs_primary_top;
 +
 +static void nativefs_log(const char* func, NSString* format, ...)
 +{
@@ -484,6 +768,150 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +    [message release];
 +}
 +
++void macdrv_nativefs_invalidate_metrics(void)
++{
++    pthread_mutex_lock(&nfs_metrics_mutex);
++    nfs_primary_top_valid = false;
++    pthread_mutex_unlock(&nfs_metrics_mutex);
++}
++
++bool macdrv_nativefs_get_cached_inset(uint32_t display_id, uint32_t frame_w,
++                                      uint32_t frame_h, double *inset)
++{
++    int i;
++    bool found = false;
++
++    pthread_mutex_lock(&nfs_metrics_mutex);
++    for (i = 0; i < nfs_notch_cache_count; i++)
++    {
++        if (nfs_notch_cache[i].display_id == display_id &&
++            nfs_notch_cache[i].frame_w == frame_w &&
++            nfs_notch_cache[i].frame_h == frame_h)
++        {
++            if (inset) *inset = nfs_notch_cache[i].inset;
++            found = true;
++            break;
++        }
++    }
++    pthread_mutex_unlock(&nfs_metrics_mutex);
++    return found;
++}
++
++void macdrv_nativefs_store_cached_inset(uint32_t display_id, uint32_t frame_w,
++                                        uint32_t frame_h, double inset, bool dirty)
++{
++    int i, slot = -1;
++
++    if (!display_id || !frame_w || !frame_h || inset <= 0) return;
++    pthread_mutex_lock(&nfs_metrics_mutex);
++    for (i = 0; i < nfs_notch_cache_count; i++)
++    {
++        if (nfs_notch_cache[i].display_id == display_id)
++        {
++            slot = i;
++            break;
++        }
++    }
++    if (slot < 0)
++    {
++        if (nfs_notch_cache_count < NFS_NOTCH_CACHE_MAX)
++            slot = nfs_notch_cache_count++;
++        else
++            slot = NFS_NOTCH_CACHE_MAX - 1;
++    }
++    nfs_notch_cache[slot].display_id = display_id;
++    nfs_notch_cache[slot].frame_w = frame_w;
++    nfs_notch_cache[slot].frame_h = frame_h;
++    nfs_notch_cache[slot].inset = inset;
++    nfs_notch_cache[slot].dirty = dirty;
++    nfs_primary_top_valid = false;
++    pthread_mutex_unlock(&nfs_metrics_mutex);
++}
++
++int macdrv_nativefs_export_cached_insets(struct macdrv_notch_inset *out, int max_count,
++                                         bool dirty_only)
++{
++    int i, n = 0;
++
++    pthread_mutex_lock(&nfs_metrics_mutex);
++    for (i = 0; i < nfs_notch_cache_count && n < max_count; i++)
++    {
++        if (dirty_only && !nfs_notch_cache[i].dirty) continue;
++        if (out)
++        {
++            out[n].display_id = nfs_notch_cache[i].display_id;
++            out[n].frame_w = nfs_notch_cache[i].frame_w;
++            out[n].frame_h = nfs_notch_cache[i].frame_h;
++            out[n].inset = nfs_notch_cache[i].inset;
++        }
++        if (!dirty_only)
++            nfs_notch_cache[i].dirty = false;
++        n++;
++    }
++    pthread_mutex_unlock(&nfs_metrics_mutex);
++    return n;
++}
++
++CGRect macdrv_nativefs_effective_screen_rect(uint32_t display_id, CGRect frame,
++                                             CGRect visible_frame, double safe_top, bool *trimmed)
++{
++    uint32_t fw, fh;
++    double cached = 0, top;
++    int have_cached, should_cache = 0;
++
++    if (trimmed) *trimmed = false;
++    if (!macdrv_nativefs_notch_safe || safe_top <= 0 || CGRectIsEmpty(frame))
++        return frame;
++
++    fw = (uint32_t)llround(CGRectGetWidth(frame));
++    fh = (uint32_t)llround(CGRectGetHeight(frame));
++    have_cached = macdrv_nativefs_get_cached_inset(display_id, fw, fh, &cached);
++    top = nfs_notch_top_inset(safe_top, CGRectGetMaxY(frame), CGRectGetMaxY(visible_frame),
++                              have_cached, cached, &should_cache);
++    if (should_cache)
++        macdrv_nativefs_store_cached_inset(display_id, fw, fh, top, true);
++    if (top > 0 && top < CGRectGetHeight(frame))
++    {
++        frame.size.height -= top;
++        if (trimmed) *trimmed = true;
++    }
++    return frame;
++}
++
++bool macdrv_nativefs_confirm_space_inset(uint32_t display_id, CGRect screen_frame,
++                                         CGRect content_frame, double safe_top)
++{
++    uint32_t fw, fh;
++    double actual = 0, prev = safe_top;
++    bool have_cached;
++
++    if (!macdrv_nativefs_notch_safe || safe_top <= 0)
++        return false;
++    if (!nfs_space_notch_inset(safe_top,
++                               screen_frame.origin.x, screen_frame.origin.y,
++                               screen_frame.size.width, screen_frame.size.height,
++                               content_frame.origin.x, content_frame.origin.y,
++                               content_frame.size.width, content_frame.size.height,
++                               &actual))
++        return false;
++
++    fw = (uint32_t)llround(CGRectGetWidth(screen_frame));
++    fh = (uint32_t)llround(CGRectGetHeight(screen_frame));
++    have_cached = macdrv_nativefs_get_cached_inset(display_id, fw, fh, &prev);
++    if (!have_cached)
++        prev = safe_top;
++    if (have_cached && fabs(actual - prev) < 0.5)
++        return false;
++    macdrv_nativefs_store_cached_inset(display_id, fw, fh, actual, true);
++    if (fabs(actual - prev) >= 0.5)
++    {
++        nativefs_log("windowDidEnterFullScreen", @"notch inset updated %.0f -> %.0fpt (screen=%u)",
++                     prev, actual, display_id);
++        return true;
++    }
++    return false;
++}
++
 +/* Within a point on every edge (Wine's rects are whole pixels, AppKit's points may not be). */
 +static BOOL nativefs_rects_close(NSRect a, NSRect b)
 +{
@@ -496,11 +924,49 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +    return [[[screen deviceDescription] objectForKey:@"NSScreenNumber"] unsignedIntValue];
 +}
 +
-+/* The screen whose frame the content rect (Cocoa coordinates) covers exactly, or 0. */
++double macdrv_nativefs_primary_top_offset(void)
++{
++    double top = 0.0;
++    NSScreen* primary;
++
++    if (!macdrv_nativefs_notch_safe)
++        return 0.0;
++
++    pthread_mutex_lock(&nfs_metrics_mutex);
++    if (nfs_primary_top_valid)
++    {
++        top = nfs_primary_top;
++        pthread_mutex_unlock(&nfs_metrics_mutex);
++        return top;
++    }
++    pthread_mutex_unlock(&nfs_metrics_mutex);
++
++    primary = [[NSScreen screens] firstObject];
++    if (primary)
++    {
++        NSRect frame = [primary frame];
++        CGRect eff = macdrv_nativefs_effective_screen_rect(nativefs_screen_id(primary),
++                                                           NSRectToCGRect(frame),
++                                                           NSRectToCGRect([primary visibleFrame]),
++                                                           [primary safeAreaInsets].top, NULL);
++        top = NSHeight(frame) - CGRectGetHeight(eff);
++    }
++
++    pthread_mutex_lock(&nfs_metrics_mutex);
++    nfs_primary_top = top;
++    nfs_primary_top_valid = true;
++    pthread_mutex_unlock(&nfs_metrics_mutex);
++    return top;
++}
++
++/* The screen whose effective frame the content rect (Cocoa coordinates) covers, or 0. */
 +static unsigned int nativefs_screen_for_rect(NSRect rect)
 +{
++    WineApplicationController* controller = [WineApplicationController sharedController];
++
 +    for (NSScreen* screen in [NSScreen screens])
-+        if (nativefs_rects_close(rect, [screen frame])) return nativefs_screen_id(screen);
++        if (nativefs_rects_close(rect, [controller effectiveFrameForScreen:screen]))
++            return nativefs_screen_id(screen);
 +    return 0;
 +}
 +
@@ -543,7 +1009,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
  @interface WineWindow ()
  
  @property (readwrite, nonatomic) BOOL disabled;
-@@ -1026,6 +1385,7 @@
+@@ -1026,6 +1626,7 @@ + (WineWindow*) createWindowWithFeatures:(const struct macdrv_window_features*)w
          WineContentView* contentView;
          NSTrackingArea* trackingArea;
          NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
@@ -551,7 +1017,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
  
          [[WineApplicationController sharedController] flipRect:&window_frame];
  
-@@ -1055,6 +1415,11 @@
+@@ -1055,6 +1656,11 @@ + (WineWindow*) createWindowWithFeatures:(const struct macdrv_window_features*)w
          window->savedContentMaxSize = NSMakeSize(FLT_MAX, FLT_MAX);
          window->resizable = wf->resizable;
          window->_lastDisplayTime = [[NSDate distantPast] timeIntervalSinceReferenceDate];
@@ -563,7 +1029,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
  
          [window registerForDraggedTypes:@[(NSString*)kUTTypeData, (NSString*)kUTTypeContent]];
  
-@@ -1162,9 +1527,10 @@
+@@ -1162,9 +1768,10 @@ - (void) adjustFullScreenBehavior:(NSWindowCollectionBehavior)behavior
      {
          NSUInteger style = [self styleMask];
  
@@ -577,7 +1043,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          {
              behavior |= NSWindowCollectionBehaviorFullScreenPrimary;
              behavior &= ~NSWindowCollectionBehaviorFullScreenAuxiliary;
-@@ -1192,6 +1558,21 @@
+@@ -1192,6 +1799,21 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
          NSUInteger currentStyle = [self styleMask];
          NSUInteger newStyle = style_mask_for_features(wf) | (currentStyle & ~usedStyles);
  
@@ -599,7 +1065,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          self.preventsAppActivation = wf->prevents_app_activation;
  
          if (newStyle != currentStyle)
-@@ -1235,6 +1616,8 @@
+@@ -1235,6 +1857,8 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
          resizable = wf->resizable;
          [self adjustFeaturesForState];
          [self setHasShadow:wf->shadow];
@@ -608,7 +1074,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
      }
  
      // Indicates if the window would be visible if the app were not hidden.
-@@ -1258,6 +1641,9 @@
+@@ -1258,6 +1882,9 @@ - (NSInteger) minimumLevelForActive:(BOOL)active
          else
              level = NSNormalWindowLevel;
  
@@ -618,7 +1084,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          /* A window covering a screen keeps its level: raised above the menu
             bar, it breaks Mission Control on macOS 27.  The controller hides
             the Dock and menu bar instead, as native games do. */
-@@ -1287,7 +1673,11 @@
+@@ -1287,7 +1914,11 @@ - (void) postDidUnminimizeEvent
  
      - (void) sendResizeStartQuery
      {
@@ -631,7 +1097,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          query->type = QUERY_RESIZE_START;
          query->window = (macdrv_window)[self retain];
  
-@@ -1405,6 +1795,8 @@
+@@ -1405,6 +2036,8 @@ - (void) setMacDrvState:(const struct macdrv_window_state*)state
                  [NSApp addWindowsItem:self title:[self title] filename:NO];
          }
          [self adjustFullScreenBehavior:behavior];
@@ -640,7 +1106,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
      }
  
      - (BOOL) addChildWineWindow:(WineWindow*)child assumeVisible:(BOOL)assumeVisible
-@@ -1846,6 +2238,8 @@
+@@ -1846,6 +2479,8 @@ - (void) orderBelow:(WineWindow*)prev orAbove:(WineWindow*)next activate:(BOOL)a
              if (![self isExcludedFromWindowsMenu])
                  [NSApp addWindowsItem:self title:[self title] filename:NO];
          }
@@ -649,7 +1115,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
      }
  
      - (void) doOrderOut
-@@ -1872,6 +2266,18 @@
+@@ -1872,6 +2507,18 @@ - (void) doOrderOut
  
          pendingOrderOut = FALSE;
  
@@ -668,7 +1134,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          if ([self isMiniaturized])
              pendingMinimize = TRUE;
  
-@@ -1905,6 +2311,8 @@
+@@ -1905,6 +2552,8 @@ - (void) doOrderOut
                                           event_mask_for_type(WINDOW_MINIMIZE_REQUESTED) |
                                           event_mask_for_type(WINDOW_RESTORE_REQUESTED)
                                 forWindow:self];
@@ -677,7 +1143,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
      }
  
      - (BOOL) coversMenuBarScreen
-@@ -1960,6 +2368,18 @@
+@@ -1960,6 +2609,18 @@ - (void) setFrameAndWineFrame:(NSRect)frame
  
      - (void) setFrameFromWine:(NSRect)contentRect
      {
@@ -696,7 +1162,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          /* Origin is (left, top) in a top-down space.  Need to convert it to
             (left, bottom) in a bottom-up space. */
          [[WineApplicationController sharedController] flipRect:&contentRect];
-@@ -2032,6 +2452,8 @@
+@@ -2032,6 +2693,8 @@ - (void) setFrameFromWine:(NSRect)contentRect
                  }
              }
          }
@@ -705,7 +1171,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
      }
  
      - (NSRect) wine_fractionalFrame
-@@ -2052,6 +2474,8 @@
+@@ -2052,6 +2715,8 @@ - (void) setMacDrvParentWindow:(WineWindow*)parent
              if ([parent addChildWineWindow:self])
                  [[WineApplicationController sharedController] adjustWindowLevels];
              [self adjustFullScreenBehavior:[self collectionBehavior]];
@@ -714,7 +1180,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          }
      }
  
-@@ -3012,12 +3436,342 @@
+@@ -3012,11 +3677,351 @@ - (BOOL) respondsToSelector:(SEL)selector
      {
          if (mac_edit_menu == MAC_EDIT_MENU_DISABLED && [[WineApplicationController sharedController] isEditMenuAction:selector])
               return FALSE;
@@ -725,7 +1191,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
      }
  
  
-     /*
++    /*
 +     * ---------- Native fullscreen (SWTOR on Mac) ----------
 +     */
 +    - (BOOL) nfsOwnsFrame
@@ -763,7 +1229,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +    - (void) nfsKeepRequestOnScreen
 +    {
 +        NSRect request = [self nfsRequest];
-+        NSRect screen = [[self screen] frame];
++        NSRect screen = [[WineApplicationController sharedController] effectiveFrameForScreen:[self screen]];
 +
 +        if (NSIsEmptyRect(request) || NSIsEmptyRect(screen) || frame_intersects_screens(request, [NSScreen screens]))
 +            return;
@@ -892,14 +1358,15 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +    {
 +        NSScreen* screen = [self screen];
 +        NSRect frame = [screen frame];
++        NSRect eff = [[WineApplicationController sharedController] effectiveFrameForScreen:screen];
 +
 +        nfsTransition = TRUE;
 +        nfsExitRequested = FALSE;
 +        nfsTransitionStart = [[NSProcessInfo processInfo] systemUptime];
 +        [self adjustFullScreenBehavior:[self collectionBehavior]];
-+        nativefs_log("reconcile", @"enter screen=%u frame=%.0fx%.0fpt scale=%g safeTop=%g request=%@",
++        nativefs_log("reconcile", @"enter screen=%u frame=%.0fx%.0fpt scale=%g safeTop=%g notchTop=%.0f request=%@",
 +                     nativefs_screen_id(screen), NSWidth(frame), NSHeight(frame), [screen backingScaleFactor],
-+                     [screen safeAreaInsets].top, nativefs_wine_rect([self nfsRequest]));
++                     [screen safeAreaInsets].top, NSHeight(frame) - NSHeight(eff), nativefs_wine_rect([self nfsRequest]));
 +        [self nfsWatchTransition];
 +        [super toggleFullScreen:nil];
 +    }
@@ -924,6 +1391,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +        struct nfs_facts f = [self nfsFacts];
 +        NSScreen* screen = [self screen];
 +        NSRect frame = [screen frame];
++        NSRect eff = [[WineApplicationController sharedController] effectiveFrameForScreen:screen];
 +
 +        if (!nfs_is_game_fullscreen(&f)) return;
 +        nfs_taken_over(&nfs);
@@ -931,18 +1399,26 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +        nfsExitRequested = FALSE;
 +        nfsTransitionStart = [[NSProcessInfo processInfo] systemUptime];
 +        [self nfsWatchTransition];
-+        nativefs_log("windowWillEnterFullScreen", @"enter screen=%u frame=%.0fx%.0fpt scale=%g safeTop=%g request=%@ (by hand)",
++        nativefs_log("windowWillEnterFullScreen", @"enter screen=%u frame=%.0fx%.0fpt scale=%g safeTop=%g notchTop=%.0f request=%@ (by hand)",
 +                     nativefs_screen_id(screen), NSWidth(frame), NSHeight(frame), [screen backingScaleFactor],
-+                     [screen safeAreaInsets].top, nativefs_wine_rect([self nfsRequest]));
++                     [screen safeAreaInsets].top, NSHeight(frame) - NSHeight(eff), nativefs_wine_rect([self nfsRequest]));
 +    }
 +
 +    - (void) nfsDidEnter
 +    {
 +        NSRect content = [self contentRectForFrameRect:[self frame]];
 +        CGFloat scale = [self backingScaleFactor];
++        NSScreen* screen = [self screen];
 +
 +        nfsTransition = FALSE;
 +        nfsInSpace = TRUE;
++        if (screen && macdrv_nativefs_confirm_space_inset(nativefs_screen_id(screen),
++                                                          NSRectToCGRect([screen frame]),
++                                                          NSRectToCGRect(content),
++                                                          [screen safeAreaInsets].top))
++        {
++            [[WineApplicationController sharedController] nativeFullscreenNotchInsetChanged];
++        }
 +        nativefs_log("windowDidEnterFullScreen", @"entered content=%.0fx%.0fpt (%.0fx%.0fpx) in %.0f ms",
 +                     NSWidth(content), NSHeight(content), NSWidth(content) * scale, NSHeight(content) * scale,
 +                     ([[NSProcessInfo processInfo] systemUptime] - nfsTransitionStart) * 1000);
@@ -1053,11 +1529,10 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +    }
 +
 +
-+    /*
+     /*
       * ---------- NSWindowDelegate methods ----------
       */
-     - (NSSize) window:(NSWindow*)window willUseFullScreenContentSize:(NSSize)proposedSize
-@@ -3025,6 +3779,11 @@
+@@ -3025,6 +4030,11 @@ - (NSSize) window:(NSWindow*)window willUseFullScreenContentSize:(NSSize)propose
          macdrv_query* query;
          NSSize size;
  
@@ -1069,7 +1544,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          query = macdrv_create_query();
          query->type = QUERY_MIN_MAX_INFO;
          query->window = (macdrv_window)[self retain];
-@@ -3092,6 +3851,8 @@
+@@ -3092,6 +4102,8 @@ - (void)windowDidDeminiaturize:(NSNotification *)notification
  
      - (void) windowDidEndLiveResize:(NSNotification *)notification
      {
@@ -1078,7 +1553,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          if (!maximized)
          {
              macdrv_event* event = macdrv_create_event(WINDOW_RESIZE_ENDED, self);
-@@ -3104,6 +3865,8 @@
+@@ -3104,6 +4116,8 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
      {
          enteringFullScreen = FALSE;
          enteredFullScreenTime = [[NSProcessInfo processInfo] systemUptime];
@@ -1087,7 +1562,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          if (pendingOrderOut)
              [self doOrderOut];
      }
-@@ -3111,6 +3874,13 @@
+@@ -3111,6 +4125,13 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
      - (void) windowDidExitFullScreen:(NSNotification*)notification
      {
          exitingFullScreen = FALSE;
@@ -1101,7 +1576,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          [self setFrameAndWineFrame:nonFullscreenFrame];
          [self windowDidResize:nil];
          if (pendingOrderOut)
-@@ -3121,13 +3891,38 @@
+@@ -3121,13 +4142,38 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
      {
          enteringFullScreen = FALSE;
          enteredFullScreenTime = 0;
@@ -1140,7 +1615,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          [self windowDidResize:nil];
          if (pendingOrderOut)
              [self doOrderOut];
-@@ -3177,6 +3972,25 @@
+@@ -3177,6 +4223,25 @@ - (void)windowDidResize:(NSNotification *)notification skipSizeMove:(BOOL)skipSi
          }
  
          if (ignore_windowResize || exitingFullScreen) return;
@@ -1166,7 +1641,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
  
          if ([self preventResizing])
          {
-@@ -3187,8 +4001,8 @@
+@@ -3187,8 +4252,8 @@ - (void)windowDidResize:(NSNotification *)notification skipSizeMove:(BOOL)skipSi
  
          [self postWindowFrameChanged:frame
                            fullscreen:([self styleMask] & NSWindowStyleMaskFullScreen) != 0
@@ -1177,7 +1652,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
  
          [[[self contentView] inputContext] invalidateCharacterCoordinates];
          [self updateFullscreen];
-@@ -3250,11 +4064,18 @@
+@@ -3250,11 +4315,18 @@ - (void) windowWillEnterFullScreen:(NSNotification*)notification
      {
          enteringFullScreen = TRUE;
          nonFullscreenFrame = self.wine_fractionalFrame;
@@ -1196,7 +1671,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          [self postWindowFrameChanged:nonFullscreenFrame fullscreen:FALSE resizing:FALSE skipSizeMove:FALSE];
      }
  
-@@ -3266,6 +4087,9 @@
+@@ -3266,6 +4338,9 @@ - (void)windowWillMiniaturize:(NSNotification *)notification
  
      - (NSSize) windowWillResize:(NSWindow*)sender toSize:(NSSize)frameSize
      {
@@ -1206,7 +1681,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          if ([self inLiveResize])
          {
              if (maximized)
-@@ -3307,7 +4131,12 @@
+@@ -3307,7 +4382,12 @@ - (void) windowWillStartLiveResize:(NSNotification *)notification
      {
          [self endWindowDragging];
  
@@ -1220,7 +1695,7 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          {
              macdrv_event* event;
              NSRect frame = [self contentRectForFrameRect:self.frame];
-@@ -3333,6 +4162,11 @@
+@@ -3333,6 +4413,11 @@ - (NSRect) windowWillUseStandardFrame:(NSWindow*)window defaultFrame:(NSRect)pro
          NSRect currentContentRect, proposedContentRect, newContentRect, screenRect;
          NSSize maxSize;
  
@@ -1232,10 +1707,11 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          query = macdrv_create_query();
          query->type = QUERY_MIN_MAX_INFO;
          query->window = (macdrv_window)[self retain];
-@@ -3612,6 +4446,19 @@
+@@ -3611,6 +4696,39 @@ void macdrv_order_cocoa_window(macdrv_window w, macdrv_window p,
+                                 forWindow:next];
  }
  
- /***********************************************************************
++/***********************************************************************
 + *              macdrv_nativefs_start
 + *
 + * NativeFullscreen is on: say so on the nativefs channel (the proof that this driver read it).
@@ -1248,24 +1724,436 @@ diff -ru a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +    });
 +}
 +
-+/***********************************************************************
++void macdrv_nativefs_request_display_refresh(void)
++{
++    dispatch_async(dispatch_get_main_queue(), ^{
++        if (native_fullscreen)
++        {
++            BOOL has_notch = FALSE;
++            for (NSScreen* screen in [NSScreen screens])
++            {
++                if ([screen safeAreaInsets].top > 0)
++                {
++                    has_notch = TRUE;
++                    break;
++                }
++            }
++            if (!has_notch) return;
++        }
++        [[WineApplicationController sharedController] nativeFullscreenRequestDisplayRefresh];
++    });
++}
++
+ /***********************************************************************
   *              macdrv_hide_cocoa_window
   *
-  * Hides a Cocoa window.
-diff -ru a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+diff --git a/dlls/winemac.drv/display.c b/dlls/winemac.drv/display.c
+index 2663eb8..fe6045d 100644
+--- a/dlls/winemac.drv/display.c
++++ b/dlls/winemac.drv/display.c
+@@ -38,6 +38,9 @@ WINE_DEFAULT_DEBUG_CHANNEL(display);
+ 
+ /* CrossOver Hack #18576: don't check for kDisplayModeSafeFlag on Apple Silicon. */
+ /* Also used by CrossOver Hack #20512. */
++#include <math.h>
++#include <signal.h>
++#include <unistd.h>
+ #include <sys/types.h>
+ #include <sys/sysctl.h>
+ static int apple_silicon_status;
+@@ -85,6 +88,7 @@ struct display_mode_descriptor
+ 
+ static const WCHAR initial_mode_keyW[] = {'I','n','i','t','i','a','l',' ','D','i','s','p','l','a','y',
+     ' ','M','o','d','e'};
++static const WCHAR nativefs_keyW[] = {'N','a','t','i','v','e','F','u','l','l','s','c','r','e','e','n'};
+ static const WCHAR pixelencodingW[] = {'P','i','x','e','l','E','n','c','o','d','i','n','g',0};
+ 
+ static BOOL inited_original_display_mode;
+@@ -312,6 +316,186 @@ static BOOL read_dword(HKEY hkey, const char* name, DWORD* val)
+     return TRUE;
+ }
+ 
++static BOOL nativefs_is_explorer(void)
++{
++    static const WCHAR explorer_exeW[] = {'e','x','p','l','o','r','e','r','.','e','x','e',0};
++    WCHAR *name, *module_exe;
++
++    name = NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer;
++    if (!name) return FALSE;
++    module_exe = wcsrchr(name, '\\');
++    module_exe = module_exe ? module_exe + 1 : name;
++    return !wcsicmp(module_exe, explorer_exeW);
++}
++
++static BOOL nativefs_swtor_option_enabled(void)
++{
++    static const WCHAR nameW[] = {'N','a','t','i','v','e','F','u','l','l','s','c','r','e','e','n',0};
++    char buffer[offsetof(KEY_VALUE_PARTIAL_INFORMATION, Data[32])];
++    KEY_VALUE_PARTIAL_INFORMATION *value = (void *)buffer;
++    HKEY hkey;
++    BOOL enabled = FALSE;
++
++    if (!(hkey = open_hkcu_key("Software\\Wine\\AppDefaults\\swtor.exe\\Mac Driver")))
++        return FALSE;
++    if (query_reg_value(hkey, nameW, value, sizeof(buffer)) >= sizeof(WCHAR) && value->Type == REG_SZ)
++    {
++        WCHAR ch = ((const WCHAR *)value->Data)[0];
++        enabled = (ch == 'y' || ch == 'Y' || ch == 't' || ch == 'T' || ch == '1');
++    }
++    NtClose(hkey);
++    return enabled;
++}
++
++static HKEY nativefs_open_volatile_key(BOOL create)
++{
++    static const char path[] = "\\Registry\\Machine\\Software\\Wine\\Mac Driver\\NativeFullscreen";
++    WCHAR pathW[ARRAYSIZE(path)];
++    HKEY parent, key;
++
++    if (!create)
++        return reg_open_key(NULL, pathW, asciiz_to_unicode(pathW, path) - sizeof(WCHAR));
++    parent = reg_create_ascii_key(NULL, "\\Registry\\Machine\\Software\\Wine\\Mac Driver", 0, NULL);
++    if (!parent)
++        return NULL;
++    key = reg_create_key(parent, nativefs_keyW, sizeof(nativefs_keyW), REG_OPTION_VOLATILE, NULL);
++    NtClose(parent);
++    return key;
++}
++
++static void nativefs_delete_volatile_key(void)
++{
++    static const char parent_path[] = "\\Registry\\Machine\\Software\\Wine\\Mac Driver";
++    WCHAR parentW[ARRAYSIZE(parent_path)];
++    HKEY parent;
++
++    if (!(parent = reg_open_key(NULL, parentW, asciiz_to_unicode(parentW, parent_path) - sizeof(WCHAR))))
++        return;
++    reg_delete_tree(parent, nativefs_keyW, sizeof(nativefs_keyW));
++    NtClose(parent);
++}
++
++static bool nativefs_session_active(bool *display_safe_out, DWORD *pid_out, bool *pid_alive_out)
++{
++    HKEY hkey;
++    DWORD pid = 0, display_safe = 0;
++    bool pid_alive = false;
++
++    if ((hkey = nativefs_open_volatile_key(FALSE)))
++    {
++        read_dword(hkey, "Pid", &pid);
++        read_dword(hkey, "DisplaySafe", &display_safe);
++        NtClose(hkey);
++    }
++    if (pid > 0 && kill((pid_t)pid, 0) == 0)
++        pid_alive = true;
++
++    if (display_safe_out) *display_safe_out = (display_safe != 0);
++    if (pid_out) *pid_out = pid;
++    if (pid_alive_out) *pid_alive_out = pid_alive;
++
++    if (native_fullscreen || pid_alive)
++        return true;
++    if (nativefs_is_explorer())
++    {
++        const char *env_nf = getenv("SWTOR_NATIVE_FULLSCREEN");
++        const char *env_dx12 = getenv("SWTOR_DX12");
++        if (env_nf && !strcmp(env_nf, "1") && !(env_dx12 && !strcmp(env_dx12, "1")) &&
++            nativefs_swtor_option_enabled())
++            return true;
++    }
++    return false;
++}
++
++static void nativefs_load_registry_insets(void)
++{
++    HKEY hkey;
++    DWORD count = 0, i;
++
++    if (!(hkey = nativefs_open_volatile_key(FALSE)))
++        return;
++    if (read_dword(hkey, "InsetCount", &count))
++    {
++        if (count > 16) count = 16;
++        for (i = 0; i < count; i++)
++        {
++            char name[32];
++            DWORD id = 0, w = 0, h = 0, top_half = 0;
++            snprintf(name, sizeof(name), "InsetId%u", (unsigned int)i);
++            if (!read_dword(hkey, name, &id)) continue;
++            snprintf(name, sizeof(name), "InsetW%u", (unsigned int)i);
++            if (!read_dword(hkey, name, &w)) continue;
++            snprintf(name, sizeof(name), "InsetH%u", (unsigned int)i);
++            if (!read_dword(hkey, name, &h)) continue;
++            snprintf(name, sizeof(name), "InsetTopHalf%u", (unsigned int)i);
++            if (!read_dword(hkey, name, &top_half) || !top_half) continue;
++            macdrv_nativefs_store_cached_inset(id, w, h, top_half / 2.0, false);
++        }
++    }
++    NtClose(hkey);
++}
++
++static void nativefs_save_registry_insets(bool only_if_dirty)
++{
++    struct macdrv_notch_inset entries[16];
++    int count, i;
++    HKEY hkey;
++
++    if (only_if_dirty && !macdrv_nativefs_export_cached_insets(NULL, 16, true))
++        return;
++    count = macdrv_nativefs_export_cached_insets(entries, 16, false);
++    if (!count)
++        return;
++    if (!(hkey = nativefs_open_volatile_key(TRUE)))
++        return;
++    set_setting_value(hkey, "InsetCount", (DWORD)count);
++    for (i = 0; i < count; i++)
++    {
++        char name[32];
++        snprintf(name, sizeof(name), "InsetId%d", i);
++        set_setting_value(hkey, name, entries[i].display_id);
++        snprintf(name, sizeof(name), "InsetW%d", i);
++        set_setting_value(hkey, name, entries[i].frame_w);
++        snprintf(name, sizeof(name), "InsetH%d", i);
++        set_setting_value(hkey, name, entries[i].frame_h);
++        snprintf(name, sizeof(name), "InsetTopHalf%d", i);
++        set_setting_value(hkey, name, (DWORD)llround(entries[i].inset * 2.0));
++    }
++    NtClose(hkey);
++}
++
++bool macdrv_nativefs_init_session(bool *need_refresh)
++{
++    bool display_safe = false, pid_alive = false, active;
++    DWORD pid = 0;
++
++    if (need_refresh) *need_refresh = false;
++    active = nativefs_session_active(&display_safe, &pid, &pid_alive);
++    if (native_fullscreen)
++    {
++        HKEY hkey = nativefs_open_volatile_key(TRUE);
++        if (hkey)
++        {
++            set_setting_value(hkey, "Pid", (DWORD)getpid());
++            NtClose(hkey);
++        }
++        nativefs_load_registry_insets();
++        if (need_refresh) *need_refresh = !display_safe;
++        return true;
++    }
++    if (active)
++    {
++        nativefs_load_registry_insets();
++        return true;
++    }
++    if (display_safe && !pid_alive)
++    {
++        nativefs_delete_volatile_key();
++        if (need_refresh) *need_refresh = true;
++    }
++    return false;
++}
++
+ 
+ static void free_display_mode_descriptor(struct display_mode_descriptor* desc)
+ {
+@@ -750,6 +934,18 @@ static CGDisplayModeRef find_best_display_mode(DEVMODEW *devmode, CFArrayRef dis
+             width *= 2;
+             height *= 2;
+         }
++        if (is_original && macdrv_nativefs_notch_safe)
++        {
++            double inset = 0;
++            size_t pt_w = CGDisplayModeGetWidth(display_mode);
++            size_t pt_h = CGDisplayModeGetHeight(display_mode);
++            if (macdrv_nativefs_get_cached_inset(CGMainDisplayID(), (uint32_t)pt_w, (uint32_t)pt_h, &inset))
++            {
++                size_t trim = (size_t)llround(inset * (retina_enabled ? 2.0 : 1.0));
++                if (trim > 0 && trim < height)
++                    height -= trim;
++            }
++        }
+ 
+         if (bpp != mode_bpp)
+             continue;
+@@ -847,7 +1043,8 @@ LONG macdrv_ChangeDisplaySettings(LPDEVMODEW displays, LPCWSTR primary_name, HWN
+ }
+ 
+ 
+-static DEVMODEW *display_get_modes(CGDirectDisplayID display_id, int *modes_count)
++static DEVMODEW *display_get_modes(CGDirectDisplayID display_id, int *modes_count,
++                                   DWORD trim_orig_w, DWORD trim_orig_h, DWORD trimmed_h)
+ {
+     int default_bpp = get_default_bpp(), synth_count = 0, count, i;
+     BOOL modes_has_8bpp = FALSE, modes_has_16bpp = FALSE;
+@@ -891,6 +1088,8 @@ static DEVMODEW *display_get_modes(CGDirectDisplayID display_id, int *modes_coun
+             devmodes[i].dmPelsWidth *= 2;
+             devmodes[i].dmPelsHeight *= 2;
+         }
++        if (trimmed_h && devmodes[i].dmPelsWidth == trim_orig_w && devmodes[i].dmPelsHeight == trim_orig_h)
++            devmodes[i].dmPelsHeight = trimmed_h;
+     }
+     free_display_mode_descriptor(desc);
+ 
+@@ -917,11 +1116,16 @@ static DEVMODEW *display_get_modes(CGDirectDisplayID display_id, int *modes_coun
+     return devmodes;
+ }
+ 
+-static void display_get_current_mode(struct macdrv_monitor *monitor, DEVMODEW *devmode)
++static void display_get_current_mode(struct macdrv_monitor *monitor, DEVMODEW *devmode,
++                                     DWORD *trim_orig_w, DWORD *trim_orig_h, DWORD *trimmed_h)
+ {
+     CGDisplayModeRef display_mode;
+     CGDirectDisplayID display_id;
+ 
++    if (trim_orig_w) *trim_orig_w = 0;
++    if (trim_orig_h) *trim_orig_h = 0;
++    if (trimmed_h) *trimmed_h = 0;
++
+     display_id = monitor->id;
+     display_mode = CGDisplayCopyDisplayMode(display_id);
+ 
+@@ -940,6 +1144,17 @@ static void display_get_current_mode(struct macdrv_monitor *monitor, DEVMODEW *d
+         }
+         free_display_mode_descriptor(desc);
+     }
++    if (monitor->notch_trimmed)
++    {
++        DWORD safe_h = (DWORD)llround(CGRectGetHeight(monitor->rc_monitor));
++        if (safe_h > 0 && safe_h < devmode->dmPelsHeight)
++        {
++            if (trim_orig_w) *trim_orig_w = devmode->dmPelsWidth;
++            if (trim_orig_h) *trim_orig_h = devmode->dmPelsHeight;
++            if (trimmed_h) *trimmed_h = safe_h;
++            devmode->dmPelsHeight = safe_h;
++        }
++    }
+ 
+     CFRelease(display_mode);
+ }
+@@ -1078,7 +1293,11 @@ void macdrv_displays_changed(const macdrv_event *event)
+        process it (by sending it to the desktop window). */
+     if (event->displays_changed.activating ||
+         NtUserGetWindowThread(hwnd, NULL) == GetCurrentThreadId())
++    {
++        if (native_fullscreen)
++            nativefs_save_registry_insets(true);
+         NtUserCallNoParam(NtUserCallNoParam_DisplayModeChanged);
++    }
+ }
+ 
+ UINT macdrv_UpdateDisplayDevices(const struct gdi_device_manager *device_manager, void *param)
+@@ -1089,6 +1308,16 @@ UINT macdrv_UpdateDisplayDevices(const struct gdi_device_manager *device_manager
+     INT gpu_count, adapter_count, monitor_count, mode_count;
+     DEVMODEW *modes;
+ 
++    macdrv_nativefs_notch_safe = nativefs_session_active(NULL, NULL, NULL);
++    macdrv_nativefs_invalidate_metrics();
++    if (macdrv_nativefs_notch_safe)
++    {
++        if (macdrv_nativefs_export_cached_insets(NULL, 16, true))
++            nativefs_save_registry_insets(false);
++        else
++            nativefs_load_registry_insets();
++    }
++
+     /* Initialize GPUs */
+     if (macdrv_get_gpus(&gpus, &gpu_count))
+     {
+@@ -1116,6 +1345,7 @@ UINT macdrv_UpdateDisplayDevices(const struct gdi_device_manager *device_manager
+         {
+             DEVMODEW current_mode = { .dmSize = sizeof(current_mode) };
+             UINT dpi = NtUserGetSystemDpiForProcess( NULL );
++            DWORD trim_orig_w = 0, trim_orig_h = 0, trimmed_h = 0;
+             char buffer[32];
+ 
+             snprintf( buffer, sizeof(buffer), "%04x", adapter->id );
+@@ -1139,10 +1369,10 @@ UINT macdrv_UpdateDisplayDevices(const struct gdi_device_manager *device_manager
+ 
+                 /* Get the current mode */
+                 if (monitor->id == adapter->id)
+-                    display_get_current_mode(monitor, &current_mode);
++                    display_get_current_mode(monitor, &current_mode, &trim_orig_w, &trim_orig_h, &trimmed_h);
+             }
+ 
+-            if (!(modes = display_get_modes(adapter->id, &mode_count))) break;
++            if (!(modes = display_get_modes(adapter->id, &mode_count, trim_orig_w, trim_orig_h, trimmed_h))) break;
+             device_manager->add_modes( &current_mode, mode_count, modes, param );
+             free(modes);
+             macdrv_free_monitors(monitors, monitor_count);
+@@ -1152,5 +1382,26 @@ UINT macdrv_UpdateDisplayDevices(const struct gdi_device_manager *device_manager
+     }
+ 
+     macdrv_free_gpus(gpus);
++    if (macdrv_nativefs_notch_safe)
++    {
++        HKEY hkey;
++        nativefs_save_registry_insets(true);
++        if ((hkey = nativefs_open_volatile_key(TRUE)))
++        {
++            set_setting_value(hkey, "DisplaySafe", 1);
++            NtClose(hkey);
++        }
++    }
++    else
++    {
++        HKEY hkey;
++        if ((hkey = nativefs_open_volatile_key(FALSE)))
++        {
++            DWORD display_safe = 0;
++            if (read_dword(hkey, "DisplaySafe", &display_safe) && display_safe)
++                set_setting_value(hkey, "DisplaySafe", 0);
++            NtClose(hkey);
++        }
++    }
+     return STATUS_SUCCESS;
+ }
+diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+index a64a5ef..61b9db3 100644
 --- a/dlls/winemac.drv/macdrv_cocoa.h
 +++ b/dlls/winemac.drv/macdrv_cocoa.h
-@@ -145,6 +145,9 @@
+@@ -145,6 +145,32 @@
  extern double raw_mouse_game_controller_scale;
  extern bool raw_mouse_match_pointer_speed;
  extern bool macdrv_rawmouse_warn_on;  /* warn+rawmouse, for the Cocoa side */
 +extern bool native_fullscreen;  /* NativeFullscreen: the game's fullscreen in a Space of its own */
++extern bool macdrv_nativefs_notch_safe;
 +extern bool macdrv_nativefs_warn_on;  /* warn+nativefs, for the Cocoa side */
 +extern void macdrv_nativefs_start(void);
++extern void macdrv_nativefs_request_display_refresh(void);
++extern double macdrv_nativefs_primary_top_offset(void);
++extern void macdrv_nativefs_invalidate_metrics(void);
++extern CGRect macdrv_nativefs_effective_screen_rect(uint32_t display_id, CGRect frame,
++        CGRect visible_frame, double safe_top, bool *trimmed);
++extern bool macdrv_nativefs_confirm_space_inset(uint32_t display_id, CGRect screen_frame,
++        CGRect content_frame, double safe_top);
++extern bool macdrv_nativefs_get_cached_inset(uint32_t display_id, uint32_t frame_w,
++        uint32_t frame_h, double *inset);
++extern void macdrv_nativefs_store_cached_inset(uint32_t display_id, uint32_t frame_w,
++        uint32_t frame_h, double inset, bool dirty);
++
++struct macdrv_notch_inset
++{
++    uint32_t display_id;
++    uint32_t frame_w;
++    uint32_t frame_h;
++    double inset;
++};
++
++extern int macdrv_nativefs_export_cached_insets(struct macdrv_notch_inset *out, int max_count,
++        bool dirty_only);
  extern bool cursor_clipping_locks_windows;
  extern bool use_precise_scrolling;
  extern bool physical_keyboard;  /* PhysicalKeyboard: vkeys by US key position */
-diff -ru a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
+@@ -296,6 +322,7 @@ extern int macdrv_post_raw_mouse_move(void *hwnd, int dx, int dy, int drag, unsi
+     unsigned char *edid;
+     uint32_t edid_len;
+     bool hdr_enabled;
++    bool notch_trimmed;
+ };
+ 
+ extern int macdrv_set_display_mode(CGDirectDisplayID id, CGDisplayModeRef display_mode);
+diff --git a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
+index 28901e3..e79b4d3 100644
 --- a/dlls/winemac.drv/macdrv_main.c
 +++ b/dlls/winemac.drv/macdrv_main.c
 @@ -37,6 +37,7 @@
@@ -1276,16 +2164,19 @@ diff -ru a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
  
  #define IS_OPTION_TRUE(ch) \
      ((ch) == 'y' || (ch) == 'Y' || (ch) == 't' || (ch) == 'T' || (ch) == '1')
-@@ -64,6 +65,8 @@
+@@ -64,6 +65,11 @@ BOOL raw_mouse_input_thread = TRUE;
  bool raw_mouse_game_controller = true;
  double raw_mouse_game_controller_scale = 1.0;
  bool raw_mouse_match_pointer_speed = true;
 +/* SWTOR on Mac: off unless the registry turns it on (for swtor.exe only). */
 +bool native_fullscreen = false;
++bool macdrv_nativefs_notch_safe = false;
++static bool nativefs_pending_display_refresh = false;
++extern bool macdrv_nativefs_init_session(bool *need_refresh);
  BOOL thread_cpu_stats = FALSE;
  bool cursor_clipping_locks_windows = true;
  bool physical_keyboard = false;
-@@ -394,6 +397,10 @@
+@@ -394,6 +400,10 @@ static void setup_options(void)
      if (!get_config_key(hkey, appkey, "RawMouseMatchPointerSpeed", buffer, sizeof(buffer)))
          raw_mouse_match_pointer_speed = IS_OPTION_TRUE(buffer[0]);
  
@@ -1296,7 +2187,7 @@ diff -ru a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
      /* THREADCPU lines (with warn+threadcpu): only in the process this is set for, as the
         others of a session (explorer.exe) inherit its WINEDEBUG and stderr. */
      if (!get_config_key(hkey, appkey, "ThreadCpuStats", buffer, sizeof(buffer)))
-@@ -512,11 +519,14 @@
+@@ -512,11 +522,20 @@ static NTSTATUS macdrv_init(void *arg)
  
      macdrv_err_on = ERR_ON(macdrv);
      macdrv_rawmouse_warn_on = WARN_ON(rawmouse);
@@ -1306,8 +2197,24 @@ diff -ru a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
          ERR("Failed to start Cocoa app main loop\n");
          return STATUS_UNSUCCESSFUL;
      }
-+    if (native_fullscreen)
-+        macdrv_nativefs_start();
++    {
++        bool need_display_refresh = false;
++        macdrv_nativefs_notch_safe = macdrv_nativefs_init_session(&need_display_refresh);
++        if (need_display_refresh)
++            __atomic_store_n(&nativefs_pending_display_refresh, true, __ATOMIC_RELEASE);
++        if (native_fullscreen)
++            macdrv_nativefs_start();
++    }
  
      init_user_driver();
      params->app_icon_callback = MACDRV_HAS_RAW_INPUT_THREAD;  /* see unixlib.h */
+@@ -603,6 +622,9 @@ struct macdrv_thread_data *macdrv_init_thread_data(void)
+     set_queue_display_fd(macdrv_get_event_queue_fd(data->queue));
+     NtUserGetThreadInfo()->driver_data = (UINT_PTR)data;
+ 
++    if (__atomic_exchange_n(&nativefs_pending_display_refresh, false, __ATOMIC_ACQ_REL))
++        macdrv_nativefs_request_display_refresh();
++
+     NtUserActivateKeyboardLayout(data->active_keyboard_layout, 0);
+     return data;
+ }

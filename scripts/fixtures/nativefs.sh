@@ -12,7 +12,7 @@
 #   without entered, a stuck exit, a fight, the wrapper's on without the driver's NATIVEFS: on,
 #   and the setting off. Each bad log is flagged; the clean one and the off one are not.
 # - the driver's decision itself (scripts/test-nativefs-decide.sh: the plain C cut out of
-#   patches/winemac-native-fullscreen.patch, built with clang, and two broken stubs that fail).
+#   patches/winemac-native-fullscreen.patch, built with clang, and three broken stubs that fail).
 # - Settings' Game pane shows the toggle in every build, release builds too (0.1.10): it is a
 #   row of the pane at Game Mode's indent (no if around it) and outside any #if. A source check,
 #   since the label is in a release binary either way; the control puts 0.1.9's dev-only if back,
@@ -150,10 +150,16 @@ fx_nativefs() {
   check "nativefs: report: a fight is flagged, counted once" \
     eval 'fx_nf_in fight "^    warning +a fight over the window size$" && fx_nf_in fight "^    failures +fight 1$" && fx_nf_in fight "^    exits \(by reason\) +1 \(fight 1\)$"'
   { echo "$head"; echo 'SWTOR on Mac native fullscreen: on'; echo "$on"
-    echo '0124:warn:nativefs:reconcile NATIVEFS: skipped (screen has notch)'; } >"$d/notch.log"
+    echo '0124:warn:nativefs:reconcile NATIVEFS: enter screen=1 frame=1512x982pt scale=2 safeTop=32 notchTop=33 request=(0,0)-(1512,949)'
+    echo '0124:warn:nativefs:did_enter NATIVEFS: entered content=1512x949pt (3024x1898px) in 580 ms'; } >"$d/notch.log"
   fx_nf_report notch
-  check "nativefs: report, notched display: skipped reason shown, no warning" \
-    eval 'fx_nf_in notch "^    entries +0 entered, 0 started$" && fx_nf_in notch "^    skipped +screen has notch$" && ! fx_nf_in notch "^    warning "'
+  check "nativefs: report, notched display: enters cleanly below notch, no skipped, no warning" \
+    eval 'fx_nf_in notch "^    entries +1 entered, 1 started$" && fx_nf_in notch "^    failures +none$" && ! fx_nf_in notch "^    (skipped|warning) "'
+  { echo "$head"; echo 'SWTOR on Mac native fullscreen: on'; echo "$on"
+    echo '0124:warn:nativefs:reconcile NATIVEFS: skipped (displays share one Space)'; } >"$d/skipped.log"
+  fx_nf_report skipped
+  check "nativefs: report, skipped reason: shown, no warning" \
+    eval 'fx_nf_in skipped "^    entries +0 entered, 0 started$" && fx_nf_in skipped "^    skipped +displays share one Space$" && ! fx_nf_in skipped "^    warning "'
   { echo "$head"; echo 'SWTOR on Mac native fullscreen: on'; echo "$on"; echo "$enter"; echo "$entered"
     echo '0124:warn:nativefs:reconcile NATIVEFS: exit reason=size-mismatch'
     echo '0124:warn:nativefs:did_exit NATIVEFS: exited frame=(0,0)-(1512,982) in 520 ms'; } >"$d/sizemismatch.log"
@@ -172,8 +178,8 @@ fx_nativefs() {
   fx_nf_report before
   check "nativefs: report: a log without the wrapper's line (0.1.8 and older) has no Native fullscreen row" eval '! fx_nf_in before "Native fullscreen"'
 
-  # 4. the Mac driver's decision, built from the patch (its two broken stubs must fail)
-  check "nativefs: the driver's decision passes its test, and the stubs that never enter or ignore the player's exit fail" \
+  # 4. the Mac driver's decision, built from the patch (its three broken stubs must fail)
+  check "nativefs: the driver's decision passes its test, and the stubs that never enter, ignore the player's exit, or skip notched displays fail" \
     fx_nf_decide "$decide" "$d"
 
   # 5. Settings shows the toggle in every build; the control has 0.1.9's dev-only if around it
