@@ -230,7 +230,7 @@ index 7d7b2cf..5d6d3d1 100644
  
      - (void) postKeyEvent:(NSEvent *)theEvent;
 diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
-index 66411e3..2e85c32 100644
+index aa57b05..d143df9 100644
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
 @@ -29,6 +29,102 @@
@@ -354,7 +354,7 @@ index 66411e3..2e85c32 100644
  
      - (void) addGLContext:(WineOpenGLContext*)context;
      - (void) removeGLContext:(WineOpenGLContext*)context;
-@@ -976,6 +1078,9 @@ static int nativefs_screen_has_notch(unsigned int screen_id)
+@@ -999,6 +1101,9 @@ static int nativefs_screen_has_notch(unsigned int screen_id)
  
  @interface WineWindow ()
  {
@@ -364,7 +364,7 @@ index 66411e3..2e85c32 100644
      struct nfs_state nfs;
      BOOL nfsInSpace;               /* in the driver's Space */
      BOOL nfsTransition;            /* a transition the driver started, or took over from the player */
-@@ -1294,6 +1399,23 @@ - (void) wine_setBackingSize:(const int*)newBackingSize
+@@ -1317,6 +1422,23 @@ - (void) wine_setBackingSize:(const int*)newBackingSize
          }
      }
  
@@ -388,7 +388,7 @@ index 66411e3..2e85c32 100644
      - (WineMetalView*) newMetalViewWithDevice:(id<MTLDevice>)device
      {
          if (_metalView) return _metalView;
-@@ -1303,6 +1425,7 @@ - (WineMetalView*) newMetalViewWithDevice:(id<MTLDevice>)device
+@@ -1326,6 +1448,7 @@ - (WineMetalView*) newMetalViewWithDevice:(id<MTLDevice>)device
          [self setAutoresizesSubviews:YES];
          [self addSubview:view positioned:NSWindowBelow relativeTo:nil];
          _metalView = view;
@@ -396,7 +396,7 @@ index 66411e3..2e85c32 100644
  
          [(WineWindow*)self.window windowDidDrawContent];
  
-@@ -1340,6 +1463,12 @@ - (void) setRetinaMode:(BOOL)mode
+@@ -1363,6 +1486,12 @@ - (void) setRetinaMode:(BOOL)mode
          frame.origin.y *= scale;
          frame.size.width *= scale;
          frame.size.height *= scale;
@@ -409,7 +409,7 @@ index 66411e3..2e85c32 100644
          [self setFrame:frame];
  #pragma clang diagnostic push
  #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-@@ -1426,7 +1555,11 @@ - (void) willRemoveSubview:(NSView*)subview
+@@ -1449,7 +1578,11 @@ - (void) willRemoveSubview:(NSView*)subview
                  [self invalidateHasGLDescendant];
          }
          if (subview == _metalView)
@@ -421,7 +421,7 @@ index 66411e3..2e85c32 100644
          [super willRemoveSubview:subview];
      }
  
-@@ -1606,8 +1739,145 @@ - (BOOL) isOpaque
+@@ -1629,8 +1762,145 @@ - (BOOL) isOpaque
  @end
  
  
@@ -567,7 +567,7 @@ index 66411e3..2e85c32 100644
      static WineWindow* causing_becomeKeyWindow;
  
      @synthesize disabled, noForeground, preventsAppActivation, floating, fullscreen, fakingClose, closing, latentParentWindow, hwnd, queue;
-@@ -2479,6 +2749,7 @@ - (void) orderBelow:(WineWindow*)prev orAbove:(WineWindow*)next activate:(BOOL)a
+@@ -2502,6 +2772,7 @@ - (void) orderBelow:(WineWindow*)prev orAbove:(WineWindow*)next activate:(BOOL)a
              if (![self isExcludedFromWindowsMenu])
                  [NSApp addWindowsItem:self title:[self title] filename:NO];
          }
@@ -575,7 +575,7 @@ index 66411e3..2e85c32 100644
          if (native_fullscreen)
              [self nfsReconcile];
      }
-@@ -2490,6 +2761,7 @@ - (void) doOrderOut
+@@ -2513,6 +2784,7 @@ - (void) doOrderOut
          BOOL wasOnActiveSpace = [self isOnActiveSpace];
  
          [self endWindowDragging];
@@ -583,7 +583,7 @@ index 66411e3..2e85c32 100644
          [controller windowWillOrderOut:self];
  
          if (enteringFullScreen || exitingFullScreen)
-@@ -2865,6 +3137,7 @@ - (void) postWindowFrameChanged:(NSRect)frame fullscreen:(BOOL)isFullscreen resi
+@@ -2888,6 +3160,7 @@ - (void) postWindowFrameChanged:(NSRect)frame fullscreen:(BOOL)isFullscreen resi
          macdrv_event* event;
          NSUInteger style = self.styleMask;
  
@@ -591,7 +591,7 @@ index 66411e3..2e85c32 100644
          if (isFullscreen)
              style |= NSWindowStyleMaskFullScreen;
          else
-@@ -3526,6 +3799,12 @@ - (void) setRetinaMode:(BOOL)mode
+@@ -3549,6 +3822,12 @@ - (void) setRetinaMode:(BOOL)mode
          ignore_windowResize = TRUE;
          [self setFrameAndWineFrame:frame];
          ignore_windowResize = FALSE;
@@ -604,7 +604,7 @@ index 66411e3..2e85c32 100644
      }
  
      - (void) setMask:(CGRect)rect
-@@ -3916,6 +4195,7 @@ - (void) nfsDidEnter
+@@ -3939,6 +4218,7 @@ - (void) nfsDidEnter
                       NSWidth(content), NSHeight(content), NSWidth(content) * scale, NSHeight(content) * scale,
                       ([[NSProcessInfo processInfo] systemUptime] - nfsTransitionStart) * 1000);
          [[WineApplicationController sharedController] windowDidChangeNativeFullscreen:self];
@@ -612,7 +612,7 @@ index 66411e3..2e85c32 100644
          [self nfsReconcile];
      }
  
-@@ -3954,6 +4234,7 @@ - (void) nfsDidExit
+@@ -3977,6 +4257,7 @@ - (void) nfsDidExit
                       nativefs_wine_rect([self contentRectForFrameRect:[self frame]]),
                       ([[NSProcessInfo processInfo] systemUptime] - nfsTransitionStart) * 1000);
          [[WineApplicationController sharedController] windowDidChangeNativeFullscreen:self];
@@ -620,7 +620,7 @@ index 66411e3..2e85c32 100644
          [self nfsReconcile];
      }
  
-@@ -4075,6 +4356,7 @@ - (void)windowDidDeminiaturize:(NSNotification *)notification
+@@ -4098,6 +4379,7 @@ - (void)windowDidDeminiaturize:(NSNotification *)notification
      {
          WineApplicationController* controller = [WineApplicationController sharedController];
  
@@ -628,7 +628,7 @@ index 66411e3..2e85c32 100644
          if (!ignore_windowDeminiaturize)
              [self postDidUnminimizeEvent];
          ignore_windowDeminiaturize = FALSE;
-@@ -4181,6 +4463,7 @@ - (void) windowDidFailToExitFullScreen:(NSWindow*)window
+@@ -4204,6 +4486,7 @@ - (void) windowDidFailToExitFullScreen:(NSWindow*)window
  
      - (void)windowDidMiniaturize:(NSNotification *)notification
      {
@@ -636,7 +636,7 @@ index 66411e3..2e85c32 100644
          macdrv_event* event;
  
          if (fullscreen && [self isOnActiveSpace])
-@@ -4380,6 +4663,11 @@ - (NSSize) windowWillResize:(NSWindow*)sender toSize:(NSSize)frameSize
+@@ -4403,6 +4686,11 @@ - (NSSize) windowWillResize:(NSWindow*)sender toSize:(NSSize)frameSize
  
      - (void) windowWillStartLiveResize:(NSNotification *)notification
      {
@@ -648,7 +648,7 @@ index 66411e3..2e85c32 100644
          [self endWindowDragging];
  
          /* A quiet transition: no resize-start query (the main thread never waits for the
-@@ -4748,12 +5036,21 @@ void macdrv_hide_cocoa_window(macdrv_window w)
+@@ -4771,12 +5059,21 @@ void macdrv_hide_cocoa_window(macdrv_window w)
   *
   * Move a Cocoa window.
   */
@@ -672,7 +672,7 @@ index 66411e3..2e85c32 100644
      });
  }
  
-@@ -4769,6 +5066,11 @@ void macdrv_get_cocoa_window_frame(macdrv_window w, CGRect* out_frame)
+@@ -4792,6 +5089,11 @@ void macdrv_get_cocoa_window_frame(macdrv_window w, CGRect* out_frame)
      OnMainThread(^{
          NSRect frame;
  
@@ -684,7 +684,7 @@ index 66411e3..2e85c32 100644
          frame = [window contentRectForFrameRect:[window wine_fractionalFrame]];
          [[WineApplicationController sharedController] flipRect:&frame];
          *out_frame = cgrect_win_from_mac(NSRectToCGRect(frame));
-@@ -5013,8 +5315,10 @@ void macdrv_dispose_view(macdrv_view v)
+@@ -5036,8 +5338,10 @@ void macdrv_dispose_view(macdrv_view v)
          [nc removeObserver:view
                        name:NSApplicationDidChangeScreenParametersNotification
                      object:NSApp];
@@ -695,7 +695,7 @@ index 66411e3..2e85c32 100644
          [window updateForGLSubviews];
      });
  }
-@@ -5023,7 +5327,7 @@ void macdrv_dispose_view(macdrv_view v)
+@@ -5046,7 +5350,7 @@ void macdrv_dispose_view(macdrv_view v)
  /***********************************************************************
   *              macdrv_set_view_frame
   */
@@ -704,7 +704,7 @@ index 66411e3..2e85c32 100644
  {
  @autoreleasepool
  {
-@@ -5035,6 +5339,12 @@ void macdrv_set_view_frame(macdrv_view v, CGRect rect)
+@@ -5058,6 +5362,12 @@ void macdrv_set_view_frame(macdrv_view v, CGRect rect)
          NSRect newFrame = NSRectFromCGRect(cgrect_mac_from_win(rect));
          NSRect oldFrame = [view frame];
  
@@ -717,7 +717,7 @@ index 66411e3..2e85c32 100644
          if (!NSEqualRects(oldFrame, newFrame))
          {
              [[view superview] setNeedsDisplayInRect:oldFrame];
-@@ -5074,6 +5384,11 @@ void macdrv_set_view_superview(macdrv_view v, macdrv_view s, macdrv_window w, ma
+@@ -5097,6 +5407,11 @@ void macdrv_set_view_superview(macdrv_view v, macdrv_view s, macdrv_window w, ma
          if (!superview)
              superview = [window contentView];
  
@@ -729,7 +729,7 @@ index 66411e3..2e85c32 100644
          if (superview == [view superview])
          {
              NSArray* subviews = [superview subviews];
-@@ -5094,6 +5409,13 @@ void macdrv_set_view_superview(macdrv_view v, macdrv_view s, macdrv_window w, ma
+@@ -5117,6 +5432,13 @@ void macdrv_set_view_superview(macdrv_view v, macdrv_view s, macdrv_window w, ma
          else
              [superview addSubview:view positioned:NSWindowAbove relativeTo:next];
  
@@ -743,7 +743,7 @@ index 66411e3..2e85c32 100644
          if (oldWindow != newWindow)
          {
              [oldWindow updateForGLSubviews];
-@@ -5114,6 +5436,7 @@ void macdrv_set_view_hidden(macdrv_view v, bool hidden)
+@@ -5137,6 +5459,7 @@ void macdrv_set_view_hidden(macdrv_view v, bool hidden)
  
      OnMainThreadAsync(^{
          [view setHidden:hidden];
@@ -752,7 +752,7 @@ index 66411e3..2e85c32 100644
      });
  }
 diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
-index 61b9db3..fb32d0b 100644
+index 950ef36..d13b6f2 100644
 --- a/dlls/winemac.drv/macdrv_cocoa.h
 +++ b/dlls/winemac.drv/macdrv_cocoa.h
 @@ -145,6 +145,11 @@
@@ -767,7 +767,7 @@ index 61b9db3..fb32d0b 100644
  extern bool native_fullscreen;  /* NativeFullscreen: the game's fullscreen in a Space of its own */
  extern bool macdrv_nativefs_notch_safe;
  extern bool macdrv_nativefs_warn_on;  /* warn+nativefs, for the Cocoa side */
-@@ -584,7 +589,7 @@ extern void macdrv_set_cocoa_window_title(macdrv_window w, const UniChar* title,
+@@ -587,7 +592,7 @@ extern void macdrv_set_cocoa_window_title(macdrv_window w, const UniChar* title,
  extern void macdrv_order_cocoa_window(macdrv_window w, macdrv_window prev,
          macdrv_window next, bool activate);
  extern void macdrv_hide_cocoa_window(macdrv_window w);
@@ -776,7 +776,7 @@ index 61b9db3..fb32d0b 100644
  extern void macdrv_get_cocoa_window_frame(macdrv_window w, CGRect* out_frame);
  extern void macdrv_set_cocoa_parent_window(macdrv_window w, macdrv_window parent);
  extern void macdrv_window_set_color_image(macdrv_window w, CGImageRef image, CGRect rect, CGRect dirty);
-@@ -597,7 +602,7 @@ extern void macdrv_order_cocoa_window(macdrv_window w, macdrv_window prev,
+@@ -600,7 +605,7 @@ extern void macdrv_order_cocoa_window(macdrv_window w, macdrv_window prev,
  extern void macdrv_set_window_min_max_sizes(macdrv_window w, CGSize min_size, CGSize max_size);
  extern macdrv_view macdrv_create_view(CGRect rect);
  extern void macdrv_dispose_view(macdrv_view v);

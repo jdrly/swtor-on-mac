@@ -388,7 +388,7 @@ index ae0acd9..7d7b2cf 100644
 +
  @end
 diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
-index 00489b2..66411e3 100644
+index 00489b2..aa57b05 100644
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
 @@ -81,9 +81,11 @@ static BOOL frame_intersects_screens(NSRect frame, NSArray* screens)
@@ -404,7 +404,7 @@ index 00489b2..66411e3 100644
              return screen;
      }
      return nil;
-@@ -393,6 +395,604 @@ - (WineMetalView*) newMetalViewWithDevice:(id<MTLDevice>)device;
+@@ -393,6 +395,627 @@ - (WineMetalView*) newMetalViewWithDevice:(id<MTLDevice>)device;
  @end
  
  
@@ -731,6 +731,20 @@ index 00489b2..66411e3 100644
 +    if (actual_inset) *actual_inset = top;
 +    return 1;
 +}
++
++static inline int nfs_emulated_mode_needs_update(unsigned int cur_w, unsigned int cur_h,
++                                                 unsigned int phys_w, unsigned int phys_h,
++                                                 unsigned int raw_w, unsigned int raw_h,
++                                                 int trimmed, int restored_from_safe)
++{
++    if (!cur_w || !cur_h || !phys_w || !phys_h) return 0;
++    if (cur_w != phys_w || cur_h == phys_h) return 0;
++    if (trimmed)
++        return raw_w == phys_w && cur_h > phys_h && cur_h <= raw_h;
++    if (restored_from_safe)
++        return cur_h < phys_h && (phys_h - cur_h) <= 128;
++    return 0;
++}
 +/* ---------- nativefs decision: end ---------- */
 +
 +/* Native fullscreen (SWTOR on Mac, NativeFullscreen; the decision is above).  While a
@@ -850,6 +864,15 @@ index 00489b2..66411e3 100644
 +    }
 +    pthread_mutex_unlock(&nfs_metrics_mutex);
 +    return n;
++}
++
++bool macdrv_nativefs_emulated_mode_needs_update(uint32_t cur_w, uint32_t cur_h,
++                                                uint32_t phys_w, uint32_t phys_h,
++                                                uint32_t raw_w, uint32_t raw_h,
++                                                bool trimmed, bool restored_from_safe)
++{
++    return nfs_emulated_mode_needs_update(cur_w, cur_h, phys_w, phys_h, raw_w, raw_h,
++                                          trimmed ? 1 : 0, restored_from_safe ? 1 : 0) != 0;
 +}
 +
 +CGRect macdrv_nativefs_effective_screen_rect(uint32_t display_id, CGRect frame,
@@ -1009,7 +1032,7 @@ index 00489b2..66411e3 100644
  @interface WineWindow ()
  
  @property (readwrite, nonatomic) BOOL disabled;
-@@ -1026,6 +1626,7 @@ + (WineWindow*) createWindowWithFeatures:(const struct macdrv_window_features*)w
+@@ -1026,6 +1649,7 @@ + (WineWindow*) createWindowWithFeatures:(const struct macdrv_window_features*)w
          WineContentView* contentView;
          NSTrackingArea* trackingArea;
          NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
@@ -1017,7 +1040,7 @@ index 00489b2..66411e3 100644
  
          [[WineApplicationController sharedController] flipRect:&window_frame];
  
-@@ -1055,6 +1656,11 @@ + (WineWindow*) createWindowWithFeatures:(const struct macdrv_window_features*)w
+@@ -1055,6 +1679,11 @@ + (WineWindow*) createWindowWithFeatures:(const struct macdrv_window_features*)w
          window->savedContentMaxSize = NSMakeSize(FLT_MAX, FLT_MAX);
          window->resizable = wf->resizable;
          window->_lastDisplayTime = [[NSDate distantPast] timeIntervalSinceReferenceDate];
@@ -1029,7 +1052,7 @@ index 00489b2..66411e3 100644
  
          [window registerForDraggedTypes:@[(NSString*)kUTTypeData, (NSString*)kUTTypeContent]];
  
-@@ -1162,9 +1768,10 @@ - (void) adjustFullScreenBehavior:(NSWindowCollectionBehavior)behavior
+@@ -1162,9 +1791,10 @@ - (void) adjustFullScreenBehavior:(NSWindowCollectionBehavior)behavior
      {
          NSUInteger style = [self styleMask];
  
@@ -1043,7 +1066,7 @@ index 00489b2..66411e3 100644
          {
              behavior |= NSWindowCollectionBehaviorFullScreenPrimary;
              behavior &= ~NSWindowCollectionBehaviorFullScreenAuxiliary;
-@@ -1192,6 +1799,21 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
+@@ -1192,6 +1822,21 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
          NSUInteger currentStyle = [self styleMask];
          NSUInteger newStyle = style_mask_for_features(wf) | (currentStyle & ~usedStyles);
  
@@ -1065,7 +1088,7 @@ index 00489b2..66411e3 100644
          self.preventsAppActivation = wf->prevents_app_activation;
  
          if (newStyle != currentStyle)
-@@ -1235,6 +1857,8 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
+@@ -1235,6 +1880,8 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
          resizable = wf->resizable;
          [self adjustFeaturesForState];
          [self setHasShadow:wf->shadow];
@@ -1074,7 +1097,7 @@ index 00489b2..66411e3 100644
      }
  
      // Indicates if the window would be visible if the app were not hidden.
-@@ -1258,6 +1882,9 @@ - (NSInteger) minimumLevelForActive:(BOOL)active
+@@ -1258,6 +1905,9 @@ - (NSInteger) minimumLevelForActive:(BOOL)active
          else
              level = NSNormalWindowLevel;
  
@@ -1084,7 +1107,7 @@ index 00489b2..66411e3 100644
          /* A window covering a screen keeps its level: raised above the menu
             bar, it breaks Mission Control on macOS 27.  The controller hides
             the Dock and menu bar instead, as native games do. */
-@@ -1287,7 +1914,11 @@ - (void) postDidUnminimizeEvent
+@@ -1287,7 +1937,11 @@ - (void) postDidUnminimizeEvent
  
      - (void) sendResizeStartQuery
      {
@@ -1097,7 +1120,7 @@ index 00489b2..66411e3 100644
          query->type = QUERY_RESIZE_START;
          query->window = (macdrv_window)[self retain];
  
-@@ -1405,6 +2036,8 @@ - (void) setMacDrvState:(const struct macdrv_window_state*)state
+@@ -1405,6 +2059,8 @@ - (void) setMacDrvState:(const struct macdrv_window_state*)state
                  [NSApp addWindowsItem:self title:[self title] filename:NO];
          }
          [self adjustFullScreenBehavior:behavior];
@@ -1106,7 +1129,7 @@ index 00489b2..66411e3 100644
      }
  
      - (BOOL) addChildWineWindow:(WineWindow*)child assumeVisible:(BOOL)assumeVisible
-@@ -1846,6 +2479,8 @@ - (void) orderBelow:(WineWindow*)prev orAbove:(WineWindow*)next activate:(BOOL)a
+@@ -1846,6 +2502,8 @@ - (void) orderBelow:(WineWindow*)prev orAbove:(WineWindow*)next activate:(BOOL)a
              if (![self isExcludedFromWindowsMenu])
                  [NSApp addWindowsItem:self title:[self title] filename:NO];
          }
@@ -1115,7 +1138,7 @@ index 00489b2..66411e3 100644
      }
  
      - (void) doOrderOut
-@@ -1872,6 +2507,18 @@ - (void) doOrderOut
+@@ -1872,6 +2530,18 @@ - (void) doOrderOut
  
          pendingOrderOut = FALSE;
  
@@ -1134,7 +1157,7 @@ index 00489b2..66411e3 100644
          if ([self isMiniaturized])
              pendingMinimize = TRUE;
  
-@@ -1905,6 +2552,8 @@ - (void) doOrderOut
+@@ -1905,6 +2575,8 @@ - (void) doOrderOut
                                           event_mask_for_type(WINDOW_MINIMIZE_REQUESTED) |
                                           event_mask_for_type(WINDOW_RESTORE_REQUESTED)
                                 forWindow:self];
@@ -1143,7 +1166,7 @@ index 00489b2..66411e3 100644
      }
  
      - (BOOL) coversMenuBarScreen
-@@ -1960,6 +2609,18 @@ - (void) setFrameAndWineFrame:(NSRect)frame
+@@ -1960,6 +2632,18 @@ - (void) setFrameAndWineFrame:(NSRect)frame
  
      - (void) setFrameFromWine:(NSRect)contentRect
      {
@@ -1162,7 +1185,7 @@ index 00489b2..66411e3 100644
          /* Origin is (left, top) in a top-down space.  Need to convert it to
             (left, bottom) in a bottom-up space. */
          [[WineApplicationController sharedController] flipRect:&contentRect];
-@@ -2032,6 +2693,8 @@ - (void) setFrameFromWine:(NSRect)contentRect
+@@ -2032,6 +2716,8 @@ - (void) setFrameFromWine:(NSRect)contentRect
                  }
              }
          }
@@ -1171,7 +1194,7 @@ index 00489b2..66411e3 100644
      }
  
      - (NSRect) wine_fractionalFrame
-@@ -2052,6 +2715,8 @@ - (void) setMacDrvParentWindow:(WineWindow*)parent
+@@ -2052,6 +2738,8 @@ - (void) setMacDrvParentWindow:(WineWindow*)parent
              if ([parent addChildWineWindow:self])
                  [[WineApplicationController sharedController] adjustWindowLevels];
              [self adjustFullScreenBehavior:[self collectionBehavior]];
@@ -1180,7 +1203,7 @@ index 00489b2..66411e3 100644
          }
      }
  
-@@ -3012,11 +3677,351 @@ - (BOOL) respondsToSelector:(SEL)selector
+@@ -3012,11 +3700,351 @@ - (BOOL) respondsToSelector:(SEL)selector
      {
          if (mac_edit_menu == MAC_EDIT_MENU_DISABLED && [[WineApplicationController sharedController] isEditMenuAction:selector])
               return FALSE;
@@ -1532,7 +1555,7 @@ index 00489b2..66411e3 100644
      /*
       * ---------- NSWindowDelegate methods ----------
       */
-@@ -3025,6 +4030,11 @@ - (NSSize) window:(NSWindow*)window willUseFullScreenContentSize:(NSSize)propose
+@@ -3025,6 +4053,11 @@ - (NSSize) window:(NSWindow*)window willUseFullScreenContentSize:(NSSize)propose
          macdrv_query* query;
          NSSize size;
  
@@ -1544,7 +1567,7 @@ index 00489b2..66411e3 100644
          query = macdrv_create_query();
          query->type = QUERY_MIN_MAX_INFO;
          query->window = (macdrv_window)[self retain];
-@@ -3092,6 +4102,8 @@ - (void)windowDidDeminiaturize:(NSNotification *)notification
+@@ -3092,6 +4125,8 @@ - (void)windowDidDeminiaturize:(NSNotification *)notification
  
      - (void) windowDidEndLiveResize:(NSNotification *)notification
      {
@@ -1553,7 +1576,7 @@ index 00489b2..66411e3 100644
          if (!maximized)
          {
              macdrv_event* event = macdrv_create_event(WINDOW_RESIZE_ENDED, self);
-@@ -3104,6 +4116,8 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
+@@ -3104,6 +4139,8 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
      {
          enteringFullScreen = FALSE;
          enteredFullScreenTime = [[NSProcessInfo processInfo] systemUptime];
@@ -1562,7 +1585,7 @@ index 00489b2..66411e3 100644
          if (pendingOrderOut)
              [self doOrderOut];
      }
-@@ -3111,6 +4125,13 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
+@@ -3111,6 +4148,13 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
      - (void) windowDidExitFullScreen:(NSNotification*)notification
      {
          exitingFullScreen = FALSE;
@@ -1576,7 +1599,7 @@ index 00489b2..66411e3 100644
          [self setFrameAndWineFrame:nonFullscreenFrame];
          [self windowDidResize:nil];
          if (pendingOrderOut)
-@@ -3121,13 +4142,38 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
+@@ -3121,13 +4165,38 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
      {
          enteringFullScreen = FALSE;
          enteredFullScreenTime = 0;
@@ -1615,7 +1638,7 @@ index 00489b2..66411e3 100644
          [self windowDidResize:nil];
          if (pendingOrderOut)
              [self doOrderOut];
-@@ -3177,6 +4223,25 @@ - (void)windowDidResize:(NSNotification *)notification skipSizeMove:(BOOL)skipSi
+@@ -3177,6 +4246,25 @@ - (void)windowDidResize:(NSNotification *)notification skipSizeMove:(BOOL)skipSi
          }
  
          if (ignore_windowResize || exitingFullScreen) return;
@@ -1641,7 +1664,7 @@ index 00489b2..66411e3 100644
  
          if ([self preventResizing])
          {
-@@ -3187,8 +4252,8 @@ - (void)windowDidResize:(NSNotification *)notification skipSizeMove:(BOOL)skipSi
+@@ -3187,8 +4275,8 @@ - (void)windowDidResize:(NSNotification *)notification skipSizeMove:(BOOL)skipSi
  
          [self postWindowFrameChanged:frame
                            fullscreen:([self styleMask] & NSWindowStyleMaskFullScreen) != 0
@@ -1652,7 +1675,7 @@ index 00489b2..66411e3 100644
  
          [[[self contentView] inputContext] invalidateCharacterCoordinates];
          [self updateFullscreen];
-@@ -3250,11 +4315,18 @@ - (void) windowWillEnterFullScreen:(NSNotification*)notification
+@@ -3250,11 +4338,18 @@ - (void) windowWillEnterFullScreen:(NSNotification*)notification
      {
          enteringFullScreen = TRUE;
          nonFullscreenFrame = self.wine_fractionalFrame;
@@ -1671,7 +1694,7 @@ index 00489b2..66411e3 100644
          [self postWindowFrameChanged:nonFullscreenFrame fullscreen:FALSE resizing:FALSE skipSizeMove:FALSE];
      }
  
-@@ -3266,6 +4338,9 @@ - (void)windowWillMiniaturize:(NSNotification *)notification
+@@ -3266,6 +4361,9 @@ - (void)windowWillMiniaturize:(NSNotification *)notification
  
      - (NSSize) windowWillResize:(NSWindow*)sender toSize:(NSSize)frameSize
      {
@@ -1681,7 +1704,7 @@ index 00489b2..66411e3 100644
          if ([self inLiveResize])
          {
              if (maximized)
-@@ -3307,7 +4382,12 @@ - (void) windowWillStartLiveResize:(NSNotification *)notification
+@@ -3307,7 +4405,12 @@ - (void) windowWillStartLiveResize:(NSNotification *)notification
      {
          [self endWindowDragging];
  
@@ -1695,7 +1718,7 @@ index 00489b2..66411e3 100644
          {
              macdrv_event* event;
              NSRect frame = [self contentRectForFrameRect:self.frame];
-@@ -3333,6 +4413,11 @@ - (NSRect) windowWillUseStandardFrame:(NSWindow*)window defaultFrame:(NSRect)pro
+@@ -3333,6 +4436,11 @@ - (NSRect) windowWillUseStandardFrame:(NSWindow*)window defaultFrame:(NSRect)pro
          NSRect currentContentRect, proposedContentRect, newContentRect, screenRect;
          NSSize maxSize;
  
@@ -1707,7 +1730,7 @@ index 00489b2..66411e3 100644
          query = macdrv_create_query();
          query->type = QUERY_MIN_MAX_INFO;
          query->window = (macdrv_window)[self retain];
-@@ -3611,6 +4696,39 @@ void macdrv_order_cocoa_window(macdrv_window w, macdrv_window p,
+@@ -3611,6 +4719,39 @@ void macdrv_order_cocoa_window(macdrv_window w, macdrv_window p,
                                  forWindow:next];
  }
  
@@ -1748,7 +1771,7 @@ index 00489b2..66411e3 100644
   *              macdrv_hide_cocoa_window
   *
 diff --git a/dlls/winemac.drv/display.c b/dlls/winemac.drv/display.c
-index 2663eb8..fe6045d 100644
+index 2663eb8..9b52028 100644
 --- a/dlls/winemac.drv/display.c
 +++ b/dlls/winemac.drv/display.c
 @@ -38,6 +38,9 @@ WINE_DEFAULT_DEBUG_CHANNEL(display);
@@ -1769,7 +1792,7 @@ index 2663eb8..fe6045d 100644
  static const WCHAR pixelencodingW[] = {'P','i','x','e','l','E','n','c','o','d','i','n','g',0};
  
  static BOOL inited_original_display_mode;
-@@ -312,6 +316,186 @@ static BOOL read_dword(HKEY hkey, const char* name, DWORD* val)
+@@ -312,6 +316,266 @@ static BOOL read_dword(HKEY hkey, const char* name, DWORD* val)
      return TRUE;
  }
  
@@ -1832,6 +1855,25 @@ index 2663eb8..fe6045d 100644
 +    NtClose(parent);
 +}
 +
++static HKEY nativefs_open_insets_key(BOOL create)
++{
++    static const char path[] = "\\Registry\\Machine\\Software\\Wine\\Mac Driver\\NativeFullscreenNotchInsets";
++    WCHAR pathW[ARRAYSIZE(path)];
++
++    if (!create)
++        return reg_open_key(NULL, pathW, asciiz_to_unicode(pathW, path) - sizeof(WCHAR));
++    return reg_create_ascii_key(NULL, path, 0, NULL);
++}
++
++static BOOL nativefs_env_wants_safe(void)
++{
++    const char *env_nf = getenv("SWTOR_NATIVE_FULLSCREEN");
++    const char *env_dx12 = getenv("SWTOR_DX12");
++
++    return env_nf && !strcmp(env_nf, "1") && !(env_dx12 && !strcmp(env_dx12, "1")) &&
++           nativefs_swtor_option_enabled();
++}
++
 +static bool nativefs_session_active(bool *display_safe_out, DWORD *pid_out, bool *pid_alive_out)
 +{
 +    HKEY hkey;
@@ -1853,14 +1895,8 @@ index 2663eb8..fe6045d 100644
 +
 +    if (native_fullscreen || pid_alive)
 +        return true;
-+    if (nativefs_is_explorer())
-+    {
-+        const char *env_nf = getenv("SWTOR_NATIVE_FULLSCREEN");
-+        const char *env_dx12 = getenv("SWTOR_DX12");
-+        if (env_nf && !strcmp(env_nf, "1") && !(env_dx12 && !strcmp(env_dx12, "1")) &&
-+            nativefs_swtor_option_enabled())
-+            return true;
-+    }
++    if (nativefs_is_explorer() && nativefs_env_wants_safe())
++        return true;
 +    return false;
 +}
 +
@@ -1869,7 +1905,7 @@ index 2663eb8..fe6045d 100644
 +    HKEY hkey;
 +    DWORD count = 0, i;
 +
-+    if (!(hkey = nativefs_open_volatile_key(FALSE)))
++    if (!(hkey = nativefs_open_insets_key(FALSE)))
 +        return;
 +    if (read_dword(hkey, "InsetCount", &count))
 +    {
@@ -1903,7 +1939,7 @@ index 2663eb8..fe6045d 100644
 +    count = macdrv_nativefs_export_cached_insets(entries, 16, false);
 +    if (!count)
 +        return;
-+    if (!(hkey = nativefs_open_volatile_key(TRUE)))
++    if (!(hkey = nativefs_open_insets_key(TRUE)))
 +        return;
 +    set_setting_value(hkey, "InsetCount", (DWORD)count);
 +    for (i = 0; i < count; i++)
@@ -1919,6 +1955,70 @@ index 2663eb8..fe6045d 100644
 +        set_setting_value(hkey, name, (DWORD)llround(entries[i].inset * 2.0));
 +    }
 +    NtClose(hkey);
++}
++
++struct nativefs_source_mode
++{
++    DWORD source_id;
++    DWORD phys_w, phys_h;
++    DWORD raw_w, raw_h;
++    LONG pos_x, pos_y;
++    bool trimmed;
++};
++
++static pthread_mutex_t nativefs_modes_mutex = PTHREAD_MUTEX_INITIALIZER;
++static struct nativefs_source_mode nativefs_source_modes[16];
++static int nativefs_source_mode_count;
++static bool nativefs_restored_from_safe;
++static bool nativefs_pending_restore_modes;
++
++static void nativefs_sync_emulated_modes(void)
++{
++    static bool syncing;
++    struct nativefs_source_mode local[16];
++    int count, i;
++    bool restored;
++
++    if (__atomic_exchange_n(&syncing, true, __ATOMIC_ACQ_REL)) return;
++    pthread_mutex_lock(&nativefs_modes_mutex);
++    count = nativefs_source_mode_count;
++    if (count > 16) count = 16;
++    if (count > 0)
++        memcpy(local, nativefs_source_modes, count * sizeof(local[0]));
++    restored = nativefs_restored_from_safe;
++    nativefs_restored_from_safe = false;
++    pthread_mutex_unlock(&nativefs_modes_mutex);
++
++    for (i = 0; i < count; i++)
++    {
++        char dev_a[32];
++        WCHAR dev_w[32];
++        UNICODE_STRING dev_us;
++        DEVMODEW cur;
++
++        if (!local[i].trimmed && !restored) continue;
++        snprintf(dev_a, sizeof(dev_a), "\\\\.\\DISPLAY%u", (unsigned int)(local[i].source_id + 1));
++        dev_us.Length = asciiz_to_unicode(dev_w, dev_a) - sizeof(WCHAR);
++        dev_us.MaximumLength = sizeof(dev_w);
++        dev_us.Buffer = dev_w;
++        memset(&cur, 0, sizeof(cur));
++        cur.dmSize = sizeof(cur);
++        if (!NtUserEnumDisplaySettings(&dev_us, ENUM_CURRENT_SETTINGS, &cur, 0))
++            continue;
++        if (macdrv_nativefs_emulated_mode_needs_update(cur.dmPelsWidth, cur.dmPelsHeight,
++                                                       local[i].phys_w, local[i].phys_h,
++                                                       local[i].raw_w, local[i].raw_h,
++                                                       local[i].trimmed, restored))
++        {
++            cur.dmPelsWidth = local[i].phys_w;
++            cur.dmPelsHeight = local[i].phys_h;
++            cur.dmPosition.x = local[i].pos_x;
++            cur.dmPosition.y = local[i].pos_y;
++            cur.dmFields |= DM_PELSWIDTH | DM_PELSHEIGHT | DM_POSITION;
++            NtUserChangeDisplaySettings(&dev_us, &cur, NULL, 0, NULL);
++        }
++    }
++    __atomic_store_n(&syncing, false, __ATOMIC_RELEASE);
 +}
 +
 +bool macdrv_nativefs_init_session(bool *need_refresh)
@@ -1945,9 +2045,12 @@ index 2663eb8..fe6045d 100644
 +        nativefs_load_registry_insets();
 +        return true;
 +    }
-+    if (display_safe && !pid_alive)
++    if (display_safe && !pid_alive && (pid != 0 || !nativefs_env_wants_safe()))
 +    {
 +        nativefs_delete_volatile_key();
++        pthread_mutex_lock(&nativefs_modes_mutex);
++        nativefs_pending_restore_modes = true;
++        pthread_mutex_unlock(&nativefs_modes_mutex);
 +        if (need_refresh) *need_refresh = true;
 +    }
 +    return false;
@@ -1956,7 +2059,7 @@ index 2663eb8..fe6045d 100644
  
  static void free_display_mode_descriptor(struct display_mode_descriptor* desc)
  {
-@@ -750,6 +934,18 @@ static CGDisplayModeRef find_best_display_mode(DEVMODEW *devmode, CFArrayRef dis
+@@ -750,6 +1014,18 @@ static CGDisplayModeRef find_best_display_mode(DEVMODEW *devmode, CFArrayRef dis
              width *= 2;
              height *= 2;
          }
@@ -1975,7 +2078,7 @@ index 2663eb8..fe6045d 100644
  
          if (bpp != mode_bpp)
              continue;
-@@ -847,7 +1043,8 @@ LONG macdrv_ChangeDisplaySettings(LPDEVMODEW displays, LPCWSTR primary_name, HWN
+@@ -847,7 +1123,8 @@ LONG macdrv_ChangeDisplaySettings(LPDEVMODEW displays, LPCWSTR primary_name, HWN
  }
  
  
@@ -1985,7 +2088,7 @@ index 2663eb8..fe6045d 100644
  {
      int default_bpp = get_default_bpp(), synth_count = 0, count, i;
      BOOL modes_has_8bpp = FALSE, modes_has_16bpp = FALSE;
-@@ -891,6 +1088,8 @@ static DEVMODEW *display_get_modes(CGDirectDisplayID display_id, int *modes_coun
+@@ -891,6 +1168,8 @@ static DEVMODEW *display_get_modes(CGDirectDisplayID display_id, int *modes_coun
              devmodes[i].dmPelsWidth *= 2;
              devmodes[i].dmPelsHeight *= 2;
          }
@@ -1994,7 +2097,7 @@ index 2663eb8..fe6045d 100644
      }
      free_display_mode_descriptor(desc);
  
-@@ -917,11 +1116,16 @@ static DEVMODEW *display_get_modes(CGDirectDisplayID display_id, int *modes_coun
+@@ -917,11 +1196,16 @@ static DEVMODEW *display_get_modes(CGDirectDisplayID display_id, int *modes_coun
      return devmodes;
  }
  
@@ -2012,7 +2115,7 @@ index 2663eb8..fe6045d 100644
      display_id = monitor->id;
      display_mode = CGDisplayCopyDisplayMode(display_id);
  
-@@ -940,6 +1144,17 @@ static void display_get_current_mode(struct macdrv_monitor *monitor, DEVMODEW *d
+@@ -940,6 +1224,17 @@ static void display_get_current_mode(struct macdrv_monitor *monitor, DEVMODEW *d
          }
          free_display_mode_descriptor(desc);
      }
@@ -2030,7 +2133,7 @@ index 2663eb8..fe6045d 100644
  
      CFRelease(display_mode);
  }
-@@ -1078,7 +1293,11 @@ void macdrv_displays_changed(const macdrv_event *event)
+@@ -1078,7 +1373,12 @@ void macdrv_displays_changed(const macdrv_event *event)
         process it (by sending it to the desktop window). */
      if (event->displays_changed.activating ||
          NtUserGetWindowThread(hwnd, NULL) == GetCurrentThreadId())
@@ -2038,14 +2141,20 @@ index 2663eb8..fe6045d 100644
 +        if (native_fullscreen)
 +            nativefs_save_registry_insets(true);
          NtUserCallNoParam(NtUserCallNoParam_DisplayModeChanged);
++        nativefs_sync_emulated_modes();
 +    }
  }
  
  UINT macdrv_UpdateDisplayDevices(const struct gdi_device_manager *device_manager, void *param)
-@@ -1089,6 +1308,16 @@ UINT macdrv_UpdateDisplayDevices(const struct gdi_device_manager *device_manager
+@@ -1088,6 +1388,20 @@ UINT macdrv_UpdateDisplayDevices(const struct gdi_device_manager *device_manager
+     struct macdrv_gpu *gpus, *gpu;
      INT gpu_count, adapter_count, monitor_count, mode_count;
      DEVMODEW *modes;
- 
++    struct nativefs_source_mode local_modes[16];
++    int local_mode_count = 0;
++    DWORD source_count = 0;
++    bool has_primary = false, restored_from_safe = false;
++
 +    macdrv_nativefs_notch_safe = nativefs_session_active(NULL, NULL, NULL);
 +    macdrv_nativefs_invalidate_metrics();
 +    if (macdrv_nativefs_notch_safe)
@@ -2055,24 +2164,47 @@ index 2663eb8..fe6045d 100644
 +        else
 +            nativefs_load_registry_insets();
 +    }
-+
+ 
      /* Initialize GPUs */
      if (macdrv_get_gpus(&gpus, &gpu_count))
-     {
-@@ -1116,6 +1345,7 @@ UINT macdrv_UpdateDisplayDevices(const struct gdi_device_manager *device_manager
+@@ -1116,8 +1430,18 @@ UINT macdrv_UpdateDisplayDevices(const struct gdi_device_manager *device_manager
          {
              DEVMODEW current_mode = { .dmSize = sizeof(current_mode) };
              UINT dpi = NtUserGetSystemDpiForProcess( NULL );
 +            DWORD trim_orig_w = 0, trim_orig_h = 0, trimmed_h = 0;
++            DWORD source_id;
              char buffer[32];
  
++            source_id = source_count + (has_primary ? 0 : 1);
++            if (adapter->state_flags & DISPLAY_DEVICE_PRIMARY_DEVICE)
++            {
++                source_id = 0;
++                has_primary = true;
++            }
++            source_count++;
++
              snprintf( buffer, sizeof(buffer), "%04x", adapter->id );
-@@ -1139,10 +1369,10 @@ UINT macdrv_UpdateDisplayDevices(const struct gdi_device_manager *device_manager
+             device_manager->add_source( buffer, adapter->state_flags, dpi, param );
+ 
+@@ -1139,10 +1463,23 @@ UINT macdrv_UpdateDisplayDevices(const struct gdi_device_manager *device_manager
  
                  /* Get the current mode */
                  if (monitor->id == adapter->id)
 -                    display_get_current_mode(monitor, &current_mode);
 +                    display_get_current_mode(monitor, &current_mode, &trim_orig_w, &trim_orig_h, &trimmed_h);
++            }
++
++            if (local_mode_count < 16 && current_mode.dmPelsWidth && current_mode.dmPelsHeight)
++            {
++                local_modes[local_mode_count].source_id = source_id;
++                local_modes[local_mode_count].phys_w = current_mode.dmPelsWidth;
++                local_modes[local_mode_count].phys_h = current_mode.dmPelsHeight;
++                local_modes[local_mode_count].raw_w = trimmed_h ? trim_orig_w : current_mode.dmPelsWidth;
++                local_modes[local_mode_count].raw_h = trimmed_h ? trim_orig_h : current_mode.dmPelsHeight;
++                local_modes[local_mode_count].pos_x = current_mode.dmPosition.x;
++                local_modes[local_mode_count].pos_y = current_mode.dmPosition.y;
++                local_modes[local_mode_count].trimmed = (trimmed_h != 0);
++                local_mode_count++;
              }
  
 -            if (!(modes = display_get_modes(adapter->id, &mode_count))) break;
@@ -2080,7 +2212,7 @@ index 2663eb8..fe6045d 100644
              device_manager->add_modes( &current_mode, mode_count, modes, param );
              free(modes);
              macdrv_free_monitors(monitors, monitor_count);
-@@ -1152,5 +1382,26 @@ UINT macdrv_UpdateDisplayDevices(const struct gdi_device_manager *device_manager
+@@ -1152,5 +1489,42 @@ UINT macdrv_UpdateDisplayDevices(const struct gdi_device_manager *device_manager
      }
  
      macdrv_free_gpus(gpus);
@@ -2101,17 +2233,33 @@ index 2663eb8..fe6045d 100644
 +        {
 +            DWORD display_safe = 0;
 +            if (read_dword(hkey, "DisplaySafe", &display_safe) && display_safe)
++            {
 +                set_setting_value(hkey, "DisplaySafe", 0);
++                restored_from_safe = true;
++            }
 +            NtClose(hkey);
 +        }
 +    }
++    pthread_mutex_lock(&nativefs_modes_mutex);
++    if (nativefs_pending_restore_modes)
++    {
++        if (!macdrv_nativefs_notch_safe)
++            restored_from_safe = true;
++        nativefs_pending_restore_modes = false;
++    }
++    nativefs_source_mode_count = local_mode_count;
++    if (local_mode_count > 0)
++        memcpy(nativefs_source_modes, local_modes, local_mode_count * sizeof(local_modes[0]));
++    if (restored_from_safe)
++        nativefs_restored_from_safe = true;
++    pthread_mutex_unlock(&nativefs_modes_mutex);
      return STATUS_SUCCESS;
  }
 diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
-index a64a5ef..61b9db3 100644
+index a64a5ef..950ef36 100644
 --- a/dlls/winemac.drv/macdrv_cocoa.h
 +++ b/dlls/winemac.drv/macdrv_cocoa.h
-@@ -145,6 +145,32 @@
+@@ -145,6 +145,35 @@
  extern double raw_mouse_game_controller_scale;
  extern bool raw_mouse_match_pointer_speed;
  extern bool macdrv_rawmouse_warn_on;  /* warn+rawmouse, for the Cocoa side */
@@ -2141,10 +2289,13 @@ index a64a5ef..61b9db3 100644
 +
 +extern int macdrv_nativefs_export_cached_insets(struct macdrv_notch_inset *out, int max_count,
 +        bool dirty_only);
++extern bool macdrv_nativefs_emulated_mode_needs_update(uint32_t cur_w, uint32_t cur_h,
++        uint32_t phys_w, uint32_t phys_h, uint32_t raw_w, uint32_t raw_h,
++        bool trimmed, bool restored_from_safe);
  extern bool cursor_clipping_locks_windows;
  extern bool use_precise_scrolling;
  extern bool physical_keyboard;  /* PhysicalKeyboard: vkeys by US key position */
-@@ -296,6 +322,7 @@ extern int macdrv_post_raw_mouse_move(void *hwnd, int dx, int dy, int drag, unsi
+@@ -296,6 +325,7 @@ extern int macdrv_post_raw_mouse_move(void *hwnd, int dx, int dy, int drag, unsi
      unsigned char *edid;
      uint32_t edid_len;
      bool hdr_enabled;

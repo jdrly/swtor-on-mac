@@ -385,6 +385,24 @@ int main(void)
         /* secondary notched display offset in Cocoa coords (external 1920x1080 primary, MBP at y=98) */
         CHECK(nfs_space_notch_inset(32.0, 1920, 98, 1512, 982, 1920, 98, 1512, 949, &actual) == 1 && actual == 33.0,
               "secondary notched display at non-zero Cocoa origin: confirms exact 33 pt inset");
+
+        /* EmulateModeset=y Current-mode sync after physical trim changes */
+        CHECK(nfs_emulated_mode_needs_update(3024, 1898, 3024, 1898, 3024, 1964, 1, 0) == 0,
+              "emulated mode: menu bar visible (already 3024x1898): no update");
+        CHECK(nfs_emulated_mode_needs_update(3024, 1900, 3024, 1898, 3024, 1964, 1, 0) == 1,
+              "emulated mode: auto-hide menu bar 32->33 pt (1900->1898): updates Current");
+        CHECK(nfs_emulated_mode_needs_update(3024, 1964, 3024, 1898, 3024, 1964, 1, 0) == 1,
+              "emulated mode: DX12 fallback to swtor.exe (1964->1898): updates Current");
+        CHECK(nfs_emulated_mode_needs_update(1920, 1080, 3024, 1898, 3024, 1964, 1, 0) == 0,
+              "emulated mode: player-chosen 1920x1080: left alone");
+        CHECK(nfs_emulated_mode_needs_update(3024, 1600, 3024, 1898, 3024, 1964, 1, 0) == 0,
+              "emulated mode: player-chosen 3024x1600: left alone");
+        CHECK(nfs_emulated_mode_needs_update(3024, 1898, 3024, 1964, 3024, 1964, 0, 1) == 1,
+              "emulated mode: restoring untrimmed after NativeFullscreen (1898->1964): updates Current");
+        CHECK(nfs_emulated_mode_needs_update(3024, 1600, 3024, 1964, 3024, 1964, 0, 1) == 0,
+              "emulated mode: restoring untrimmed leaves player-chosen 3024x1600 alone");
+        CHECK(nfs_emulated_mode_needs_update(3024, 1898, 3024, 1964, 3024, 1964, 0, 0) == 0,
+              "emulated mode: non-restoring untrimmed refresh leaves Current alone");
     }
 
     /* post-entry size-mismatch (e.g. menu bar kept visible in full screen): wait 150 ms, then
