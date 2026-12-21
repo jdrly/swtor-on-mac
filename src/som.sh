@@ -24,8 +24,9 @@
 #                      last <window> (24h): exit 0 found, 1 none, 2 the log could not be read
 #   som.sh dx12-gptk <dmg>  development builds: D3DMetal for the DirectX 12 client from a Game
 #                      Porting Toolkit disk image the user downloaded from Apple (gptk_import)
-#   som.sh fit-window <screen>...  development builds: Play SWTOR's fit of the DirectX 12
-#                      client's saved window to its screen (cmd_fit_window)
+#   som.sh fit-window <screen>...  Play SWTOR's pre-launch screen sync: DirectX 9 Fullscreen
+#                      (Windowed) resolution/origin in client_settings.ini, or DirectX 12 window
+#                      and render size in client_settings_DX12.ini (cmd_fit_window)
 #
 # Environment:
 #   SWTOR_ON_MAC_ROOT=/abs/dir  sandbox for tests: the official install, the app's own files,
@@ -2197,7 +2198,7 @@ restore_game_settings() {
   for item in "$src"/* "$src"/.[!.]*; do
     [ -e "$item" ] || continue
     # (and a write of som.sh fit-window's that didn't finish)
-    case "${item##*/}" in ContextError.ini|client_settings_DX12.ini.new.*) continue ;; esac
+    case "${item##*/}" in ContextError.ini|client_settings.ini.new.*|client_settings_DX12.ini.new.*) continue ;; esac
     if ! diff -r -q "$item" "$dst/${item##*/}" >/dev/null 2>&1; then changed=1; break; fi
   done
   if [ -z "$changed" ]; then say "Game settings are the same in both prefixes"; return 0; fi
@@ -2211,7 +2212,7 @@ restore_game_settings() {
   for item in "$src"/* "$src"/.[!.]*; do
     [ -e "$item" ] || continue
     # (and a write of som.sh fit-window's that didn't finish)
-    case "${item##*/}" in ContextError.ini|client_settings_DX12.ini.new.*) continue ;; esac
+    case "${item##*/}" in ContextError.ini|client_settings.ini.new.*|client_settings_DX12.ini.new.*) continue ;; esac
     if [ -d "$item" ]; then
       run mkdir -p "$dst/${item##*/}"
       run cp -c -R -p "$item/." "$dst/${item##*/}/"
@@ -2817,22 +2818,15 @@ cmd_uninstall() {
   echo "@done SWTOR on Mac is removed. The official SWTOR app runs as it came from Broadsword. Logs stay in $LOGS."
 }
 
-# som.sh fit-window <screen>...: Play SWTOR, right before it opens the launcher (development
-# builds, DirectX 12 on, Settings' "Fit the game window to the screen at each start" on).
-# swtor_RC2.exe saves its window's place and size (WindowX, WindowY, Width, Height in [Renderer]
-# of client_settings_DX12.ini) at every move or resize while it runs, and opens there, so a
-# window macOS once made smaller (fitted under the menu bar, moved to another display, tiled)
-# stays that small. This gives it the visible area of the screen that holds its saved centre,
-# or of the main screen if none does (a display unplugged). Each <screen> is eight numbers,
-# x,y,w,h,fx,fy,fw,fh in Wine's points (x right, y down from the top of the main screen, as Wine's
-# Mac driver counts its monitors): the screen's frame, then the client area that fills its
-# visible frame below a title bar; the main screen first. Wine's pixels are points × 2 with
-# Retina mode. All four keys are written, a missing one added at the end of [Renderer]; every
-# other line stays byte for byte. No file, no [Renderer] section, no screen, a read that failed:
-# nothing written. The first write keeps the game's own file as backup/client_settings_DX12.ini
-# in the app's folder (outside the prefix's settings, which Uninstall copies back). Started from
-# Broadsword's launcher alone, the game opens as it saved it. One line in rehook.log, numbers
-# only; always status 0 (Play goes on).
+# som.sh fit-window <screen>...: Play SWTOR, right before it opens the launcher (release and
+# development builds). Each <screen> is 8 (legacy) or 10 numbers in Wine's points (main screen
+# first): x,y,w,h,fx,fy,fw,fh[,safeTop,visTop]. DirectX 12 (dx12 on and dx12fit on): fits
+# client_settings_DX12.ini WindowX/Y/Width/Height (and DX12_RenderWidth/Height when present) to
+# the target screen's visible client area. DirectX 9 (dx12 off): syncs client_settings.ini
+# Fullscreen (Windowed) (FullScreen=true and D3DFullScreen=false) Width/Height/WindowX/WindowY
+# to the target screen's effective fullscreen rect (trimmed below the notch when nativefs=on,
+# matching winemac-native-fullscreen.patch). One-time backup in backup/<ini>, atomic put, one
+# numbers-only line in rehook.log, always status 0.
 cmd_fit_window() {
   local rc=0
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/rehook.log"; fi
@@ -2861,56 +2855,175 @@ cmd_fit_window() {
 # fit_window <screen>...: cmd_fit_window's work, with the lock held. The helpers' own log lines
 # (paths, which hold the user's name) go nowhere; the one line it logs has numbers only.
 fit_window() {
-  local ini="$SOM/prefix/drive_c/users/crossover/$GAME_SETTINGS_REL/client_settings_DX12.ini"
-  local bak="$SOM/backup/client_settings_DX12.ini" s=1 nonl="" tmp note rc=0 mode
-  if ! dx12_on || [ "$(setting dx12fit)" != on ]; then echo "@done off"; return 0; fi
-  if [ ! -f "$ini" ]; then log "fit-window: no client_settings_DX12.ini yet"; echo "@done no file"; return 0; fi
+  local kind ini_name ini bak s=1 nfs=0 nonl="" tmp note rc=0 mode cached="" sysreg="$SOM/prefix/system.reg"
+  if dx12_on; then
+    if [ "$(setting dx12fit)" != on ]; then echo "@done off"; return 0; fi
+    kind=dx12
+    ini_name=client_settings_DX12.ini
+  else
+    kind=dx9
+    ini_name=client_settings.ini
+    [ "$(setting nativefs)" != on ] || nfs=1
+  fi
+  ini="$SOM/prefix/drive_c/users/crossover/$GAME_SETTINGS_REL/$ini_name"
+  bak="$SOM/backup/$ini_name"
+  if [ ! -f "$ini" ]; then log "fit-window: no $ini_name yet"; echo "@done no file"; return 0; fi
   [ "$(setting retina)" != on ] || s=2
   [ -z "$(tail -c 1 "$ini" 2>/dev/null)" ] || nonl=1
+  if [ "$nfs" = 1 ] && [ -f "$sysreg" ]; then
+    cached=$(LC_ALL=C awk '
+      function hex(h,    i, d, n) {
+        h = tolower(h); n = 0
+        for (i = 1; i <= length(h); i++) {
+          d = index("0123456789abcdef", substr(h, i, 1))
+          if (!d) return -1
+          n = n * 16 + (d - 1)
+        }
+        return length(h) ? n : -1
+      }
+      { sub(/\r$/, "") }
+      /^\[/ {
+        l = tolower($0)
+        inkey = (l == "[software\\\\wine\\\\mac driver\\\\nativefullscreennotchinsets]" ||
+                 index(l, "[software\\\\wine\\\\mac driver\\\\nativefullscreennotchinsets] ") == 1)
+        next
+      }
+      inkey {
+        l = tolower($0)
+        if (l ~ /^"[^"]+"=dword:[0-9a-f]+$/) {
+          k = substr(l, 2, index(l, "\"=") - 2)
+          v = hex(substr(l, index(l, "=dword:") + 7))
+          if (v < 0) next
+          if (k == "insetcount") count = v
+          else if (k ~ /^insetw[0-9]+$/) w[substr(k, 7) + 0] = v
+          else if (k ~ /^inseth[0-9]+$/) h[substr(k, 7) + 0] = v
+          else if (k ~ /^insettophalf[0-9]+$/) th[substr(k, 13) + 0] = v
+        }
+      }
+      END {
+        if (count > 16) count = 16
+        for (i = 0; i < count; i++)
+          if ((i in w) && (i in h) && (i in th) && w[i] > 0 && h[i] > 0 && th[i] > 0)
+            out = out (out ? " " : "") w[i] "," h[i] "," th[i]
+        print out
+      }' "$sysreg" 2>/dev/null) || cached=""
+  fi
   tmp=$(mktemp "${TMPDIR:-/tmp}/som-fit.XXXXXX") || { echo "@done not written"; return 0; }
-  # (exit 0: the new file in $tmp; 3: fitted already; 4: no [Renderer] section; 5: no screen;
-  # awk's own 2: the file couldn't be read)
-  note=$(LC_ALL=C awk -v s="$s" -v nonl="$nonl" -v out="$tmp" -v screens="$*" '
+  note=$(LC_ALL=C awk -v kind="$kind" -v s="$s" -v nfs="$nfs" -v cached="$cached" -v nonl="$nonl" -v out="$tmp" -v screens="$*" '
     function num(v) { return v ~ /^-?[0-9]+(\.[0-9]+)?$/ }
-    function px(v) { v *= s; return v < 0 ? -int(-v + 0.5) : int(v + 0.5) }
+    function pxs(v, sc) { v *= sc; return v < 0 ? -int(-v + 0.5) : int(v + 0.5) }
+    function px(v) { return pxs(v, s) }
+    function match_rect(x, y, w, h, sc) {
+      return old["WindowX"] == pxs(x, sc) && old["WindowY"] == pxs(y, sc) &&
+             old["Width"] == pxs(w, sc) && old["Height"] == pxs(h, sc)
+    }
     function body(l) { sub(/\r$/, "", l); return l }
     function key(l) { l = body(l); sub(/^[ \t]+/, "", l); sub(/[ \t]*=.*/, "", l); return l }
     function val(l) { l = body(l); sub(/^[^=]*=[ \t]*/, "", l); sub(/[ \t]+$/, "", l); return l }
+    function notch_inset(safe_top, vis_top, w, h,    k, c, top) {
+      if (!nfs || safe_top <= 0) return 0
+      k = int(w + 0.5) "," int(h + 0.5)
+      if (k in cinset) {
+        c = cinset[k]
+        if (c >= safe_top - 0.5 && c <= safe_top + 8)
+          return (c > 0 && c < h) ? c : 0
+      }
+      top = (vis_top >= safe_top && vis_top <= safe_top + 8) ? vis_top : safe_top
+      return (top > 0 && top < h) ? top : 0
+    }
     { line[++nl] = $0 }
     END {
+      nc = split(cached, carg, " ")
+      for (i = 1; i <= nc; i++) {
+        if (split(carg[i], cf, ",") == 3 && num(cf[1]) && num(cf[2]) && num(cf[3]))
+          cinset[cf[1] "," cf[2]] = (cf[3] + 0) / 2
+      }
       ns = split(screens, arg, " ")
       for (i = 1; i <= ns; i++) {
-        if (split(arg[i], f, ",") != 8) continue
-        ok = 1; for (j = 1; j <= 8; j++) if (!num(f[j])) ok = 0
-        if (!ok) continue
-        n++; for (j = 1; j <= 8; j++) scr[n, j] = f[j] + 0
+        nf = split(arg[i], f, ",")
+        if (nf != 8 && nf != 10) continue
+        ok = 1; for (j = 1; j <= nf; j++) if (!num(f[j])) ok = 0
+        if (!ok || f[3] + 0 <= 0 || f[4] + 0 <= 0) continue
+        n++
+        for (j = 1; j <= 8; j++) scr[n, j] = f[j] + 0
+        scr[n, 9] = (nf == 10) ? f[9] + 0 : 0
+        scr[n, 10] = (nf == 10) ? f[10] + 0 : 0
       }
       for (i = 1; i <= nl; i++) {
         b = body(line[i])
-        if (b ~ /^[ \t]*\[/) { in_r = (b ~ /^[ \t]*\[Renderer\][ \t]*$/); if (in_r) { found = 1; hdr = i } }
+        if (b ~ /^[ \t]*\[/) { in_r = (tolower(b) ~ /^[ \t]*\[renderer\][ \t]*$/); if (in_r) { found = 1; hdr = i } }
         if (in_r) last = i
         if (in_r && index(b, "=")) {
-          k = key(line[i])
-          if (k ~ /^(WindowX|WindowY|Width|Height)$/) { at[i] = k; seen[k] = 1; v = val(line[i]); if (num(v)) old[k] = v + 0 }
+          k = key(line[i]); kl = tolower(k); v = val(line[i])
+          if (kl == "fullscreen") fs_val = tolower(v)
+          else if (kl == "d3dfullscreen") d3dfs_val = tolower(v)
+          canon = ""
+          if (kl == "windowx") canon = "WindowX"
+          else if (kl == "windowy") canon = "WindowY"
+          else if (kl == "width") canon = "Width"
+          else if (kl == "height") canon = "Height"
+          else if (kind == "dx12" && kl == "dx12_renderwidth") canon = "DX12_RenderWidth"
+          else if (kind == "dx12" && kl == "dx12_renderheight") canon = "DX12_RenderHeight"
+          if (canon != "") {
+            at[i] = canon; seen[canon] = 1
+            if (num(v)) old[canon] = v + 0
+            else delete old[canon]
+          }
         }
       }
       if (!found) exit 4
+      if (kind == "dx9" && (fs_val != "true" || d3dfs_val != "false")) exit 6
       if (!n) exit 5
-      pick = 1
-      if (("WindowX" in old) && ("WindowY" in old) && ("Width" in old) && ("Height" in old)) {
-        cx = old["WindowX"] + old["Width"] / 2; cy = old["WindowY"] + old["Height"] / 2
-        for (i = n; i >= 1; i--)
-          if (cx >= px(scr[i, 1]) && cx < px(scr[i, 1]) + px(scr[i, 3]) && cy >= px(scr[i, 2]) && cy < px(scr[i, 2]) + px(scr[i, 4])) pick = i
+      for (i = 1; i <= n; i++) notch[i] = notch_inset(scr[i, 9], scr[i, 10], scr[i, 3], scr[i, 4])
+      for (i = 1; i <= n; i++) {
+        ex[i] = scr[i, 1]
+        ey[i] = scr[i, 2] - notch[1] + notch[i]
+        ew[i] = scr[i, 3]
+        eh[i] = scr[i, 4] - notch[i]
       }
-      new["WindowX"] = px(scr[pick, 5]); new["WindowY"] = px(scr[pick, 6])
-      new["Width"] = px(scr[pick, 7]); new["Height"] = px(scr[pick, 8])
+      pick = 1; matched = 0
+      if (("WindowX" in old) && ("WindowY" in old) && ("Width" in old) && ("Height" in old)) {
+        os = (s == 2) ? 1 : 2
+        for (i = n; i >= 1; i--) {
+          if (kind == "dx12") {
+            if (match_rect(scr[i, 5], scr[i, 6], scr[i, 7], scr[i, 8], s)) { pick = i; matched = 1 }
+          } else {
+            if (match_rect(ex[i], ey[i], ew[i], eh[i], s)) { pick = i; matched = 1 }
+          }
+        }
+        if (!matched) {
+          for (i = n; i >= 1; i--) {
+            if (kind == "dx12") {
+              if (match_rect(scr[i, 5], scr[i, 6], scr[i, 7], scr[i, 8], os)) { pick = i; matched = 1 }
+            } else if (match_rect(ex[i], ey[i], ew[i], eh[i], os) ||
+                       match_rect(scr[i, 1], scr[i, 2], scr[i, 3], scr[i, 4], os)) {
+              pick = i; matched = 1
+            }
+          }
+        }
+        if (!matched) {
+          cx = old["WindowX"] + old["Width"] / 2; cy = old["WindowY"] + old["Height"] / 2
+          for (i = n; i >= 1; i--)
+            if (cx >= px(ex[i]) && cx < px(ex[i]) + px(ew[i]) && cy >= px(ey[i]) && cy < px(ey[i]) + px(eh[i])) pick = i
+        }
+      }
+      if (kind == "dx12") {
+        new["WindowX"] = px(scr[pick, 5]); new["WindowY"] = px(scr[pick, 6])
+        new["Width"] = px(scr[pick, 7]); new["Height"] = px(scr[pick, 8])
+        if ("DX12_RenderWidth" in seen) new["DX12_RenderWidth"] = new["Width"]
+        if ("DX12_RenderHeight" in seen) new["DX12_RenderHeight"] = new["Height"]
+      } else {
+        new["WindowX"] = px(ex[pick]); new["WindowY"] = px(ey[pick])
+        new["Width"] = px(ew[pick]); new["Height"] = px(eh[pick])
+      }
       same = 1
       for (k in new) if (!(k in seen) || !(k in old) || old[k] != new[k]) same = 0
       for (i in at) if (val(line[i]) != new[at[i]] "") same = 0
       was = sprintf("%s,%s %sx%s", ("WindowX" in old) ? old["WindowX"] : "?", ("WindowY" in old) ? old["WindowY"] : "?",
         ("Width" in old) ? old["Width"] : "?", ("Height" in old) ? old["Height"] : "?")
       now = sprintf("screen %d of %d: %d,%d %dx%d", pick, n, new["WindowX"], new["WindowY"], new["Width"], new["Height"])
-      if (same) { print "fitted already (" now ")"; exit 3 }
+      tag = (kind == "dx9") ? "dx9 " : ""
+      if (same) { print tag "fitted already (" now ")"; exit 3 }
       eol = (line[hdr] ~ /\r$/) ? "\r" : ""
       for (i = 1; i <= nl; i++) {
         l = line[i]
@@ -2931,7 +3044,7 @@ fit_window() {
         }
         printf "%s\n%s", l, add > out
       }
-      print "fitted to " now " (was " was ")"
+      print tag "fitted to " now " (was " was ")"
     }' "$ini" 2>/dev/null) || rc=$?
   case $rc in
     0)
@@ -2945,12 +3058,13 @@ fit_window() {
         log "fit-window: $note"; echo "@done fitted"
       else
         rm -f "$ini.new.$$" "$bak.new.$$"
-        log "fit-window: client_settings_DX12.ini could not be written"; echo "@done not written"
+        log "fit-window: $ini_name could not be written"; echo "@done not written"
       fi ;;
     3) log "fit-window: $note"; echo "@done fitted already" ;;
-    4) log "fit-window: no [Renderer] section in client_settings_DX12.ini"; echo "@done no section" ;;
+    4) log "fit-window: no [Renderer] section in $ini_name"; echo "@done no section" ;;
     5) log "fit-window: no screen given"; echo "@done no screen" ;;
-    *) log "fit-window: client_settings_DX12.ini could not be read"; echo "@done not read" ;;
+    6) log "fit-window: $ini_name not in Fullscreen (Windowed) mode; left alone"; echo "@done not fullscreen" ;;
+    *) log "fit-window: $ini_name could not be read"; echo "@done not read" ;;
   esac
   rm -f "$tmp"
   return 0

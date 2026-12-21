@@ -39,17 +39,20 @@ cloned once). Everything else lives in SWTOR on Mac's own folders:
     with d9mt's `d3d9.dll` in `system32` (Wine's own kept as `d3d9.dll.wine`) and the settings
     in [Settings](settings.md); your existing game settings are taken over once. With DirectX 12
     on a Mullion driver (macOS 26.4+), Mullion's `d3d12core.dll` is also placed in `system32`
-    (and removed when DirectX 12 is off or switched away from Mullion). With DirectX 12
-    on (macOS 26.4+) and *Fit game window to screen* on, *Play SWTOR* sets
-    the four window keys of the game's `client_settings_DX12.ini`
+    (and removed when DirectX 12 is off or switched away from Mullion). Before opening the
+    launcher, *Play SWTOR* runs `som.sh fit-window`: with DirectX 12 off, it syncs DirectX 9
+    Fullscreen (Windowed) resolution and origin in `client_settings.ini`; with DirectX 12 on
+    (macOS 26.4+) and *Fit game window to screen* on, it sets the four window keys (and
+    `DX12_RenderWidth`/`DX12_RenderHeight`, when present) of `client_settings_DX12.ini`
   - `gamemode/SWTOR.app` – the bundle that gets the game macOS Game Mode (a clone of the
     engine's loader and a link to its `ntdll.so`)
   - `settings.conf` – the Settings window's settings; `env` – what the wrapper applies,
     `dxvk.conf` – d9mt's options (both made from `settings.conf`)
   - `install-manifest.json` – what was changed, for Uninstall
   - `last-update-check`, `update-available` – the wrapper's daily update check
-  - `backup/` – only if you replaced another Wine wrapper: a copy of it; with DirectX 12 window
-    fitting also `client_settings_DX12.ini`, the game's own before the first window fit
+  - `backup/` – only if you replaced another Wine wrapper: a copy of it; on the first
+    `fit-window` change also `client_settings.ini` or `client_settings_DX12.ini`, the game's own
+    before the first sync
 - `~/Library/Caches/SWTOR on Mac/downloads` – the engine downloads, only during an install
 - `winetemp-…/wine` (or `winetemp-…/swtor.exe`) in your per-user temporary folder
   (`$TMPDIR`) – the Game Mode link, made at each game start

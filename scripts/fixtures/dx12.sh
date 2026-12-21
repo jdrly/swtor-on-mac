@@ -302,8 +302,17 @@ STUB
   check "dx12 floor: macOS 26.3 with regenerated env: runs swtor.exe and logs why in wine.log and hold.log" \
     eval 'cmp -s "$FX_DX12_W/args" "$d/args.off" && [ "$(fx_dx12_seen WINEDLLOVERRIDES)" = d3d9=n,b ] && grep -qx "SWTOR on Mac DirectX 12: requires macOS 26.4 or later (this Mac runs 26.3): starting swtor.exe" "$logs/wine.log" && grep -q "DirectX 12: requires macOS 26.4 or later (this Mac runs 26.3): starting swtor.exe$" "$logs/hold.log"'
   SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release fit-window "0.00,0.00,1920.00,1080.00,0.00,62.00,1920.00,1018.00"
-  check "dx12 floor: macOS 26.3: fit-window returns @done off ($FX_RC)" \
-    eval '[ "$FX_RC" = 0 ] && piped -qx "@done off" "$d/out.txt"'
+  check "dx12 floor: macOS 26.3: fit-window uses DX9 path (no client_settings.ini yet -> @done no file) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && piped -qx "@done no file" "$d/out.txt"'
+  local floor_set="$FX_DX12_SOM/prefix/drive_c/users/crossover/AppData/Local/SWTOR/swtor/settings"
+  mkdir -p "$floor_set"
+  printf '%s\r\n' '[Renderer]' 'FullScreen = true' 'D3DFullScreen = false' 'Width = 3024' 'Height = 1898' 'WindowX = 0' 'WindowY = 0' >"$floor_set/client_settings.ini"
+  printf '%s\r\n' '[Renderer]' 'Width = 1280' 'Height = 720' 'WindowX = 10' 'WindowY = 10' >"$floor_set/client_settings_DX12.ini"
+  cp -p "$floor_set/client_settings_DX12.ini" "$d/floor-dx12.orig"
+  SWTOR_ON_MAC_MACOS_VERSION=26.3 fx_dx12_som release fit-window "0.00,0.00,1512.00,982.00,0.00,61.00,1512.00,921.00,32.00,33.00"
+  check "dx12 floor: macOS 26.3 with carried-over dx12=on: fit-window syncs DX9 client_settings.ini and leaves client_settings_DX12.ini untouched ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && piped -qx "@done fitted" "$d/out.txt" && grep -q "^Width = 3024.$" "$floor_set/client_settings.ini" && grep -q "^Height = 1964.$" "$floor_set/client_settings.ini" && cmp -s "$floor_set/client_settings_DX12.ini" "$d/floor-dx12.orig"'
+  rm -rf "$floor_set" "$FX_DX12_SOM/backup"
   # Collect Logs on macOS 26.3 vs 26.4 with carried-over dx12=on: must agree with som.sh/Settings
   sed -n '/^  macos_ver=""/,/^  echo "Settings set chosen now/p' "$FX_DX12_APP/Contents/Resources/collect-logs.sh" >"$d/cl-set.sh"
   local cl263 cl264
@@ -421,7 +430,7 @@ fx_dx12_fit() {
       'Width = 1920' 'WindowX = 4000' 'WindowY = 300' 'GammaRamp = 1' '[Game]' 'Width = 7' 'WindowX = 5'
     printf 'Last = 1'; } >"$ini"
   chmod 600 "$ini"; cp -p "$ini" "$d/ini.orig"
-  sed 's/^Height = 1018/Height = 2096/; s/^Width = 1920/Width = 3456/; s/^WindowX = 4000/WindowX = 3840/; s/^WindowY = 300/WindowY = 138/' "$d/ini.orig" >"$d/ini.want2"
+  sed 's/^DX12_RenderHeight = 2075/DX12_RenderHeight = 2096/; s/^DX12_RenderWidth = 3840/DX12_RenderWidth = 3456/; s/^Height = 1018/Height = 2096/; s/^Width = 1920/Width = 3456/; s/^WindowX = 4000/WindowX = 3840/; s/^WindowY = 300/WindowY = 138/' "$d/ini.orig" >"$d/ini.want2"
   # (a temporary file another attempt left beside it: never renamed over it)
   printf 'stale\n' >"$ini.new.1"
   fx_dx12_som dev fit-window "$s1" "$s2"
@@ -436,6 +445,13 @@ fx_dx12_fit() {
     eval '! grep -q "Application Support" "$FX_DX12_SOM/../../Logs/SWTOR on Mac/rehook.log" && [ ! -e "$FX_DX12_SOM/.lock" ]'
   check "dx12 fit: rehook.log names the screen and the numbers" \
     grep -q "fit-window: fitted to screen 2 of 2: 3840,138 3456x2096 (was 4000,300 1920x1018)$" "$FX_DX12_SOM/../../Logs/SWTOR on Mac/rehook.log"
+  sed 's/^DX12_RenderHeight = 2096/DX12_RenderHeight = 2075/; s/^DX12_RenderWidth = 3456/DX12_RenderWidth = 3840/' "$d/ini.want2" >"$ini"
+  fx_dx12_som dev fit-window "$s1,0.00,25.00" "$s2,32.00,33.00"
+  check "dx12 fit: stale DX12_RenderWidth/Height synced to fitted Width/Height with 10-field screen args ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/ini.want2" && piped -qx "@done fitted" "$d/out.txt"'
+  fx_dx12_som dev fit-window "$s1,0.00,25.00" "$s2,32.00,33.00"
+  check "dx12 fit: stale DX12_RenderWidth/Height second run is idempotent ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/ini.want2" && piped -qx "@done fitted already" "$d/out.txt"'
   # a value that isn't a number (an e-mail address in a note after it): logged as ?, the window
   # then on the main screen (its centre unknown), no text of the file in the logs
   printf '%s\r\n' '[Renderer]' 'Height = 1018' 'Width = 1920 ; fx.person@example.com' 'WindowX = 4000' 'WindowY = 300' >"$ini"
@@ -530,7 +546,8 @@ fx_dx12_fit() {
   fx_dx12_som dev set dx12fit on
   fx_dx12_som dev set dx12 off
   fx_dx12_som dev fit-window "$s1" "$s2"
-  check "dx12 fit: DirectX 12 off: nothing written" eval 'cmp -s "$ini" "$d/ini.orig" && piped -qx "@done off" "$d/out.txt"'
+  check "dx12 fit: DirectX 12 off: client_settings_DX12.ini untouched (uses DX9 path, no client_settings.ini yet)" \
+    eval 'cmp -s "$ini" "$d/ini.orig" && piped -qx "@done no file" "$d/out.txt"'
   fx_dx12_som dev set dx12 on
   # Retina mode off: Wine's pixels are points (the window saved on the second screen in points)
   fx_dx12_som dev set retina off
@@ -549,6 +566,247 @@ fx_dx12_fit() {
     bad "dx12 fit: control: a som.sh that ignores the section passes the check"
   fi
   cp "$d/som.good" "$FX_DX12_D/dev/som.sh"
+  rm -rf "$ini" "$FX_DX12_SOM/backup"
+  fx_dx9_fit "$d"
+}
+
+fx_dx9_conf() {
+  printf 'dx12=%s\ndx12fit=%s\nretina=%s\nnativefs=%s\n' "$1" "$2" "$3" "$4" >"$FX_DX12_SOM/settings.conf"
+}
+
+fx_dx9_fit() {
+  local d=$1 set ini logs
+  local mbp="0.00,0.00,1512.00,982.00,0.00,61.00,1512.00,921.00,32.00,33.00"
+  local mbp_autohide="0.00,0.00,1512.00,982.00,0.00,28.00,1512.00,954.00,32.00,0.00"
+  local mbp_oversized="0.00,0.00,1512.00,982.00,0.00,88.00,1512.00,894.00,32.00,60.00"
+  local ext4k="0.00,0.00,1920.00,1080.00,0.00,53.00,1920.00,1027.00,0.00,25.00"
+  local ext4k_r="1512.00,0.00,1920.00,1080.00,1512.00,53.00,1920.00,1027.00,0.00,25.00"
+  local mbp_r="1920.00,0.00,1512.00,982.00,1920.00,61.00,1512.00,921.00,32.00,33.00"
+  set="$FX_DX12_SOM/prefix/drive_c/users/crossover/AppData/Local/SWTOR/swtor/settings"
+  ini="$set/client_settings.ini"
+  logs="$FX_DX12_SOM/../../Logs/SWTOR on Mac/rehook.log"
+  mkdir -p "$set"
+  cp -p "$FX_DX12_SOM/settings.conf" "$d/settings.conf.before-dx9-fit"
+
+  fx_dx9_conf off off on off
+
+  { printf '%s\r\n' '[Renderer]' 'D3DFullScreen = false' 'FullScreen = true' 'Height = 1898' 'Width = 3024' \
+      'WindowX = 0' 'WindowY = 0' 'GammaRamp = 1' '[Game]' 'Width = 7' 'Height = 9'; } >"$ini"
+  chmod 600 "$ini"; cp -p "$ini" "$d/dx9.orig"
+  sed 's/^Height = 1898/Height = 1964/' "$d/dx9.orig" >"$d/dx9.full"
+  fx_dx12_som release fit-window "$mbp"
+  check "dx9 fit: release build, NativeFS ON->OFF on notched MBP (3024x1898 -> 3024x1964), CRLF & [Game] & mode 600 preserved, backup created ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.full" && piped -qx "@done fitted" "$d/out.txt" && cmp -s "$FX_DX12_SOM/backup/client_settings.ini" "$d/dx9.orig" && [ "$(stat -c %a "$ini" 2>/dev/null || stat -f %Lp "$ini")" = 600 ] && [ "$(stat -c %a "$FX_DX12_SOM/backup/client_settings.ini" 2>/dev/null || stat -f %Lp "$FX_DX12_SOM/backup/client_settings.ini")" = 600 ]'
+  check "dx9 fit: rehook.log has numbers-only dx9 line and no paths" \
+    eval 'grep -q "fit-window: dx9 fitted to screen 1 of 1: 0,0 3024x1964 (was 0,0 3024x1898)$" "$logs" && ! grep -q "Application Support" "$logs"'
+
+  fx_dx12_som release fit-window "$mbp"
+  check "dx9 fit: second run is idempotent (@done fitted already) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.full" && piped -qx "@done fitted already" "$d/out.txt"'
+
+  fx_dx9_conf off off on on
+  fx_dx12_som release fit-window "$mbp"
+  check "dx9 fit: release build, NativeFS OFF->ON on notched MBP (3024x1964 -> 3024x1898), backup keeps original ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.orig" && piped -qx "@done fitted" "$d/out.txt" && cmp -s "$FX_DX12_SOM/backup/client_settings.ini" "$d/dx9.orig"'
+
+  fx_dx12_som dev fit-window "$mbp_autohide"
+  check "dx9 fit: notched MBP with auto-hidden menu bar (visTop=0, no saved inset) falls back to safeTop=32 (3024x1900) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Width = 3024.$" "$ini" && grep -q "^Height = 1900.$" "$ini" && grep -q "^WindowX = 0.$" "$ini" && grep -q "^WindowY = 0.$" "$ini"'
+
+  cat >"$FX_DX12_SOM/prefix/system.reg" <<'SYSREG'
+WINE REGISTRY Version 2
+
+[Software\\Wine\\Mac Driver\\NativeFullscreenNotchInsets] 1763000000
+#time=1dc54a1b2c3d4e5
+"InsetCount"=dword:00000001
+"InsetH0"=dword:000003d6
+"InsetId0"=dword:00000001
+"InsetTopHalf0"=dword:00000042
+"InsetW0"=dword:000005e8
+SYSREG
+  cp -p "$d/dx9.orig" "$ini"
+  fx_dx12_som release fit-window "$mbp_autohide"
+  check "dx9 fit: auto-hidden menu bar with confirmed 33 pt inset in system.reg keeps 3024x1898 (@done fitted already) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.orig" && piped -qx "@done fitted already" "$d/out.txt"'
+
+  cp -p "$d/dx9.full" "$ini"
+  fx_dx12_som release fit-window "$mbp_autohide"
+  check "dx9 fit: auto-hidden menu bar with confirmed 33 pt inset in system.reg syncs 3024x1964 -> 3024x1898 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.orig" && piped -qx "@done fitted" "$d/out.txt"'
+
+  sed 's/"InsetTopHalf0"=dword:00000042/"InsetTopHalf0"=dword:00000064/' "$FX_DX12_SOM/prefix/system.reg" >"$d/sysreg.bad"
+  mv "$d/sysreg.bad" "$FX_DX12_SOM/prefix/system.reg"
+  cp -p "$d/dx9.full" "$ini"
+  fx_dx12_som release fit-window "$mbp_autohide"
+  check "dx9 fit: out-of-range cached inset (50 pt > safeTop+8) in system.reg ignored, falls back to safeTop=32 (3024x1900) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Width = 3024.$" "$ini" && grep -q "^Height = 1900.$" "$ini"'
+  rm -f "$FX_DX12_SOM/prefix/system.reg"
+
+  cp -p "$d/dx9.full" "$ini"
+  fx_dx12_som dev fit-window "$mbp_oversized"
+  check "dx9 fit: notched MBP with visTop=60 (> safeTop+8) falls back to safeTop=32 (3024x1900) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Width = 3024.$" "$ini" && grep -q "^Height = 1900.$" "$ini"'
+
+  fx_dx9_conf off off off off
+  cp -p "$d/dx9.full" "$ini"
+  fx_dx12_som release fit-window "$mbp"
+  check "dx9 fit: Retina ON->OFF, NativeFS OFF (3024x1964 -> 1512x982) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Width = 1512.$" "$ini" && grep -q "^Height = 982.$" "$ini" && grep -q "^WindowX = 0.$" "$ini" && grep -q "^WindowY = 0.$" "$ini"'
+
+  fx_dx9_conf off off off on
+  cp -p "$d/dx9.orig" "$ini"
+  fx_dx12_som release fit-window "$mbp"
+  check "dx9 fit: Retina ON->OFF, NativeFS ON (3024x1898 -> 1512x949) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Width = 1512.$" "$ini" && grep -q "^Height = 949.$" "$ini"'
+
+  fx_dx9_conf off off on on
+  fx_dx12_som release fit-window "$mbp"
+  check "dx9 fit: Retina OFF->ON, NativeFS ON (1512x949 -> 3024x1898) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Width = 3024.$" "$ini" && grep -q "^Height = 1898.$" "$ini"'
+
+  fx_dx9_conf off off on off
+  printf '%s\r\n' '[Renderer]' 'FullScreen = true' 'D3DFullScreen = false' 'Width = 1512' 'Height = 982' 'WindowX = 0' 'WindowY = 0' >"$ini"
+  fx_dx12_som release fit-window "$mbp"
+  check "dx9 fit: Retina OFF->ON, NativeFS OFF (1512x982 -> 3024x1964) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Width = 3024.$" "$ini" && grep -q "^Height = 1964.$" "$ini"'
+
+  fx_dx9_conf off off on on
+  fx_dx12_som release fit-window "$ext4k"
+  check "dx9 fit: external non-notched 4K monitor with NativeFS ON stays untrimmed (3840x2160) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Width = 3840.$" "$ini" && grep -q "^Height = 2160.$" "$ini" && grep -q "^WindowX = 0.$" "$ini" && grep -q "^WindowY = 0.$" "$ini"'
+
+  fx_dx9_conf off off off on
+  fx_dx12_som release fit-window "$ext4k"
+  check "dx9 fit: external 4K with Retina OFF -> 1920x1080 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Width = 1920.$" "$ini" && grep -q "^Height = 1080.$" "$ini"'
+  fx_dx9_conf off off on on
+
+  printf '%s\r\n' '[Renderer]' 'FullScreen = true' 'D3DFullScreen = false' 'Width = 3840' 'Height = 2160' 'WindowX = 3024' 'WindowY = 0' >"$ini"
+  fx_dx12_som release fit-window "$mbp" "$ext4k_r"
+  check "dx9 fit: multi-monitor (notched primary + 4K secondary) with NativeFS ON shifts secondary WindowY by -2*33=-66 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^WindowX = 3024.$" "$ini" && grep -q "^WindowY = -66.$" "$ini" && grep -q "^Width = 3840.$" "$ini" && grep -q "^Height = 2160.$" "$ini"'
+
+  fx_dx9_conf off off on off
+  fx_dx12_som release fit-window "$mbp" "$ext4k_r"
+  check "dx9 fit: multi-monitor (notched primary + 4K secondary) with NativeFS OFF restores secondary WindowY=0 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^WindowX = 3024.$" "$ini" && grep -q "^WindowY = 0.$" "$ini" && grep -q "^Width = 3840.$" "$ini" && grep -q "^Height = 2160.$" "$ini"'
+
+  fx_dx9_conf off off off off
+  fx_dx12_som release fit-window "$mbp" "$ext4k_r"
+  check "dx9 fit: multi-monitor Retina ON->OFF keeps game on secondary screen (3024,0 3840x2160 -> 1512,0 1920x1080) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^WindowX = 1512.$" "$ini" && grep -q "^WindowY = 0.$" "$ini" && grep -q "^Width = 1920.$" "$ini" && grep -q "^Height = 1080.$" "$ini"'
+
+  fx_dx9_conf off off on off
+  fx_dx12_som release fit-window "$mbp" "$ext4k_r"
+  check "dx9 fit: multi-monitor Retina OFF->ON keeps game on secondary screen (1512,0 1920x1080 -> 3024,0 3840x2160) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^WindowX = 3024.$" "$ini" && grep -q "^WindowY = 0.$" "$ini" && grep -q "^Width = 3840.$" "$ini" && grep -q "^Height = 2160.$" "$ini"'
+
+  fx_dx9_conf off off on on
+  printf '%s\r\n' '[Renderer]' 'FullScreen = true' 'D3DFullScreen = false' 'Width = 3024' 'Height = 1964' 'WindowX = 3840' 'WindowY = 0' >"$ini"
+  fx_dx12_som release fit-window "$ext4k" "$mbp_r"
+  check "dx9 fit: multi-monitor (4K primary + notched secondary) with NativeFS ON shifts secondary WindowY=+66 and trims Height=1898 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^WindowX = 3840.$" "$ini" && grep -q "^WindowY = 66.$" "$ini" && grep -q "^Width = 3024.$" "$ini" && grep -q "^Height = 1898.$" "$ini"'
+
+  printf '%s\r\n' '[Renderer]' 'FullScreen = true' 'D3DFullScreen = false' 'Width = 3840' 'Height = 2160' 'WindowX = 9000' 'WindowY = 0' >"$ini"
+  fx_dx12_som release fit-window "$mbp"
+  check "dx9 fit: saved center outside all screens falls back to primary screen 1 ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^WindowX = 0.$" "$ini" && grep -q "^WindowY = 0.$" "$ini" && grep -q "^Width = 3024.$" "$ini" && grep -q "^Height = 1898.$" "$ini"'
+
+  printf '%s\r\n' '[Renderer]' 'FullScreen = true' 'D3DFullScreen = false' 'Width = 1280' 'Height = 720' 'WindowX = 0' 'WindowY = 0' >"$ini"
+  fx_dx12_som release fit-window "0.00,0.00,1512.00,982.00,0.00,61.00,1512.00,921.00"
+  check "dx9 fit: legacy 8-field screen arg works (no notch inset -> 3024x1964) ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Width = 3024.$" "$ini" && grep -q "^Height = 1964.$" "$ini"'
+
+  printf '%s\r\n' '[Renderer]' '  fullscreen = TRUE  ' '  d3dfullscreen = FALSE  ' 'Width = 1280' 'Height = 720' >"$ini"
+  fx_dx12_som release fit-window "$mbp"
+  check "dx9 fit: case-insensitive/whitespace-tolerant FullScreen/D3DFullScreen and missing WindowX/Y added ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -q "^Width = 3024.$" "$ini" && grep -q "^Height = 1898.$" "$ini" && grep -q "^WindowX = 0.$" "$ini" && grep -q "^WindowY = 0.$" "$ini"'
+
+  printf '%s\r\n' '[Renderer]' 'FullScreen = false' 'D3DFullScreen = false' 'Width = 1280' 'Height = 720' 'WindowX = 100' 'WindowY = 100' >"$ini"
+  cp -p "$ini" "$d/dx9.win"
+  fx_dx12_som release fit-window "$mbp"
+  check "dx9 fit: Windowed mode (FullScreen=false) left untouched ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.win" && piped -qx "@done not fullscreen" "$d/out.txt"'
+
+  printf '%s\r\n' '[Renderer]' 'FullScreen = true' 'D3DFullScreen = true' 'Width = 1280' 'Height = 720' 'WindowX = 0' 'WindowY = 0' >"$ini"
+  cp -p "$ini" "$d/dx9.excl"
+  fx_dx12_som release fit-window "$mbp"
+  check "dx9 fit: Exclusive Fullscreen (D3DFullScreen=true) left untouched ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.excl" && piped -qx "@done not fullscreen" "$d/out.txt"'
+
+  printf '%s\r\n' '[Renderer]' 'FullScreen = true' 'Width = 1280' 'Height = 720' 'WindowX = 0' 'WindowY = 0' >"$ini"
+  cp -p "$ini" "$d/dx9.nod3d"
+  fx_dx12_som release fit-window "$mbp"
+  check "dx9 fit: missing D3DFullScreen left untouched ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.nod3d" && piped -qx "@done not fullscreen" "$d/out.txt"'
+
+  printf '%s\r\n' '[Game]' 'FullScreen = true' 'D3DFullScreen = false' 'Width = 1280' 'Height = 720' >"$ini"
+  cp -p "$ini" "$d/dx9.nosec"
+  fx_dx12_som release fit-window "$mbp"
+  check "dx9 fit: missing [Renderer] left untouched ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.nosec" && piped -qx "@done no section" "$d/out.txt"'
+
+  local bs_gs="$FX_DX12_D/root/home/Library/Application Support/com.broadsword.swtor/Star Wars - The Old Republic/swtor-precompiled/Libraries/Wine/drive_c/users/tester/AppData/Local/SWTOR/swtor/settings"
+  mkdir -p "$bs_gs" "$d/cp-shim"
+  cat >"$d/cp-shim/cp" <<'SH'
+#!/bin/bash
+if [ "$(uname -s)" != Darwin ]; then
+  out=()
+  for a in "$@"; do [ "$a" = -c ] || out+=("$a"); done
+  exec /bin/cp "${out[@]}"
+fi
+exec /bin/cp "$@"
+SH
+  chmod 755 "$d/cp-shim/cp"
+  printf '%s\r\n' '[Renderer]' 'Width = 3024' 'Height = 1964' >"$ini"
+  printf 'partial-dx9\n' >"$set/client_settings.ini.new.123"
+  printf 'partial-dx12\n' >"$set/client_settings_DX12.ini.new.456"
+  sed '/^if ! load_settings; then$/,$d' "$FX_DX12_D/release/som.sh" >"$d/som-restore.sh"
+  FX_RC=0
+  PATH="$d/cp-shim:$PATH" SWTOR_ON_MAC_ROOT="$FX_DX12_D/root" /bin/bash -c '
+    set -euo pipefail; . "$1"; restore_game_settings
+  ' - "$d/som-restore.sh" >"$d/restore.txt" 2>&1 || FX_RC=$?
+  check "dx9 fit: restore_game_settings copies client_settings.ini back and skips client_settings.ini.new.* ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$bs_gs/client_settings.ini" && [ ! -e "$bs_gs/client_settings.ini.new.123" ] && [ ! -e "$bs_gs/client_settings_DX12.ini.new.456" ]'
+  rm -rf "$set/client_settings.ini.new.123" "$set/client_settings_DX12.ini.new.456" "$FX_DX12_D/root/home/Library/Application Support/com.broadsword.swtor"
+
+  local playswift="${REPO:-.}/src/native/Play.swift"
+  if [ -f "$playswift" ] && command -v swiftc >/dev/null 2>&1; then
+    sed -n '/^  nonisolated static func windowFit(/,/^  }$/p' "$playswift" >"$d/windowFit.swift.part"
+    if grep -q 'static func windowFit(' "$d/windowFit.swift.part"; then
+      { echo 'import AppKit'
+        echo 'enum Installer {'
+        cat "$d/windowFit.swift.part"
+        echo '}'
+        cat <<'SWIFT'
+let a = Installer.windowFit(screens: [(frame: NSRect(x: 0, y: 0, width: 1512, height: 982),
+                                       visible: NSRect(x: 0, y: 0, width: 1512, height: 949),
+                                       safeTop: 32)], titleBar: 28)
+assert(a == ["0.00,0.00,1512.00,982.00,0.00,61.00,1512.00,921.00,32.00,33.00"], "single: \(a)")
+let b = Installer.windowFit(screens: [
+  (frame: NSRect(x: 0, y: 0, width: 1512, height: 982),
+   visible: NSRect(x: 0, y: 0, width: 1512, height: 949),
+   safeTop: 32),
+  (frame: NSRect(x: 1512, y: -98, width: 1920, height: 1080),
+   visible: NSRect(x: 1512, y: -98, width: 1920, height: 1055),
+   safeTop: 0)
+], titleBar: 28)
+assert(b == [
+  "0.00,0.00,1512.00,982.00,0.00,61.00,1512.00,921.00,32.00,33.00",
+  "1512.00,0.00,1920.00,1080.00,1512.00,53.00,1920.00,1027.00,0.00,25.00"
+], "dual: \(b)")
+assert(Installer.windowFit(screens: [], titleBar: 28).isEmpty)
+print("ok")
+SWIFT
+      } >"$d/windowFit.swift"
+      check "dx9 fit: Play.swift Installer.windowFit compiles and emits 10-field screen metrics" \
+        eval 'swiftc -o "$d/windowFit" "$d/windowFit.swift" && [ "$("$d/windowFit")" = ok ]'
+    else
+      bad "dx9 fit: Installer.windowFit not found in $playswift"
+    fi
+  fi
+
+  mv "$d/settings.conf.before-dx9-fit" "$FX_DX12_SOM/settings.conf"
   rm -rf "$ini" "$FX_DX12_SOM/backup"
 }
 
