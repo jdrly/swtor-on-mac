@@ -191,8 +191,9 @@ if [ -n "$ROOT" ]; then LAUNCHCTL="${SWTOR_ON_MAC_LAUNCHCTL:-}"; else LAUNCHCTL=
 # upgrade from 0.0.x keeps until it has gone through (begin_upgrade); d9mt-backup: d9mt's files
 # and the engine's d3dx9_43.dll as an install found them, until it has gone through
 # (backup_d9mt); d9mt-ab.env: development
-# builds' d9mt A/B switches (Resources/d9mt-ab.sh, see write_env)
-APP_FILES="engine prefix gamemode dxvk.conf env settings.conf agent last-update-check update-available dev-defaults frameworks upgrade-backup d9mt-backup d9mt-ab.env"
+# builds' d9mt A/B switches (Resources/d9mt-ab.sh, see write_env); fit-dx9, fit-dx12: the
+# full-screen size fit-window last left in each client's settings (fit_window)
+APP_FILES="engine prefix gamemode dxvk.conf env settings.conf agent last-update-check update-available dev-defaults frameworks upgrade-backup d9mt-backup d9mt-ab.env fit-dx9 fit-dx12"
 LOGFILE=/dev/null
 DIED="" LAST_ERR_LINE="" LAST_ERR_CMD=""
 
@@ -2821,12 +2822,15 @@ cmd_uninstall() {
 # som.sh fit-window <screen>...: Play SWTOR, right before it opens the launcher (release and
 # development builds). Each <screen> is 8 (legacy) or 10 numbers in Wine's points (main screen
 # first): x,y,w,h,fx,fy,fw,fh[,safeTop,visTop]. DirectX 12 (dx12 on and dx12fit on): fits
-# client_settings_DX12.ini WindowX/Y/Width/Height (and DX12_RenderWidth/Height when present) to
-# the target screen's visible client area. DirectX 9 (dx12 off): syncs client_settings.ini
-# Fullscreen (Windowed) (FullScreen=true and D3DFullScreen=false) Width/Height/WindowX/WindowY
-# to the target screen's effective fullscreen rect (trimmed below the notch when nativefs=on,
-# matching winemac-native-fullscreen.patch). One-time backup in backup/<ini>, atomic put, one
-# numbers-only line in rehook.log, always status 0.
+# client_settings_DX12.ini WindowX/Y/Width/Height (and DX12_RenderWidth/Height when present and
+# not lowered by the player) to the target screen's visible client area. DirectX 9 (dx12 off):
+# syncs client_settings.ini Fullscreen (Windowed) (FullScreen=true and D3DFullScreen=false)
+# Width/Height/WindowX/WindowY to the target screen's effective fullscreen rect (trimmed below
+# the notch when nativefs=on, matching winemac-native-fullscreen.patch), but only a size that is
+# a full-screen one of an attached screen (Retina on or off, with or without the notch, SWTOR's
+# 16:10 snap there), the last one fitted ($SOM/fit-<kind>: "<width> <lowest height> <highest
+# height>"), or larger than the screen; a smaller one of the player's own stays. One-time backup
+# in backup/<ini>, atomic put, one numbers-only line in rehook.log, always status 0.
 cmd_fit_window() {
   local rc=0
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/rehook.log"; fi
@@ -2855,7 +2859,7 @@ cmd_fit_window() {
 # fit_window <screen>...: cmd_fit_window's work, with the lock held. The helpers' own log lines
 # (paths, which hold the user's name) go nowhere; the one line it logs has numbers only.
 fit_window() {
-  local kind ini_name ini bak s=1 nfs=0 nonl="" tmp note rc=0 mode cached="" sysreg="$SOM/prefix/system.reg"
+  local kind ini_name ini bak s=1 nfs=0 nonl="" tmp note rc=0 mode cached="" state last="" fit sysreg="$SOM/prefix/system.reg"
   if dx12_on; then
     if [ "$(setting dx12fit)" != on ]; then echo "@done off"; return 0; fi
     kind=dx12
@@ -2868,6 +2872,8 @@ fit_window() {
   ini="$SOM/prefix/drive_c/users/crossover/$GAME_SETTINGS_REL/$ini_name"
   bak="$SOM/backup/$ini_name"
   if [ ! -f "$ini" ]; then log "fit-window: no $ini_name yet"; echo "@done no file"; return 0; fi
+  state="$SOM/fit-$kind"
+  if [ -f "$state" ]; then last=$(head -n 1 "$state" 2>/dev/null) || last=""; fi
   [ "$(setting retina)" != on ] || s=2
   [ -z "$(tail -c 1 "$ini" 2>/dev/null)" ] || nonl=1
   if [ "$nfs" = 1 ] && [ -f "$sysreg" ]; then
@@ -2909,13 +2915,27 @@ fit_window() {
       }' "$sysreg" 2>/dev/null) || cached=""
   fi
   tmp=$(mktemp "${TMPDIR:-/tmp}/som-fit.XXXXXX") || { echo "@done not written"; return 0; }
-  note=$(LC_ALL=C awk -v kind="$kind" -v s="$s" -v nfs="$nfs" -v cached="$cached" -v nonl="$nonl" -v out="$tmp" -v screens="$*" '
+  note=$(LC_ALL=C awk -v kind="$kind" -v s="$s" -v nfs="$nfs" -v cached="$cached" -v nonl="$nonl" -v lastfit="$last" -v out="$tmp" -v screens="$*" '
     function num(v) { return v ~ /^-?[0-9]+(\.[0-9]+)?$/ }
     function pxs(v, sc) { v *= sc; return v < 0 ? -int(-v + 0.5) : int(v + 0.5) }
     function px(v) { return pxs(v, s) }
     function match_rect(x, y, w, h, sc) {
       return old["WindowX"] == pxs(x, sc) && old["WindowY"] == pxs(y, sc) &&
              old["Width"] == pxs(w, sc) && old["Height"] == pxs(h, sc)
+    }
+    function in_size(w, h, fw, lo, hi) { return w == fw && h >= lo && h <= hi }
+    function is_full(w, h, sc,    i) {
+      for (i = 1; i <= n; i++)
+        if (in_size(w, h, pxs(scr[i, 3], sc), pxs(low[i], sc), pxs(scr[i, 4], sc))) return 1
+      return 0
+    }
+    function is_area(w, h,    i) {
+      for (i = 1; i <= n; i++) if (w == px(scr[i, 7]) && h == px(scr[i, 8])) return 1
+      return 0
+    }
+    function was_fitted(w, h,    f) {
+      return split(lastfit, f, " ") == 3 && num(f[1]) && num(f[2]) && num(f[3]) &&
+             in_size(w, h, f[1] + 0, f[2] + 0, f[3] + 0)
     }
     function body(l) { sub(/\r$/, "", l); return l }
     function key(l) { l = body(l); sub(/^[ \t]+/, "", l); sub(/[ \t]*=.*/, "", l); return l }
@@ -2980,10 +3000,15 @@ fit_window() {
         ey[i] = scr[i, 2] - notch[1] + notch[i]
         ew[i] = scr[i, 3]
         eh[i] = scr[i, 4] - notch[i]
+        low[i] = scr[i, 4]
+        if (scr[i, 9] > 0) {
+          low[i] -= scr[i, 9] + 8
+          if (scr[i, 3] * 0.625 < low[i]) low[i] = scr[i, 3] * 0.625
+        }
       }
+      os = (s == 2) ? 1 : 2
       pick = 1; matched = 0
       if (("WindowX" in old) && ("WindowY" in old) && ("Width" in old) && ("Height" in old)) {
-        os = (s == 2) ? 1 : 2
         for (i = n; i >= 1; i--) {
           if (kind == "dx12") {
             if (match_rect(scr[i, 5], scr[i, 6], scr[i, 7], scr[i, 8], s)) { pick = i; matched = 1 }
@@ -3010,24 +3035,42 @@ fit_window() {
       if (kind == "dx12") {
         new["WindowX"] = px(scr[pick, 5]); new["WindowY"] = px(scr[pick, 6])
         new["Width"] = px(scr[pick, 7]); new["Height"] = px(scr[pick, 8])
-        if ("DX12_RenderWidth" in seen) new["DX12_RenderWidth"] = new["Width"]
-        if ("DX12_RenderHeight" in seen) new["DX12_RenderHeight"] = new["Height"]
+        fitted = new["Width"] " " new["Height"] " " new["Height"]
+        if (("DX12_RenderWidth" in old) && ("DX12_RenderHeight" in old)) {
+          rw = old["DX12_RenderWidth"]; rh = old["DX12_RenderHeight"]
+          own = !(("Width" in old) && ("Height" in old) && rw == old["Width"] && rh == old["Height"]) &&
+                rw <= new["Width"] && rh <= new["Height"] &&
+                !is_full(rw, rh, s) && !is_area(rw, rh) && !was_fitted(rw, rh)
+        }
+        if (own) kept = ", kept custom render " rw "x" rh
+        else {
+          if ("DX12_RenderWidth" in seen) new["DX12_RenderWidth"] = new["Width"]
+          if ("DX12_RenderHeight" in seen) new["DX12_RenderHeight"] = new["Height"]
+        }
       } else {
         new["WindowX"] = px(ex[pick]); new["WindowY"] = px(ey[pick])
         new["Width"] = px(ew[pick]); new["Height"] = px(eh[pick])
+        fitted = new["Width"] " " px(low[pick]) " " px(scr[pick, 4])
+        if (("Width" in old) && ("Height" in old)) {
+          w = old["Width"]; h = old["Height"]
+          if (w <= new["Width"] && h <= new["Height"] &&
+              !is_full(w, h, s) && !is_full(w, h, os) && !was_fitted(w, h)) {
+            print "dx9 kept custom size " w "x" h " on screen " pick " of " n; exit 7
+          }
+        }
       }
       same = 1
       for (k in new) if (!(k in seen) || !(k in old) || old[k] != new[k]) same = 0
-      for (i in at) if (val(line[i]) != new[at[i]] "") same = 0
+      for (i in at) if ((at[i] in new) && val(line[i]) != new[at[i]] "") same = 0
       was = sprintf("%s,%s %sx%s", ("WindowX" in old) ? old["WindowX"] : "?", ("WindowY" in old) ? old["WindowY"] : "?",
         ("Width" in old) ? old["Width"] : "?", ("Height" in old) ? old["Height"] : "?")
       now = sprintf("screen %d of %d: %d,%d %dx%d", pick, n, new["WindowX"], new["WindowY"], new["Width"], new["Height"])
       tag = (kind == "dx9") ? "dx9 " : ""
-      if (same) { print tag "fitted already (" now ")"; exit 3 }
+      if (same) { print tag "fitted already (" now ")" kept; print fitted; exit 3 }
       eol = (line[hdr] ~ /\r$/) ? "\r" : ""
       for (i = 1; i <= nl; i++) {
         l = line[i]
-        if (i in at) { p = body(l); sub(/=.*/, "=", p); l = p " " new[at[i]] ((l ~ /\r$/) ? "\r" : "") }
+        if ((i in at) && (at[i] in new)) { p = body(l); sub(/=.*/, "=", p); l = p " " new[at[i]] ((l ~ /\r$/) ? "\r" : "") }
         add = ""
         if (i == last)
           for (j = 1; j <= 4; j++) {
@@ -3044,8 +3087,9 @@ fit_window() {
         }
         printf "%s\n%s", l, add > out
       }
-      print tag "fitted to " now " (was " was ")"
+      print tag "fitted to " now " (was " was ")" kept; print fitted
     }' "$ini" 2>/dev/null) || rc=$?
+  fit=${note##*$'\n'} note=${note%%$'\n'*}
   case $rc in
     0)
       mode=$(stat -c %a "$ini" 2>/dev/null || stat -f %Lp "$ini" 2>/dev/null)
@@ -3057,14 +3101,21 @@ fit_window() {
          ( LOGFILE=/dev/null; put "$ini" "$mode" <"$tmp" ); then
         log "fit-window: $note"; echo "@done fitted"
       else
-        rm -f "$ini.new.$$" "$bak.new.$$"
+        rm -f "$ini.new.$$" "$bak.new.$$"; fit=""
         log "fit-window: $ini_name could not be written"; echo "@done not written"
       fi ;;
     3) log "fit-window: $note"; echo "@done fitted already" ;;
     4) log "fit-window: no [Renderer] section in $ini_name"; echo "@done no section" ;;
+    7) log "fit-window: $note"; echo "@done kept custom size" ;;
     5) log "fit-window: no screen given"; echo "@done no screen" ;;
     6) log "fit-window: $ini_name not in Fullscreen (Windowed) mode; left alone"; echo "@done not fullscreen" ;;
     *) log "fit-window: $ini_name could not be read"; echo "@done not read" ;;
+  esac
+  case $rc in
+    0|3)
+      if [ -n "$fit" ] && [ "$fit" != "$last" ]; then
+        ( LOGFILE=/dev/null; printf '%s\n' "$fit" | put "$state" 600 ) || rm -f "$state.new.$$"
+      fi ;;
   esac
   rm -f "$tmp"
   return 0

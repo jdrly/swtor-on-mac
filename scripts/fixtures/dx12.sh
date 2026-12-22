@@ -566,12 +566,114 @@ fx_dx12_fit() {
     bad "dx12 fit: control: a som.sh that ignores the section passes the check"
   fi
   cp "$d/som.good" "$FX_DX12_D/dev/som.sh"
+  cp -p "$FX_DX12_SOM/settings.conf" "$d/settings.conf.before-render"
+  fx_dx12_render "$d"
+  mv "$d/settings.conf.before-render" "$FX_DX12_SOM/settings.conf"
   rm -rf "$ini" "$FX_DX12_SOM/backup"
   fx_dx9_fit "$d"
 }
 
 fx_dx9_conf() {
   printf 'dx12=%s\ndx12fit=%s\nretina=%s\nnativefs=%s\n' "$1" "$2" "$3" "$4" >"$FX_DX12_SOM/settings.conf"
+}
+
+# fx_dx9_ini <width> <height> [<x> <y>]: client_settings.ini in Fullscreen (Windowed) at that size
+fx_dx9_ini() {
+  printf '%s\r\n' '[Renderer]' 'FullScreen = true' 'D3DFullScreen = false' "Width = $1" "Height = $2" \
+    "WindowX = ${3:-0}" "WindowY = ${4:-0}" >"$ini"
+}
+# fx_dx9_size: the size client_settings.ini has now
+fx_dx9_size() { tr -d '\r' <"$ini" | awk '/^Width = /{w=$3} /^Height = /{h=$3} END {print w "x" h}'; }
+
+# fx_dx9_custom <folder>: a size the player lowered stays, a full-screen one still follows the
+# screen, Retina Mode and Native fullscreen (fx_dx9_fit's ini and screens)
+fx_dx9_custom() {
+  local d=$1 c w h scr nfs retina from want som="$FX_DX12_SOM"
+  local studio="0.00,0.00,2560.00,1440.00,0.00,53.00,2560.00,1387.00,0.00,25.00"
+  for c in "2560 1440 $ext4k" "3200 1800 $ext4k" "1920 1080 $mbp"; do
+    read -r w h scr <<<"$c"
+    rm -f "$som/fit-dx9"; fx_dx9_conf off off on off
+    fx_dx9_ini "$w" "$h"; cp -p "$ini" "$d/dx9.custom"
+    fx_dx12_som release fit-window "$scr"
+    check "dx9 fit: a custom ${w}x$h below the screen's size is kept, with Native fullscreen off ($FX_RC)" \
+      eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.custom" && piped -qx "@done kept custom size" "$d/out.txt" && grep -q "fit-window: dx9 kept custom size ${w}x$h on screen 1 of 1$" "$logs"'
+    fx_dx9_conf off off on on
+    fx_dx9_ini 9000 9000; fx_dx12_som release fit-window "$scr"
+    cp -p "$d/dx9.custom" "$ini"; fx_dx12_som release fit-window "$scr"
+    check "dx9 fit: a custom ${w}x$h is kept after an earlier fit too, with Native fullscreen on ($FX_RC)" \
+      eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.custom" && piped -qx "@done kept custom size" "$d/out.txt"'
+  done
+
+  while read -r nfs retina from want; do
+    rm -f "$som/fit-dx9"; fx_dx9_conf off off "$retina" "$nfs"
+    fx_dx9_ini "${from%x*}" "${from#*x}"
+    fx_dx12_som release fit-window "$mbp"
+    check "dx9 fit: $from with Native fullscreen $nfs, Retina $retina follows the notched screen: $want ($(fx_dx9_size))" \
+      test "$(fx_dx9_size)" = "$want"
+  done <<'CASES'
+off on 3024x1898 3024x1964
+on on 3024x1964 3024x1898
+off on 3024x1890 3024x1964
+on on 3024x1890 3024x1898
+on off 3024x1890 1512x949
+on on 1512x945 3024x1898
+off off 3024x1898 1512x982
+off on 1512x949 3024x1964
+off on 3840x2160 3024x1964
+CASES
+
+  fx_dx9_conf off off on on
+  for from in 3024x1898 3024x1890; do
+    rm -f "$som/fit-dx9"
+    fx_dx9_ini 3024 1964; fx_dx12_som release fit-window "$mbp"
+    fx_dx9_ini "${from%x*}" "${from#*x}"; fx_dx12_som release fit-window "$ext4k"
+    check "dx9 fit: $from from the unplugged notched screen's last fit follows a larger one ($(fx_dx9_size))" \
+      test "$(fx_dx9_size)" = 3840x2160
+  done
+  fx_dx9_conf off off on off
+  rm -f "$som/fit-dx9"
+  fx_dx9_ini 3840 2160; fx_dx12_som release fit-window "$ext4k"
+  check "dx9 fit: a size that already fits is remembered, mode 600, nothing else beside it" \
+    eval 'piped -qx "@done fitted already" "$d/out.txt" && [ "$(cat "$som/fit-dx9")" = "3840 2160 2160" ] && [ "$(stat -c %a "$som/fit-dx9" 2>/dev/null || stat -f %Lp "$som/fit-dx9")" = 600 ] && [ "$(cd "$som" && echo fit-dx9*)" = fit-dx9 ]'
+  fx_dx12_som release fit-window "$studio"
+  check "dx9 fit: the last fitted 3840x2160 follows a larger screen ($(fx_dx9_size))" test "$(fx_dx9_size)" = 5120x2880
+  fx_dx9_ini 3840 2160; fx_dx12_som release fit-window "$studio"
+  check "dx9 fit: 3840x2160 chosen on that larger screen afterwards is kept ($(fx_dx9_size))" test "$(fx_dx9_size)" = 3840x2160
+  printf 'not a size\n' >"$som/fit-dx9"
+  fx_dx9_ini 2560 1440; fx_dx12_som release fit-window "$ext4k"
+  check "dx9 fit: an unreadable last size counts as none ($(fx_dx9_size))" test "$(fx_dx9_size)" = 2560x1440
+  rm -f "$som/fit-dx9"
+  fx_dx9_ini 3024 1964; SWTOR_ON_MAC_DRY_RUN=1 fx_dx12_som release fit-window "$mbp"
+  check "dx9 fit: a dry run remembers no size" test ! -e "$som/fit-dx9"
+}
+
+# fx_dx12_render <folder>: DX12_RenderWidth/Height the player lowered stay, stale ones follow the
+# window (fx_dx12_fit's ini)
+fx_dx12_render() {
+  local d=$1 from want win retina som="$FX_DX12_SOM"
+  local k4="0.00,0.00,1920.00,1080.00,0.00,62.00,1920.00,1018.00,0.00,25.00"
+  while read -r retina win from want; do
+    printf '1920 1018 1018\n' >"$som/fit-dx12"
+    fx_dx9_conf on on "$retina" off
+    printf '%s\r\n' '[Renderer]' "DX12_RenderHeight = ${from#*x}" "DX12_RenderWidth = ${from%x*}" \
+      "Height = ${win#*x}" "Width = ${win%x*}" 'WindowX = 0' 'WindowY = 124' >"$ini"
+    fx_dx12_som dev fit-window "$k4"
+    check "dx12 fit: render $from in a $win window, Retina $retina: $want ($FX_RC)" \
+      eval '[ "$FX_RC" = 0 ] && [ "$(tr -d "\r" <"$ini" | awk "/^DX12_RenderWidth = /{w=\$3} /^DX12_RenderHeight = /{h=\$3} END {print w \"x\" h}")" = "$want" ]'
+  done <<'CASES'
+on 3840x2036 2560x1440 2560x1440
+on 1920x1200 2560x1440 2560x1440
+on 3840x2036 1920x1080 1920x1080
+off 1920x1018 1280x720 1280x720
+on 2560x1440 2560x1440 3840x2036
+on 1600x900 1920x1018 3840x2036
+on 1600x900 3840x2160 3840x2036
+off 1600x900 1920x1080 1920x1018
+off 3840x2036 3840x2036 1920x1018
+CASES
+  check "dx12 fit: the log names a kept render size" \
+    grep -q "fit-window: fitted to screen 1 of 1: 0,124 3840x2036 (was 0,124 1920x1200), kept custom render 2560x1440$" "$som/../../Logs/SWTOR on Mac/rehook.log"
+  check "dx12 fit: the fitted window's size is remembered" eval '[ "$(cat "$som/fit-dx12")" = "1920 1018 1018" ]'
 }
 
 fx_dx9_fit() {
@@ -712,12 +814,12 @@ SYSREG
   check "dx9 fit: saved center outside all screens falls back to primary screen 1 ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && grep -q "^WindowX = 0.$" "$ini" && grep -q "^WindowY = 0.$" "$ini" && grep -q "^Width = 3024.$" "$ini" && grep -q "^Height = 1898.$" "$ini"'
 
-  printf '%s\r\n' '[Renderer]' 'FullScreen = true' 'D3DFullScreen = false' 'Width = 1280' 'Height = 720' 'WindowX = 0' 'WindowY = 0' >"$ini"
+  printf '%s\r\n' '[Renderer]' 'FullScreen = true' 'D3DFullScreen = false' 'Width = 1512' 'Height = 982' 'WindowX = 0' 'WindowY = 0' >"$ini"
   fx_dx12_som release fit-window "0.00,0.00,1512.00,982.00,0.00,61.00,1512.00,921.00"
   check "dx9 fit: legacy 8-field screen arg works (no notch inset -> 3024x1964) ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && grep -q "^Width = 3024.$" "$ini" && grep -q "^Height = 1964.$" "$ini"'
 
-  printf '%s\r\n' '[Renderer]' '  fullscreen = TRUE  ' '  d3dfullscreen = FALSE  ' 'Width = 1280' 'Height = 720' >"$ini"
+  printf '%s\r\n' '[Renderer]' '  fullscreen = TRUE  ' '  d3dfullscreen = FALSE  ' 'Width = 3024' 'Height = 1964' >"$ini"
   fx_dx12_som release fit-window "$mbp"
   check "dx9 fit: case-insensitive/whitespace-tolerant FullScreen/D3DFullScreen and missing WindowX/Y added ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && grep -q "^Width = 3024.$" "$ini" && grep -q "^Height = 1898.$" "$ini" && grep -q "^WindowX = 0.$" "$ini" && grep -q "^WindowY = 0.$" "$ini"'
@@ -746,6 +848,8 @@ SYSREG
   check "dx9 fit: missing [Renderer] left untouched ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$d/dx9.nosec" && piped -qx "@done no section" "$d/out.txt"'
 
+  fx_dx9_custom "$d"
+
   local bs_gs="$FX_DX12_D/root/home/Library/Application Support/com.broadsword.swtor/Star Wars - The Old Republic/swtor-precompiled/Libraries/Wine/drive_c/users/tester/AppData/Local/SWTOR/swtor/settings"
   mkdir -p "$bs_gs" "$d/cp-shim"
   cat >"$d/cp-shim/cp" <<'SH'
@@ -768,6 +872,9 @@ SH
   ' - "$d/som-restore.sh" >"$d/restore.txt" 2>&1 || FX_RC=$?
   check "dx9 fit: restore_game_settings copies client_settings.ini back and skips client_settings.ini.new.* ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$bs_gs/client_settings.ini" && [ ! -e "$bs_gs/client_settings.ini.new.123" ] && [ ! -e "$bs_gs/client_settings_DX12.ini.new.456" ]'
+  printf '3024 1884 1964\n' >"$FX_DX12_SOM/fit-dx9"
+  check "dx9 fit: Uninstall removes every size fit-window keeps" \
+    eval '( cd "$FX_DX12_SOM"; . "$d/som-restore.sh" >/dev/null 2>&1; for f in fit-*; do case " $APP_FILES " in *" $f "*) ;; *) exit 1 ;; esac; done )'
   rm -rf "$set/client_settings.ini.new.123" "$set/client_settings_DX12.ini.new.456" "$FX_DX12_D/root/home/Library/Application Support/com.broadsword.swtor"
 
   local playswift="${REPO:-.}/src/native/Play.swift"
@@ -807,7 +914,7 @@ SWIFT
   fi
 
   mv "$d/settings.conf.before-dx9-fit" "$FX_DX12_SOM/settings.conf"
-  rm -rf "$ini" "$FX_DX12_SOM/backup"
+  rm -rf "$ini" "$FX_DX12_SOM/backup" "$FX_DX12_SOM/fit-dx9" "$FX_DX12_SOM/fit-dx12"
 }
 
 # fx_dx12_engine_update <folder>: engine-update preservation of lib/wine/dxgi/dxmt and
