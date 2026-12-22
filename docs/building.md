@@ -421,7 +421,8 @@ Release 0.1.17 pins the fork's `dcaa47a` (jdrly/mullion#138: pass-level parallel
 scaling `MULLION_SWTOR_SCENE_SCALE` with typeless RT/DS matching and lock-free candidate lookup,
 lossless depth/color compression fixes, `MULLION_D3D12_ASYNC_ARCHIVE` and
 `MULLION_D3D12_QUEUE_RESIDENCY` enabled by default in the `swtor_RC2.exe` profile, ColorSync and
-autorelease leak fixes, and 8 GB Mac working-set allocation guard; shader converter unchanged from
+autorelease leak fixes, and an opt-in working-set allocation guard for 8 GB Macs,
+`MULLION_D3D12_LIMIT_ALLOCATIONS=1`, off by default; shader converter unchanged from
 `f52b91e`, `codegen 4e3ece09bd25`, `airconv 123`).
 
 Release 0.1.12 pinned the fork's `6ef43e2` (jdrly/mullion#63: diagnostics-only `MULLION-LATE-FENCE:`

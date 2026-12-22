@@ -319,6 +319,7 @@ struct SettingsView: View {
           ForEach(GameSettings.metalfxModes, id: \.0) { value, title in Text(title).tag(value) }
         } label: {
           Text("MetalFX Upscaling")
+          Text("Scales 3D only; UI stays native Retina. In DX9, keep in-game Anti-Aliasing at Medium or lower.")
         }
         Toggle(isOn: settings.toggle("vsync")) {
           Text("Vsync")
