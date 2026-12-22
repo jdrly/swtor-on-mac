@@ -51,6 +51,26 @@
 #                 cache file keeps one format's shaders and drops the other's. A d9mt before
 #                 #167 (the pin of 0.1.7 and older) doesn't read the variable.
 #
+# d9mt's switches that are off by default, each turned on for an A/B (d9mt's
+# docs/configuration.md describes them):
+#   cs-queue-wake   D9MT_CS_QUEUE_WAKE=1: the command stream thread is woken only when its queues
+#                 were empty
+#   cs-retry-append D9MT_CS_RETRY_APPEND=1: a draw retried after a full chunk can batch with the
+#                 next one
+#   cs-constants    D9MT_CS_CONSTANTS=1: the command stream thread packs the vertex shader constants
+#   bulk-null-table D9MT_BULK_NULL_TABLE=1: a new argument table's empty slots in one Wine call
+#   release-array   D9MT_RELEASE_ARRAY=1: finished Metal objects released many to a Wine call
+#   clear-visit-carry D9MT_CLEAR_VISIT_CARRY=1: a flush can be carried over a visit to other
+#                 targets that only clears them
+#   present-fold-resolve D9MT_PRESENT_FOLD_RESOLVE=1: the last render pass resolves a multisampled
+#                 back buffer, not a pass of its own
+#   frame-lead=<n>  D9MT_LIMIT_FRAME_LEAD=<n> (1-3): the most frames waiting for the GPU
+#   low-spin        D9MT_LOW_SPIN=1: frame waits sleep and spin for 0.1 ms at most
+#   promotion       D9MT_PROMOTION=1: frame pacing for ProMotion displays
+#   present-deadline D9MT_PRESENT_DEADLINE=1: Metal is asked for the time each frame is shown
+#   exit-trace      D9MT_EXIT_TRACE=1: the steps of the game's exit in /tmp/d9mt-exit-XXXXXX
+#   overlay         D9MT_OVERLAY=1: d9mt's performance overlay
+#
 # Mullion's switches, for DirectX 12 on a Mullion driver (docs/settings.md). Two safety
 # switches my fork's build has off until each is measured on a Mac; these turn one on for the
 # next starts:
@@ -67,6 +87,15 @@
 #                 stall at a switch away from the game's Space (the DirectX 12 crash there)
 #   mullion-msaa-compress  MULLION_TEX_MSAA_COMPRESSION=1: multisampled textures keep Metal's
 #                 lossless compression before Apple10 (M1 to M4) again, as before fork #44
+#   mullion-async-archive-off MULLION_D3D12_ASYNC_ARCHIVE=0: the pipeline archives are opened on
+#                 demand, not on a compile thread
+#   mullion-queue-residency-off MULLION_D3D12_QUEUE_RESIDENCY=0: a new allocation is added to the
+#                 residency set at once, not queued
+# Two more that are off by default; these turn one on:
+#   mullion-skip-read-barriers MULLION_D3D12_SKIP_READ_BARRIERS=1: a barrier between two read
+#                 states orders nothing
+#   mullion-direct-present MULLION_D3D12_DIRECT_PRESENT=1: draws straight into a free drawable
+#                 (not together with mullion-present-off)
 #
 # SWTOR_ON_MAC_ROOT=/abs/dir: a sandbox (as for som.sh).
 set -euo pipefail
@@ -139,6 +168,23 @@ for a in "$@"; do
       case "$vars" in *"D9MT_FLUSH_CAP=$((1 - v))"*) echo "flush-cap and flush-cap-off: only one of them" >&2; exit 2 ;; esac
       add "$a"; var "D9MT_FLUSH_CAP=$v" ;;
     compile-maxconc) add "$a"; var 'D9MT_COMPILE_MAXCONC=1' ;;
+    cs-queue-wake) add "$a"; var 'D9MT_CS_QUEUE_WAKE=1' ;;
+    cs-retry-append) add "$a"; var 'D9MT_CS_RETRY_APPEND=1' ;;
+    cs-constants) add "$a"; var 'D9MT_CS_CONSTANTS=1' ;;
+    bulk-null-table) add "$a"; var 'D9MT_BULK_NULL_TABLE=1' ;;
+    release-array) add "$a"; var 'D9MT_RELEASE_ARRAY=1' ;;
+    clear-visit-carry) add "$a"; var 'D9MT_CLEAR_VISIT_CARRY=1' ;;
+    present-fold-resolve) add "$a"; var 'D9MT_PRESENT_FOLD_RESOLVE=1' ;;
+    frame-lead=*)
+      n=${a#*=}
+      case "$n" in [1-3]) ;; *) echo "$a: a number of frames, 1 to 3" >&2; exit 2 ;; esac
+      case "$vars" in *D9MT_LIMIT_FRAME_LEAD=$n*) ;; *D9MT_LIMIT_FRAME_LEAD=*) echo "Only one frame-lead=<n> at a time" >&2; exit 2 ;; esac
+      add "$a"; var "D9MT_LIMIT_FRAME_LEAD=$n" ;;
+    low-spin) add "$a"; var 'D9MT_LOW_SPIN=1' ;;
+    promotion) add "$a"; var 'D9MT_PROMOTION=1' ;;
+    present-deadline) add "$a"; var 'D9MT_PRESENT_DEADLINE=1' ;;
+    exit-trace) add "$a"; var 'D9MT_EXIT_TRACE=1' ;;
+    overlay) add "$a"; var 'D9MT_OVERLAY=1' ;;
     cold=*)
       n=${a#cold=}
       case "$n" in ''|*[!A-Za-z0-9._-]*|.*) echo "cold=<name>: letters, digits, . _ - only" >&2; exit 2 ;; esac
@@ -150,6 +196,10 @@ for a in "$@"; do
     mullion-check-ranges) add "$a"; var 'MULLION_D3D12_CHECK_RANGES=1' ;;
     mullion-msaa-compress) add "$a"; var 'MULLION_TEX_MSAA_COMPRESSION=1' ;;
     mullion-present-off) add "$a"; var 'MULLION_PRESENT_THREAD=0' ;;
+    mullion-async-archive-off) add "$a"; var 'MULLION_D3D12_ASYNC_ARCHIVE=0' ;;
+    mullion-queue-residency-off) add "$a"; var 'MULLION_D3D12_QUEUE_RESIDENCY=0' ;;
+    mullion-skip-read-barriers) add "$a"; var 'MULLION_D3D12_SKIP_READ_BARRIERS=1' ;;
+    mullion-direct-present) add "$a"; var 'MULLION_D3D12_DIRECT_PRESENT=1' ;;
     *) echo "Unknown switch: $a" >&2; usage ;;
   esac
 done

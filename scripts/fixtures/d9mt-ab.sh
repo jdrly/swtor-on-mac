@@ -3,7 +3,7 @@
 # reads d9mt-ab.env as a development build's does, in a sandbox root of its own, without the app,
 # Wine or a game start. The checks read what the game would get, by sourcing that env. Fixture
 # group d9mt-ab (scripts/test-fixtures.sh only) covers the air-legacy switch and its own caches,
-# flush-cap-off and Mullion's switches;
+# flush-cap-off, d9mt's switches that are off by default and Mullion's switches;
 # the other switches are checked by scripts/test-sandbox.sh's section 4d on an installed
 # development build. Sourced; check and its counters come from lib.sh.
 
@@ -18,7 +18,7 @@ fx_ab_env() { ( set -a; . "$FX_AB_SOM/env"; set +a; eval "printf '%s' \"\${$1-<u
 
 # fx_d9mt_ab <d9mt-ab.sh> <folder>
 fx_d9mt_ab() {
-  local d=$2 c
+  local d=$2 c pair name all="" n
   FX_AB_SCRIPT=$1 FX_AB_D=$2
   FX_AB_SOM="$d/root/home/Library/Application Support/SWTOR on Mac"
   c="$d/root/home/Library/Caches/SWTOR on Mac/d9mt-ab"
@@ -90,6 +90,45 @@ fx_d9mt_ab() {
   fx_ab mullion-check-ranges
   check "d9mt-ab: without mullion-present-off: no MULLION_PRESENT_THREAD, the build's default ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && [ "$(fx_ab_env MULLION_PRESENT_THREAD)" = "<unset>" ]'
+
+  # the switches that turn one variable on or off: each one alone, then all of them together
+  while read -r name pair; do
+    all="$all $name"
+    fx_ab "$name"
+    check "d9mt-ab: $name: the game gets $pair, and only that ($FX_RC)" \
+      eval '[ "$FX_RC" = 0 ] && [ "$(fx_ab_env SWTOR_D9MT_AB)" = "$name" ] && [ "$(grep -v -e "^#" -e "^SWTOR_D9MT_AB=" "$FX_AB_SOM/d9mt-ab.env")" = "$pair" ] && [ "$(fx_ab_env "${pair%=*}")" = "${pair#*=}" ]'
+  done <<'SWITCHES'
+cs-queue-wake D9MT_CS_QUEUE_WAKE=1
+cs-retry-append D9MT_CS_RETRY_APPEND=1
+frame-lead=1 D9MT_LIMIT_FRAME_LEAD=1
+cs-constants D9MT_CS_CONSTANTS=1
+low-spin D9MT_LOW_SPIN=1
+promotion D9MT_PROMOTION=1
+present-deadline D9MT_PRESENT_DEADLINE=1
+bulk-null-table D9MT_BULK_NULL_TABLE=1
+release-array D9MT_RELEASE_ARRAY=1
+present-fold-resolve D9MT_PRESENT_FOLD_RESOLVE=1
+clear-visit-carry D9MT_CLEAR_VISIT_CARRY=1
+exit-trace D9MT_EXIT_TRACE=1
+overlay D9MT_OVERLAY=1
+mullion-async-archive-off MULLION_D3D12_ASYNC_ARCHIVE=0
+mullion-queue-residency-off MULLION_D3D12_QUEUE_RESIDENCY=0
+mullion-skip-read-barriers MULLION_D3D12_SKIP_READ_BARRIERS=1
+mullion-direct-present MULLION_D3D12_DIRECT_PRESENT=1
+SWITCHES
+  # shellcheck disable=SC2086
+  fx_ab $all frame-lead=1
+  check "d9mt-ab: all of them together, frame-lead=1 twice: each variable once ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && [ "$(fx_ab_env SWTOR_D9MT_AB)" = "${all# }" ] && [ "$(grep -c -e "^D9MT_" -e "^MULLION_" "$FX_AB_SOM/d9mt-ab.env")" = 17 ]'
+  fx_ab frame-lead=3
+  for n in "" 0 4 10 2x -1; do
+    fx_ab "frame-lead=$n"
+    check "d9mt-ab: frame-lead=$n: refused, d9mt takes 1 to 3, and the switches stay ($FX_RC)" \
+      eval '[ "$FX_RC" = 2 ] && grep -q "a number of frames, 1 to 3$" "$d/out.txt" && [ "$(fx_ab_env D9MT_LIMIT_FRAME_LEAD)" = 3 ]'
+  done
+  fx_ab frame-lead=1 frame-lead=2
+  check "d9mt-ab: two different frame-lead: refused, and the switches stay ($FX_RC)" \
+    eval '[ "$FX_RC" = 2 ] && grep -q "^Only one frame-lead" "$d/out.txt" && [ "$(fx_ab_env D9MT_LIMIT_FRAME_LEAD)" = 3 ]'
 
   fx_ab air-legacy
   fx_ab reset

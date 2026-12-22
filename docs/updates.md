@@ -71,16 +71,23 @@ they differ from releases in these ways (see also [Developing](developing.md#rel
   `pso-async` (`D9MT_PSO_ASYNC_FLUSH=1`, d9mt #114), `flush-cap` and `flush-cap-off`
   (`D9MT_FLUSH_CAP=1` or `0`, #113; `flush-cap-off` turns off the cap SWTOR's app profile has
   since d9mt #222) and
-  `compile-maxconc` (`D9MT_COMPILE_MAXCONC=1`, #117), `cold=<name>` (an empty shader cache and pipeline
+  `compile-maxconc` (`D9MT_COMPILE_MAXCONC=1`, #117), `cs-queue-wake`, `cs-retry-append`,
+  `cs-constants`, `bulk-null-table`, `release-array`, `clear-visit-carry`, `present-fold-resolve`,
+  `low-spin`, `promotion`, `present-deadline`, `exit-trace` and `overlay` (each sets the `D9MT_`
+  variable of its name to `1`), `frame-lead=<n>` (`D9MT_LIMIT_FRAME_LEAD`, 1 to 3), `cold=<name>` (an empty shader cache and pipeline
   archives of their own in `~/Library/Caches/SWTOR on Mac/d9mt-ab/<name>`, d9mt's own caches
   untouched), for DirectX 12 on a Mullion driver the two safety switches my fork's pinned build
   leaves off, `mullion-guard-static` (`MULLION_D3D12_GUARD_STATIC_RANGES=1`) and
   `mullion-check-ranges` (`MULLION_D3D12_CHECK_RANGES=1`), and the off switches for what it has
   on, to compare against the code before them: `mullion-present-off`
   (`MULLION_PRESENT_THREAD=0`: Mullion's presents take their drawable on the queue's commit
-  thread again, as before fork #40, for an A/B of the Space-switch fix) and
+  thread again, as before fork #40, for an A/B of the Space-switch fix),
   `mullion-msaa-compress` (`MULLION_TEX_MSAA_COMPRESSION=1`, as before fork #44; see
-  [Settings](settings.md#directx-12-experimental-macos-264-or-later)), and `air-legacy` (`D9MT_AIR_LEGACY=1`, d9mt #167: the game's shaders in the AIR
+  [Settings](settings.md#directx-12-experimental-macos-264-or-later)), `mullion-async-archive-off`
+  (`MULLION_D3D12_ASYNC_ARCHIVE=0`) and `mullion-queue-residency-off`
+  (`MULLION_D3D12_QUEUE_RESIDENCY=0`), two more it leaves off, `mullion-skip-read-barriers`
+  (`MULLION_D3D12_SKIP_READ_BARRIERS=1`) and `mullion-direct-present`
+  (`MULLION_D3D12_DIRECT_PRESENT=1`), and `air-legacy` (`D9MT_AIR_LEGACY=1`, d9mt #167: the game's shaders in the AIR
   format d9mt wrote before 0.1.8, for a Mac where the format of its macOS fails. It gets a
   shader cache and pipeline archives of its own in `d9mt-ab/air-legacy`, or `cold=<name>`'s,
   and keeps them from start to start: a cache file holds one format's shaders and drops the
