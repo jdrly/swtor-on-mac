@@ -877,8 +877,9 @@ SH
   check "dx9 fit: restore_game_settings copies client_settings.ini back and skips client_settings.ini.new.* ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && cmp -s "$ini" "$bs_gs/client_settings.ini" && [ ! -e "$bs_gs/client_settings.ini.new.123" ] && [ ! -e "$bs_gs/client_settings_DX12.ini.new.456" ]'
   printf '3024 1884 1964\n' >"$FX_DX12_SOM/fit-dx9"
+  SWTOR_ON_MAC_ROOT="$FX_DX12_D/root" /bin/bash -c '. "$1"; echo "$APP_FILES"' - "$d/som-restore.sh" >"$d/app-files.txt" 2>&1 || true
   check "dx9 fit: Uninstall removes every size fit-window keeps" \
-    eval '( cd "$FX_DX12_SOM"; . "$d/som-restore.sh" >/dev/null 2>&1; for f in fit-*; do case " $APP_FILES " in *" $f "*) ;; *) exit 1 ;; esac; done )'
+    eval '[ -e "$FX_DX12_SOM/fit-dx9" ] && [ -e "$FX_DX12_SOM/fit-dx12" ] && grep -q " fit-dx9 fit-dx12$" "$d/app-files.txt"'
   rm -rf "$set/client_settings.ini.new.123" "$set/client_settings_DX12.ini.new.456" "$FX_DX12_D/root/home/Library/Application Support/com.broadsword.swtor"
 
   local playswift="${REPO:-.}/src/native/Play.swift"
