@@ -21,7 +21,7 @@ name (scripts/d3dx9-compare.py).
 
 --- a/dlls/d3dx9_36/effect.c
 +++ b/dlls/d3dx9_36/effect.c
-@@ -44,6 +44,261 @@
+@@ -44,6 +44,263 @@
  LONG64 d3dx_counters[D3DX_COUNT_MAX];
  static LONG64 d3dx_counters_freq;
  static BOOL d3dx_skip_equal_sets;
@@ -81,7 +81,9 @@ name (scripts/d3dx9-compare.py).
 +
 +static unsigned int scene_even(unsigned int n, float scale)
 +{
-+    return 2u * (unsigned int)((double)n * scale / 2.0 + 0.5);
++    unsigned int rounded = 2u * (unsigned int)((double)n * scale / 2.0 + 0.5);
++    unsigned int min_even = 2u * ((n + 3u) / 4u);
++    return rounded > min_even ? rounded : min_even;
 +}
 +
 +static bool compute_scene_scale_dims(unsigned int w, unsigned int h, float scale,
@@ -283,7 +285,7 @@ name (scripts/d3dx9-compare.py).
  
  static BOOL d3dx_env_on(const char *name)
  {
-@@ -62,9 +317,13 @@
+@@ -62,9 +319,13 @@
  {
      static BOOL checked;
      LARGE_INTEGER freq;
@@ -297,7 +299,7 @@ name (scripts/d3dx9-compare.py).
      QueryPerformanceFrequency(&freq);
      d3dx_counters_freq = freq.QuadPart;
      WriteRelease((LONG *)&d3dx_skip_equal_sets, d3dx_env_on("WINE_D3DX9_SKIP_EQUAL_SETS"));
-@@ -3022,6 +3281,13 @@
+@@ -3022,6 +3283,13 @@
                  }
                  if (param->type == D3DXPT_FLOAT)
                  {
@@ -311,7 +313,7 @@ name (scripts/d3dx9-compare.py).
                      param_set_data(effect, param, vector, param->columns * sizeof(float));
                      return D3D_OK;
                  }
-@@ -4298,6 +4564,8 @@
+@@ -4298,6 +4566,8 @@
      unsigned int i;
  
      TRACE("iface %p.\n", iface);
@@ -320,7 +322,7 @@ name (scripts/d3dx9-compare.py).
  
      for (i = 0; i < effect->params.count; ++i)
          walk_parameter_tree(&effect->params.parameters[i].param, param_on_lost_device, NULL);
-@@ -4309,6 +4577,9 @@
+@@ -4309,6 +4579,9 @@
  {
      struct d3dx_effect *This = impl_from_ID3DXEffect(iface);
  
@@ -330,7 +332,7 @@ name (scripts/d3dx9-compare.py).
      FIXME("(%p)->(): stub\n", This);
  
      return E_NOTIMPL;
-@@ -6820,6 +7091,8 @@
+@@ -6820,6 +7093,8 @@
      HRESULT hr;
  
      d3dx_settings_init();

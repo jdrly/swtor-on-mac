@@ -47,6 +47,13 @@ static void dims(unsigned w, unsigned h, float scale, unsigned x, unsigned y)
     if (x) assert(sw == x && sh == y);
 }
 
+static unsigned d9mt_even(unsigned n, float scale)
+{
+    unsigned rounded = 2u * (unsigned)((double)n * scale / 2 + 0.5);
+    unsigned min_even = 2u * ((n + 3u) / 4u);
+    return max(rounded, min_even);
+}
+
 int main(void)
 {
     const char *invalid[] = {NULL, "", ".", "0", "0.499", "0.91", "nan", "inf", "0.67x", "0,67", "0.7e", "5e9999"};
@@ -65,6 +72,17 @@ int main(void)
     dims(3456, 2234, .5f, 1728, 1118);
     dims(1280, 720, .5f, 640, 360);
     dims(1280, 800, .9f, 1152, 720);
+    dims(1512, 949, .5f, 756, 476);
+    dims(1512, 945, .5f, 768, 480);
+    dims(1728, 1117, .5f, 864, 560);
+    dims(1800, 1169, .5f, 900, 586);
+    dims(1800, 1125, .5f, 912, 570);
+    dims(2056, 1329, .5f, 1028, 666);
+    dims(2056, 1285, .5f, 1040, 650);
+    const float scales[] = {.5f, .51f, .6f, .67f, .75f, .9f};
+    for (unsigned i = 0; i < sizeof(scales) / sizeof(*scales); ++i)
+        for (unsigned n = 1; n <= 8192; ++n)
+            assert(scene_even(n, scales[i]) == d9mt_even(n, scales[i]));
     dims(1279, 720, .75f, 0, 0);
     dims(1280, 719, .75f, 0, 0);
     dims(3840, 2160, NAN, 0, 0);
