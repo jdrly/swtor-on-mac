@@ -43,12 +43,15 @@ cloned once). Everything else lives in SWTOR on Mac's own folders:
     launcher, *Play SWTOR* runs `som.sh fit-window`: with DirectX 12 off, it syncs DirectX 9
     Fullscreen (Windowed) resolution and origin in `client_settings.ini`; with DirectX 12 on
     (macOS 26.4+) and *Fit game window to screen* on, it sets the four window keys (and
-    `DX12_RenderWidth`/`DX12_RenderHeight`, when present) of `client_settings_DX12.ini`
+    `DX12_RenderWidth`/`DX12_RenderHeight`, when present) of `client_settings_DX12.ini`. A lower
+    resolution you chose in the game stays ([Settings](settings.md))
   - `gamemode/SWTOR.app` – the bundle that gets the game macOS Game Mode (a clone of the
     engine's loader and a link to its `ntdll.so`)
   - `settings.conf` – the Settings window's settings; `env` – what the wrapper applies,
     `dxvk.conf` – d9mt's options (both made from `settings.conf`)
   - `install-manifest.json` – what was changed, for Uninstall
+  - `fit-dx9`, `fit-dx12` – the size `fit-window` last fitted for each client, so it can tell a
+    display's full size from a lower resolution you chose
   - `last-update-check`, `update-available` – the wrapper's daily update check
   - `backup/` – only if you replaced another Wine wrapper: a copy of it; on the first
     `fit-window` change also `client_settings.ini` or `client_settings_DX12.ini`, the game's own
