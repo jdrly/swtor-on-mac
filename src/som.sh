@@ -3039,7 +3039,7 @@ fit_window() {
         if (("DX12_RenderWidth" in old) && ("DX12_RenderHeight" in old)) {
           rw = old["DX12_RenderWidth"]; rh = old["DX12_RenderHeight"]
           own = !(("Width" in old) && ("Height" in old) && rw == old["Width"] && rh == old["Height"]) &&
-                rw <= new["Width"] && rh <= new["Height"] &&
+                rw > 0 && rh > 0 && rw <= new["Width"] && rh <= new["Height"] &&
                 !is_full(rw, rh, s) && !is_area(rw, rh) && !was_fitted(rw, rh)
         }
         if (own) kept = ", kept custom render " rw "x" rh
@@ -3053,7 +3053,7 @@ fit_window() {
         fitted = new["Width"] " " px(low[pick]) " " px(scr[pick, 4])
         if (("Width" in old) && ("Height" in old)) {
           w = old["Width"]; h = old["Height"]
-          if (w <= new["Width"] && h <= new["Height"] &&
+          if (w > 0 && h > 0 && w <= new["Width"] && h <= new["Height"] &&
               !is_full(w, h, s) && !is_full(w, h, os) && !was_fitted(w, h)) {
             print "dx9 kept custom size " w "x" h " on screen " pick " of " n; exit 7
           }

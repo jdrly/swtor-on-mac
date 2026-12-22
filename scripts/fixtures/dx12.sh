@@ -620,6 +620,8 @@ on on 1512x945 3024x1898
 off off 3024x1898 1512x982
 off on 1512x949 3024x1964
 off on 3840x2160 3024x1964
+off on 0x0 3024x1964
+off on 1920x0 3024x1964
 CASES
 
   fx_dx9_conf off off on on
@@ -670,10 +672,12 @@ on 1600x900 1920x1018 3840x2036
 on 1600x900 3840x2160 3840x2036
 off 1600x900 1920x1080 1920x1018
 off 3840x2036 3840x2036 1920x1018
+on 1600x900 0x0 3840x2036
+on 1600x900 0x720 3840x2036
 CASES
   check "dx12 fit: the log names a kept render size" \
     grep -q "fit-window: fitted to screen 1 of 1: 0,124 3840x2036 (was 0,124 1920x1200), kept custom render 2560x1440$" "$som/../../Logs/SWTOR on Mac/rehook.log"
-  check "dx12 fit: the fitted window's size is remembered" eval '[ "$(cat "$som/fit-dx12")" = "1920 1018 1018" ]'
+  check "dx12 fit: the fitted window's size replaces the remembered one" eval '[ "$(cat "$som/fit-dx12")" = "3840 2036 2036" ]'
 }
 
 fx_dx9_fit() {
