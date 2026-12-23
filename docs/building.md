@@ -93,8 +93,8 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   for geometry changes in `wine.log`. There’s no Settings switch.
 
 - `scripts/build-ntdll.sh` builds Wine's `ntdll.so` (the x86_64 unix side) from the same sources
-  with `patches/ntdll-msync-alert-fd.patch` and `ntdll-foreign-thread-faults.patch`, in that
-  order, into `prebuilt/ntdll`. CodeWeavers' msync port
+  with `patches/ntdll-msync-alert-fd.patch`, `ntdll-foreign-thread-faults.patch` and
+  `ntdll-msync-waits.patch`, in that order, into `prebuilt/ntdll`. CodeWeavers' msync port
   keeps a thread's msync alert index in the field Wine 11 keeps its alert file descriptor in,
   and a thread's exit closes it: every thread that did an alertable wait closes an unrelated
   file descriptor when it exits (a file, another thread's wineserver pipe, a kqueue); with
@@ -102,14 +102,17 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   second is OmniTroid/wine#8, ported: a fault on a thread Wine didn't create (no TEB, such as
   Metal's completion queue) made the signal handler fault inside itself, so the process hung at
   full CPU with the fault lost; such a fault now gets its default action and is sent again, so
-  it ends the process. The build is
+  it ends the process. The third leaves out msync's `__ulock_wake` call when a semaphore is
+  released and no thread can be asleep on it: a process counts its own sleepers, and msync's
+  reference count tells whether another process has the semaphore. It also moves the clock read
+  of a wait with a relative timeout to where the wait is about to sleep. The build is
   configured as athei's `build-wine.sh` configures the engine (`--with-unwind`, unoptimized)
   against the engine's macOS 26.5 SDK (the Command Line Tools'), together with an unpatched
   build: `scripts/ntdll-compare.py` checks that one against the engine's own `ntdll.so`
   (exports, imports, libraries and the code of every function the same; the files differ in
-  the linker's layout only) and that the patches change exactly `pthread_exit_wrapper`,
-  `segv_handler`, `trap_handler` and `fpe_handler`, and add `is_foreign_thread_fault` and an
-  import of `raise`. The
+  the linker's layout only) and that the patches change exactly the functions
+  its `PATCHED_ONLY` names (`pthread_exit_wrapper`, the three fault handlers, msync's semaphore
+  release and waits, and the patches' own helpers) and add an import of `raise`. The
   sources come from `.cache/`, a local copy (`WINE_SRC_CACHE`; the commit is on no branch of
   athei/wine any more) or codeload. The build is reproducible.
 
