@@ -116,13 +116,13 @@ fx_dx12_mullion_start() {
   mkdir -p "$d/dev/mullion/x86_64-windows" "$d/dev/mullion/x86_64-unix" "$t/x86_64-windows" "$t/x86_64-unix" \
     "$FX_DX12_SOM/prefix/drive_c/windows/system32"
   for f in $mfiles; do echo "stand-in $f" >"$d/dev/mullion/$f"; done
+  printf 'Mullion d3d12' >"$d/dev/mullion/x86_64-windows/d3d12.dll"; printf 'Mullion bridge' >"$d/dev/mullion/x86_64-unix/winemetal.so"
   printf 'v0.5-alpha.3-1-g1111111\ncommit: %s\ncodegen: airconv 103\n' "$(sed -n 's/^MULLION_COMMIT=//p' "$d/dev/som.sh")" >"$d/dev/mullion/VERSION"
   rm -rf "$d/release/mullion" && cp -R "$d/dev/mullion" "$d/release/mullion"
   mid="bundle-$(for f in VERSION $mfiles; do printf '%s  %s\n' "$(shasum -a 256 "$d/dev/mullion/$f" | cut -d' ' -f1)" "$f"; done | shasum -a 256 | cut -d' ' -f1)"
   { echo "$mid"; echo "v0.5-alpha.3-1-g1111111, codegen airconv 103"; } >"$t/.mullion"
   cp "$d/dev/mullion/x86_64-windows/d3d12core.dll" "$FX_DX12_SOM/prefix/drive_c/windows/system32/d3d12core.dll"
-  rm -f "$t/x86_64-windows/d3d12.dll" "$t/x86_64-unix/winemetal.so"
-  printf 'Mullion d3d12' >"$t/x86_64-windows/d3d12.dll"; printf 'Mullion bridge' >"$t/x86_64-unix/winemetal.so"
+  for f in $mfiles; do rm -f "$t/$f"; cp "$d/dev/mullion/$f" "$t/$f"; done
   # (the driver files line as session-report.sh reads it: each file's first 12 hex digits)
   # shellcheck disable=SC2034 # (used in check's eval strings)
   dfiles="d3d12.dll $(printf 'Mullion d3d12' | shasum -a 256 | cut -c1-12), winemetal.so $(printf 'Mullion bridge' | shasum -a 256 | cut -c1-12)"

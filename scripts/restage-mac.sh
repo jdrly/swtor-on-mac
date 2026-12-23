@@ -139,6 +139,12 @@ restage_macho() {
   fi
 }
 
+# (before anything of the target changes)
+scripts/check-pe-arch.sh x86_64 "$D9MT_DIR/d3d9.dll" "$D9MT_DIR/winemetal.dll" \
+  "$ROOT/prebuilt/winemac/x86_64-windows/winemac.drv" "$ROOT/prebuilt/d3dx9/d3dx9_43.dll" \
+  ${MULLION_DIR:+"$MULLION_DIR/x86_64-windows/"*.dll}
+scripts/check-pe-arch.sh i386 "$ROOT/prebuilt/winemac/i386-windows/winemac.drv"
+
 # Scripts and config
 restage_file 755 "$ROOT/src/som.sh" "$R/som.sh" "som.sh"
 restage_file 755 "$ROOT/src/collect-logs.sh" "$R/collect-logs.sh" "collect-logs.sh"

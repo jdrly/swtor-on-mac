@@ -94,6 +94,11 @@ x86_64 probe started behind dead exception ports faults once, through the packag
 `hold-launcher`'s x86_64 slice it gets past the fault with no Rosetta error, and an unhandled
 fault still ends it by `SIGSEGV`; the control, the probe itself in `hold-launcher`'s place, must
 fail with Rosetta's `failed to send exception`; needs clang and Rosetta, skipped without them),
+the architecture guard (group `pe-arch`: `scripts/check-pe-arch.sh` passes the packaged app, and
+a made-up i386 `d9mt/d3d9.dll` fails), installed binaries with other bytes under the same version
+(group `content-sync`: `som.sh install` on a planted Wine folder, engine and prefix; each changed
+file is seen, `rehook` and Reinstall put the app's back byte for byte, a failed copy leaves d9mt's
+files as they were, a running game is left alone; the control, versions compared alone, misses it),
 the settings kept per renderer (group `settings-sets`: on a planted
 install, an earlier version's `settings.conf` seeding both sets; DirectX 12 on and off swapping
 the values shown, each set keeping its own, Retina one value for both, `swtor_RC2.exe`'s and

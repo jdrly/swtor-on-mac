@@ -61,7 +61,8 @@ _Avoid_: “patch”, “mod” (it changes no game file).
 
 **Hook check**
 `som.sh rehook`, run by the app each time it opens and before *Play SWTOR* when the hook is
-gone: puts the wrapper back if a launcher update replaced it, and leaves it alone while an
+gone: puts the wrapper back if a launcher update replaced it, puts the app's binaries back where
+the installed ones of the same version have other bytes, and leaves it alone while an
 install runs, another wrapper is there or the launcher is still changing its Wine (docs/how-it-works.md,
 *Launcher updates*; [ADR 0005](docs/adr/0005-no-background-helper.md)). Nothing of SWTOR on Mac
 runs while the app is closed.
