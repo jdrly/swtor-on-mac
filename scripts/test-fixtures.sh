@@ -62,7 +62,11 @@
 # mapping that must fail; only here); exception-ports (the packaged hold-launcher starts its
 # programs without the exception ports it inherited, so Rosetta can't forward a hardware exception
 # to a dead one; an x86_64 probe faults behind a dead port, with a control that fails; needs clang,
-# lipo and Rosetta, skipped without them; only here); self (this
+# lipo and Rosetta, skipped without them; only here); pe-arch (scripts/check-pe-arch.sh on the
+# packaged app's Windows binaries, and on made-up PE files of the wrong architecture, which must
+# fail; only here); content-sync (som.sh install on a planted Wine folder, then installed binaries
+# with other bytes under the same version: status says update_needed=yes, rehook and Reinstall put
+# the app's back, with a version-only control that misses it; only here); self (this
 # script's own promises, each on a run of its own: a wrong session report fails the checks, a
 # check that starts Wine or the app fails the run, the cleanup removes the root and nothing beside
 # it).
@@ -131,11 +135,15 @@ pass=0 fail=0
 . scripts/fixtures/app-icon.sh
 # shellcheck source=scripts/fixtures/exception-ports.sh
 . scripts/fixtures/exception-ports.sh
+# shellcheck source=scripts/fixtures/pe-arch.sh
+. scripts/fixtures/pe-arch.sh
+# shellcheck source=scripts/fixtures/content-sync.sh
+. scripts/fixtures/content-sync.sh
 APP="dist/SWTOR on Mac.app"
 if [ $# -gt 0 ] && [ -d "$1" ]; then APP=$1; shift; fi
 APP="$(cd "$APP" 2>/dev/null && pwd)" || { echo "no app at $APP; run ./build.sh" >&2; exit 1; }
 [ -x "$APP/Contents/Resources/session-report.sh" ] || { echo "no session-report.sh in $APP" >&2; exit 1; }
-FX_ALL="session-report session-report-dx12 field-kit job-sandbox orphan-as is-launcher eval-exit bridge fetch-errors system-reports d9mt-pin mullion-pin air-codegen d9mt-ab nativefs app-icon flushcap release-receipt version-table exception-ports dx12 dx12-mullion dx12-gptk settings-sets self"
+FX_ALL="session-report session-report-dx12 field-kit job-sandbox orphan-as is-launcher eval-exit bridge fetch-errors system-reports d9mt-pin mullion-pin air-codegen d9mt-ab nativefs app-icon flushcap release-receipt version-table exception-ports dx12 dx12-mullion dx12-gptk settings-sets pe-arch content-sync self"
 FX_GROUPS="${*:-$FX_ALL}"
 for g in $FX_GROUPS; do
   case " $FX_ALL " in *" $g "*) ;; *) echo "unknown group $g (groups: $FX_ALL)" >&2; exit 2 ;; esac
@@ -195,6 +203,8 @@ for g in $FX_GROUPS; do
     release-receipt) fx_release_receipt "$REPO/scripts/release-receipt.sh" "$REPO/build.sh" "$APP" "$ROOT/release-receipt" ;;
     version-table) fx_version_table "$REPO/build.sh" "$APP/Contents/Resources/wine-wrapper.sh" "$REPO/src/native/App.swift" "$ROOT/version-table" ;;
     exception-ports) fx_exception_ports "$APP" "$ROOT/exception-ports" ;;
+    pe-arch) fx_pe_arch "$REPO/scripts/check-pe-arch.sh" "$APP" "$ROOT/pe-arch" ;;
+    content-sync) fx_content_sync "$APP" "$ROOT/content-sync" ;;
     self) fx_self "$REPO/scripts/test-fixtures.sh" "$APP" "$ROOT/self" ;;
   esac
 done

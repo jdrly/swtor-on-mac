@@ -11,8 +11,10 @@
 #                      HUD_POSITIONS; fpslimit: one of FPS_LIMITS; dx12driver: one of DX12_DRIVERS,
 #                      development builds only)
 #   som.sh rehook      the app's check when it opens (and before Play SWTOR): hook the wrapper
-#                      back in if a launcher update replaced it; nothing runs while the app
-#                      is closed (no launchd job, no login item)
+#                      back in if a launcher update replaced it, and put the app's binaries
+#                      back where the installed ones have other bytes (status:
+#                      update_needed=yes); nothing runs while the app is closed (no launchd
+#                      job, no login item)
 #   som.sh fetch-engine  download and verify the Wine engine into the cache (an install takes
 #                      it from there)
 #   som.sh end-leftovers  end leftover Wine processes of the engine (only if no launcher,
@@ -455,6 +457,9 @@ status() {
     # the engine in place (an install from 0.0.x: CrossOver 24.0.7 until Reinstall upgrades it)
     echo "installed_engine=$(json_get "$MANIFEST" engine)"
     echo "engine_current=$(engine_current && echo yes || echo no)"
+    # whether the installed binaries are this app's: another version, or the same one with other
+    # bytes (rehook puts those right; Install and Reinstall always do)
+    echo "update_needed=$({ ! same_version || binaries_stale; } && echo yes || echo no)"
     # a newer version the wrapper's daily check found (the app then offers it through Sparkle)
     echo "update_available=$(head -1 "$SOM/update-available" 2>/dev/null || true)"
   else
@@ -1169,7 +1174,7 @@ engine_dxgi_ok() {
 }
 
 install_engine() {
-  local dst="$ENG" w
+  local dst="$ENG"
   if engine_current && [ -x "$dst/bin/wine" ]; then
     say "Wine engine $ENGINE_TITLE ($ENGINE_NAME) is already in place"
   else
@@ -1197,18 +1202,23 @@ install_engine() {
     run mv "$dst.new" "$dst"
     CREATED="$CREATED engine"
   fi
+  install_engine_parts
+  gptk_restore
+}
+
+# The app's binaries in the engine (all but DirectX 12's Mullion, install_mullion)
+install_engine_parts() {
+  local w="$ENG/lib/wine"
   # d9mt's winemetal bridge replaces the engine's builtin winemetal (this copy only). Its
   # x86_64-windows winemetal.dll is only a placeholder (the real DXMT one lives in the
   # dxgi/dxmt tree, which DXGI never gets here: ENGINE_COMPATDB); the dxgi/dxmt tree's
   # winemetal.so is a link to the x86_64-unix one.
-  w="$dst/lib/wine"
   say "Installing the d9mt bridge (winemetal) into the engine"
   copy_atomic "$RES/d9mt/winemetal.so" "$w/x86_64-unix/winemetal.so" 755
   copy_atomic "$RES/d9mt/winemetal.dll" "$w/x86_64-windows/winemetal.dll" 644
   install_ntdll
   install_d3dx9
   install_winemac "$(winemac_wanted)" install
-  gptk_restore
 }
 
 # The engine's ntdll.so (the unix side of ntdll, which every Wine process of the engine loads):
@@ -1362,10 +1372,14 @@ mullion_id() {
   echo "bundle-$h"
 }
 # mullion_ready: the dxmt tree has this app's bundled Mullion, every file of it in place (its
-# mark, written last: mullion_id, then the build as its VERSION names it), and Mullion's
-# d3d12core.dll is in the prefix's system32 where Wine's loader resolves it for d3d12.dll
+# mark, written last: mullion_id, then the build as its VERSION names it) and still the bundle's
+# byte for byte, and Mullion's d3d12core.dll is in the prefix's system32 where Wine's loader
+# resolves it for d3d12.dll
 mullion_ready() {
-  local want got
+  local want got f
+  for f in $MULLION_FILES; do
+    cmp -s "$RES/mullion/$f" "$ENG/lib/wine/dxgi/dxmt/$f" || return 1
+  done
   want=$(mullion_id) || return 1
   got=$(sed -n 1p "$ENG/lib/wine/dxgi/dxmt/.mullion" 2>/dev/null)
   [ -n "$want" ] && [ "$got" = "$want" ] &&
@@ -1765,7 +1779,11 @@ install_prefix() {
       warn "system32/d3d9.dll is not Wine's own; replacing it without keeping a copy"
     fi
   fi
-  copy_atomic "$RES/d9mt/d3d9.dll" "$sys/d3d9.dll" 644
+  install_d3d9
+}
+
+install_d3d9() {
+  copy_atomic "$RES/d9mt/d3d9.dll" "$SOM/$D3D9_REL" 644
   D9MT_SAVED=""   # (the three are this version's now: a later failure keeps them, see backup_d9mt)
 }
 
@@ -2345,8 +2363,80 @@ rehook_leave() {
   fi
 }
 
+# --- The installed binaries against the app's
+# An app rebuilt or restaged under the same version has other bytes behind the same version
+# names, so only the content says whether the engine and the prefix have this app's binaries.
+
+# same_version: the install is this version's, with its engine and settings sets (else it takes
+# Update or Reinstall, which also writes env, the prefix and the wrapper for it)
+same_version() { [ "$(json_get "$MANIFEST" version)" = "$VERSION" ] && engine_current && sets_installed; }
+
+# differs <this app's file> <installed file>: a file this app doesn't have is no difference
+differs() { [ -f "$1" ] && ! cmp -s "$1" "$2"; }
+
+# binaries_stale: an installed binary isn't, byte for byte, the one Install would put there now
+# (the Mac driver: the app's or the engine's own, by the settings; Mullion: only if installed)
+binaries_stale() {
+  local w="$ENG/lib/wine" want e f src
+  differs "$RES/d9mt/d3d9.dll" "$SOM/$D3D9_REL" ||
+    differs "$RES/d9mt/winemetal.dll" "$w/x86_64-windows/winemetal.dll" ||
+    differs "$RES/d9mt/winemetal.so" "$w/x86_64-unix/winemetal.so" ||
+    differs "$RES/wine/ntdll.so" "$w/x86_64-unix/ntdll.so" ||
+    differs "$RES/wine/x86_64-windows/d3dx9_43.dll" "$w/x86_64-windows/d3dx9_43.dll" && return 0
+  # (the rest follows the settings)
+  [ -z "$SETTINGS_UNREAD" ] || return 1
+  want=$(winemac_wanted)
+  for e in $WINEMAC_FILES; do
+    f=${e%%:*}
+    if [ "$want" = on ]; then src="$RES/wine/${f#x86_64-unix/}"; else src="$w/$f.stock"; fi
+    if differs "$src" "$w/$f"; then return 0; fi
+  done
+  [ -e "$w/dxgi/dxmt/.mullion" ] && [ "$(mullion_wanted)" = on ] && ! mullion_ready
+}
+
+on_refresh_exit() {
+  local st=$?
+  trap '' TERM INT HUP
+  [ -n "$DRY" ] || restore_d9mt
+  if [ -n "$MANIFEST_TMP" ]; then rm -f "$MANIFEST_TMP" || true; fi
+  [ $st = 0 ] || log "refreshing the installed binaries failed (status $st)" || true
+}
+
+# refresh_binaries: this app's binaries into the engine and the prefix, as Install puts them
+# there, with env and the manifest's record of them; what backup_d9mt keeps goes back if it
+# fails. cmd_rehook runs it in a subshell (its own EXIT trap), with the lock held.
+refresh_binaries() {
+  D9MT_SAVED="" D3DX9_SAVED="" DXMT_SAVED=""
+  trap on_refresh_exit EXIT
+  trap 'exit 143' TERM INT HUP
+  say "The installed binaries are not this app's build of $VERSION; putting this app's in place"
+  backup_d9mt
+  install_engine_parts
+  install_d3d9
+  try_mullion
+  write_env
+  if [ -z "$DRY" ]; then
+    local w="$ENG/lib/wine"
+    MANIFEST_TMP=$(mktemp "$SOM/.manifest.XXXXXX")
+    cp "$MANIFEST" "$MANIFEST_TMP"
+    plutil -replace d9mt -string "$D9MT_VERSION" "$MANIFEST_TMP"
+    plutil -replace winemac_sha256 -string "$(sha256 "$w/x86_64-unix/winemac.so")" "$MANIFEST_TMP"
+    plutil -replace ntdll_sha256 -string "$(sha256 "$w/x86_64-unix/ntdll.so")" "$MANIFEST_TMP"
+    plutil -replace d3dx9_sha256 -string "$(sha256 "$w/x86_64-windows/d3dx9_43.dll")" "$MANIFEST_TMP"
+    chmod 644 "$MANIFEST_TMP"
+    mv -f "$MANIFEST_TMP" "$MANIFEST"
+  fi
+  D3DX9_SAVED="" DXMT_SAVED="" MANIFEST_TMP=""
+}
+
+# (cmd_rehook, once the hook is right: a refresh that failed is its answer)
+refresh_checked() {
+  [ "$refreshed" != failed ] ||
+    die "The installed SWTOR on Mac is not this app's build of $VERSION and could not be updated (details in $LOGFILE). Click Reinstall."
+}
+
 cmd_rehook() {
-  local pair h leave rc=0
+  local pair h leave rc=0 stale="" refreshed=""
   SETTLE="${SWTOR_ON_MAC_SETTLE:-20}"
   if [ -z "$DRY" ]; then mkdir -p "$LOGS"; LOGFILE="$LOGS/rehook.log"; fi
   log "---- rehook $VERSION"
@@ -2374,7 +2464,12 @@ cmd_rehook() {
   fi
   [ -n "$DRY" ] || refresh_gamemode
   rehook_inspect
-  if [ -z "$REDO$NEED$OTHER$ODD" ]; then log "state:$STATES; the wrapper is in place"; echo "@done in place"; return 0; fi
+  if same_version && binaries_stale; then
+    if running_now; then log "the installed binaries are not this app's, but SWTOR is running; leaving them alone"
+    else stale=1
+    fi
+  fi
+  if [ -z "$REDO$NEED$OTHER$ODD$stale" ]; then log "state:$STATES; the wrapper is in place"; echo "@done in place"; return 0; fi
   leave=$(rehook_leave "before the lock")
   [ -z "$leave" ] || { echo "$leave"; return 0; }
   # Every change only with the lock held (an install, uninstall or settings change may have
@@ -2394,16 +2489,25 @@ cmd_rehook() {
   log "state:$STATES (with the lock)"
   leave=$(rehook_leave "with the lock")
   [ -z "$leave" ] || { echo "$leave"; return 0; }
+  # (settings.conf and the binaries read again with the lock)
+  if [ -n "$stale" ] && load_settings && same_version && binaries_stale && ! running_now; then
+    # (not in a condition: there set -e wouldn't stop it at a failed step)
+    set +e
+    ( set -e; refresh_binaries )
+    if [ $? = 0 ]; then refreshed=yes; else refreshed=failed; fi
+    set -e
+  fi
   if [ -z "$REDO" ]; then
     # still hooked in; a launcher update may have removed the helpers next to the real preloaders
     if [ -n "$NEED" ]; then
       for h in $NEED; do HOOK_PATHS="$HOOK_PATHS bin-real/$h"; done
       begin_hook
       install_helpers "$NEED"
-      HOOK_COMMITTED=1
     fi
     log "the wrapper is in place"
-    echo "@done in place"
+    HOOK_COMMITTED=1
+    refresh_checked
+    if [ -n "$refreshed" ]; then echo "@done refreshed"; else echo "@done in place"; fi
     return 0
   fi
   install_wrapper
@@ -2417,6 +2521,7 @@ cmd_rehook() {
     commit_manifest
   fi
   log "the wrapper is back in place"
+  refresh_checked
   echo "@done rehooked"
 }
 
@@ -2555,7 +2660,8 @@ begin_upgrade() {
 # and any external/gptk-import) and env wait there too, until the install has finished
 # (D3DX9_SAVED, DXMT_SAVED): a failed or cancelled same-engine reinstall leaves the drivers and
 # env it found, never a mix or a dangling library path.
-D9MT_FILES="engine/lib/wine/x86_64-unix/winemetal.so engine/lib/wine/x86_64-windows/winemetal.dll prefix/drive_c/windows/system32/d3d9.dll"
+D3D9_REL=prefix/drive_c/windows/system32/d3d9.dll
+D9MT_FILES="engine/lib/wine/x86_64-unix/winemetal.so engine/lib/wine/x86_64-windows/winemetal.dll $D3D9_REL"
 D3DX9_FILE=engine/lib/wine/x86_64-windows/d3dx9_43.dll
 DXGI_BACKUP_DIRS="engine/lib/wine/dxgi/dxmt engine/lib/wine/dxgi/gptk engine/lib/external/gptk-import"
 backup_d9mt() {
@@ -2706,6 +2812,17 @@ cmd_fetch_engine() {
   echo "@done $FETCHED"
 }
 
+# DirectX 12's Mullion (bundled in Resources/mullion) as the settings want it. Without Mullion in
+# place the game starts as swtor.exe (write_env), so a failed install or check is a warning, not
+# a failed install.
+try_mullion() {
+  local w
+  w=$(mullion_wanted)
+  if ! ( install_mullion "$w" ) | awk '{ sub(/^@error /, "@warn "); print; fflush() }'; then
+    [ "$w" != on ] || warn "$MULLION_TITLE is not installed, so DirectX 12 starts the game as swtor.exe (DirectX 9). Reinstall to try again."
+  fi
+}
+
 cmd_install() {
   CREATED="" NEW_PREFIX="" WRAPPER_STATE="" FIRST_INSTALL="" SETTINGS_USER="" UPGRADE="" D9MT_SAVED="" D3DX9_SAVED="" DXMT_SAVED=""
   [ -f "$MANIFEST" ] || FIRST_INSTALL=1
@@ -2717,7 +2834,7 @@ cmd_install() {
   step "Checking your Mac"
   preflight
   check_wrapper install
-  local avail w
+  local avail
   avail=$(df -k "$H" | awk 'NR == 2 { print $4 }')
   [ "${avail:-0}" -gt 2000000 ] || die "Not enough free disk space (SWTOR on Mac needs about 2 GB)."
   lock
@@ -2735,15 +2852,9 @@ cmd_install() {
   phase 2
   step "Wine prefix and d9mt"
   install_prefix
-  # DirectX 12's Mullion (bundled in Resources/mullion). Runs after install_prefix so
-  # prefix/drive_c/windows/system32 exists on a fresh install too (d3d12core.dll goes there
-  # because Wine's compatdb dxgi=dxmt tree does not route it). Without Mullion in place the game
-  # starts as swtor.exe (write_env), so a failed install or check is a warning, not a failed
-  # install.
-  w=$(mullion_wanted)
-  if ! ( install_mullion "$w" ) | awk '{ sub(/^@error /, "@warn "); print; fflush() }'; then
-    [ "$w" != on ] || warn "$MULLION_TITLE is not installed, so DirectX 12 starts the game as swtor.exe (DirectX 9). Reinstall to try again."
-  fi
+  # (after install_prefix, so prefix/drive_c/windows/system32 exists on a fresh install too:
+  # d3d12core.dll goes there because Wine's compatdb dxgi=dxmt tree does not route it)
+  try_mullion
   step "Settings"
   dev_defaults
   write_env
@@ -3154,7 +3265,9 @@ fit_window() {
 # A settings.conf that is there but can't be read: every command refuses before it changes or
 # guesses anything from it, so nothing writes defaults over it. Status says so first (its other
 # lines don't read settings.conf), and the window shows it in place of Play.
+SETTINGS_UNREAD=""
 if ! load_settings; then
+  SETTINGS_UNREAD=1
   if [ "${1:-}" = status ]; then echo "settings_error=$SETTINGS_ERROR"; else echo "@error $SETTINGS_ERROR"; exit 1; fi
 fi
 

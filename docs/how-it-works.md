@@ -215,6 +215,14 @@ is installed, and while the launcher is still changing its Wine (a preloader mis
 `Wine/bin` changed in the last 20 seconds). The window then shows *Launcher hook: Removed by a
 launcher update* and a **Repair the Launcher Hook** button.
 
+The same check compares the installed binaries with the app's, byte for byte: d9mt's three files,
+`ntdll.so`, `d3dx9_43.dll`, the Mac driver and, if installed, Mullion. An app rebuilt under the same
+version has the same version names, so only the content tells. If one differs, `som.sh status` says
+`update_needed=yes` and the check puts the app's files in place as Install does, with `env` and the
+manifest rewritten; if d9mt's files can't all be replaced, the ones it found go back. It leaves them alone while
+the launcher, the game or a Wine session runs. An install of another version waits for *Update to
+X.Y.Z*; `update_needed` is `yes` for it too.
+
 Nothing of SWTOR on Mac runs while the app is closed: no launchd job, no login item. So if you
 start SWTOR from the official app right after a launcher update has replaced its Wine, the game
 runs without SWTOR on Mac until you open SWTOR on Mac once. Versions up to 0.1.3 set up a
