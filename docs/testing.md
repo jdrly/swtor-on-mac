@@ -169,6 +169,17 @@ display that reports what happens to the window when that display goes away. Run
 GUI session that nobody is using: each run takes the screen for a few seconds. The probe isn't part
 of the app.
 
+`scripts/test-wine-waits.sh` tests what `patches/ntdll-msync-waits.patch` and
+`patches/winemac-swtor-mouse.patch` no longer wait for, without Wine or AppKit. Like the native
+fullscreen test below, it cuts plain C out of the patches. `scripts/msync-waits-test.c` runs msync's
+sleepers and releasers against each other on the system's own wait calls (in turn, many threads at
+once, two processes, a wait on two semaphores) and counts wake calls and clock reads.
+`scripts/raw-mouse-test.c` times a re-centre against a busy main thread and checks the `RAWMOUSE`
+numbers and the pointer's coordinates (notch, Retina, a second display). Each is then built with one
+thing broken at a time, such as no sleeper count or the old blocking call, and must fail.
+`SANITIZE=thread` runs it under a sanitizer. `scripts/test-fixtures.sh` runs it in its `nativefs`
+group.
+
 `scripts/test-nativefs-decide.sh` tests the Mac driver's native fullscreen decision without
 AppKit, Wine or a GUI: it cuts the plain C between the "nativefs decision" markers out of
 `patches/winemac-native-fullscreen.patch`, builds `scripts/nativefs-decide-test.c` against it with

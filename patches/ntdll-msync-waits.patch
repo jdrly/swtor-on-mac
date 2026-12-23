@@ -1,0 +1,207 @@
+msync waits: a semaphore release makes a wake call although no thread sleeps, and every wait reads the clock.
+For ntdll of the CrossOver 26.3 engine SWTOR on Mac uses (athei's wine-build cx-26.3.0-8, Wine
+11.0, dlls/ntdll/unix). Part of SWTOR on Mac, https://github.com/jdrly/swtor-on-mac.
+
+1. msync_release_semaphore_obj called __ulock_wake on every release. A game thread that hands work
+   to a busy worker through a semaphore pays for that system call each time, although the worker
+   is awake. A process now counts its threads that sleep on a semaphore, and a release skips the
+   call when none does and no other process has the semaphore (msync's refcount is at most 2: the
+   server's reference and this process's own). The comment at semaphore_sleepers has why no wake
+   is lost. The message to the server for alertable and multi-object waits (multiple_waiters) is
+   sent as before, and events and mutexes wake as before.
+   One case differs: every handle to a semaphore is closed in every process while a thread of one
+   process still waits on it and a thread of another is in the middle of a release of it. The
+   server's reference is gone then, the refcount reads 2, and that waiter isn't woken.
+2. msync_wait_objs read the clock at the top of every wait. It now reads it only to turn a relative
+   timeout into a deadline, when no object could be taken and the wait is about to sleep. The
+   deadline therefore starts later by the time the first attempt takes, about a microsecond.
+
+Both are fixes from my Guild Wars 2 on Mac Wine (its switches and counters left out), written again
+for these sources.
+
+This patch changes Wine's ntdll, which is licensed under the GNU Lesser General Public License
+2.1 or later (see the copyright headers of the files it changes); the patch and the ntdll.so
+built with it are under the same license. Changed by Jan Drlý, 2026-12. Applies to the sources
+that engine is built from (CodeWeavers' CrossOver 26.3 with athei's patches), after
+ntdll-foreign-thread-faults.patch:
+  https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0
+  (athei/wine@cx-26-patched, named in the release notes of athei/wine-build cx-26.3.0-8)
+Built by scripts/build-ntdll.sh.
+
+--- a/dlls/ntdll/unix/msync.c
++++ b/dlls/ntdll/unix/msync.c
+@@ -203,6 +203,70 @@ struct mutex
+ };
+ C_ASSERT(sizeof(struct mutex) == 16);
+ 
++/* ---------- msync waits: begin ----------
++ *
++ * Plain C: SWTOR on Mac's scripts/test-wine-waits.sh cuts it out of the patch and tests it.
++ *
++ * A semaphore release makes the __ulock_wake call only if a thread may sleep on the semaphore.
++ * Threads sleep on one in msync_wait_single() only. Alertable and multi-object waits sleep on
++ * their thread's own word and raise multiple_waiters, which a release always checks.
++ *
++ * No wake is lost, because each side writes before it reads what the other side wrote, with a
++ * full barrier in between (both writes are locked instructions):
++ *
++ *   sleeper (semaphore_sleep)                 releaser (msync_release_semaphore_obj)
++ *   counts itself in semaphore_sleepers       raises the semaphore's count
++ *   the kernel compares the count with 0      reads semaphore_sleepers
++ *   and sleeps only if it is still 0          and makes no wake call if it is 0
++ *
++ * A releaser that finds no sleeper raised the count before the sleeper's compare, so the
++ * sleeper doesn't sleep. semaphore_sleepers has this process's sleepers only. For the others the
++ * semaphore's refcount takes its place: the server holds one reference and adds one for a
++ * process before that process can wait, so 2 is the server's and this process's own.
++ */
++#define SEMAPHORE_SLEEPERS 4096
++static int semaphore_sleepers[SEMAPHORE_SLEEPERS];  /* two semaphores may share one: a wake too many */
++
++static inline int semaphore_sleep( unsigned int obj, void *shm, uint64_t timeout_ns )
++{
++    int ret, *sleepers = &semaphore_sleepers[obj % SEMAPHORE_SLEEPERS];
++
++    __atomic_add_fetch( sleepers, 1, __ATOMIC_SEQ_CST );
++    ret = ulock_wait( UL_COMPARE_AND_WAIT_SHARED | ULF_NO_ERRNO, shm, 0, timeout_ns );
++    __atomic_sub_fetch( sleepers, 1, __ATOMIC_SEQ_CST );
++    return ret;
++}
++
++static inline BOOL semaphore_may_have_sleepers( unsigned int obj, const struct semaphore *semaphore )
++{
++    return __atomic_load_n( &semaphore->refcount, __ATOMIC_SEQ_CST ) > 2 ||
++           __atomic_load_n( &semaphore_sleepers[obj % SEMAPHORE_SLEEPERS], __ATOMIC_SEQ_CST );
++}
++
++/* Returns FALSE for an infinite timeout. A relative one goes to *relative, and its deadline is
++ * computed by start_timeout() when the wait is about to sleep, so a wait that takes its object
++ * at once reads no clock. A zero timeout keeps *end at 0, a deadline that has always passed. */
++static inline BOOL parse_timeout( const LARGE_INTEGER *timeout, ULONGLONG *end, LONGLONG *relative )
++{
++    *end = 0;
++    *relative = 0;
++    if (!timeout || timeout->QuadPart == TIMEOUT_INFINITE) return FALSE;
++    if (timeout->QuadPart > 0) *end = timeout->QuadPart;
++    else *relative = timeout->QuadPart;
++    return TRUE;
++}
++
++static inline void start_timeout( ULONGLONG *end, LONGLONG *relative )
++{
++    LARGE_INTEGER now;
++
++    if (!*relative) return;
++    NtQuerySystemTime( &now );
++    *end = now.QuadPart - *relative;
++    *relative = 0;
++}
++/* ---------- msync waits: end ---------- */
++
+ typedef struct
+ {
+     mach_msg_header_t header;
+@@ -321,7 +385,10 @@ static inline NTSTATUS msync_wait_single( int obj, void *obj_shm,
+             ns_timeleft = update_timeout( *end ) * 100;
+             if (!ns_timeleft) return STATUS_TIMEOUT;
+         }
+-        ret = ulock_wait( UL_COMPARE_AND_WAIT_SHARED | ULF_NO_ERRNO, obj_shm, val, ns_timeleft );
++        if (((struct semaphore *)obj_shm)->msync_type == MSYNC_SEMAPHORE)
++            ret = semaphore_sleep( obj, obj_shm, ns_timeleft );
++        else
++            ret = ulock_wait( UL_COMPARE_AND_WAIT_SHARED | ULF_NO_ERRNO, obj_shm, val, ns_timeleft );
+     } while (ret == -EINTR || ret == -EFAULT);
+ 
+     if (ret == -ETIMEDOUT)
+@@ -646,13 +713,11 @@ void msync_init(void)
+     }
+ }
+ 
+-static inline void signal_all( void *shm, unsigned int shm_idx )
++static inline void signal_multiple_waiters( void *shm, unsigned int shm_idx )
+ {
+     __thread static mach_msg_header_t send_header;
+     struct event *event_obj = (struct event *)shm;
+ 
+-    __ulock_wake( UL_COMPARE_AND_WAIT_SHARED | ULF_WAKE_ALL, shm, 0 );
+-
+     if (!__atomic_load_n( &event_obj->multiple_waiters, __ATOMIC_SEQ_CST ))
+         return;
+ 
+@@ -665,6 +730,12 @@ static inline void signal_all( void *shm, unsigned int shm_idx )
+                MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE, 0 );
+ }
+ 
++static inline void signal_all( void *shm, unsigned int shm_idx )
++{
++    __ulock_wake( UL_COMPARE_AND_WAIT_SHARED | ULF_WAKE_ALL, shm, 0 );
++    signal_multiple_waiters( shm, shm_idx );
++}
++
+ NTSTATUS msync_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
+ {
+     struct semaphore *semaphore = get_shm( obj );
+@@ -680,7 +751,10 @@ NTSTATUS msync_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
+ 
+     if (prev_count) *prev_count = current;
+ 
+-    signal_all( (void *)semaphore, obj );
++    if (semaphore_may_have_sleepers( obj, semaphore ))
++        signal_all( (void *)semaphore, obj );
++    else
++        signal_multiple_waiters( (void *)semaphore, obj );
+     return STATUS_SUCCESS;
+ }
+ 
+@@ -809,8 +883,8 @@ NTSTATUS msync_wait_objs( const DWORD count, const int *objs, BOOLEAN wait_any,
+     int current_tid = 0;
+     static __thread void *objs_shm[MAXIMUM_WAIT_OBJECTS];
+     int *alert_obj_shm = NULL;
+-    LARGE_INTEGER now;
+     int single_wait = 0;
++    LONGLONG relative;
+     ULONGLONG end;
+     int i, ret;
+ 
+@@ -826,16 +900,7 @@ NTSTATUS msync_wait_objs( const DWORD count, const int *objs, BOOLEAN wait_any,
+         if (count == 1) single_wait = 1;
+     }
+ 
+-    NtQuerySystemTime( &now );
+-    if (timeout)
+-    {
+-        if (timeout->QuadPart == TIMEOUT_INFINITE)
+-            timeout = NULL;
+-        else if (timeout->QuadPart > 0)
+-            end = timeout->QuadPart;
+-        else
+-            end = now.QuadPart - timeout->QuadPart;
+-    }
++    if (!parse_timeout( timeout, &end, &relative )) timeout = NULL;
+ 
+     for (i = 0; i < count; i++)
+         objs_shm[i] = (struct event *)get_shm( objs[i] );
+@@ -932,6 +997,7 @@ NTSTATUS msync_wait_objs( const DWORD count, const int *objs, BOOLEAN wait_any,
+                 return STATUS_TIMEOUT;
+             }
+ 
++            start_timeout( &end, &relative );
+             if (alert_obj && single_wait)
+                 ret = msync_wait_single( alert_obj, alert_obj_shm, timeout ? &end : NULL, current_tid );
+             else if (single_wait)
+@@ -987,6 +1053,7 @@ tryagain:
+ 
+                     while (__atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST ))
+                     {
++                        start_timeout( &end, &relative );
+                         status = do_single_wait( objs[i], objs_shm[i], alert_obj, alert_obj_shm, timeout ? &end : NULL, current_tid );
+                         if (status != STATUS_PENDING)
+                             break;
+@@ -999,6 +1066,7 @@ tryagain:
+ 
+                     while (!__atomic_load_n( &event->signaled, __ATOMIC_SEQ_CST ))
+                     {
++                        start_timeout( &end, &relative );
+                         status = do_single_wait( objs[i], objs_shm[i], alert_obj, alert_obj_shm, timeout ? &end : NULL, current_tid );
+                         if (status != STATUS_PENDING)
+                             break;
