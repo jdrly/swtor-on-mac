@@ -186,6 +186,10 @@ AGENT_DIR="$SOM/agent"
 # launchctl for removing it; in a sandbox none (the job was never loaded there), or a test's
 # stand-in (SWTOR_ON_MAC_LAUNCHCTL)
 if [ -n "$ROOT" ]; then LAUNCHCTL="${SWTOR_ON_MAC_LAUNCHCTL:-}"; else LAUNCHCTL=/bin/launchctl; fi
+# lsregister, for the Game Mode bundle's icon; in a sandbox none (its bundle must not become the
+# registered one), or a test's stand-in (SWTOR_ON_MAC_LSREGISTER)
+if [ -n "$ROOT" ]; then LSREGISTER="${SWTOR_ON_MAC_LSREGISTER:-}"
+else LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister; fi
 # What SWTOR on Mac keeps in $SOM (removed by uninstall; backup/ stays). frameworks: the old
 # engine's libraries (0.0.x installs, until an install upgrades them); upgrade-backup: what an
 # upgrade from 0.0.x keeps until it has gone through (begin_upgrade); d9mt-backup: d9mt's files
@@ -1769,19 +1773,24 @@ install_prefix() {
 # as the bundle's executable, and an ntdll.so link next to it (the loader looks for ntdll.so
 # beside its resolved path; ntdll then finds the rest of the engine from its own real path).
 # No LSUIElement (the loader has its own embedded Info.plist anyway).
+# Its icon is a copy of the official app's (this app's own if that has none): macOS's Game Mode
+# banner looks it up by the bundle identifier in LaunchServices, so the bundle is registered there.
 install_gamemode() {
-  local app="$SOM/gamemode/SWTOR.app" new pre
+  local app="$SOM/gamemode/SWTOR.app" new pre icon="$BS_APP/Contents/Resources/app.icns"
+  [ -f "$icon" ] || icon="$RES/AppIcon.icns"
   pre=$(engine_loader "$ENG")
   say "Creating the Game Mode bundle"
   new="$SOM/gamemode/.SWTOR.app.new.$$"
   run rm -rf "$new"
-  run mkdir -p "$new/Contents/MacOS"
+  run mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources"
+  run cp "$icon" "$new/Contents/Resources/app.icns"
   put "$new/Contents/Info.plist" 644 <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
 	<key>CFBundleExecutable</key><string>swtor.exe</string>
+	<key>CFBundleIconFile</key><string>app.icns</string>
 	<key>CFBundleIdentifier</key><string>cz.jandrly.swtoronmac.game</string>
 	<key>CFBundleName</key><string>Star Wars: The Old Republic</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
@@ -1801,6 +1810,24 @@ EOF
   run ln -s "../../../../engine/lib/wine/x86_64-unix/ntdll.so" "$new/Contents/MacOS/ntdll.so"
   run rm -rf "$app"
   run mv "$new" "$app"
+  if [ -x "$LSREGISTER" ]; then run "$LSREGISTER" -f "$app" || log "could not register $app with LaunchServices"; fi
+}
+
+# refresh_gamemode: rehook's repair of a Game Mode bundle without an icon (0.1.17 and older made
+# it so). Left for the next check while something of SWTOR runs; a failure is only logged.
+refresh_gamemode() {
+  local c="$SOM/gamemode/SWTOR.app/Contents" rc
+  if [ -f "$c/Resources/app.icns" ] && grep -q CFBundleIconFile "$c/Info.plist" 2>/dev/null; then return 0; fi
+  mkdir "$SOM/.lock" 2>/dev/null || return 0
+  # (not in an || list: set -e would be off in install_gamemode, and a failed copy moved in place)
+  set +e
+  ( set -e
+    if [ ! -f "$MANIFEST" ] || ! engine_current || running_now; then log "the Game Mode bundle has no icon; left alone for now"
+    else install_gamemode; fi ) >/dev/null 2>&1
+  rc=$?
+  set -e
+  [ "$rc" = 0 ] || { rm -rf "$SOM/gamemode/.SWTOR.app.new.$$"; log "could not make the Game Mode bundle again (status $rc)"; }
+  rmdir "$SOM/.lock" 2>/dev/null || true
 }
 
 write_env() {
@@ -1931,6 +1958,8 @@ SWTOR_D9MT=$D9MT_VERSION
 WINE_COMPATDB='$ENGINE_COMPATDB$dx12_rule'$dx12_env
 # macOS Game Mode: the game runs from a bundle copy of the engine's loader
 $gm
+# the official app's icon: the game's in the Dock and Cmd+Tab if the Game Mode bundle has none
+SWTOR_OFFICIAL_ICON="$BS_APP/Contents/Resources/app.icns"
 SWTOR_LOG_DIR="$LOGS"
 SWTOR_LOG_FILTER=.
 
@@ -2343,6 +2372,7 @@ cmd_rehook() {
     rmdir "$SOM/.lock" 2>/dev/null || true
     [ "$rc" != 3 ] || die "$SETTINGS_ERROR"
   fi
+  [ -n "$DRY" ] || refresh_gamemode
   rehook_inspect
   if [ -z "$REDO$NEED$OTHER$ODD" ]; then log "state:$STATES; the wrapper is in place"; echo "@done in place"; return 0; fi
   leave=$(rehook_leave "before the lock")

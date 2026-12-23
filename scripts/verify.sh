@@ -176,6 +176,7 @@ classify_file() {
       case "$f" in
         prebuilt/d9mt/*) NEED_D9MT_PIN=1; add_fixture_group d9mt-pin; add_fixture_group air-codegen ;;
         patches/winemac-native-fullscreen.patch|scripts/nativefs-decide-test.c) NEED_NATIVEFS_C=1; add_fixture_group nativefs ;;
+        patches/winemac-app-icon.patch) add_fixture_group app-icon ;;
         patches/*|prebuilt/winemac/*|prebuilt/ntdll/*|prebuilt/d3dx9/*) NEED_NATIVEFS_C=1; add_fixture_group nativefs; add_fixture_group dx12; add_fixture_group dx12-mullion ;;
         *) NEED_NATIVEFS_C=1; add_fixture_group nativefs ;;
       esac ;;
@@ -219,6 +220,8 @@ classify_file() {
     scripts/test-d3dx9-scene-scale.sh|scripts/d3dx9-scene-scale-test.c|\
     scripts/test-nativefs-decide.sh|scripts/test-metalfx-host.sh|scripts/metalfx-host-test.c|scripts/fixtures/nativefs.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_NATIVEFS_C=1; add_fixture_group nativefs ;;
+    scripts/test-app-icon.sh|scripts/fixtures/app-icon.sh)
+      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group app-icon ;;
     scripts/test-btm.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_BTM=1 ;;
     scripts/cache-env.sh|scripts/restage-mac.sh|scripts/verify.sh|scripts/release.sh)

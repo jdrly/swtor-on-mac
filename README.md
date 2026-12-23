@@ -421,6 +421,9 @@ with these patches:
 - [`patches/winemac-native-fullscreen.patch`](patches/winemac-native-fullscreen.patch), *Native
   fullscreen (own Space)*: the game's borderless fullscreen window goes into a fullscreen Space of
   its own and out again, without the size-move messages and waits of a stock transition.
+- [`patches/winemac-app-icon.patch`](patches/winemac-app-icon.patch): the game's Dock and Cmd+Tab
+  icon comes from the official app's `.icns`, with the margin macOS icons have. Stock Wine makes one
+  from the exe's icon that fills the whole square and looks larger than other apps'.
 
 SWTOR on Mac installs the patched Mac driver only while *Game keys by keyboard position*, *Raw
 mouse-look* or *Native fullscreen (own Space)* is on. The build scripts, [`scripts/build-ntdll.sh`](scripts/build-ntdll.sh),

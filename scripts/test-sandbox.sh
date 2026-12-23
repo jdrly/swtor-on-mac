@@ -662,6 +662,7 @@ check "install: d3d9 override" reg_has 'Software\\Wine\\AppDefaults\\swtor.exe\\
 check "install: gamemode exe = engine loader" cmp -s "$SOM/engine/lib/wine/x86_64-unix/wine" "$SOM/gamemode/SWTOR.app/Contents/MacOS/swtor.exe"
 check "install: gamemode ntdll.so link (relative) to the engine's" eval 'cmp -s "$SOM/gamemode/SWTOR.app/Contents/MacOS/ntdll.so" "$SOM/engine/lib/wine/x86_64-unix/ntdll.so" && [ "$(readlink "$SOM/gamemode/SWTOR.app/Contents/MacOS/ntdll.so")" = ../../../../engine/lib/wine/x86_64-unix/ntdll.so ]'
 check "install: gamemode plist" plutil -lint -s "$SOM/gamemode/SWTOR.app/Contents/Info.plist"
+check "install: the Game Mode bundle has the official app's icon" eval 'cmp -s "$BS_APP/Contents/Resources/app.icns" "$SOM/gamemode/SWTOR.app/Contents/Resources/app.icns" && [ "$(plutil -extract CFBundleIconFile raw -o - "$SOM/gamemode/SWTOR.app/Contents/Info.plist")" = app.icns ]'
 check "install: env" grep -q '^SWTOR_ENGINE=' "$SOM/env"
 check "install: env engine id, no engine libraries" eval 'grep -qx SWTOR_ENGINE_ID=cx26 "$SOM/env" && ! grep -q "^SWTOR_FRAMEWORKS" "$SOM/env"'
 check "install: env compatdb rule (DXGI on wined3d)" eval '(set -a; . "$SOM/env"; [ "$WINE_COMPATDB" = "$(printf "v=5\nname=swtor-on-mac;exe=*;dxgi=wined3d")" ])'

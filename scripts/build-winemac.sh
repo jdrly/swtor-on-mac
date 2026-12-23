@@ -14,6 +14,8 @@
 #                                     RAWMOUSE and THREADCPU debug lines
 #   winemac-native-fullscreen.patch   the NativeFullscreen option (off by default): the game's
 #                                     fullscreen window in a Space of its own, the NATIVEFS lines
+#   winemac-app-icon.patch            the game's Dock and Cmd+Tab icon from the .icns SWTOR_APP_ICON
+#                                     names, the exe's own without it
 #   winemac.so                     the unix side (x86_64)
 #   x86_64-windows/winemac.drv     the PE sides (the input thread is started from dllmain.c);
 #   i386-windows/winemac.drv       they go with this winemac.so only
@@ -40,7 +42,7 @@ ROOT="$PWD"
 # shellcheck source=scripts/cache-env.sh
 . scripts/cache-env.sh
 OUT="$ROOT/prebuilt/winemac"
-PATCHES="winemac-physical-keys winemac-swgl-relative-mouse winemac-swgl-input-thread winemac-swtor-mouse winemac-native-fullscreen winemac-metalfx-host"
+PATCHES="winemac-physical-keys winemac-swgl-relative-mouse winemac-swgl-input-thread winemac-swtor-mouse winemac-native-fullscreen winemac-metalfx-host winemac-app-icon"
 W="${WINEMAC_WORK:-/tmp/swtor-on-mac-winemac}"
 case "$W" in *" "*) echo "WINEMAC_WORK must not contain spaces (Wine's makefiles break on them)" >&2; exit 1 ;; esac
 

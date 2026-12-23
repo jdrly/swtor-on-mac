@@ -55,7 +55,9 @@
 # a changed working tree, the version, the channel, the notes, the feed, one byte of the DMG, makes
 # verify fail before a stand-in gh's upload; a squash merge's equal tree and a notes-only commit
 # pass; the downloaded assets are compared; the app's VERSIONS names its source tree; only here);
-# version-table (the release and development versions in order through build.sh's bundle_version,
+# app-icon (the Game Mode bundle's icon, the hook check's repair of a bundle without one,
+# SWTOR_APP_ICON at a game start and the Mac driver's choice of it with scripts/test-app-icon.sh;
+# only here); version-table (the release and development versions in order through build.sh's bundle_version,
 # the packaged wrapper's update check and the app's Installer.isNewer (needs swiftc), with a wrong
 # mapping that must fail; only here); exception-ports (the packaged hold-launcher starts its
 # programs without the exception ports it inherited, so Rosetta can't forward a hardware exception
@@ -125,13 +127,15 @@ pass=0 fail=0
 . scripts/fixtures/release-receipt.sh
 # shellcheck source=scripts/fixtures/version-table.sh
 . scripts/fixtures/version-table.sh
+# shellcheck source=scripts/fixtures/app-icon.sh
+. scripts/fixtures/app-icon.sh
 # shellcheck source=scripts/fixtures/exception-ports.sh
 . scripts/fixtures/exception-ports.sh
 APP="dist/SWTOR on Mac.app"
 if [ $# -gt 0 ] && [ -d "$1" ]; then APP=$1; shift; fi
 APP="$(cd "$APP" 2>/dev/null && pwd)" || { echo "no app at $APP; run ./build.sh" >&2; exit 1; }
 [ -x "$APP/Contents/Resources/session-report.sh" ] || { echo "no session-report.sh in $APP" >&2; exit 1; }
-FX_ALL="session-report session-report-dx12 field-kit job-sandbox orphan-as is-launcher eval-exit bridge fetch-errors system-reports d9mt-pin mullion-pin air-codegen d9mt-ab nativefs flushcap release-receipt version-table exception-ports dx12 dx12-mullion dx12-gptk settings-sets self"
+FX_ALL="session-report session-report-dx12 field-kit job-sandbox orphan-as is-launcher eval-exit bridge fetch-errors system-reports d9mt-pin mullion-pin air-codegen d9mt-ab nativefs app-icon flushcap release-receipt version-table exception-ports dx12 dx12-mullion dx12-gptk settings-sets self"
 FX_GROUPS="${*:-$FX_ALL}"
 for g in $FX_GROUPS; do
   case " $FX_ALL " in *" $g "*) ;; *) echo "unknown group $g (groups: $FX_ALL)" >&2; exit 2 ;; esac
@@ -186,6 +190,7 @@ for g in $FX_GROUPS; do
     nativefs)
       check "MetalFX host and DX9 wrapper" "$REPO/scripts/test-metalfx-host.sh" "$APP/Contents/Resources/wine-wrapper.sh"
       fx_nativefs "$APP" "$APP/Contents/Resources/wine-wrapper.sh" "$ROOT/nativefs" "$REPO/scripts/test-nativefs-decide.sh" "$REPO/src/native/Settings.swift" ;;
+    app-icon) fx_app_icon "$APP" "$ROOT/app-icon" "$REPO/scripts/test-app-icon.sh" ;;
     flushcap) fx_flushcap "$APP" "$APP/Contents/Resources/wine-wrapper.sh" "$ROOT/flushcap" ;;
     release-receipt) fx_release_receipt "$REPO/scripts/release-receipt.sh" "$REPO/build.sh" "$APP" "$ROOT/release-receipt" ;;
     version-table) fx_version_table "$REPO/build.sh" "$APP/Contents/Resources/wine-wrapper.sh" "$REPO/src/native/App.swift" "$ROOT/version-table" ;;

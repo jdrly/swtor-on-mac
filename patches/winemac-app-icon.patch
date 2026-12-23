@@ -1,0 +1,87 @@
+SWTOR on Mac: the game's Dock and Cmd+Tab icon from an .icns file.
+
+Wine makes that icon from the exe's .ico, and CrossOver's mask (CW Hack 25964) fills the whole
+canvas with it, without the margin macOS icons have, so it looks larger than every other app's.
+With SWTOR_APP_ICON set to a readable file (SWTOR on Mac's wrapper sets it for the game), the
+driver loads that file through the path CrossOver Hack 13440 already has. Unset, unreadable or not
+an image: the exe's icon, as before.
+
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+index d6a35ef..a9ecf66 100644
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -3738,6 +3738,8 @@ int macdrv_clip_cursor(CGRect r)
+  * there are more than one, then they represent different sizes or
+  * color depths from the icon resource.  If images is NULL or empty,
+  * restores the default application image.
++ *
++ * SWTOR on Mac: an image file at urlRef that loads is used instead of images.
+  */
+ void macdrv_set_application_icon(CFArrayRef images, CFURLRef urlRef)
+ {
+@@ -3745,12 +3747,12 @@ void macdrv_set_application_icon(CFArrayRef images, CFURLRef urlRef)
+     NSURL* url = (NSURL*)urlRef;
+ 
+     OnMainThreadAsync(^{
+-        // CrossOver Hack 13440: Get the icon from the passed-in URL if no images
++        // CrossOver Hack 13440: Get the icon from the passed-in URL
+         WineApplicationController* controller = [WineApplicationController sharedController];
+         NSImage* image = nil;
+-        if (!imageArray && url)
++        if (url)
+             image = [[[NSImage alloc] initWithContentsOfURL:url] autorelease];
+-        if (imageArray || ![image isValid])
++        if (![image isValid])
+             [controller setApplicationIconFromCGImageArray:imageArray];
+         else
+             controller.applicationIcon = image;
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+index 8419564..013b715 100644
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -27,6 +27,7 @@
+ 
+ #include "config.h"
+ 
++#include <unistd.h>
+ #include <IOKit/pwr_mgt/IOPMLib.h>
+ #define GetCurrentThread Mac_GetCurrentThread
+ #define LoadResource Mac_LoadResource
+@@ -832,16 +833,34 @@ void activate_on_following_focus(void)
+ }
+ 
+ 
++/***********************************************************************
++ *              swtor_app_icon_path
++ *
++ * SWTOR on Mac: the .icns its wrapper names for the game, or NULL.
++ */
++static const char *swtor_app_icon_path(void)
++{
++    const char *path = getenv("SWTOR_APP_ICON");
++    return path && path[0] && !access(path, R_OK) ? path : NULL;
++}
++
++
+ /***********************************************************************
+  *              set_app_icon
+  */
+ static void set_app_icon(void)
+ {
++    const char *icon_path = swtor_app_icon_path();
++    CFURLRef icon_url = NULL;
+     CFArrayRef images = create_app_icon_images();
+-    if (images)
++
++    if (icon_path)
++        icon_url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)icon_path, strlen(icon_path), FALSE);
++    if (images || icon_url)
+     {
+-        macdrv_set_application_icon(images, NULL);
+-        CFRelease(images);
++        macdrv_set_application_icon(images, icon_url);
++        if (images) CFRelease(images);
++        if (icon_url) CFRelease(icon_url);
+     }
+     else /* CrossOver Hack 13440: Find an icon from the CrossOver app bundle */
+     {

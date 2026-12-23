@@ -46,7 +46,10 @@ cloned once). Everything else lives in SWTOR on Mac's own folders:
     `DX12_RenderWidth`/`DX12_RenderHeight`, when present) of `client_settings_DX12.ini`. A lower
     resolution you chose in the game stays ([Settings](settings.md))
   - `gamemode/SWTOR.app` – the bundle that gets the game macOS Game Mode (a clone of the
-    engine's loader and a link to its `ntdll.so`)
+    engine's loader, a link to its `ntdll.so` and a copy of the official app's icon, or SWTOR on
+    Mac's own if that has none). Install registers it with LaunchServices, where macOS looks up the
+    icon of its Game Mode banner. The hook check makes a bundle without an icon (0.1.17 and older)
+    again, unless the launcher, the game or its Wine runs
   - `settings.conf` – the Settings window's settings; `env` – what the wrapper applies,
     `dxvk.conf` – d9mt's options (both made from `settings.conf`)
   - `install-manifest.json` – what was changed, for Uninstall
@@ -140,6 +143,12 @@ Wine, and macOS leaves the game (a foreground app) and the Wine session running.
   the name is `winetemp-…/wine` when the game is the first process of the command, or
   `winetemp-…/swtor.exe` when the command is `start.exe /exec …` (the wrapper picks by the
   command and logs it in `gamemode.log`);
+- names an icon for the game's Dock and Cmd+Tab entry in `SWTOR_APP_ICON`, with Game Mode on or
+  off and for both clients: the one in `gamemode/SWTOR.app`, else the official app's
+  (`SWTOR_OFFICIAL_ICON` in `env`). SWTOR on Mac's Mac driver loads it
+  (`patches/winemac-app-icon.patch`). Wine's own icon, made from the exe's, has no margin and looks
+  larger than other apps'; it stays without either file, or while the engine's own Mac driver is in
+  use;
 - sets `WINE_D3DX9_SKIP_EQUAL_SETS=1` for the engine's `d3dx9_43.dll` (SWTOR on Mac's
   build): an effect parameter set again to the value it holds stays clean, so the next commit
   doesn't rerun the shaders' preshaders or upload unchanged constants. For an A/B test in

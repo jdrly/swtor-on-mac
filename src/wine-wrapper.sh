@@ -122,6 +122,16 @@ game_metalfx() {
   [ -z "$mode" ] || export SWTOR_METALFX_FULLSCREEN="$mode"
 }
 
+# The game's icon in the Dock and Cmd+Tab: an .icns with macOS's margins for the app's Mac driver
+# (patches/winemac-app-icon.patch), the Game Mode bundle's (also with Game Mode off) or the
+# official app's. Without either, Wine makes one from the exe's icon.
+game_app_icon() {
+  local f
+  for f in "$SWTOR_APP_DIR/gamemode/SWTOR.app/Contents/Resources/app.icns" "$SWTOR_OFFICIAL_ICON"; do
+    if [ -f "$f" ] && [ -r "$f" ]; then export SWTOR_APP_ICON="$f"; return; fi
+  done
+}
+
 game_overlay() {
   [ -n "$overlay_lines" ] || return
   case "${1##*[/\\]}" in
@@ -404,6 +414,7 @@ if [ -n "$SWTOR_ENGINE" ]; then
       else
         SWTOR_GAMEMODE_APP="" SWTOR_NATIVE_FULLSCREEN=0
       fi
+      game_app_icon
       game_lang "$@"
       attempt=$(/usr/bin/uuidgen 2>/dev/null)
       attempt=${attempt//-/}
