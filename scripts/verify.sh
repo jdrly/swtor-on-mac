@@ -176,7 +176,7 @@ classify_file() {
       case "$f" in
         prebuilt/d9mt/*) NEED_D9MT_PIN=1; add_fixture_group d9mt-pin; add_fixture_group air-codegen ;;
         patches/winemac-native-fullscreen.patch|scripts/nativefs-decide-test.c) NEED_NATIVEFS_C=1; add_fixture_group nativefs ;;
-        patches/winemac-app-icon.patch) add_fixture_group app-icon ;;
+        patches/winemac-app-icon.patch) NEED_NATIVEFS_C=1; add_fixture_group app-icon ;;
         patches/*|prebuilt/winemac/*|prebuilt/ntdll/*|prebuilt/d3dx9/*) NEED_NATIVEFS_C=1; add_fixture_group nativefs; add_fixture_group dx12; add_fixture_group dx12-mullion ;;
         *) NEED_NATIVEFS_C=1; add_fixture_group nativefs ;;
       esac ;;
@@ -225,7 +225,7 @@ classify_file() {
     scripts/test-nativefs-decide.sh|scripts/test-metalfx-host.sh|scripts/metalfx-host-test.c|scripts/fixtures/nativefs.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_NATIVEFS_C=1; add_fixture_group nativefs ;;
     scripts/test-app-icon.sh|scripts/fixtures/app-icon.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group app-icon ;;
+      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_NATIVEFS_C=1; add_fixture_group app-icon ;;
     scripts/test-btm.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_BTM=1 ;;
     scripts/cache-env.sh|scripts/restage-mac.sh|scripts/verify.sh|scripts/release.sh)
@@ -434,6 +434,7 @@ run_nativefs_decide() {
     echo "[dry-run] nativefs decision test: CC=${cc:-clang} scripts/test-nativefs-decide.sh"
     echo "[dry-run] D3DX9 scene scale test: CC=${cc:-clang} scripts/test-d3dx9-scene-scale.sh"
     echo "[dry-run] MetalFX host test: CC=${cc:-clang} scripts/test-metalfx-host.sh"
+    echo "[dry-run] app icon and name test: CC=${cc:-clang} scripts/test-app-icon.sh"
     return 0
   fi
   if [ -z "$cc" ]; then
@@ -443,6 +444,7 @@ run_nativefs_decide() {
   echo "[verify] scripts/test-nativefs-decide.sh (CC=$cc)"
   CC="$cc" scripts/test-nativefs-decide.sh
   CC="$cc" scripts/test-metalfx-host.sh
+  CC="$cc" scripts/test-app-icon.sh
   CC="$cc" scripts/test-d3dx9-scene-scale.sh
 }
 

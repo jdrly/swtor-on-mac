@@ -174,10 +174,11 @@ display that reports what happens to the window when that display goes away. Run
 GUI session that nobody is using: each run takes the screen for a few seconds. The probe isn't part
 of the app.
 
-`scripts/test-app-icon.sh` tests which file the Mac driver takes for the game's icon: it cuts
-`swtor_app_icon_path` out of `patches/winemac-app-icon.patch`, builds it with a C compiler and runs
-it on a readable, a missing, an empty and no `SWTOR_APP_ICON`, then again without its `access()`
-check, which must fail. `scripts/test-fixtures.sh` runs it in its `app-icon` group.
+`scripts/test-app-icon.sh` tests the game's icon and name in the Mac driver: it cuts
+`swtor_app_icon_path` and `swtor_set_display_name` out of `patches/winemac-app-icon.patch`, builds
+them with a C compiler and runs the first on a readable, a missing, an empty and no
+`SWTOR_APP_ICON`, the second on a stand-in LaunchServices with each part missing in turn. Each runs
+again without its guard, which must fail. `scripts/test-fixtures.sh` runs it in its `app-icon` group.
 
 `scripts/test-nativefs-decide.sh` tests the Mac driver's native fullscreen decision without
 AppKit, Wine or a GUI: it cuts the plain C between the "nativefs decision" markers out of

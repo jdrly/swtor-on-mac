@@ -143,12 +143,13 @@ Wine, and macOS leaves the game (a foreground app) and the Wine session running.
   the name is `winetemp-…/wine` when the game is the first process of the command, or
   `winetemp-…/swtor.exe` when the command is `start.exe /exec …` (the wrapper picks by the
   command and logs it in `gamemode.log`);
-- names an icon for the game's Dock and Cmd+Tab entry in `SWTOR_APP_ICON`, with Game Mode on or
-  off and for both clients: the one in `gamemode/SWTOR.app`, else the official app's
-  (`SWTOR_OFFICIAL_ICON` in `env`). SWTOR on Mac's Mac driver loads it
-  (`patches/winemac-app-icon.patch`). Wine's own icon, made from the exe's, has no margin and looks
-  larger than other apps'; it stays without either file, or while the engine's own Mac driver is in
-  use;
+- names the game's Dock and Cmd+Tab entry in `SWTOR_APP_NAME` (*Star Wars: The Old Republic*, which
+  was *wine*) and its icon in `SWTOR_APP_ICON`, with Game Mode on or off and for both clients, never
+  for another Wine program. SWTOR on Mac's Mac driver gives the name to LaunchServices and to the
+  Hide and Quit menu items. The icon is the one in `gamemode/SWTOR.app`, else the official app's
+  (`SWTOR_OFFICIAL_ICON` in `env`), which that driver loads (`patches/winemac-app-icon.patch`).
+  Wine's own icon, made from the exe's, has no margin and looks larger than other apps'; it stays
+  without either file. While the engine's own Mac driver is in use, both stay Wine's;
 - sets `WINE_D3DX9_SKIP_EQUAL_SETS=1` for the engine's `d3dx9_43.dll` (SWTOR on Mac's
   build): an effect parameter set again to the value it holds stays clean, so the next commit
   doesn't rerun the shaders' preshaders or upload unchanged constants. For an A/B test in

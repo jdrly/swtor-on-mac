@@ -423,7 +423,8 @@ with these patches:
   its own and out again, without the size-move messages and waits of a stock transition.
 - [`patches/winemac-app-icon.patch`](patches/winemac-app-icon.patch): the game's Dock and Cmd+Tab
   icon comes from the official app's `.icns`, with the margin macOS icons have. Stock Wine makes one
-  from the exe's icon that fills the whole square and looks larger than other apps'.
+  from the exe's icon that fills the whole square and looks larger than other apps'. The game is
+  also named *Star Wars: The Old Republic* there and in the menu bar, not *wine*.
 
 SWTOR on Mac installs the patched Mac driver only while *Game keys by keyboard position*, *Raw
 mouse-look* or *Native fullscreen (own Space)* is on. The build scripts, [`scripts/build-ntdll.sh`](scripts/build-ntdll.sh),

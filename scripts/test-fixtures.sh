@@ -55,8 +55,8 @@
 # a changed working tree, the version, the channel, the notes, the feed, one byte of the DMG, makes
 # verify fail before a stand-in gh's upload; a squash merge's equal tree and a notes-only commit
 # pass; the downloaded assets are compared; the app's VERSIONS names its source tree; only here);
-# app-icon (the Game Mode bundle's icon, the hook check's repair of a bundle without one,
-# SWTOR_APP_ICON at a game start and the Mac driver's choice of it with scripts/test-app-icon.sh;
+# app-icon (the Game Mode bundle's icon and name, the hook check's repair of a bundle without them,
+# SWTOR_APP_ICON and SWTOR_APP_NAME at a game start only, the Mac driver's part with scripts/test-app-icon.sh;
 # only here); version-table (the release and development versions in order through build.sh's bundle_version,
 # the packaged wrapper's update check and the app's Installer.isNewer (needs swiftc), with a wrong
 # mapping that must fail; only here); exception-ports (the packaged hold-launcher starts its

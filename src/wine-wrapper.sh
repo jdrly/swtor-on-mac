@@ -22,7 +22,7 @@ REAL="$(cd "$(dirname "$0")/../bin-real" && pwd)/$(basename "$0")"
 export SWTOR_WRAPPED=1
 unset WINE_D3DX9_SKIP_EQUAL_SETS D9MT_OVERLAY D9MT_OVERLAY_POS D9MT_OVERLAY_OFFSET
 [ -f "$CONF" ] && set -a && . "$CONF" && set +a
-unset SWTOR_METALFX_HOST SWTOR_METALFX_FULLSCREEN
+unset SWTOR_METALFX_HOST SWTOR_METALFX_FULLSCREEN SWTOR_APP_ICON SWTOR_APP_NAME
 overlay_lines=""
 [ "$SWTOR_OVERLAY_ENABLED" != 1 ] || overlay_lines=$SWTOR_OVERLAY_LINES
 overlay_lines=${D9MT_OVERLAY-$overlay_lines}
@@ -122,11 +122,13 @@ game_metalfx() {
   [ -z "$mode" ] || export SWTOR_METALFX_FULLSCREEN="$mode"
 }
 
-# The game's icon in the Dock and Cmd+Tab: an .icns with macOS's margins for the app's Mac driver
-# (patches/winemac-app-icon.patch), the Game Mode bundle's (also with Game Mode off) or the
-# official app's. Without either, Wine makes one from the exe's icon.
-game_app_icon() {
+# The game's name and icon in the Dock and Cmd+Tab, for the app's Mac driver
+# (patches/winemac-app-icon.patch). The icon is an .icns with macOS's margins: the Game Mode
+# bundle's (also with Game Mode off) or the official app's; without either, Wine makes one from the
+# exe's icon.
+game_app_identity() {
   local f
+  export SWTOR_APP_NAME="Star Wars: The Old Republic"
   for f in "$SWTOR_APP_DIR/gamemode/SWTOR.app/Contents/Resources/app.icns" "$SWTOR_OFFICIAL_ICON"; do
     if [ -f "$f" ] && [ -r "$f" ]; then export SWTOR_APP_ICON="$f"; return; fi
   done
@@ -414,7 +416,7 @@ if [ -n "$SWTOR_ENGINE" ]; then
       else
         SWTOR_GAMEMODE_APP="" SWTOR_NATIVE_FULLSCREEN=0
       fi
-      game_app_icon
+      game_app_identity
       game_lang "$@"
       attempt=$(/usr/bin/uuidgen 2>/dev/null)
       attempt=${attempt//-/}

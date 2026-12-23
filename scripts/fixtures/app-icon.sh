@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# Fixture group app-icon (scripts/test-fixtures.sh only): the game's icon in macOS's Game Mode
-# banner, the Dock and Cmd+Tab, on a planted install with stand-in icons, a stand-in engine and
+# Fixture group app-icon (scripts/test-fixtures.sh only): the game's icon and name in macOS's
+# Game Mode banner, the Dock and Cmd+Tab, on a planted install with stand-in icons, a stand-in engine and
 # stand-ins for lsregister and ps. Sourced; check and its counters come from lib.sh.
 #
 #   fx_app_icon <app> <folder> <test-app-icon.sh>
@@ -18,27 +18,29 @@ fx_ai_lib() {
   PATH="$FX_AI_D/bin:$PATH" SWTOR_ON_MAC_ROOT="$FX_AI_ROOT" \
     /bin/bash -c '. "$1/som-lib.sh"; RES=$1; LOGFILE=$2; load_settings; eval "$3"' - "$FX_AI_D/res" "$FX_AI_D/lib.log" "$1" >"$FX_AI_D/out.txt" 2>&1 || FX_RC=$?
 }
-# fx_ai_icon <icon file>: the bundle has that icon, and its Info.plist names it
+# fx_ai_icon <icon file>: the bundle has that icon, and its Info.plist names it and the game
 fx_ai_icon() {
   cmp -s "$1" "$FX_AI_C/Resources/app.icns" &&
-    grep -qF '<key>CFBundleIconFile</key><string>app.icns</string>' "$FX_AI_C/Info.plist"
+    grep -qF '<key>CFBundleIconFile</key><string>app.icns</string>' "$FX_AI_C/Info.plist" &&
+    grep -qF '<key>CFBundleDisplayName</key><string>Star Wars: The Old Republic</string>' "$FX_AI_C/Info.plist"
 }
 # fx_ai_old: the bundle as 0.1.17 made it
 fx_ai_old() {
   rm -rf "$FX_AI_C/Resources"
-  sed '/CFBundleIconFile/d' "$FX_AI_C/Info.plist" >"$FX_AI_D/plist"
+  sed '/CFBundleIconFile/d; /CFBundleDisplayName/d' "$FX_AI_C/Info.plist" >"$FX_AI_D/plist"
   cp "$FX_AI_D/plist" "$FX_AI_C/Info.plist"
 }
-# fx_ai_game: a game start through the wrapper; prints "<program> <SWTOR_APP_ICON>" as it got them
-fx_ai_game() {
+# fx_ai_start [program]: the game, or that program, started through the wrapper from an environment
+# that has both variables already; prints "<program>|<SWTOR_APP_ICON>|<SWTOR_APP_NAME>" as it got them
+fx_ai_start() {
   rm -f "$FX_AI_D/seen"
-  SWTOR_ON_MAC_ROOT="$FX_AI_ROOT" SWTOR_ON_MAC_MACOS_VERSION=26.4 \
-    "$FX_AI_D/launcher/bin/wine64-preloader" "$FX_AI_D/launcher/bin/wine64" "$FX_AI_D/game/swtor.exe" >/dev/null 2>&1
+  SWTOR_ON_MAC_ROOT="$FX_AI_ROOT" SWTOR_ON_MAC_MACOS_VERSION=26.4 SWTOR_APP_ICON=stale SWTOR_APP_NAME=stale \
+    "$FX_AI_D/launcher/bin/wine64-preloader" "$FX_AI_D/launcher/bin/wine64" "${1:-$FX_AI_D/game/swtor.exe}" >/dev/null 2>&1
   cat "$FX_AI_D/seen"
 }
 
 fx_app_icon() {
-  local d=$2 decide=$3 res="$1/Contents/Resources" som bs own log gm dx want
+  local d=$2 decide=$3 res="$1/Contents/Resources" som bs own log gm dx want name="Star Wars: The Old Republic"
   mkdir -p "$d/bin" "$d/res/d9mt" "$d/root" "$d/launcher/bin" "$d/launcher/bin-real" "$d/game"
   FX_AI_D=$d FX_AI_ROOT="$(cd "$d/root" && pwd -P)"
   som="$FX_AI_ROOT/home/Library/Application Support/SWTOR on Mac"
@@ -96,15 +98,20 @@ fx_app_icon() {
   fx_ai_som rehook
   check "app-icon: rehook: a failed copy keeps the old bundle and is only logged ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && cmp -s "$FX_AI_C/MacOS/swtor.exe" "$som/engine/lib/wine/x86_64-unix/wine" && [ "$(ls -A "$som/gamemode")" = SWTOR.app ] && [ ! -e "$som/.lock" ] && grep -q "could not make the Game Mode bundle again" "$log"'
+  chmod 000 "$som/gamemode"
+  fx_ai_som rehook
+  chmod 755 "$som/gamemode"
+  check "app-icon: rehook: a cleanup that fails too neither stops it nor keeps the lock ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && [ ! -e "$som/.lock" ]'
   mv "$d/own.icns" "$own"
   mv "$d/bs.icns" "$bs"
   fx_ai_som rehook
 
-  # The wrapper: SWTOR_APP_ICON for the game, whatever Game Mode and the renderer
+  # The wrapper: SWTOR_APP_ICON and SWTOR_APP_NAME for the game only, whatever Game Mode and the renderer
   # (the loader differs from the bundle's: no Game Mode link in this Mac's own temporary folder)
   echo another >"$som/engine/lib/wine/x86_64-unix/wine"
   touch "$d/game/swtor.exe" "$d/game/swtor_RC2.exe"
-  printf '#!/bin/bash\necho "${1##*/} ${SWTOR_APP_ICON-none}" >%q\n' "$d/seen" >"$som/engine/bin/wine"
+  printf '#!/bin/bash\necho "${1##*/}|${SWTOR_APP_ICON-none}|${SWTOR_APP_NAME-none}" >%q\n' "$d/seen" >"$som/engine/bin/wine"
   printf '#!/bin/bash\ncase "$1" in --run-game) shift 3; exec "$@" ;; esac\nexit 0\n' >"$d/launcher/bin-real/hold-launcher"
   sed "s|@CONF@|$som/env|" "$res/wine-wrapper.sh" >"$d/launcher/bin/wine64-preloader"
   chmod 755 "$som/engine/bin/wine" "$d/launcher/bin-real/hold-launcher" "$d/launcher/bin/wine64-preloader"
@@ -113,14 +120,20 @@ fx_app_icon() {
       echo "gamemode=$gm" >"$som/settings.conf"
       fx_ai_lib write_env
       [ "$dx" = swtor.exe ] || printf 'SWTOR_DX12=1\nSWTOR_DX12_DRIVER=gptk\n' >>"$som/env"
-      want="$dx $FX_AI_C/Resources/app.icns"
-      check "app-icon: wrapper: $dx, Game Mode $gm: the bundle's icon" test "$(fx_ai_game)" = "$want"
+      want="$dx|$FX_AI_C/Resources/app.icns|$name"
+      check "app-icon: wrapper: $dx, Game Mode $gm: the bundle's icon and the game's name" test "$(fx_ai_start)" = "$want"
     done
   done
   fx_ai_old
-  check "app-icon: wrapper: the official app's icon when the bundle has none" test "$(fx_ai_game)" = "swtor_RC2.exe $bs"
+  check "app-icon: wrapper: the official app's icon when the bundle has none" test "$(fx_ai_start)" = "swtor_RC2.exe|$bs|$name"
   rm "$bs"
-  check "app-icon: wrapper: no SWTOR_APP_ICON without either" test "$(fx_ai_game)" = "swtor_RC2.exe none"
+  check "app-icon: wrapper: no SWTOR_APP_ICON without either" test "$(fx_ai_start)" = "swtor_RC2.exe|none|$name"
 
-  check "app-icon: the Mac driver takes a readable file only, and the control without that check fails" "$decide"
+  for dx in reg.exe wineboot.exe; do
+    check "app-icon: wrapper: $dx gets neither" test "$(fx_ai_start "$dx")" = "$dx|none|none"
+  done
+  sed "s|@CONF@|$som/env|; s/^unset SWTOR_METALFX_HOST .*/&; export SWTOR_APP_NAME='$name'/" "$res/wine-wrapper.sh" >"$d/launcher/bin/wine64-preloader"
+  check "app-icon: control: a wrapper that names every Wine process fails that check" test "$(fx_ai_start reg.exe)" = "reg.exe|none|$name"
+
+  check "app-icon: the Mac driver's icon and name, and the controls without their guards fail" "$decide"
 }

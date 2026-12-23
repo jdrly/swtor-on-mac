@@ -1811,6 +1811,7 @@ install_gamemode() {
 	<key>CFBundleIconFile</key><string>app.icns</string>
 	<key>CFBundleIdentifier</key><string>cz.jandrly.swtoronmac.game</string>
 	<key>CFBundleName</key><string>Star Wars: The Old Republic</string>
+	<key>CFBundleDisplayName</key><string>Star Wars: The Old Republic</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleShortVersionString</key><string>$VERSION</string>
@@ -1831,20 +1832,24 @@ EOF
   if [ -x "$LSREGISTER" ]; then run "$LSREGISTER" -f "$app" || log "could not register $app with LaunchServices"; fi
 }
 
-# refresh_gamemode: rehook's repair of a Game Mode bundle without an icon (0.1.17 and older made
-# it so). Left for the next check while something of SWTOR runs; a failure is only logged.
+# refresh_gamemode: rehook's repair of a Game Mode bundle without an icon or display name (0.1.17
+# and older made it so). Left for the next check while something of SWTOR runs; a failure is only logged.
 refresh_gamemode() {
   local c="$SOM/gamemode/SWTOR.app/Contents" rc
-  if [ -f "$c/Resources/app.icns" ] && grep -q CFBundleIconFile "$c/Info.plist" 2>/dev/null; then return 0; fi
+  if [ -f "$c/Resources/app.icns" ] && grep -q CFBundleIconFile "$c/Info.plist" 2>/dev/null &&
+    grep -q CFBundleDisplayName "$c/Info.plist"; then return 0; fi
   mkdir "$SOM/.lock" 2>/dev/null || return 0
   # (not in an || list: set -e would be off in install_gamemode, and a failed copy moved in place)
   set +e
   ( set -e
-    if [ ! -f "$MANIFEST" ] || ! engine_current || running_now; then log "the Game Mode bundle has no icon; left alone for now"
+    if [ ! -f "$MANIFEST" ] || ! engine_current || running_now; then log "the Game Mode bundle is an older one; left alone for now"
     else install_gamemode; fi ) >/dev/null 2>&1
   rc=$?
   set -e
-  [ "$rc" = 0 ] || { rm -rf "$SOM/gamemode/.SWTOR.app.new.$$"; log "could not make the Game Mode bundle again (status $rc)"; }
+  if [ "$rc" != 0 ]; then
+    rm -rf "$SOM/gamemode/.SWTOR.app.new.$$" 2>/dev/null || true
+    log "could not make the Game Mode bundle again (status $rc)" || true
+  fi
   rmdir "$SOM/.lock" 2>/dev/null || true
 }
 
