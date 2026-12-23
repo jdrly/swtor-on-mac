@@ -7,15 +7,26 @@ driver loads that file through the path CrossOver Hack 13440 already has. Unset,
 an image: the exe's icon, as before.
 
 Those places and the menu bar name the process after its loader, "wine". With SWTOR_APP_NAME set
-(the wrapper sets it for the game too), the driver gives LaunchServices that name when the process
-becomes a foreground app, and uses it for the Hide and Quit menu items. AppKit has no public call
-for the first, so it looks up LaunchServices' private ones and does nothing if one is gone.
+(the wrapper sets it for the game too), the driver gives LaunchServices that name and uses it for
+the Hide and Quit menu items. The Dock ignores that name for a process without a bundle: with
+SWTOR_APP_BUNDLE and SWTOR_APP_BUNDLE_ID set (the game's Game Mode bundle), LaunchServices gets
+those too, and the Dock shows the bundle's file name. It reads the bundle once, when the process
+becomes a foreground app, so all of it is set right before that. AppKit has no public call for
+this, so the driver looks up LaunchServices' private ones and does nothing if one is gone.
 
 diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
-index d6a35ef..391b3fe 100644
+index d6a35ef..fb43bc1 100644
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
-@@ -225,6 +225,32 @@ - (void) handleApplicationShouldTerminateReply:(BOOL)reply;  /* CW Hack 22310 */
+@@ -20,6 +20,7 @@
+ 
+ #include <dlfcn.h>
+ #include <time.h>
++#include <unistd.h>
+ #import <GameController/GameController.h>
+ 
+ #import "cocoa_app.h"
+@@ -225,6 +226,51 @@ - (void) handleApplicationShouldTerminateReply:(BOOL)reply;  /* CW Hack 22310 */
  @end
  
  
@@ -26,13 +37,19 @@ index d6a35ef..391b3fe 100644
 +    return name && name[0] ? [NSString stringWithUTF8String:name] : nil;
 +}
 +
-+/* The process's display name; AppKit has no public call for it.  Nothing happens if LaunchServices
-+   no longer has one of the three symbols. */
-+static void swtor_set_display_name(CFStringRef name)
++/* What LaunchServices knows about the process: its display name and, with SWTOR_APP_BUNDLE set to a
++   folder it can read, the app bundle it belongs to and SWTOR_APP_BUNDLE_ID.  The Dock names the
++   process after that bundle's file name and reads it only once, when the process becomes a
++   foreground app, so this must come before that.  AppKit has no public call for it.  Nothing
++   happens if LaunchServices no longer has one of the three symbols. */
++static void swtor_set_app_identity(CFStringRef name)
 +{
 +    CFTypeRef (*get_asn)(void);
 +    int32_t (*set_item)(int32_t, CFTypeRef, CFStringRef, CFTypeRef, CFDictionaryRef*);
++    const char* bundle = getenv("SWTOR_APP_BUNDLE");
++    const char* bundle_id = getenv("SWTOR_APP_BUNDLE_ID");
 +    const CFStringRef* key;
++    CFStringRef value;
 +    CFTypeRef asn;
 +    void* lib = dlopen("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/LaunchServices",
 +                       RTLD_LAZY | RTLD_LOCAL);
@@ -43,12 +60,25 @@ index d6a35ef..391b3fe 100644
 +    key = dlsym(lib, "_kLSDisplayNameKey");
 +    if (!get_asn || !set_item || !key || !*key || !(asn = get_asn())) return;
 +    set_item(-2 /* the default session */, asn, *key, name, NULL);
++
++    if (!bundle || !bundle[0] || access(bundle, R_OK | X_OK)) return;
++    if ((value = CFStringCreateWithFileSystemRepresentation(NULL, bundle)))
++    {
++        set_item(-2, asn, CFSTR("LSBundlePath"), value, NULL);
++        CFRelease(value);
++    }
++    if (!bundle_id || !bundle_id[0]) return;
++    if ((value = CFStringCreateWithCString(NULL, bundle_id, kCFStringEncodingUTF8)))
++    {
++        set_item(-2, asn, CFSTR("CFBundleIdentifier"), value, NULL);
++        CFRelease(value);
++    }
 +}
 +
  @implementation WineApplicationController
  
      @synthesize keyboardType, lastFlagsChanged;
-@@ -398,6 +424,7 @@ - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+@@ -398,6 +444,7 @@ - (void) transformProcessToForeground:(BOOL)activateIfTransformed
              NSMenu* mainMenu;
              NSMenu* submenu;
              NSString* bundleName;
@@ -56,15 +86,15 @@ index d6a35ef..391b3fe 100644
              NSString* title;
              NSMenuItem* item;
  
-@@ -425,6 +452,7 @@ - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+@@ -424,6 +471,7 @@ - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+                 }
              }
  
++            if (appName) swtor_set_app_identity((CFStringRef)appName);
              [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-+            if (appName) swtor_set_display_name((CFStringRef)appName);
  
              if (activateIfTransformed)
-                 [self tryToActivateIgnoringOtherApps:YES];
-@@ -439,7 +467,7 @@ - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+@@ -439,7 +487,7 @@ - (void) transformProcessToForeground:(BOOL)activateIfTransformed
  
              // Application menu
              submenu = [[[NSMenu alloc] initWithTitle:WineLocalizedString(STRING_MENU_WINE)] autorelease];
@@ -73,7 +103,7 @@ index d6a35ef..391b3fe 100644
  
              if ([bundleName length])
                  title = [NSString stringWithFormat:WineLocalizedString(STRING_MENU_ITEM_HIDE_APPNAME), bundleName];
-@@ -3738,6 +3766,8 @@ int macdrv_clip_cursor(CGRect r)
+@@ -3738,6 +3786,8 @@ int macdrv_clip_cursor(CGRect r)
   * there are more than one, then they represent different sizes or
   * color depths from the icon resource.  If images is NULL or empty,
   * restores the default application image.
@@ -82,7 +112,7 @@ index d6a35ef..391b3fe 100644
   */
  void macdrv_set_application_icon(CFArrayRef images, CFURLRef urlRef)
  {
-@@ -3745,12 +3775,12 @@ void macdrv_set_application_icon(CFArrayRef images, CFURLRef urlRef)
+@@ -3745,12 +3795,12 @@ void macdrv_set_application_icon(CFArrayRef images, CFURLRef urlRef)
      NSURL* url = (NSURL*)urlRef;
  
      OnMainThreadAsync(^{

@@ -124,7 +124,8 @@ Processes of the engine that belong to this prefix's session while no wineserver
 README, *Troubleshooting*).
 
 **Game Mode link**
-`gamemode/SWTOR.app`, a bundle with `LSSupportsGameMode` around a clone of the engine's loader,
+`gamemode/Star Wars - The Old Republic.app` (`gamemode/SWTOR.app` in 0.1.17 and older), a bundle
+with `LSSupportsGameMode` around a clone of the engine's loader,
 and the link to it that the wrapper makes at each game start in `$TMPDIR/winetemp-…/`, so macOS
 turns Game Mode on (docs/how-it-works.md).
 

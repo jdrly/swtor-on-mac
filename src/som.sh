@@ -174,6 +174,12 @@ BS_WINE="$BS_DATA/swtor-precompiled/Libraries/Wine"   # Broadsword's Wine, also 
 SOM="$H/Library/Application Support/SWTOR on Mac"
 LOGS="$H/Library/Logs/SWTOR on Mac"
 CACHE="$H/Library/Caches/SWTOR on Mac"
+# The Game Mode bundle. The Dock shows its file name as the game's name, and macOS keeps "no icon"
+# for a bundle identifier it once saw without one: 0.1.17 and older had GAME_APP_OLD, without an
+# icon, so this one has an identifier of its own (also in the wrapper and App.swift).
+GAME_APP="$SOM/gamemode/Star Wars - The Old Republic.app"
+GAME_APP_ID=cz.jandrly.swtoronmac.swtor
+GAME_APP_OLD="$SOM/gamemode/SWTOR.app"
 MANIFEST="$SOM/install-manifest.json"
 SETTINGS="$SOM/settings.conf"
 PRELOADERS="wine-preloader wine64-preloader"
@@ -1794,11 +1800,11 @@ install_d3d9() {
 # Its icon is a copy of the official app's (this app's own if that has none): macOS's Game Mode
 # banner looks it up by the bundle identifier in LaunchServices, so the bundle is registered there.
 install_gamemode() {
-  local app="$SOM/gamemode/SWTOR.app" new pre icon="$BS_APP/Contents/Resources/app.icns"
+  local new pre icon="$BS_APP/Contents/Resources/app.icns"
   [ -f "$icon" ] || icon="$RES/AppIcon.icns"
   pre=$(engine_loader "$ENG")
   say "Creating the Game Mode bundle"
-  new="$SOM/gamemode/.SWTOR.app.new.$$"
+  new="$SOM/gamemode/.new.$$"
   run rm -rf "$new"
   run mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources"
   run cp "$icon" "$new/Contents/Resources/app.icns"
@@ -1809,9 +1815,9 @@ install_gamemode() {
 <dict>
 	<key>CFBundleExecutable</key><string>swtor.exe</string>
 	<key>CFBundleIconFile</key><string>app.icns</string>
-	<key>CFBundleIdentifier</key><string>cz.jandrly.swtoronmac.game</string>
-	<key>CFBundleName</key><string>Star Wars: The Old Republic</string>
-	<key>CFBundleDisplayName</key><string>Star Wars: The Old Republic</string>
+	<key>CFBundleIdentifier</key><string>$GAME_APP_ID</string>
+	<key>CFBundleName</key><string>Star Wars - The Old Republic</string>
+	<key>CFBundleDisplayName</key><string>Star Wars - The Old Republic</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleShortVersionString</key><string>$VERSION</string>
@@ -1827,27 +1833,54 @@ EOF
   # checks. (relative link: Contents/MacOS -> $SOM/engine/lib/wine/x86_64-unix/ntdll.so)
   run cp -c "$pre" "$new/Contents/MacOS/swtor.exe"
   run ln -s "../../../../engine/lib/wine/x86_64-unix/ntdll.so" "$new/Contents/MacOS/ntdll.so"
-  run rm -rf "$app"
-  run mv "$new" "$app"
-  if [ -x "$LSREGISTER" ]; then run "$LSREGISTER" -f "$app" || log "could not register $app with LaunchServices"; fi
+  run rm -rf "$GAME_APP"
+  run mv "$new" "$GAME_APP"
+  if [ -x "$LSREGISTER" ]; then run "$LSREGISTER" -f "$GAME_APP" || log "could not register $GAME_APP with LaunchServices"; fi
 }
 
-# refresh_gamemode: rehook's repair of a Game Mode bundle without an icon or display name (0.1.17
-# and older made it so). Left for the next check while something of SWTOR runs; a failure is only logged.
+# retire_old_gamemode: env names the new Game Mode bundle (only that line changes, a # before it
+# stays), then the old bundle goes, with the links to it and its LaunchServices entry. Only with the
+# new one in place. A failure is only logged: the old bundle stays while env names it, and the next
+# hook check tries again.
+retire_old_gamemode() {
+  local env="$SOM/env" new="$SOM/env.new.$$"
+  if env_names_old_gamemode; then
+    if [ -n "$DRY" ]; then echo "[dry-run] name $GAME_APP in $env"
+    elif sed "/^#*SWTOR_GAMEMODE_APP=/s|/gamemode/SWTOR\.app\"|/gamemode/${GAME_APP##*/}\"|" "$env" >"$new" &&
+      chmod 644 "$new" && mv -f "$new" "$env"; then log "+ $env names $GAME_APP"
+    else
+      rm -f "$new" || true
+      log "could not name $GAME_APP in $env"
+      return 0
+    fi
+  fi
+  [ -e "$GAME_APP_OLD" ] || return 0
+  remove_gamemode_link || true   # (it names the old bundle; the wrapper makes it again)
+  if [ -x "$LSREGISTER" ]; then run "$LSREGISTER" -u "$GAME_APP_OLD" || log "could not unregister $GAME_APP_OLD"; fi
+  run rm -rf "$GAME_APP_OLD" || log "could not remove $GAME_APP_OLD"
+}
+env_names_old_gamemode() { grep -q '^#*SWTOR_GAMEMODE_APP=.*/gamemode/SWTOR\.app"' "$SOM/env" 2>/dev/null; }
+
+# refresh_gamemode: rehook's repair of an older version's Game Mode bundle (no icon, or the old name
+# and identifier). Left for the next check while something of SWTOR runs; a failure is only logged.
 refresh_gamemode() {
-  local c="$SOM/gamemode/SWTOR.app/Contents" rc
+  local c="$GAME_APP/Contents" make=1 rc
   if [ -f "$c/Resources/app.icns" ] && grep -q CFBundleIconFile "$c/Info.plist" 2>/dev/null &&
-    grep -q CFBundleDisplayName "$c/Info.plist"; then return 0; fi
+    grep -qF "<string>$GAME_APP_ID</string>" "$c/Info.plist"; then make=""; fi
+  if [ -z "$make" ] && [ ! -e "$GAME_APP_OLD" ] && ! env_names_old_gamemode; then return 0; fi
   mkdir "$SOM/.lock" 2>/dev/null || return 0
   # (not in an || list: set -e would be off in install_gamemode, and a failed copy moved in place)
   set +e
   ( set -e
     if [ ! -f "$MANIFEST" ] || ! engine_current || running_now; then log "the Game Mode bundle is an older one; left alone for now"
-    else install_gamemode; fi ) >/dev/null 2>&1
+    else
+      [ -z "$make" ] || install_gamemode
+      retire_old_gamemode
+    fi ) >/dev/null 2>&1
   rc=$?
   set -e
   if [ "$rc" != 0 ]; then
-    rm -rf "$SOM/gamemode/.SWTOR.app.new.$$" 2>/dev/null || true
+    rm -rf "$SOM/gamemode/.new.$$" 2>/dev/null || true
     log "could not make the Game Mode bundle again (status $rc)" || true
   fi
   rmdir "$SOM/.lock" 2>/dev/null || true
@@ -1856,7 +1889,10 @@ refresh_gamemode() {
 write_env() {
   local gm hud dbg upd fps notify_log="" ab="" dx12_rule="" dx12_env="" tree drv="" mcfg="" eff_drv=""
   say "Writing the settings file $SOM/env"
-  gm="SWTOR_GAMEMODE_APP=\"$SOM/gamemode/SWTOR.app\""
+  # (an older version's bundle until there is a new one, see retire_old_gamemode)
+  gm=$GAME_APP
+  [ -d "$gm" ] || [ ! -d "$GAME_APP_OLD" ] || gm=$GAME_APP_OLD
+  gm="SWTOR_GAMEMODE_APP=\"$gm\""
   [ "$(setting gamemode)" = on ] || gm="#$gm   (Game Mode is off in Settings)"
   if [ "$(setting hud)" = on ]; then
     hud="MTL_HUD_ENABLED=1
@@ -2775,7 +2811,7 @@ on_install_exit() {
     done
     [ -z "${UPGRADE:-}" ] || rollback_upgrade
     restore_d9mt
-    rm -rf "$ENG.new" "$SOM/prefix.new" "$SOM/gamemode/.SWTOR.app.new.$$" 2>/dev/null || true
+    rm -rf "$ENG.new" "$SOM/prefix.new" "$SOM/gamemode/.new.$$" 2>/dev/null || true
     log "install failed (status $st)"
   fi
   rmdir "$SOM/.lock" 2>/dev/null || true
@@ -2870,6 +2906,7 @@ cmd_install() {
   step "Hooking into the official launcher"
   install_wrapper
   write_manifest
+  retire_old_gamemode
   finish_upgrade
   # an older version's launcher-update guard (a launchd job, unloaded at the start): nothing of
   # SWTOR on Mac runs while the app is closed any more (the app checks the hook when it opens)

@@ -45,11 +45,14 @@ cloned once). Everything else lives in SWTOR on Mac's own folders:
     (macOS 26.4+) and *Fit game window to screen* on, it sets the four window keys (and
     `DX12_RenderWidth`/`DX12_RenderHeight`, when present) of `client_settings_DX12.ini`. A lower
     resolution you chose in the game stays ([Settings](settings.md))
-  - `gamemode/SWTOR.app` – the bundle that gets the game macOS Game Mode (a clone of the
-    engine's loader, a link to its `ntdll.so` and a copy of the official app's icon, or SWTOR on
-    Mac's own if that has none). Install registers it with LaunchServices, where macOS looks up the
-    icon of its Game Mode banner. The hook check makes a bundle without an icon (0.1.17 and older)
-    again, unless the launcher, the game or its Wine runs
+  - `gamemode/Star Wars - The Old Republic.app` – the bundle that gets the game macOS Game Mode (a
+    clone of the engine's loader, a link to its `ntdll.so` and a copy of the official app's icon, or
+    SWTOR on Mac's own if that has none). Install registers it with LaunchServices, where macOS
+    looks up the icon of its Game Mode banner. 0.1.17 and older had `gamemode/SWTOR.app`, without an
+    icon. macOS keeps "no icon" for a bundle identifier it once saw without one, so the new bundle
+    has an identifier of its own (`cz.jandrly.swtoronmac.swtor`). Install and the hook check make the
+    new one, name it in `env`, and unregister and remove the old one. The hook check leaves this for
+    later while the launcher, the game or its Wine runs
   - `settings.conf` – the Settings window's settings; `env` – what the wrapper applies,
     `dxvk.conf` – d9mt's options (both made from `settings.conf`)
   - `install-manifest.json` – what was changed, for Uninstall
@@ -135,7 +138,8 @@ Wine, and macOS leaves the game (a foreground app) and the Wine session running.
   and `wine.log`;
 - sends the game's output to `wine.log` instead of the launcher's pipe, which closes when the
   launcher quits;
-- links the name CrossOver's ntdll starts the game from to `gamemode/SWTOR.app`, a bundle
+- links the name CrossOver's ntdll starts the game from to
+  `gamemode/Star Wars - The Old Republic.app`, a bundle
   with `LSSupportsGameMode` around an identical clone of the engine's loader
   (`lib/wine/x86_64-unix/wine`; the engine has no `wine-preloader`) and a link to its
   `ntdll.so`, so macOS turns Game Mode on. As SWGL on Mac does it for this engine: ntdll uses
@@ -143,10 +147,14 @@ Wine, and macOS leaves the game (a foreground app) and the Wine session running.
   the name is `winetemp-…/wine` when the game is the first process of the command, or
   `winetemp-…/swtor.exe` when the command is `start.exe /exec …` (the wrapper picks by the
   command and logs it in `gamemode.log`);
-- names the game's Dock and Cmd+Tab entry in `SWTOR_APP_NAME` (*Star Wars: The Old Republic*, which
-  was *wine*) and its icon in `SWTOR_APP_ICON`, with Game Mode on or off and for both clients, never
-  for another Wine program. SWTOR on Mac's Mac driver gives the name to LaunchServices and to the
-  Hide and Quit menu items. The icon is the one in `gamemode/SWTOR.app`, else the official app's
+- names the game's Dock and Cmd+Tab entry in `SWTOR_APP_NAME` (*Star Wars - The Old Republic*, which
+  was *wine*), its icon in `SWTOR_APP_ICON` and the Game Mode bundle in `SWTOR_APP_BUNDLE` and
+  `SWTOR_APP_BUNDLE_ID`, with Game Mode on or off and for both clients, never for another Wine
+  program. SWTOR on Mac's Mac driver gives the name to the Hide and Quit menu items, and the name and
+  the bundle to LaunchServices right before the game becomes a foreground app: the Dock reads the
+  bundle only then, and shows its file name (without a bundle, the loader's: *wine*). This doesn't
+  turn Game Mode on when it is off in Settings: macOS decides that by the path of the program itself,
+  then the engine's loader, which is in no bundle. The icon is that bundle's, else the official app's
   (`SWTOR_OFFICIAL_ICON` in `env`), which that driver loads (`patches/winemac-app-icon.patch`).
   Wine's own icon, made from the exe's, has no margin and looks larger than other apps'; it stays
   without either file. While the engine's own Mac driver is in use, both stay Wine's;

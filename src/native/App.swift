@@ -278,9 +278,10 @@ final class Installer {
   // MARK: Re-checking (event-driven, no polling)
 
   // the official launcher's bundle ids (BioWare's since launcher 7.2.207, 2026-10-22; Solid State
-  // Networks' launcher host before), and the game's Game Mode bundle (src/som.sh)
+  // Networks' launcher host before), and the game's Game Mode bundle (src/som.sh; .game: 0.1.17
+  // and older)
   nonisolated static let launcherBundleIDs = ["com.bioware.starwars-theoldrepubliclauncher", "com.solidstatenetworks.host"]
-  nonisolated static let gameBundleID = "cz.jandrly.swtoronmac.game"
+  nonisolated static let gameBundleIDs = ["cz.jandrly.swtoronmac.swtor", "cz.jandrly.swtoronmac.game"]
   // a SWTOR app quit (the settings window re-reads too)
   var onSWTORQuit: (() -> Void)?
   private var activeObserver: NSObjectProtocol?

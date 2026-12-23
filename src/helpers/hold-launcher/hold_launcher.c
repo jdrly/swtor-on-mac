@@ -146,8 +146,8 @@ static void close_inherited_fds(int keep)
 // engine's loader or from hard links of it (CrossOver's winetemp-<inode>-.../<name>.exe), so
 // they are matched by that file: its path, or the same inode. The loader is
 // lib/wine/x86_64-unix/wine (CrossOver 26), or bin/wine-preloader where there is one (the
-// CrossOver 24 engine of SWTOR on Mac 0.0.x). Nothing else matches (the game's Game Mode copy
-// in SWTOR.app is an APFS clone, another inode; this process neither).
+// CrossOver 24 engine of SWTOR on Mac 0.0.x). Nothing else matches (the game's copy in
+// the Game Mode bundle is an APFS clone, another inode; this process neither).
 static int engine_procs(pid_t *server, pid_t *pids, int max)
 {
     *server = 0;

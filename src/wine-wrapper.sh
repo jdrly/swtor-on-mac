@@ -22,7 +22,7 @@ REAL="$(cd "$(dirname "$0")/../bin-real" && pwd)/$(basename "$0")"
 export SWTOR_WRAPPED=1
 unset WINE_D3DX9_SKIP_EQUAL_SETS D9MT_OVERLAY D9MT_OVERLAY_POS D9MT_OVERLAY_OFFSET
 [ -f "$CONF" ] && set -a && . "$CONF" && set +a
-unset SWTOR_METALFX_HOST SWTOR_METALFX_FULLSCREEN SWTOR_APP_ICON SWTOR_APP_NAME
+unset SWTOR_METALFX_HOST SWTOR_METALFX_FULLSCREEN SWTOR_APP_ICON SWTOR_APP_NAME SWTOR_APP_BUNDLE SWTOR_APP_BUNDLE_ID
 overlay_lines=""
 [ "$SWTOR_OVERLAY_ENABLED" != 1 ] || overlay_lines=$SWTOR_OVERLAY_LINES
 overlay_lines=${D9MT_OVERLAY-$overlay_lines}
@@ -123,13 +123,15 @@ game_metalfx() {
 }
 
 # The game's name and icon in the Dock and Cmd+Tab, for the app's Mac driver
-# (patches/winemac-app-icon.patch). The icon is an .icns with macOS's margins: the Game Mode
-# bundle's (also with Game Mode off) or the official app's; without either, Wine makes one from the
-# exe's icon.
+# (patches/winemac-app-icon.patch). The Dock takes the name from the file name of the bundle the
+# process says it belongs to: the Game Mode bundle, also with Game Mode off (macOS turns that on by
+# the program's own path, which this doesn't change). The icon is an .icns with macOS's margins:
+# that bundle's or the official app's; without either, Wine makes one from the exe's icon.
 game_app_identity() {
-  local f
-  export SWTOR_APP_NAME="Star Wars: The Old Republic"
-  for f in "$SWTOR_APP_DIR/gamemode/SWTOR.app/Contents/Resources/app.icns" "$SWTOR_OFFICIAL_ICON"; do
+  local b="$SWTOR_APP_DIR/gamemode/Star Wars - The Old Republic.app" f
+  export SWTOR_APP_NAME="Star Wars - The Old Republic"
+  if [ -d "$b" ]; then export SWTOR_APP_BUNDLE="$b" SWTOR_APP_BUNDLE_ID=cz.jandrly.swtoronmac.swtor; fi
+  for f in "$b/Contents/Resources/app.icns" "$SWTOR_OFFICIAL_ICON"; do
     if [ -f "$f" ] && [ -r "$f" ]; then export SWTOR_APP_ICON="$f"; return; fi
   done
 }
@@ -483,7 +485,7 @@ if [ -n "$SWTOR_ENGINE" ]; then
       # own Wine, and macOS leaves the game (a foreground app) and the Wine session running.
       # macOS Game Mode: point the name CrossOver's ntdll starts the game from (a hard link
       # of the engine's loader in winetemp-<ino>-<size>-<mtime_s>-<mtime_ns>/, reused if
-      # present) at the identical copy inside SWTOR.app, so gamepolicyd sees a bundle
+      # present) at the identical copy inside the Game Mode bundle, so gamepolicyd sees a bundle
       # executable with LSSupportsGameMode. Skipped if that copy no longer matches.
       #   CrossOver 26 (no wine-preloader; as SWGL on Mac does it): the loader is
       #   lib/wine/x86_64-unix/wine, ntdll uses the links only while WINEDLLPATH is set (to a

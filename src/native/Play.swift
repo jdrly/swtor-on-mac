@@ -146,14 +146,15 @@ extension Installer {
   // The game: its Game Mode bundle, or a swtor.exe program (or swtor_RC2.exe, its DirectX 12
   // client). Launch Services knows the game by
   // the path CrossOver starts it from, winetemp-<...>/wine: a link to the Game Mode copy of the
-  // engine's loader (.../SWTOR.app/Contents/MacOS/swtor.exe), with no bundle id. Wine rewrites
-  // the process's argv[0] to the game's path (.../retailclient/swtor.exe), with Game Mode off too.
+  // engine's loader (.../Contents/MacOS/swtor.exe), with no bundle id until the app's Mac driver
+  // gives it that bundle's (patches/winemac-app-icon.patch). Wine rewrites the process's argv[0]
+  // to the game's path (.../retailclient/swtor.exe), with Game Mode off too.
   nonisolated static func isGame(_ app: NSRunningApplication) -> Bool {
     isGame(bundleID: app.bundleIdentifier, executable: app.executableURL?.path, pid: app.processIdentifier)
   }
 
   nonisolated static func isGame(bundleID: String?, executable: String?, pid: pid_t) -> Bool {
-    if bundleID == gameBundleID { return true }
+    if let bundleID, gameBundleIDs.contains(bundleID) { return true }
     guard let path = executable, !path.isEmpty else { return false }
     if isSwtorExe(resolved(path)) { return true }
     return path.contains("/winetemp-") && isSwtorExe(argv0(pid) ?? "")

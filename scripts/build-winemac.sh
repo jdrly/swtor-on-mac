@@ -15,7 +15,8 @@
 #   winemac-native-fullscreen.patch   the NativeFullscreen option (off by default): the game's
 #                                     fullscreen window in a Space of its own, the NATIVEFS lines
 #   winemac-app-icon.patch            the game's Dock and Cmd+Tab icon from the .icns SWTOR_APP_ICON
-#                                     names, the exe's own without it, and its name, SWTOR_APP_NAME
+#                                     names, the exe's own without it, and its name, SWTOR_APP_NAME,
+#                                     with the bundle SWTOR_APP_BUNDLE names
 #   winemac.so                     the unix side (x86_64)
 #   x86_64-windows/winemac.drv     the PE sides (the input thread is started from dllmain.c);
 #   i386-windows/winemac.drv       they go with this winemac.so only
