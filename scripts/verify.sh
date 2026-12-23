@@ -215,6 +215,10 @@ classify_file() {
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_MULLION_PIN=1; add_fixture_group mullion-pin ;;
     scripts/air-codegen-guard.sh|scripts/fixtures/air-codegen.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group air-codegen ;;
+    scripts/check-pe-arch.sh|scripts/fixtures/pe-arch.sh)
+      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group pe-arch ;;
+    scripts/fixtures/content-sync.sh)
+      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group content-sync ;;
     scripts/release-receipt.sh|scripts/fixtures/release-receipt.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group release-receipt ;;
     scripts/test-d3dx9-scene-scale.sh|scripts/d3dx9-scene-scale-test.c|\
@@ -493,6 +497,7 @@ if [ "$NEED_FULL_BUILD" = 1 ] || [ "$NEED_FAST_BUILD" = 1 ] || [ "$FIXTURE_ALL" 
     elif [ "$NEED_FAST_BUILD" = 1 ]; then
       run_cmd "fast restage build" ./build.sh --fast
     fi
+    run_cmd "PE architectures" scripts/check-pe-arch.sh --app "dist/SWTOR on Mac.app"
 
     if [ "$AREA_NATIVE" = 1 ] || [ "$WANT_FULL" = 1 ]; then
       if [ "$DRY_RUN" = 1 ]; then
