@@ -551,6 +551,7 @@ if [ "$DO_FAST" = 1 ]; then
 
   stage_licenses "$R/Licenses"
   stage_metadata "$R"
+  scripts/check-pe-arch.sh --app "$APP"
 
   if [ "$STAGE_CHANGED" = 1 ] || ! codesign --verify --deep --strict "$APP" 2>/dev/null; then
     for m in ${changed_machos[@]+"${changed_machos[@]}"}; do
@@ -640,6 +641,7 @@ else
   # The Liquid Glass icon from Icon Composer's document (cached actool output).
   cp "$icon_dir/Assets.car" "$icon_dir/AppIcon.icns" "$R/"
 
+  scripts/check-pe-arch.sh --app "$APP"
   xattr -cr "$APP"
   # Sign inside out (Developer ID + hardened runtime when --sign or --install; ad-hoc otherwise).
   for h in "$R/helpers/"*; do sign_with_entitlements "$ENT/helpers.plist" "$h"; done

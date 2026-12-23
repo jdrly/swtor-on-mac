@@ -178,6 +178,7 @@ REG
   for f in $mfiles; do echo "stand-in $f" >"$d/dev/mullion/$f"; done
   printf 'v0.5-alpha.3-1-g1111111\ncommit: %s\ncodegen: airconv 103\n' "$(sed -n 's/^MULLION_COMMIT=//p' "$d/dev/som.sh")" >"$d/dev/mullion/VERSION"
   cp -R "$d/dev/mullion" "$d/release/mullion"
+  cp -R "$d/dev/mullion/x86_64-windows" "$d/dev/mullion/x86_64-unix" "$FX_SS_SOM/engine/lib/wine/dxgi/dxmt/"
   mid="bundle-$(for f in VERSION $mfiles; do printf '%s  %s\n' "$(shasum -a 256 "$d/dev/mullion/$f" | cut -d' ' -f1)" "$f"; done | shasum -a 256 | cut -d' ' -f1)"
   printf '%s\nfx\n' "$mid" >"$FX_SS_SOM/engine/lib/wine/dxgi/dxmt/.mullion"
   cp "$d/dev/mullion/x86_64-windows/d3d12core.dll" "$FX_SS_SOM/prefix/drive_c/windows/system32/d3d12core.dll"

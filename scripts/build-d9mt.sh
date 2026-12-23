@@ -118,6 +118,7 @@ cp -R LICENSE LICENSES THIRD_PARTY_NOTICES.md "$OUT/"
 # the bridge is LGPL-2.1-or-later: its license texts travel with winemetal.so/.dll
 mkdir -p "$OUT/bridge" && cp bridge/LICENSE bridge/COPYING.LIB "$OUT/bridge/"
 git rev-parse --short HEAD >"$OUT/VERSION"
+"$ROOT/scripts/check-pe-arch.sh" x86_64 "$OUT/d3d9.dll" "$OUT/winemetal.dll"
 
 so_min="$(vtool -show-build "$OUT/winemetal.so" | awk '/minos/ { print $2 }')"
 newer_than_min "$so_min" && { echo "winemetal.so is built for macOS $so_min, newer than $MACOS_MIN" >&2; exit 1; }

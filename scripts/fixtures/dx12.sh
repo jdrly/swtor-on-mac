@@ -223,7 +223,10 @@ STUB
   rm -rf "$d/release/mullion"
   mkdir -p "$d/release/mullion/x86_64-windows" "$d/release/mullion/x86_64-unix" "$rel_t/x86_64-windows" "$rel_t/x86_64-unix" \
     "$FX_DX12_SOM/prefix/drive_c/windows/system32"
-  for rel_f in $rel_mfiles; do echo "stand-in $rel_f" >"$d/release/mullion/$rel_f"; done
+  for rel_f in $rel_mfiles; do
+    echo "stand-in $rel_f" >"$d/release/mullion/$rel_f"
+    cp "$d/release/mullion/$rel_f" "$rel_t/$rel_f"
+  done
   printf 'v0.5-alpha.3-1-g1111111\ncommit: %s\ncodegen: airconv 103\n' "$(sed -n 's/^MULLION_COMMIT=//p' "$d/release/som.sh")" >"$d/release/mullion/VERSION"
   rel_mid="bundle-$(for rel_f in VERSION $rel_mfiles; do printf '%s  %s\n' "$(shasum -a 256 "$d/release/mullion/$rel_f" | cut -d' ' -f1)" "$rel_f"; done | shasum -a 256 | cut -d' ' -f1)"
   printf '%s\nv0.5-alpha.3-1-g1111111, codegen airconv 103\n' "$rel_mid" >"$rel_t/.mullion"

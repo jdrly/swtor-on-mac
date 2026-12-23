@@ -35,7 +35,10 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   signing; `--install` copies to `/Applications` with Developer ID signing unless `--adhoc` (or
   `SWTOR_ON_MAC_ADHOC=1`) is set. `scripts/restage-mac.sh` restages updated scripts and driver
   binaries directly into `/Applications/SWTOR on Mac.app` (or a target `.app`) with Developer ID
-  signing and `codesign --verify --deep --strict`. Needs Xcode 27 (macOS 27 SDK); the app runs on
+  signing and `codesign --verify --deep --strict`. Before signing, `build.sh` stops unless every
+  bundled Windows binary has its folder's architecture (`scripts/check-pe-arch.sh`: x86_64, and
+  i386 for `wine/i386-windows/winemac.drv`); `scripts/build-d9mt.sh`, `scripts/restage-mac.sh`
+  and `scripts/verify.sh` run the same check. Needs Xcode 27 (macOS 27 SDK); the app runs on
   macOS 26 and later. The app's `Resources/VERSIONS` (in Collect Logs too) names its components
   and the source tree it was built from: `source <git tree id of HEAD> clean`, or `changed` when
   the working tree had changes, or `source unknown` outside a git checkout.
