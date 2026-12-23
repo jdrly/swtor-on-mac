@@ -384,7 +384,11 @@ with these patches:
   on one busy core, with no crash report and nothing in `wine.log`. The patch gives such a fault
   its default action, so the process ends with that signal instead of hanging. It is
   OmniTroid/wine#8, ported to these sources. Wine's own threads take the same path as before.
-  The `ntdll.so` built with both patches is always installed.
+- [`patches/ntdll-msync-waits.patch`](patches/ntdll-msync-waits.patch). When one
+  thread hands work to another through a semaphore, msync made a system call to wake that thread
+  on every release, awake or not. A release now makes the call only when a thread may be asleep on
+  the semaphore, in this process or another. A wait also reads the clock only when it is about to
+  sleep. The `ntdll.so` built with these three patches is always installed.
 - [`patches/d3dx9-fixed-copies.patch`](patches/d3dx9-fixed-copies.patch) and
   [`patches/d3dx9-clean-constant-tables.patch`](patches/d3dx9-clean-constant-tables.patch) make
   D3DX9's effect calls cheaper without changing what they do. The effect setters and the shader
@@ -417,7 +421,8 @@ with these patches:
   about one display refresh late.
 - [`patches/winemac-swtor-mouse.patch`](patches/winemac-swtor-mouse.patch), SWTOR's changes to
   those two. It matches the camera speed to the pointer speed set in System Settings and turns
-  off the parts SWG needs and SWTOR doesn't.
+  off the parts SWG needs and SWTOR doesn't. The game no longer waits for the app's main thread
+  when it re-centres the pointer in mouse-look or asks where the pointer is.
 - [`patches/winemac-native-fullscreen.patch`](patches/winemac-native-fullscreen.patch), *Native
   fullscreen (own Space)*: the game's borderless fullscreen window goes into a fullscreen Space of
   its own and out again, without the size-move messages and waits of a stock transition.

@@ -170,7 +170,8 @@ classify_file() {
       AREA_NATIVE=1
       NEED_FULL_BUILD=1
       add_fixture_group version-table ;;
-    prebuilt/*|patches/*|scripts/*-compare.py|scripts/nativefs-decide-test.c)
+    prebuilt/*|patches/*|scripts/*-compare.py|scripts/nativefs-decide-test.c|\
+    scripts/msync-waits-test.c|scripts/raw-mouse-test.c)
       AREA_DRIVERS=1
       NEED_FAST_BUILD=1
       case "$f" in
@@ -221,7 +222,8 @@ classify_file() {
     scripts/release-receipt.sh|scripts/fixtures/release-receipt.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group release-receipt ;;
     scripts/test-d3dx9-scene-scale.sh|scripts/d3dx9-scene-scale-test.c|\
-    scripts/test-nativefs-decide.sh|scripts/test-metalfx-host.sh|scripts/metalfx-host-test.c|scripts/fixtures/nativefs.sh)
+    scripts/test-nativefs-decide.sh|scripts/test-metalfx-host.sh|scripts/metalfx-host-test.c|scripts/test-wine-waits.sh|\
+    scripts/fixtures/nativefs.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_NATIVEFS_C=1; add_fixture_group nativefs ;;
     scripts/test-btm.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_BTM=1 ;;
@@ -431,6 +433,7 @@ run_nativefs_decide() {
     echo "[dry-run] nativefs decision test: CC=${cc:-clang} scripts/test-nativefs-decide.sh"
     echo "[dry-run] D3DX9 scene scale test: CC=${cc:-clang} scripts/test-d3dx9-scene-scale.sh"
     echo "[dry-run] MetalFX host test: CC=${cc:-clang} scripts/test-metalfx-host.sh"
+    echo "[dry-run] Wine waits test: CC=${cc:-clang} scripts/test-wine-waits.sh"
     return 0
   fi
   if [ -z "$cc" ]; then
@@ -440,6 +443,7 @@ run_nativefs_decide() {
   echo "[verify] scripts/test-nativefs-decide.sh (CC=$cc)"
   CC="$cc" scripts/test-nativefs-decide.sh
   CC="$cc" scripts/test-metalfx-host.sh
+  CC="$cc" scripts/test-wine-waits.sh
   CC="$cc" scripts/test-d3dx9-scene-scale.sh
 }
 

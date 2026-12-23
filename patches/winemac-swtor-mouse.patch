@@ -21,8 +21,16 @@ SWTOR on Mac's changes on top of SWGL on Mac's two mouse patches
   mode and gives up the mouse capture, as deactivation does, and a window on another Space gets
   no moves, so the pointer there isn't the game's hidden one. With warn+rawmouse that end is
   logged as "RAWMOUSE relative mode ended: the window is not on the active Space".
+- SetCursorPos in relative mode doesn't wait for the main thread, which only stores the position
+  then: the block is queued as before, in order with the cursor's hide and show. (With
+  IgnoreStaleCursorWarps on it waits, for the answer that option needs.)
+- GetCursorPos outside relative mode reads the cursor with Quartz on the calling thread, with the
+  same coordinate conversion, instead of asking AppKit on the main thread.
 - Debug output: warn+rawmouse, a RAWMOUSE line a second while moves are sent (both sources,
-  the measured ratio); warn+threadcpu, a THREADCPU line a second from the input thread: the
+  the measured ratio; SetCursorPos calls in relative mode with the average and longest time they
+  took; the motion delivered, and the distances from the last SetCursorPos summed over the
+  deliveries, which is what a client counts that measures every move from the centre);
+  warn+threadcpu, a THREADCPU line a second from the input thread: the
   CPU time of the process, its busiest threads and the session's wineserver (its task times
   are Mach ticks, 41.67 ns each on Apple silicon, converted with hw.tbfrequency), in the process
   whose ThreadCpuStats option is on (swtor.exe; the session's other processes inherit its
@@ -39,7 +47,7 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
  
  
  #if !defined(MAC_OS_VERSION_14_0) || MAC_OS_X_VERSION_MAX_ALLOWED < MAC_OS_VERSION_14_0
-@@ -90,7 +91,89 @@
+@@ -90,7 +91,111 @@
  /* CLOCK_UPTIME_RAW time of the last GCMouse delta, in or out of relative mode. */
  static uint64_t gc_mouse_last_delta_ns;
  
@@ -125,11 +133,33 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
 +    return ratio * raw_mouse_game_controller_scale;
 +}
 +
++/* ---------- raw mouse decisions: begin ----------
++   Plain C: SWTOR on Mac's scripts/test-wine-waits.sh cuts it out of the patch
++   and tests it without AppKit. */
++
++/* Whether a SetCursorPos may return before the main thread has taken the
++   position.  In relative mode the main thread only stores it, so there is no
++   result to wait for, except the stale one IgnoreStaleCursorWarps asks about. */
++static inline bool raw_mouse_recentre_without_wait(bool relative_mode, bool ignore_stale)
++{
++    return relative_mode && !ignore_stale;
++}
++
++/* The Windows position of a Quartz one (y down from the top of the primary
++   display, what flippedMouseLocation: makes of Cocoa's).  top_offset: the
++   points at the top of the primary display Windows does not see. */
++static inline CGPoint raw_mouse_win_from_quartz(CGPoint pos, double top_offset)
++{
++    pos.y -= top_offset;
++    return cgpoint_win_from_mac(pos);
++}
++/* ---------- raw mouse decisions: end ---------- */
++
 +/***********************************************************************
   *              WineLocalizedString
   *
   * Look up a localized string by its ID in the dictionary.
-@@ -906,6 +989,27 @@
+@@ -906,6 +1011,27 @@
      {
          [self updateFullscreenWindows];
          [self adjustWindowLevels];
@@ -157,7 +187,7 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
      }
  
      - (void) sendDisplaysChanged:(BOOL)activating
-@@ -1193,7 +1297,8 @@
+@@ -1193,7 +1319,8 @@
      {
          return raw_mouse_when_cursor_hidden && clientWantsCursorHidden &&
                 lastTargetWindow && [NSApp isActive] && ![windowsBeingDragged count] &&
@@ -167,7 +197,7 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
      }
  
      /* CGWarpMouseCursorPosition moves the cursor without an event, but the next
-@@ -1243,12 +1348,14 @@
+@@ -1243,12 +1370,14 @@
  
              [self setUpGameControllerMice];
              [self discardGameControllerMouseMotion];
@@ -182,7 +212,7 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
              /* GCMouse motion from now on is dropped; count what was handed over. */
              __atomic_store_n(&gc_mouse_target_hwnd, NULL, __ATOMIC_RELEASE);
              [self applyGameControllerMouseMotion];
-@@ -1400,6 +1507,7 @@
+@@ -1400,6 +1529,7 @@
      {
          uint64_t now_ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
          NSTimeInterval now = now_ns / (double)NSEC_PER_SEC;
@@ -190,7 +220,7 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
          int dx, dy;
  
          __atomic_store_n(&gc_mouse_last_delta_ns, now_ns, __ATOMIC_RELAXED);
-@@ -1412,8 +1520,16 @@
+@@ -1412,8 +1542,16 @@
              return;
          }
  
@@ -209,7 +239,7 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
          dx = gcMouseRemainderX;
          dy = gcMouseRemainderY;
          gcMouseRemainderX -= dx;
-@@ -1482,6 +1598,14 @@
+@@ -1482,6 +1620,14 @@
          return gcMouseQueue && last && clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - last < 5 * NSEC_PER_SEC;
      }
  
@@ -224,7 +254,7 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
      /* Let relativeModeCursorPosition follow the motion GCMouse handed over. */
      - (void) applyGameControllerMouseMotion
      {
-@@ -1909,7 +2033,7 @@
+@@ -1909,7 +2055,7 @@
              /* The window server sometimes names another app's window that sits
                 behind ours, which would drop the move. While we are active, take
                 our frontmost window under the point instead. */
@@ -233,7 +263,7 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
              {
                  for (NSWindow* window in [NSApp orderedWindows])
                  {
-@@ -1927,6 +2051,15 @@
+@@ -1927,6 +2073,15 @@
                  targetWindow = nil;
          }
  
@@ -249,7 +279,7 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
          if ([targetWindow isKindOfClass:[WineWindow class]])
          {
              CGPoint point = CGEventGetLocation([anEvent CGEvent]);
-@@ -2028,10 +2161,12 @@
+@@ -2028,10 +2183,12 @@
                  mouseMoveDeltaX = 0;
                  mouseMoveDeltaY = 0;
              }
@@ -263,7 +293,7 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
                  /* GCMouse reports this motion (see -setUpGameControllerMice). */
                  macdrv_note_left_out_mouse_move(eventDeltaX * scale, eventDeltaY * scale);
                  mouseMoveDeltaX = 0;
-@@ -2045,8 +2180,19 @@
+@@ -2045,8 +2202,19 @@
  
                  /* Add event delta to accumulated delta error */
                  /* deltaY is already flipped */
@@ -284,6 +314,54 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
 +                }
                  if (relativeMouseMode)
                      [self trackRelativeMotionX:eventDeltaX y:eventDeltaY];
+ 
+@@ -3377,6 +3545,20 @@
+  */
+ int macdrv_get_cursor_position(CGPoint *pos)
+ {
++    /* Quartz tells any thread where the cursor is, so a busy main thread does
++       not hold up a client that asks once per frame. */
++    @autoreleasepool
++    {
++        CGEventRef event = CGEventCreate(NULL);
++
++        if (event)
++        {
++            *pos = raw_mouse_win_from_quartz(CGEventGetLocation(event), 0);
++            CFRelease(event);
++            return TRUE;
++        }
++    }
++
+     OnMainThread(^{
+         NSPoint location = [NSEvent mouseLocation];
+         location = [[WineApplicationController sharedController] flippedMouseLocation:location];
+@@ -3407,14 +3589,23 @@
+ int macdrv_set_cursor_position(CGPoint pos)
+ {
+     __block int ret;
+-
+-    OnMainThread(^{
++    dispatch_block_t warp = ^{
+         last_warp_was_stale = FALSE;
+         ret = [[WineApplicationController sharedController] setCursorPosition:cgpoint_mac_from_win(pos)];
+         if (ret && last_warp_was_stale)
+             ret = 2;
+-    });
++    };
++
++    /* The main thread takes the queued blocks in order, so this one stays behind
++       the cursor hide that began relative mode and ahead of the show that ends
++       it.  If relative mode is over when it runs, it warps the cursor. */
++    if (raw_mouse_recentre_without_wait(relative_mouse_mode_active, ignore_stale_cursor_warps))
++    {
++        OnMainThreadAsync(warp);
++        return TRUE;
++    }
+ 
++    OnMainThread(warp);
+     return ret;
+ }
  
 diff -ru a/dlls/winemac.drv/dllmain.c b/dlls/winemac.drv/dllmain.c
 --- a/dlls/winemac.drv/dllmain.c
@@ -414,7 +492,7 @@ diff -ru a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
 diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
 --- a/dlls/winemac.drv/mouse.c
 +++ b/dlls/winemac.drv/mouse.c
-@@ -26,8 +26,15 @@
+@@ -26,8 +26,16 @@
  
  #include "config.h"
  
@@ -423,6 +501,7 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
  #include <fcntl.h>
 +#include <libproc.h>
 +#include <limits.h>
++#include <math.h>
 +#include <poll.h>
 +#include <stdlib.h>
 +#include <sys/proc_info.h>
@@ -430,7 +509,7 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
  #include <pthread.h>
  #include <pthread/qos.h>
  #include <os/lock.h>
-@@ -39,6 +46,8 @@
+@@ -39,6 +47,8 @@
  #include "wine/server.h"
  
  WINE_DEFAULT_DEBUG_CHANNEL(cursor);
@@ -439,7 +518,68 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
  
  
  static pthread_mutex_t cursor_cache_mutex = PTHREAD_MUTEX_INITIALIZER;
-@@ -298,8 +307,19 @@
+@@ -273,6 +283,60 @@
+ static UINT64 raw_mouse_stats_ns;
+ static int raw_mouse_gc_mice;  /* GCMouse devices set up */
+ 
++/* ---------- raw mouse statistics: begin ----------
++   Plain C, tested as the decisions in cocoa_app.m are.
++
++   What the RAWMOUSE line says about the client's re-centring.  A client that
++   measures every move from the centre and adds the results up counts motion
++   again until its next SetCursorPos: two deliveries of 10 pixels are 10 and 20
++   from the centre, 30 in all.  from_centre / motion is that over-count if the
++   client reads every delivery, 1 if it re-centres after each. */
++struct raw_mouse_recentres
++{
++    unsigned int count;        /* SetCursorPos calls in relative mode */
++    UINT64       wait_ns;      /* the time they took */
++    UINT64       max_wait_ns;
++    double       x, y;         /* position - centre: the motion since the last SetCursorPos */
++    double       motion;       /* pixels delivered */
++    double       from_centre;  /* the distance from the centre, summed over the deliveries */
++};
++
++static inline void raw_mouse_note_centre(struct raw_mouse_recentres *stats)
++{
++    stats->x = stats->y = 0;
++}
++
++static inline void raw_mouse_note_wait(struct raw_mouse_recentres *stats, UINT64 ns)
++{
++    stats->count++;
++    stats->wait_ns += ns;
++    if (ns > stats->max_wait_ns) stats->max_wait_ns = ns;
++}
++
++static inline void raw_mouse_note_delivery(struct raw_mouse_recentres *stats, int dx, int dy)
++{
++    stats->x += dx;
++    stats->y += dy;
++    stats->motion += hypot(dx, dy);
++    stats->from_centre += hypot(stats->x, stats->y);
++}
++
++/* The totals since the last call; the position from the centre carries on. */
++static inline struct raw_mouse_recentres raw_mouse_take_recentres(struct raw_mouse_recentres *stats)
++{
++    struct raw_mouse_recentres ret = *stats;
++
++    memset(stats, 0, sizeof(*stats));
++    stats->x = ret.x;
++    stats->y = ret.y;
++    return ret;
++}
++/* ---------- raw mouse statistics: end ---------- */
++
++/* Only used with warn+rawmouse. */
++static struct raw_mouse_recentres raw_mouse_recentres;
++static os_unfair_lock raw_mouse_recentres_lock = OS_UNFAIR_LOCK_INIT;
++
+ static void add_raw_mouse_stats(struct raw_mouse_stats *stats, int dx, int dy, unsigned int events)
+ {
+     __atomic_fetch_add(&stats->events, events, __ATOMIC_RELAXED);
+@@ -298,8 +362,28 @@
          len += snprintf(buf + len, sizeof(buf) - len, "%s%s %u events (%d,%d)", i ? ", " : "",
                          names[i], events, dx, dy);
      }
@@ -449,10 +589,19 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
 +    {
 +        unsigned int samples;
 +        double ratio = macdrv_raw_mouse_pixels_per_count(&samples);
++        struct raw_mouse_recentres centres;
 +
-+        WARN_(rawmouse)("RAWMOUSE %.2f s: %s; %d GCMouse device(s); pixels/count %.3f (%u samples), speed %.2f\n",
++        os_unfair_lock_lock(&raw_mouse_recentres_lock);
++        centres = raw_mouse_take_recentres(&raw_mouse_recentres);
++        os_unfair_lock_unlock(&raw_mouse_recentres_lock);
++
++        WARN_(rawmouse)("RAWMOUSE %.2f s: %s; %d GCMouse device(s); re-centres %u, wait avg %.0f us, max %.0f us; "
++                        "motion %.0f px, from centre %.0f px (x%.2f); pixels/count %.3f (%u samples), speed %.2f\n",
 +                        (now - raw_mouse_stats_ns) / 1e9, buf,
-+                        __atomic_load_n(&raw_mouse_gc_mice, __ATOMIC_RELAXED), ratio, samples,
++                        __atomic_load_n(&raw_mouse_gc_mice, __ATOMIC_RELAXED),
++                        centres.count, centres.count ? centres.wait_ns / 1e3 / centres.count : 0.0,
++                        centres.max_wait_ns / 1e3, centres.motion, centres.from_centre,
++                        centres.motion ? centres.from_centre / centres.motion : 0.0, ratio, samples,
 +                        raw_mouse_game_controller_scale);
 +    }
 +    else
@@ -461,7 +610,17 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
      raw_mouse_stats_ns = now;
  }
  
-@@ -349,7 +369,7 @@
+@@ -346,10 +430,17 @@
+ 
+         send_mouse_input(move.hwnd, NULL, MOUSEEVENTF_MOVE, move.dx, move.dy, 0, move.drag, move.time_ms);
+ 
++        if (WARN_ON(rawmouse))
++        {
++            os_unfair_lock_lock(&raw_mouse_recentres_lock);
++            raw_mouse_note_delivery(&raw_mouse_recentres, move.dx, move.dy);
++            os_unfair_lock_unlock(&raw_mouse_recentres_lock);
++        }
++
          tail = __atomic_load_n(&raw_moves_tail, __ATOMIC_ACQUIRE);
      }
  
@@ -470,7 +629,7 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
  
      pthread_mutex_unlock(&raw_moves_mutex);
  }
-@@ -451,6 +471,153 @@
+@@ -451,6 +542,153 @@
  
  
  /***********************************************************************
@@ -624,7 +783,7 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
   *              macdrv_raw_input_thread
   *
   * The body of the raw input thread, a Wine thread of this process created
-@@ -461,13 +628,25 @@
+@@ -461,13 +699,25 @@
  {
      int fds[2], expected = 0;
      char buf[64];
@@ -652,7 +811,7 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
      if (!__atomic_compare_exchange_n(&raw_input_thread_state, &expected, 1, FALSE,
                                       __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
      {
-@@ -494,6 +673,22 @@
+@@ -494,6 +744,22 @@
  
      for (;;)
      {
@@ -675,6 +834,37 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
          len = read(fds[0], buf, sizeof(buf));
          if (len < 0 && errno == EINTR) continue;
          if (len <= 0) break;
+@@ -1188,7 +1454,29 @@
+  */
+ BOOL macdrv_SetCursorPos(INT x, INT y)
+ {
+-    int ret = macdrv_set_cursor_position(CGPointMake(x, y));
++    BOOL recentre = FALSE;
++    UINT64 start = 0;
++    int ret;
++
++    if (WARN_ON(rawmouse))
++    {
++        recentre = macdrv_relative_mouse_mode_active();
++        os_unfair_lock_lock(&raw_mouse_recentres_lock);
++        raw_mouse_note_centre(&raw_mouse_recentres);
++        os_unfair_lock_unlock(&raw_mouse_recentres_lock);
++        start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++    }
++
++    ret = macdrv_set_cursor_position(CGPointMake(x, y));
++
++    if (recentre)
++    {
++        UINT64 waited = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start;
++
++        os_unfair_lock_lock(&raw_mouse_recentres_lock);
++        raw_mouse_note_wait(&raw_mouse_recentres, waited);
++        os_unfair_lock_unlock(&raw_mouse_recentres_lock);
++    }
+ 
+     if (ret == 2)
+     {
 diff -ru a/dlls/winemac.drv/unixlib.h b/dlls/winemac.drv/unixlib.h
 --- a/dlls/winemac.drv/unixlib.h
 +++ b/dlls/winemac.drv/unixlib.h

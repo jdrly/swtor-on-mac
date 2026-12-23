@@ -45,7 +45,8 @@
 # refused, and gptk_restore; also the suite's section 17c); nativefs (Native fullscreen: som.sh set nativefs as a dry run on a planted install,
 # the app's Mac driver even with the other driver settings off, with a control that fails; the
 # wrapper's nativefs channel and lines; the session report's block on made-up logs; the Mac
-# driver's decision with scripts/test-nativefs-decide.sh (needs clang); Settings' Game pane shows
+# driver's decision with scripts/test-nativefs-decide.sh and the ntdll and mouse patches' waits with
+# scripts/test-wine-waits.sh (both need clang); Settings' Game pane shows
 # the toggle in every build, a source check with a control; only here, the suite's
 # sections 4b and 6b check the real install and wrapper); flushcap (Settings' Fewer GPU Batches is
 # gone: on a planted install whose settings.conf has flushcap=on, som.sh settings doesn't list it,
@@ -193,6 +194,7 @@ for g in $FX_GROUPS; do
     settings-sets) FX_SS_REPO=$REPO fx_settings_sets "$APP" "$ROOT/settings-sets" ;;
     nativefs)
       check "MetalFX host and DX9 wrapper" "$REPO/scripts/test-metalfx-host.sh" "$APP/Contents/Resources/wine-wrapper.sh"
+      check "msync wakes and raw mouse-look waits" "$REPO/scripts/test-wine-waits.sh"
       fx_nativefs "$APP" "$APP/Contents/Resources/wine-wrapper.sh" "$ROOT/nativefs" "$REPO/scripts/test-nativefs-decide.sh" "$REPO/src/native/Settings.swift" ;;
     flushcap) fx_flushcap "$APP" "$APP/Contents/Resources/wine-wrapper.sh" "$ROOT/flushcap" ;;
     release-receipt) fx_release_receipt "$REPO/scripts/release-receipt.sh" "$REPO/build.sh" "$APP" "$ROOT/release-receipt" ;;

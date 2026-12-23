@@ -64,10 +64,10 @@ index b9b8033..7505a63 100644
      - (NSPoint) flippedMouseLocation:(NSPoint)point;
  
 diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
-index 5f56f13..4b1dd3e 100644
+index a01fe33..2da079b 100644
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
-@@ -764,12 +764,30 @@ actually off by one (precisely because they were flipped from
+@@ -786,12 +786,30 @@ actually off by one (precisely because they were flipped from
          return point;
      }
  
@@ -99,7 +99,7 @@ index 5f56f13..4b1dd3e 100644
      }
  
      - (WineWindow*) frontWineWindow
-@@ -989,12 +1007,15 @@ - (void) activeSpaceDidChange
+@@ -1011,12 +1029,15 @@ - (void) activeSpaceDidChange
      {
          [self updateFullscreenWindows];
          [self adjustWindowLevels];
@@ -116,7 +116,7 @@ index 5f56f13..4b1dd3e 100644
                  [self relativeTargetLeftActiveSpace];
              [self updateRelativeMouseMode];
          }
-@@ -1004,6 +1025,52 @@ window off screen while the app stays active (an empty desktop). */
+@@ -1026,6 +1047,52 @@ window off screen while the app stays active (an empty desktop). */
         window is on another Space, by a Space change or by a move that came
         first.  The pointer must not stay frozen there, and the button's release
         goes elsewhere, so give up the capture as deactivation does. */
@@ -169,7 +169,7 @@ index 5f56f13..4b1dd3e 100644
      - (void) relativeTargetLeftActiveSpace
      {
          if (macdrv_rawmouse_warn_on)
-@@ -1298,7 +1365,7 @@ - (BOOL) wantsRelativeMouseMode
+@@ -1320,7 +1387,7 @@ - (BOOL) wantsRelativeMouseMode
          return raw_mouse_when_cursor_hidden && clientWantsCursorHidden &&
                 lastTargetWindow && [NSApp isActive] && ![windowsBeingDragged count] &&
                 !(self.clippingCursor && [clipCursorHandler isKindOfClass:[WineEventTapClipCursorHandler class]]) &&
@@ -178,7 +178,7 @@ index 5f56f13..4b1dd3e 100644
      }
  
      /* CGWarpMouseCursorPosition moves the cursor without an event, but the next
-@@ -1423,7 +1490,7 @@ deliberate move (re-centring for mouse-look) jumps much further. */
+@@ -1445,7 +1512,7 @@ deliberate move (re-centring for mouse-look) jumps much further. */
         the target window is on, as the server clamps it. */
      - (void) trackRelativeMotionX:(double)dx y:(double)dy
      {
@@ -187,7 +187,7 @@ index 5f56f13..4b1dd3e 100644
          CGRect bounds = CGRectMake(frame.origin.x, [self primaryScreenHeight] - NSMaxY(frame),
                                     frame.size.width, frame.size.height);
  
-@@ -2053,7 +2120,8 @@ - (void) handleMouseMove:(NSEvent*)anEvent
+@@ -2075,7 +2142,8 @@ - (void) handleMouseMove:(NSEvent*)anEvent
  
          /* Raw mouse-look (SWTOR on Mac): a window on another Space gets no moves,
             so the pointer over this one isn't the game's hidden one. */
@@ -197,7 +197,7 @@ index 5f56f13..4b1dd3e 100644
          {
              if (relativeMouseMode)
                  [self relativeTargetLeftActiveSpace];
-@@ -2152,6 +2220,7 @@ - (void) handleMouseMove:(NSEvent*)anEvent
+@@ -2174,6 +2242,7 @@ - (void) handleMouseMove:(NSEvent*)anEvent
                  if (self.clippingCursor)
                      [clipCursorHandler clipCursorLocation:&point];
                  [self noteReportedCursorPosition:point];
@@ -205,7 +205,7 @@ index 5f56f13..4b1dd3e 100644
                  point = cgpoint_win_from_mac(point);
  
                  event = macdrv_create_event(MOUSE_MOVED_ABSOLUTE, targetWindow);
-@@ -2339,6 +2408,7 @@ - (void) handleMouseButton:(NSEvent*)theEvent
+@@ -2361,6 +2430,7 @@ - (void) handleMouseButton:(NSEvent*)theEvent
              {
                  macdrv_event* event;
  
@@ -213,7 +213,7 @@ index 5f56f13..4b1dd3e 100644
                  pt = cgpoint_win_from_mac(pt);
  
                  event = macdrv_create_event(MOUSE_BUTTON, window);
-@@ -2423,6 +2493,7 @@ - (void) handleScrollWheel:(NSEvent*)theEvent
+@@ -2445,6 +2515,7 @@ - (void) handleScrollWheel:(NSEvent*)theEvent
                  double x, y;
                  BOOL continuous = FALSE;
  
@@ -221,7 +221,7 @@ index 5f56f13..4b1dd3e 100644
                  pt = cgpoint_win_from_mac(pt);
  
                  event = macdrv_create_event(MOUSE_SCROLL, window);
-@@ -3118,6 +3189,9 @@ - (void)applicationDidBecomeActive:(NSNotification *)notification
+@@ -3140,6 +3211,9 @@ - (void)applicationDidBecomeActive:(NSNotification *)notification
          // movement deltas are invalidated.  Make sure the next mouse move event
          // starts over from an absolute baseline.
          forceNextMouseMoveAbsolute = TRUE;
@@ -231,7 +231,7 @@ index 5f56f13..4b1dd3e 100644
      }
  
      /* The parts of the screen configuration that Wine's view of the displays
-@@ -3168,9 +3242,17 @@ - (void)applicationDidChangeScreenParameters:(NSNotification *)notification
+@@ -3190,9 +3264,17 @@ - (void)applicationDidChangeScreenParameters:(NSNotification *)notification
          lastScreenConfiguration = [config retain];
  
          primaryScreenHeightValid = FALSE;
@@ -249,7 +249,7 @@ index 5f56f13..4b1dd3e 100644
          // When the display configuration changes, the cursor position may jump.
          // Accumulated mouse movement deltas are invalidated.  Make sure the next
          // mouse move event starts over from an absolute baseline.
-@@ -3201,6 +3283,9 @@ - (void)applicationDidResignActive:(NSNotification *)notification
+@@ -3223,6 +3305,9 @@ - (void)applicationDidResignActive:(NSNotification *)notification
  
          [self releaseMouseCapture];
          [self updateRelativeMouseMode];
@@ -259,7 +259,22 @@ index 5f56f13..4b1dd3e 100644
      }
  
      - (void) applicationDidUnhide:(NSNotification*)aNotification
-@@ -3526,7 +3611,9 @@ int macdrv_get_cursor_position(CGPoint *pos)
+@@ -3549,11 +3634,12 @@ int macdrv_get_cursor_position(CGPoint *pos)
+        not hold up a client that asks once per frame. */
+     @autoreleasepool
+     {
+-        CGEventRef event = CGEventCreate(NULL);
++        double top_offset;
++        CGEventRef event = macdrv_nativefs_cursor_top_offset(&top_offset) ? CGEventCreate(NULL) : NULL;
+ 
+         if (event)
+         {
+-            *pos = raw_mouse_win_from_quartz(CGEventGetLocation(event), 0);
++            *pos = raw_mouse_win_from_quartz(CGEventGetLocation(event), top_offset);
+             CFRelease(event);
+             return TRUE;
+         }
+@@ -3562,7 +3648,9 @@ int macdrv_get_cursor_position(CGPoint *pos)
      OnMainThread(^{
          NSPoint location = [NSEvent mouseLocation];
          location = [[WineApplicationController sharedController] flippedMouseLocation:location];
@@ -270,10 +285,10 @@ index 5f56f13..4b1dd3e 100644
      });
  
      return TRUE;
-@@ -3555,8 +3642,10 @@ int macdrv_set_cursor_position(CGPoint pos)
+@@ -3590,8 +3678,10 @@ int macdrv_set_cursor_position(CGPoint pos)
+ {
      __block int ret;
- 
-     OnMainThread(^{
+     dispatch_block_t warp = ^{
 +        CGPoint mac_pos = cgpoint_mac_from_win(pos);
 +        mac_pos.y += macdrv_nativefs_primary_top_offset();
          last_warp_was_stale = FALSE;
@@ -281,8 +296,8 @@ index 5f56f13..4b1dd3e 100644
 +        ret = [[WineApplicationController sharedController] setCursorPosition:mac_pos];
          if (ret && last_warp_was_stale)
              ret = 2;
-     });
-@@ -3594,12 +3683,13 @@ int macdrv_clip_cursor(CGRect r)
+     };
+@@ -3639,12 +3729,13 @@ int macdrv_clip_cursor(CGRect r)
              clipping = FALSE;
              for (screen in [NSScreen screens])
              {
@@ -388,7 +403,7 @@ index ae0acd9..7d7b2cf 100644
 +
  @end
 diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
-index 00489b2..aa57b05 100644
+index 00489b2..cbf9963 100644
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
 @@ -81,9 +81,11 @@ static BOOL frame_intersects_screens(NSRect frame, NSArray* screens)
@@ -404,7 +419,7 @@ index 00489b2..aa57b05 100644
              return screen;
      }
      return nil;
-@@ -393,6 +395,627 @@ - (WineMetalView*) newMetalViewWithDevice:(id<MTLDevice>)device;
+@@ -393,6 +395,645 @@ - (WineMetalView*) newMetalViewWithDevice:(id<MTLDevice>)device;
  @end
  
  
@@ -982,6 +997,24 @@ index 00489b2..aa57b05 100644
 +    return top;
 +}
 +
++/* macdrv_nativefs_primary_top_offset() for a thread that must not ask AppKit: false if only
++   the main thread can tell (after a display change, until it next asked). */
++bool macdrv_nativefs_cursor_top_offset(double *top_offset)
++{
++    bool known;
++
++    *top_offset = 0;
++    if (!macdrv_nativefs_notch_safe)
++        return true;
++
++    pthread_mutex_lock(&nfs_metrics_mutex);
++    known = nfs_primary_top_valid;
++    if (known)
++        *top_offset = nfs_primary_top;
++    pthread_mutex_unlock(&nfs_metrics_mutex);
++    return known;
++}
++
 +/* The screen whose effective frame the content rect (Cocoa coordinates) covers, or 0. */
 +static unsigned int nativefs_screen_for_rect(NSRect rect)
 +{
@@ -1032,7 +1065,7 @@ index 00489b2..aa57b05 100644
  @interface WineWindow ()
  
  @property (readwrite, nonatomic) BOOL disabled;
-@@ -1026,6 +1649,7 @@ + (WineWindow*) createWindowWithFeatures:(const struct macdrv_window_features*)w
+@@ -1026,6 +1667,7 @@ + (WineWindow*) createWindowWithFeatures:(const struct macdrv_window_features*)w
          WineContentView* contentView;
          NSTrackingArea* trackingArea;
          NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
@@ -1040,7 +1073,7 @@ index 00489b2..aa57b05 100644
  
          [[WineApplicationController sharedController] flipRect:&window_frame];
  
-@@ -1055,6 +1679,11 @@ + (WineWindow*) createWindowWithFeatures:(const struct macdrv_window_features*)w
+@@ -1055,6 +1697,11 @@ + (WineWindow*) createWindowWithFeatures:(const struct macdrv_window_features*)w
          window->savedContentMaxSize = NSMakeSize(FLT_MAX, FLT_MAX);
          window->resizable = wf->resizable;
          window->_lastDisplayTime = [[NSDate distantPast] timeIntervalSinceReferenceDate];
@@ -1052,7 +1085,7 @@ index 00489b2..aa57b05 100644
  
          [window registerForDraggedTypes:@[(NSString*)kUTTypeData, (NSString*)kUTTypeContent]];
  
-@@ -1162,9 +1791,10 @@ - (void) adjustFullScreenBehavior:(NSWindowCollectionBehavior)behavior
+@@ -1162,9 +1809,10 @@ - (void) adjustFullScreenBehavior:(NSWindowCollectionBehavior)behavior
      {
          NSUInteger style = [self styleMask];
  
@@ -1066,7 +1099,7 @@ index 00489b2..aa57b05 100644
          {
              behavior |= NSWindowCollectionBehaviorFullScreenPrimary;
              behavior &= ~NSWindowCollectionBehaviorFullScreenAuxiliary;
-@@ -1192,6 +1822,21 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
+@@ -1192,6 +1840,21 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
          NSUInteger currentStyle = [self styleMask];
          NSUInteger newStyle = style_mask_for_features(wf) | (currentStyle & ~usedStyles);
  
@@ -1088,7 +1121,7 @@ index 00489b2..aa57b05 100644
          self.preventsAppActivation = wf->prevents_app_activation;
  
          if (newStyle != currentStyle)
-@@ -1235,6 +1880,8 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
+@@ -1235,6 +1898,8 @@ - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
          resizable = wf->resizable;
          [self adjustFeaturesForState];
          [self setHasShadow:wf->shadow];
@@ -1097,7 +1130,7 @@ index 00489b2..aa57b05 100644
      }
  
      // Indicates if the window would be visible if the app were not hidden.
-@@ -1258,6 +1905,9 @@ - (NSInteger) minimumLevelForActive:(BOOL)active
+@@ -1258,6 +1923,9 @@ - (NSInteger) minimumLevelForActive:(BOOL)active
          else
              level = NSNormalWindowLevel;
  
@@ -1107,7 +1140,7 @@ index 00489b2..aa57b05 100644
          /* A window covering a screen keeps its level: raised above the menu
             bar, it breaks Mission Control on macOS 27.  The controller hides
             the Dock and menu bar instead, as native games do. */
-@@ -1287,7 +1937,11 @@ - (void) postDidUnminimizeEvent
+@@ -1287,7 +1955,11 @@ - (void) postDidUnminimizeEvent
  
      - (void) sendResizeStartQuery
      {
@@ -1120,7 +1153,7 @@ index 00489b2..aa57b05 100644
          query->type = QUERY_RESIZE_START;
          query->window = (macdrv_window)[self retain];
  
-@@ -1405,6 +2059,8 @@ - (void) setMacDrvState:(const struct macdrv_window_state*)state
+@@ -1405,6 +2077,8 @@ - (void) setMacDrvState:(const struct macdrv_window_state*)state
                  [NSApp addWindowsItem:self title:[self title] filename:NO];
          }
          [self adjustFullScreenBehavior:behavior];
@@ -1129,7 +1162,7 @@ index 00489b2..aa57b05 100644
      }
  
      - (BOOL) addChildWineWindow:(WineWindow*)child assumeVisible:(BOOL)assumeVisible
-@@ -1846,6 +2502,8 @@ - (void) orderBelow:(WineWindow*)prev orAbove:(WineWindow*)next activate:(BOOL)a
+@@ -1846,6 +2520,8 @@ - (void) orderBelow:(WineWindow*)prev orAbove:(WineWindow*)next activate:(BOOL)a
              if (![self isExcludedFromWindowsMenu])
                  [NSApp addWindowsItem:self title:[self title] filename:NO];
          }
@@ -1138,7 +1171,7 @@ index 00489b2..aa57b05 100644
      }
  
      - (void) doOrderOut
-@@ -1872,6 +2530,18 @@ - (void) doOrderOut
+@@ -1872,6 +2548,18 @@ - (void) doOrderOut
  
          pendingOrderOut = FALSE;
  
@@ -1157,7 +1190,7 @@ index 00489b2..aa57b05 100644
          if ([self isMiniaturized])
              pendingMinimize = TRUE;
  
-@@ -1905,6 +2575,8 @@ - (void) doOrderOut
+@@ -1905,6 +2593,8 @@ - (void) doOrderOut
                                           event_mask_for_type(WINDOW_MINIMIZE_REQUESTED) |
                                           event_mask_for_type(WINDOW_RESTORE_REQUESTED)
                                 forWindow:self];
@@ -1166,7 +1199,7 @@ index 00489b2..aa57b05 100644
      }
  
      - (BOOL) coversMenuBarScreen
-@@ -1960,6 +2632,18 @@ - (void) setFrameAndWineFrame:(NSRect)frame
+@@ -1960,6 +2650,18 @@ - (void) setFrameAndWineFrame:(NSRect)frame
  
      - (void) setFrameFromWine:(NSRect)contentRect
      {
@@ -1185,7 +1218,7 @@ index 00489b2..aa57b05 100644
          /* Origin is (left, top) in a top-down space.  Need to convert it to
             (left, bottom) in a bottom-up space. */
          [[WineApplicationController sharedController] flipRect:&contentRect];
-@@ -2032,6 +2716,8 @@ - (void) setFrameFromWine:(NSRect)contentRect
+@@ -2032,6 +2734,8 @@ - (void) setFrameFromWine:(NSRect)contentRect
                  }
              }
          }
@@ -1194,7 +1227,7 @@ index 00489b2..aa57b05 100644
      }
  
      - (NSRect) wine_fractionalFrame
-@@ -2052,6 +2738,8 @@ - (void) setMacDrvParentWindow:(WineWindow*)parent
+@@ -2052,6 +2756,8 @@ - (void) setMacDrvParentWindow:(WineWindow*)parent
              if ([parent addChildWineWindow:self])
                  [[WineApplicationController sharedController] adjustWindowLevels];
              [self adjustFullScreenBehavior:[self collectionBehavior]];
@@ -1203,7 +1236,7 @@ index 00489b2..aa57b05 100644
          }
      }
  
-@@ -3012,11 +3700,351 @@ - (BOOL) respondsToSelector:(SEL)selector
+@@ -3012,11 +3718,351 @@ - (BOOL) respondsToSelector:(SEL)selector
      {
          if (mac_edit_menu == MAC_EDIT_MENU_DISABLED && [[WineApplicationController sharedController] isEditMenuAction:selector])
               return FALSE;
@@ -1555,7 +1588,7 @@ index 00489b2..aa57b05 100644
      /*
       * ---------- NSWindowDelegate methods ----------
       */
-@@ -3025,6 +4053,11 @@ - (NSSize) window:(NSWindow*)window willUseFullScreenContentSize:(NSSize)propose
+@@ -3025,6 +4071,11 @@ - (NSSize) window:(NSWindow*)window willUseFullScreenContentSize:(NSSize)propose
          macdrv_query* query;
          NSSize size;
  
@@ -1567,7 +1600,7 @@ index 00489b2..aa57b05 100644
          query = macdrv_create_query();
          query->type = QUERY_MIN_MAX_INFO;
          query->window = (macdrv_window)[self retain];
-@@ -3092,6 +4125,8 @@ - (void)windowDidDeminiaturize:(NSNotification *)notification
+@@ -3092,6 +4143,8 @@ - (void)windowDidDeminiaturize:(NSNotification *)notification
  
      - (void) windowDidEndLiveResize:(NSNotification *)notification
      {
@@ -1576,7 +1609,7 @@ index 00489b2..aa57b05 100644
          if (!maximized)
          {
              macdrv_event* event = macdrv_create_event(WINDOW_RESIZE_ENDED, self);
-@@ -3104,6 +4139,8 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
+@@ -3104,6 +4157,8 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
      {
          enteringFullScreen = FALSE;
          enteredFullScreenTime = [[NSProcessInfo processInfo] systemUptime];
@@ -1585,7 +1618,7 @@ index 00489b2..aa57b05 100644
          if (pendingOrderOut)
              [self doOrderOut];
      }
-@@ -3111,6 +4148,13 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
+@@ -3111,6 +4166,13 @@ - (void) windowDidEnterFullScreen:(NSNotification*)notification
      - (void) windowDidExitFullScreen:(NSNotification*)notification
      {
          exitingFullScreen = FALSE;
@@ -1599,7 +1632,7 @@ index 00489b2..aa57b05 100644
          [self setFrameAndWineFrame:nonFullscreenFrame];
          [self windowDidResize:nil];
          if (pendingOrderOut)
-@@ -3121,13 +4165,38 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
+@@ -3121,13 +4183,38 @@ - (void) windowDidFailToEnterFullScreen:(NSWindow*)window
      {
          enteringFullScreen = FALSE;
          enteredFullScreenTime = 0;
@@ -1638,7 +1671,7 @@ index 00489b2..aa57b05 100644
          [self windowDidResize:nil];
          if (pendingOrderOut)
              [self doOrderOut];
-@@ -3177,6 +4246,25 @@ - (void)windowDidResize:(NSNotification *)notification skipSizeMove:(BOOL)skipSi
+@@ -3177,6 +4264,25 @@ - (void)windowDidResize:(NSNotification *)notification skipSizeMove:(BOOL)skipSi
          }
  
          if (ignore_windowResize || exitingFullScreen) return;
@@ -1664,7 +1697,7 @@ index 00489b2..aa57b05 100644
  
          if ([self preventResizing])
          {
-@@ -3187,8 +4275,8 @@ - (void)windowDidResize:(NSNotification *)notification skipSizeMove:(BOOL)skipSi
+@@ -3187,8 +4293,8 @@ - (void)windowDidResize:(NSNotification *)notification skipSizeMove:(BOOL)skipSi
  
          [self postWindowFrameChanged:frame
                            fullscreen:([self styleMask] & NSWindowStyleMaskFullScreen) != 0
@@ -1675,7 +1708,7 @@ index 00489b2..aa57b05 100644
  
          [[[self contentView] inputContext] invalidateCharacterCoordinates];
          [self updateFullscreen];
-@@ -3250,11 +4338,18 @@ - (void) windowWillEnterFullScreen:(NSNotification*)notification
+@@ -3250,11 +4356,18 @@ - (void) windowWillEnterFullScreen:(NSNotification*)notification
      {
          enteringFullScreen = TRUE;
          nonFullscreenFrame = self.wine_fractionalFrame;
@@ -1694,7 +1727,7 @@ index 00489b2..aa57b05 100644
          [self postWindowFrameChanged:nonFullscreenFrame fullscreen:FALSE resizing:FALSE skipSizeMove:FALSE];
      }
  
-@@ -3266,6 +4361,9 @@ - (void)windowWillMiniaturize:(NSNotification *)notification
+@@ -3266,6 +4379,9 @@ - (void)windowWillMiniaturize:(NSNotification *)notification
  
      - (NSSize) windowWillResize:(NSWindow*)sender toSize:(NSSize)frameSize
      {
@@ -1704,7 +1737,7 @@ index 00489b2..aa57b05 100644
          if ([self inLiveResize])
          {
              if (maximized)
-@@ -3307,7 +4405,12 @@ - (void) windowWillStartLiveResize:(NSNotification *)notification
+@@ -3307,7 +4423,12 @@ - (void) windowWillStartLiveResize:(NSNotification *)notification
      {
          [self endWindowDragging];
  
@@ -1718,7 +1751,7 @@ index 00489b2..aa57b05 100644
          {
              macdrv_event* event;
              NSRect frame = [self contentRectForFrameRect:self.frame];
-@@ -3333,6 +4436,11 @@ - (NSRect) windowWillUseStandardFrame:(NSWindow*)window defaultFrame:(NSRect)pro
+@@ -3333,6 +4454,11 @@ - (NSRect) windowWillUseStandardFrame:(NSWindow*)window defaultFrame:(NSRect)pro
          NSRect currentContentRect, proposedContentRect, newContentRect, screenRect;
          NSSize maxSize;
  
@@ -1730,7 +1763,7 @@ index 00489b2..aa57b05 100644
          query = macdrv_create_query();
          query->type = QUERY_MIN_MAX_INFO;
          query->window = (macdrv_window)[self retain];
-@@ -3611,6 +4719,39 @@ void macdrv_order_cocoa_window(macdrv_window w, macdrv_window p,
+@@ -3611,6 +4737,39 @@ void macdrv_order_cocoa_window(macdrv_window w, macdrv_window p,
                                  forWindow:next];
  }
  
@@ -2256,10 +2289,10 @@ index 2663eb8..9b52028 100644
      return STATUS_SUCCESS;
  }
 diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
-index a64a5ef..950ef36 100644
+index a64a5ef..03368af 100644
 --- a/dlls/winemac.drv/macdrv_cocoa.h
 +++ b/dlls/winemac.drv/macdrv_cocoa.h
-@@ -145,6 +145,35 @@
+@@ -145,6 +145,36 @@
  extern double raw_mouse_game_controller_scale;
  extern bool raw_mouse_match_pointer_speed;
  extern bool macdrv_rawmouse_warn_on;  /* warn+rawmouse, for the Cocoa side */
@@ -2269,6 +2302,7 @@ index a64a5ef..950ef36 100644
 +extern void macdrv_nativefs_start(void);
 +extern void macdrv_nativefs_request_display_refresh(void);
 +extern double macdrv_nativefs_primary_top_offset(void);
++extern bool macdrv_nativefs_cursor_top_offset(double *top_offset);
 +extern void macdrv_nativefs_invalidate_metrics(void);
 +extern CGRect macdrv_nativefs_effective_screen_rect(uint32_t display_id, CGRect frame,
 +        CGRect visible_frame, double safe_top, bool *trimmed);
@@ -2295,7 +2329,7 @@ index a64a5ef..950ef36 100644
  extern bool cursor_clipping_locks_windows;
  extern bool use_precise_scrolling;
  extern bool physical_keyboard;  /* PhysicalKeyboard: vkeys by US key position */
-@@ -296,6 +325,7 @@ extern int macdrv_post_raw_mouse_move(void *hwnd, int dx, int dy, int drag, unsi
+@@ -296,6 +326,7 @@ extern int macdrv_post_raw_mouse_move(void *hwnd, int dx, int dy, int drag, unsi
      unsigned char *edid;
      uint32_t edid_len;
      bool hdr_enabled;

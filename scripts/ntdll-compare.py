@@ -21,10 +21,15 @@ import subprocess
 import sys
 
 # what the patches change: patches/ntdll-msync-alert-fd.patch pthread_exit_wrapper,
-# patches/ntdll-foreign-thread-faults.patch the three fault handlers and its own guard (a
-# function of its own in this unoptimized build, so only in the patched file)
+# patches/ntdll-foreign-thread-faults.patch the three fault handlers and its own guard,
+# patches/ntdll-msync-waits.patch msync's semaphore release and its waits, with signal_all split in
+# two and four helpers of its own (a new function, inline ones too, is one of its own in this
+# unoptimized build, so only in the patched file)
 PATCHED_ONLY = {"_pthread_exit_wrapper", "_segv_handler", "_trap_handler", "_fpe_handler",
-                "_is_foreign_thread_fault"}
+                "_is_foreign_thread_fault",
+                "_msync_wait_single", "_msync_wait_objs", "_msync_release_semaphore_obj", "_signal_all",
+                "_signal_multiple_waiters", "_semaphore_sleep", "_semaphore_may_have_sleepers",
+                "_parse_timeout", "_start_timeout"}
 # the imports they add: the guard's raise()
 PATCHED_IMPORTS = {"_raise"}
 
@@ -117,7 +122,7 @@ def main():
         print("stock rebuild vs engine: every function's code the same (addresses masked)")
     d = differing(fs, fp)
     if set(d) != PATCHED_ONLY:
-        print(f"patched vs stock: functions that differ: {d[:10]} (expected: {sorted(PATCHED_ONLY)})")
+        print(f"patched vs stock: functions that differ: {d} (expected: {sorted(PATCHED_ONLY)})")
         ok = False
     else:
         print("patched vs stock: only these differ: " + ", ".join(

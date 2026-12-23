@@ -14,6 +14,11 @@
 #                               handler, and the process hung with the fault lost. The handlers
 #                               now give such a fault its default action and send it again, so
 #                               it ends the process (OmniTroid/wine#8, ported)
+#   ntdll-msync-waits.patch     a semaphore release called __ulock_wake with no thread asleep on
+#                               the semaphore, and every wait read the clock. A release now skips
+#                               the call when no thread of this process sleeps on it and no other
+#                               process has it, and only a wait about to sleep on a relative
+#                               timeout reads the clock for its deadline
 #   ntdll.so                    the unix side of ntdll (x86_64), ad-hoc signed
 #   COPYING.LIB, LICENSE        Wine's license texts (LGPL-2.1-or-later), from the same sources
 #   VERSION                     what it was built from
@@ -27,7 +32,8 @@
 # athei's CI has; ntdll uses none of them). It builds the unpatched ntdll.so too, and
 # scripts/ntdll-compare.py checks that it is the engine's in exports, imports, libraries and
 # the code of every function (the toolchain is right), and that the patches change only
-# pthread_exit_wrapper and the three fault handlers (with the guard's own function). The
+# pthread_exit_wrapper, the three fault handlers and msync's semaphore release and waits (with
+# the patches' own functions). The
 # files are not byte for byte the engine's: athei linked with Xcode 26's ld, which lays out a
 # section and the stubs differently from the ld here.
 #
@@ -45,7 +51,7 @@ ROOT="$PWD"
 # shellcheck source=scripts/cache-env.sh
 . scripts/cache-env.sh
 OUT="$ROOT/prebuilt/ntdll"
-PATCHES="ntdll-msync-alert-fd ntdll-foreign-thread-faults"
+PATCHES="ntdll-msync-alert-fd ntdll-foreign-thread-faults ntdll-msync-waits"
 W="${NTDLL_WORK:-/tmp/swtor-on-mac-ntdll}"
 case "$W" in *" "*) echo "NTDLL_WORK must not contain spaces (Wine's makefiles break on them)" >&2; exit 1 ;; esac
 SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
