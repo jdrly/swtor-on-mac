@@ -522,16 +522,17 @@ echo "== 2c. what the app takes for the game (it brings the game to the front wh
 # hard link of the loader, whose process Wine shows as .../retailclient/swtor.exe (argv[0])
 is_game() { "$APP/Contents/MacOS/SWTORonMac" --is-game "$@" 2>/dev/null; }
 GT="$SANDBOX/usertmp/winetemp-9-8-7-6"
-mkdir -p "$GT" "$SANDBOX/gm/SWTOR.app/Contents/MacOS"
-cp "$SANDBOX/fake" "$SANDBOX/gm/SWTOR.app/Contents/MacOS/swtor.exe"
-ln -sf "$SANDBOX/gm/SWTOR.app/Contents/MacOS/swtor.exe" "$GT/wine"
+mkdir -p "$GT" "$SANDBOX/gm/Star Wars - The Old Republic.app/Contents/MacOS"
+cp "$SANDBOX/fake" "$SANDBOX/gm/Star Wars - The Old Republic.app/Contents/MacOS/swtor.exe"
+ln -sf "$SANDBOX/gm/Star Wars - The Old Republic.app/Contents/MacOS/swtor.exe" "$GT/wine"
 cp "$SANDBOX/fake" "$GT/loader" && ln -f "$GT/loader" "$GT/wine2"
 check "game: the Game Mode link (no bundle id)" test "$(is_game - "$GT/wine" 0)" = game
 g1=$(orphan_as '/Games/SWTOR/retailclient/swtor.exe' "$GT/wine2")
 g2=$(orphan_as 'C:\windows\explorer.exe' "$GT/wine2"); sleep 0.3
 check "game: a winetemp loader whose argv[0] is swtor.exe (Game Mode off)" test "$(is_game - "$GT/wine2" "$g1")" = game
 check "game: not another Wine program from the same loader" test "$(is_game - "$GT/wine2" "$g2")" = "not game"
-check "game: the Game Mode bundle id" test "$(is_game cz.jandrly.swtoronmac.game /x/y 0)" = game
+check "game: the Game Mode bundle id" test "$(is_game cz.jandrly.swtoronmac.swtor /x/y 0)" = game
+check "game: the Game Mode bundle id of 0.1.17 and older" test "$(is_game cz.jandrly.swtoronmac.game /x/y 0)" = game
 check "game: not another app" test "$(is_game com.apple.Safari /Applications/Safari.app/Contents/MacOS/Safari 1)" = "not game"
 kill "$g1" "$g2" 2>/dev/null || true
 rm -rf "$GT" "$SANDBOX/gm"
@@ -645,7 +646,7 @@ wm_is() {
 check "install: the app's Mac driver, all three files (raw mouse-look on by default)" wm_is app
 check "install: the engine's own kept as .stock" eval 'test "$(shasum -a 256 "$WM/winemac.so.stock" | cut -d" " -f1)" = "$WM_STOCK" && test "$(shasum -a 256 "$WL/x86_64-windows/winemac.drv.stock" | cut -d" " -f1)" = "$WM_STOCK64" && test "$(shasum -a 256 "$WL/i386-windows/winemac.drv.stock" | cut -d" " -f1)" = "$WM_STOCK32"'
 check "install: the app's ntdll.so (msync fix), the engine's own kept as .stock" ntdll_is_apps
-check "install: the Game Mode bundle gets the app's ntdll.so" cmp -s "$APP/Contents/Resources/wine/ntdll.so" "$SOM/gamemode/SWTOR.app/Contents/MacOS/ntdll.so"
+check "install: the Game Mode bundle gets the app's ntdll.so" cmp -s "$APP/Contents/Resources/wine/ntdll.so" "$SOM/gamemode/Star Wars - The Old Republic.app/Contents/MacOS/ntdll.so"
 check "install: manifest ntdll app" test "$(plutil -extract ntdll raw -o - "$SOM/install-manifest.json")" = app
 check "install: the app's d3dx9_43.dll, the engine's own kept as .stock" d3dx9_is_apps
 check "install: manifest d3dx9 app" test "$(plutil -extract d3dx9 raw -o - "$SOM/install-manifest.json")" = app
@@ -659,9 +660,10 @@ check "install: manifest winemac app" test "$(plutil -extract winemac raw -o - "
 check "install: GrabPointer=n" reg_has 'Software\\Wine\\AppDefaults\\swtor.exe\\X11 Driver' '"GrabPointer"="n"'
 check "install: EmulateModeset=y for the prefix (a game resolution change is scaled, the Mac's display mode stays)" reg_has 'Software\\Wine\\X11 Driver' '"EmulateModeset"="y"'
 check "install: d3d9 override" reg_has 'Software\\Wine\\AppDefaults\\swtor.exe\\DllOverrides' '"d3d9"="native,builtin"'
-check "install: gamemode exe = engine loader" cmp -s "$SOM/engine/lib/wine/x86_64-unix/wine" "$SOM/gamemode/SWTOR.app/Contents/MacOS/swtor.exe"
-check "install: gamemode ntdll.so link (relative) to the engine's" eval 'cmp -s "$SOM/gamemode/SWTOR.app/Contents/MacOS/ntdll.so" "$SOM/engine/lib/wine/x86_64-unix/ntdll.so" && [ "$(readlink "$SOM/gamemode/SWTOR.app/Contents/MacOS/ntdll.so")" = ../../../../engine/lib/wine/x86_64-unix/ntdll.so ]'
-check "install: gamemode plist" plutil -lint -s "$SOM/gamemode/SWTOR.app/Contents/Info.plist"
+check "install: gamemode exe = engine loader" cmp -s "$SOM/engine/lib/wine/x86_64-unix/wine" "$SOM/gamemode/Star Wars - The Old Republic.app/Contents/MacOS/swtor.exe"
+check "install: gamemode ntdll.so link (relative) to the engine's" eval 'cmp -s "$SOM/gamemode/Star Wars - The Old Republic.app/Contents/MacOS/ntdll.so" "$SOM/engine/lib/wine/x86_64-unix/ntdll.so" && [ "$(readlink "$SOM/gamemode/Star Wars - The Old Republic.app/Contents/MacOS/ntdll.so")" = ../../../../engine/lib/wine/x86_64-unix/ntdll.so ]'
+check "install: gamemode plist" plutil -lint -s "$SOM/gamemode/Star Wars - The Old Republic.app/Contents/Info.plist"
+check "install: the Game Mode bundle has the official app's icon" eval 'cmp -s "$BS_APP/Contents/Resources/app.icns" "$SOM/gamemode/Star Wars - The Old Republic.app/Contents/Resources/app.icns" && [ "$(plutil -extract CFBundleIconFile raw -o - "$SOM/gamemode/Star Wars - The Old Republic.app/Contents/Info.plist")" = app.icns ]'
 check "install: env" grep -q '^SWTOR_ENGINE=' "$SOM/env"
 check "install: env engine id, no engine libraries" eval 'grep -qx SWTOR_ENGINE_ID=cx26 "$SOM/env" && ! grep -q "^SWTOR_FRAMEWORKS" "$SOM/env"'
 check "install: env compatdb rule (DXGI on wined3d)" eval '(set -a; . "$SOM/env"; [ "$WINE_COMPATDB" = "$(printf "v=5\nname=swtor-on-mac;exe=*;dxgi=wined3d")" ])'
@@ -867,7 +869,7 @@ if command -v x86_64-w64-mingw32-gcc >/dev/null; then
     local i kids
     for i in $(seq 100); do
       kids=$(pgrep -P "$pe_pid" | tr '\n' ' '); for k in $kids; do kids="$kids $(pgrep -P "$k" | tr '\n' ' ')"; done
-      "$HL_APP" --paths 2>/dev/null | awk -v k=" $kids " -v b="$SOM/gamemode/SWTOR.app/Contents/MacOS/swtor.exe" \
+      "$HL_APP" --paths 2>/dev/null | awk -v k=" $kids " -v b="$SOM/gamemode/Star Wars - The Old Republic.app/Contents/MacOS/swtor.exe" \
         'index(k, " " $1 " ") && (index($0, "/winetemp-") || index($0, b))' | head -1 | grep . && return 0
       sleep 0.1
     done
@@ -879,8 +881,8 @@ if command -v x86_64-w64-mingw32-gcc >/dev/null; then
   # shellcheck disable=SC2034 # (used in check's eval strings)
   gpath=${g#* }
   echo "  game: $g"
-  check "game end: the game runs from the Game Mode link, as hold-launcher's child" eval '[ -n "$g" ] && [ "$(realpath "$gpath")" = "$(realpath "$SOM/gamemode/SWTOR.app/Contents/MacOS/swtor.exe")" ] && [ "$(ps -o comm= -p "$pe_pid" | sed "s|.*/||")" = hold-launcher ] && [ "$(ps -o ppid= -p "$gpid" | tr -d " ")" = "$pe_pid" ]'
-  check "game end: gamemode.log names the link" eval 'tail -1 "$LOGS/gamemode.log" | piped -F -- "/wine -> $SOM/gamemode/SWTOR.app/Contents/MacOS/swtor.exe (command: swtor.exe ...)"'
+  check "game end: the game runs from the Game Mode link, as hold-launcher's child" eval '[ -n "$g" ] && [ "$(realpath "$gpath")" = "$(realpath "$SOM/gamemode/Star Wars - The Old Republic.app/Contents/MacOS/swtor.exe")" ] && [ "$(ps -o comm= -p "$pe_pid" | sed "s|.*/||")" = hold-launcher ] && [ "$(ps -o ppid= -p "$gpid" | tr -d " ")" = "$pe_pid" ]'
+  check "game end: gamemode.log names the link" eval 'tail -1 "$LOGS/gamemode.log" | piped -F -- "/wine -> $SOM/gamemode/Star Wars - The Old Republic.app/Contents/MacOS/swtor.exe (command: swtor.exe ...)"'
   st=0; wait "$pe_pid" || st=$?
   check "game end: the launcher's child ends with the game, with its exit code (7: $st)" eval '[ "$st" = 7 ] && { [ -z "$gpid" ] || ! alive "$gpid"; }'
   check "game end: hold.log: run time, language, exit code" eval 'grep "game ended" "$LOGS/hold.log" | tail -1 | piped -E "game ended after 0:00:0[5-9] attempt=[[:xdigit:]]{32} elapsed_ms=[0-9]+ \(lang=en-us\): exit code 7\$"'
@@ -1686,8 +1688,8 @@ check "logs: no watchdog sleep left" eval '! pgrep -fx "sleep 47" >/dev/null'
 # start.exe command)
 pre="$SOM/engine/lib/wine/x86_64-unix/wine"; m=$(stat -f '%Fm' "$pre")
 link="$SANDBOX/usertmp/winetemp-$(stat -f '%i-%z' "$pre")-${m%.*}-$((10#${m#*.}))/wine"
-mkdir -p "$(dirname "$link")" && ln -sf "$SOM/gamemode/SWTOR.app/Contents/MacOS/swtor.exe" "$link" &&
-  ln -sf "$SOM/gamemode/SWTOR.app/Contents/MacOS/swtor.exe" "${link%/*}/swtor.exe"
+mkdir -p "$(dirname "$link")" && ln -sf "$SOM/gamemode/Star Wars - The Old Republic.app/Contents/MacOS/swtor.exe" "$link" &&
+  ln -sf "$SOM/gamemode/Star Wars - The Old Republic.app/Contents/MacOS/swtor.exe" "${link%/*}/swtor.exe"
 if [ "$CHANNEL" = dev ]; then
   "$APP/Contents/Resources/d9mt-ab.sh" pfv cold=u1 >/dev/null
   mkdir -p "$H/Library/Caches/SWTOR on Mac/d9mt-ab/u1/pso"
@@ -1881,7 +1883,8 @@ if [ -x "$OLD_APP/Contents/Resources/som.sh" ]; then
   check "upgrade: the app's ntdll.so in the new engine" ntdll_is_apps
   check "upgrade: the app's d3dx9_43.dll in the new engine" d3dx9_is_apps
   check "upgrade: bridge in the new engine" cmp -s "$APP/Contents/Resources/d9mt/winemetal.so" "$SOM/engine/lib/wine/x86_64-unix/winemetal.so"
-  check "upgrade: Game Mode bundle from the new loader" eval 'cmp -s "$SOM/engine/lib/wine/x86_64-unix/wine" "$SOM/gamemode/SWTOR.app/Contents/MacOS/swtor.exe" && test -e "$SOM/gamemode/SWTOR.app/Contents/MacOS/ntdll.so"'
+  check "upgrade: Game Mode bundle from the new loader" eval 'cmp -s "$SOM/engine/lib/wine/x86_64-unix/wine" "$SOM/gamemode/Star Wars - The Old Republic.app/Contents/MacOS/swtor.exe" && test -e "$SOM/gamemode/Star Wars - The Old Republic.app/Contents/MacOS/ntdll.so"'
+  check "upgrade: the old Game Mode bundle is gone, env names the new one" eval '[ ! -e "$SOM/gamemode/SWTOR.app" ] && grep -qxF "SWTOR_GAMEMODE_APP=\"$SOM/gamemode/Star Wars - The Old Republic.app\"" "$SOM/env"'
   check "upgrade: env for the new engine" eval 'grep -qx SWTOR_ENGINE_ID=cx26 "$SOM/env" && grep -q "^WINE_COMPATDB=" "$SOM/env" && ! grep -q "^SWTOR_FRAMEWORKS" "$SOM/env"'
   check "upgrade: wrapper and helpers of this version" eval 'cmp -s "$APP/Contents/Resources/helpers/hold-launcher" "$BS_WINE/bin-real/hold-launcher" && diff -q <(sed "s|@CONF@|$SOM/env|" "$APP/Contents/Resources/wine-wrapper.sh") "$BS_WINE/bin/wine64-preloader" >/dev/null'
   out=$("$BS_WINE/bin/wine64-preloader" "$BS_WINE/bin/wine64" --version 2>&1 || true)

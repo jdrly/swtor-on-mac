@@ -237,7 +237,8 @@ add_log() {  # file max-bytes [folder in the zip [launcher]]: the end of a log (
 # report_ours <report>: false if a report's process ran from another app's files, as its path
 # shows (an .ips report's procPath, JSON-escaped; the Path: line of the others): a folder in
 # Application Support other than SWTOR on Mac's and Broadsword's, or an app bundle other than this
-# app (by its name, or this one's), the Game Mode bundle (SWTOR.app) and the official launcher.
+# app (by its name, or this one's), the Game Mode bundle (SWTOR.app in 0.1.17 and older) and the
+# official launcher.
 # Another CrossOver-based app's Wine (GW2 on Mac's) has the same process names, wine and
 # wineserver. macOS shortens the paths in its reports: the engine's wine is /Users/USER/*/wine,
 # GW2 on Mac's /Users/USER/Library/Application Support/GW2 on Mac arm64/*/wine.app/Contents/MacOS/wine.

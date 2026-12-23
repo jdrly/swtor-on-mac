@@ -1,0 +1,180 @@
+SWTOR on Mac: the game's icon and name in the Dock and Cmd+Tab.
+
+Wine makes that icon from the exe's .ico, and CrossOver's mask (CW Hack 25964) fills the whole
+canvas with it, without the margin macOS icons have, so it looks larger than every other app's.
+With SWTOR_APP_ICON set to a readable file (SWTOR on Mac's wrapper sets it for the game), the
+driver loads that file through the path CrossOver Hack 13440 already has. Unset, unreadable or not
+an image: the exe's icon, as before.
+
+Those places and the menu bar name the process after its loader, "wine". With SWTOR_APP_NAME set
+(the wrapper sets it for the game too), the driver gives LaunchServices that name and uses it for
+the Hide and Quit menu items. The Dock ignores that name for a process without a bundle: with
+SWTOR_APP_BUNDLE and SWTOR_APP_BUNDLE_ID set (the game's Game Mode bundle), LaunchServices gets
+those too, and the Dock shows the bundle's file name. It reads the bundle once, when the process
+becomes a foreground app, so all of it is set right before that. AppKit has no public call for
+this, so the driver looks up LaunchServices' private ones and does nothing if one is gone.
+
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+index d6a35ef..fb43bc1 100644
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -20,6 +20,7 @@
+ 
+ #include <dlfcn.h>
+ #include <time.h>
++#include <unistd.h>
+ #import <GameController/GameController.h>
+ 
+ #import "cocoa_app.h"
+@@ -225,6 +226,51 @@ - (void) handleApplicationShouldTerminateReply:(BOOL)reply;  /* CW Hack 22310 */
+ @end
+ 
+ 
++/* SWTOR on Mac: the game's name from its wrapper, for the Dock, Cmd+Tab and the menu bar, or nil. */
++static NSString* swtor_app_name(void)
++{
++    const char* name = getenv("SWTOR_APP_NAME");
++    return name && name[0] ? [NSString stringWithUTF8String:name] : nil;
++}
++
++/* What LaunchServices knows about the process: its display name and, with SWTOR_APP_BUNDLE set to a
++   folder it can read, the app bundle it belongs to and SWTOR_APP_BUNDLE_ID.  The Dock names the
++   process after that bundle's file name and reads it only once, when the process becomes a
++   foreground app, so this must come before that.  AppKit has no public call for it.  Nothing
++   happens if LaunchServices no longer has one of the three symbols. */
++static void swtor_set_app_identity(CFStringRef name)
++{
++    CFTypeRef (*get_asn)(void);
++    int32_t (*set_item)(int32_t, CFTypeRef, CFStringRef, CFTypeRef, CFDictionaryRef*);
++    const char* bundle = getenv("SWTOR_APP_BUNDLE");
++    const char* bundle_id = getenv("SWTOR_APP_BUNDLE_ID");
++    const CFStringRef* key;
++    CFStringRef value;
++    CFTypeRef asn;
++    void* lib = dlopen("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/LaunchServices",
++                       RTLD_LAZY | RTLD_LOCAL);
++
++    if (!lib) return;
++    get_asn = dlsym(lib, "_LSGetCurrentApplicationASN");
++    set_item = dlsym(lib, "_LSSetApplicationInformationItem");
++    key = dlsym(lib, "_kLSDisplayNameKey");
++    if (!get_asn || !set_item || !key || !*key || !(asn = get_asn())) return;
++    set_item(-2 /* the default session */, asn, *key, name, NULL);
++
++    if (!bundle || !bundle[0] || access(bundle, R_OK | X_OK)) return;
++    if ((value = CFStringCreateWithFileSystemRepresentation(NULL, bundle)))
++    {
++        set_item(-2, asn, CFSTR("LSBundlePath"), value, NULL);
++        CFRelease(value);
++    }
++    if (!bundle_id || !bundle_id[0]) return;
++    if ((value = CFStringCreateWithCString(NULL, bundle_id, kCFStringEncodingUTF8)))
++    {
++        set_item(-2, asn, CFSTR("CFBundleIdentifier"), value, NULL);
++        CFRelease(value);
++    }
++}
++
+ @implementation WineApplicationController
+ 
+     @synthesize keyboardType, lastFlagsChanged;
+@@ -398,6 +444,7 @@ - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+             NSMenu* mainMenu;
+             NSMenu* submenu;
+             NSString* bundleName;
++            NSString* appName = swtor_app_name();
+             NSString* title;
+             NSMenuItem* item;
+ 
+@@ -424,6 +471,7 @@ - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+                 }
+             }
+ 
++            if (appName) swtor_set_app_identity((CFStringRef)appName);
+             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+ 
+             if (activateIfTransformed)
+@@ -439,7 +487,7 @@ - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+ 
+             // Application menu
+             submenu = [[[NSMenu alloc] initWithTitle:WineLocalizedString(STRING_MENU_WINE)] autorelease];
+-            bundleName = [[NSBundle mainBundle] objectForInfoDictionaryKey:(NSString*)kCFBundleNameKey];
++            bundleName = appName ? appName : [[NSBundle mainBundle] objectForInfoDictionaryKey:(NSString*)kCFBundleNameKey];
+ 
+             if ([bundleName length])
+                 title = [NSString stringWithFormat:WineLocalizedString(STRING_MENU_ITEM_HIDE_APPNAME), bundleName];
+@@ -3738,6 +3786,8 @@ int macdrv_clip_cursor(CGRect r)
+  * there are more than one, then they represent different sizes or
+  * color depths from the icon resource.  If images is NULL or empty,
+  * restores the default application image.
++ *
++ * SWTOR on Mac: an image file at urlRef that loads is used instead of images.
+  */
+ void macdrv_set_application_icon(CFArrayRef images, CFURLRef urlRef)
+ {
+@@ -3745,12 +3795,12 @@ void macdrv_set_application_icon(CFArrayRef images, CFURLRef urlRef)
+     NSURL* url = (NSURL*)urlRef;
+ 
+     OnMainThreadAsync(^{
+-        // CrossOver Hack 13440: Get the icon from the passed-in URL if no images
++        // CrossOver Hack 13440: Get the icon from the passed-in URL
+         WineApplicationController* controller = [WineApplicationController sharedController];
+         NSImage* image = nil;
+-        if (!imageArray && url)
++        if (url)
+             image = [[[NSImage alloc] initWithContentsOfURL:url] autorelease];
+-        if (imageArray || ![image isValid])
++        if (![image isValid])
+             [controller setApplicationIconFromCGImageArray:imageArray];
+         else
+             controller.applicationIcon = image;
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+index 8419564..013b715 100644
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -27,6 +27,7 @@
+ 
+ #include "config.h"
+ 
++#include <unistd.h>
+ #include <IOKit/pwr_mgt/IOPMLib.h>
+ #define GetCurrentThread Mac_GetCurrentThread
+ #define LoadResource Mac_LoadResource
+@@ -832,16 +833,34 @@ void activate_on_following_focus(void)
+ }
+ 
+ 
++/***********************************************************************
++ *              swtor_app_icon_path
++ *
++ * SWTOR on Mac: the .icns its wrapper names for the game, or NULL.
++ */
++static const char *swtor_app_icon_path(void)
++{
++    const char *path = getenv("SWTOR_APP_ICON");
++    return path && path[0] && !access(path, R_OK) ? path : NULL;
++}
++
++
+ /***********************************************************************
+  *              set_app_icon
+  */
+ static void set_app_icon(void)
+ {
++    const char *icon_path = swtor_app_icon_path();
++    CFURLRef icon_url = NULL;
+     CFArrayRef images = create_app_icon_images();
+-    if (images)
++
++    if (icon_path)
++        icon_url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)icon_path, strlen(icon_path), FALSE);
++    if (images || icon_url)
+     {
+-        macdrv_set_application_icon(images, NULL);
+-        CFRelease(images);
++        macdrv_set_application_icon(images, icon_url);
++        if (images) CFRelease(images);
++        if (icon_url) CFRelease(icon_url);
+     }
+     else /* CrossOver Hack 13440: Find an icon from the CrossOver app bundle */
+     {

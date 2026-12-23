@@ -11,8 +11,8 @@ Stock vs patched (does the patch change only what it should?): every function by
 its code size, from the local symbols both rebuilds still have.
 Exits non-zero if the stock rebuild does not match the engine's file in exports, libraries,
 ObjC methods or options, or if the patches change anything outside the keyboard code, the
-mouse and cursor code (the mouse patches), the native fullscreen functions (by name) and
-option parsing.
+mouse and cursor code (the mouse patches), the native fullscreen functions (by name), the
+application icon and name and option parsing.
 """
 import bisect
 import re
@@ -27,7 +27,9 @@ OPTIONS = ("CursorClippingLocksWindows", "RetinaMode", "PhysicalKeyboard", "RawM
 # cocoa_event.m, the unix call table's new entry and the init handshake (wow64_init), the blocks
 # of those files, and the static inline CoreGraphics/AppKit helpers (one more copy where the
 # patches use them); the native fullscreen patch: its decision, notch safe-area display helpers
-# (display.c, cocoa_display.m, cocoa_window.m) and the blocks that log/refresh it
+# (display.c, cocoa_display.m, cocoa_window.m) and the blocks that log/refresh it; the app icon patch:
+# set_app_icon, its path helper, macdrv_set_application_icon's block and the app identity's helpers
+# (transformProcessToForeground: too, an ObjC method: listed below, not checked)
 ALLOWED = re.compile(r"^(_macdrv_compute_keyboard_layout|_macdrv_GetKeyNameText|_macdrv_MapVirtualKeyEx|_us_key_char"
                      r"|_setup_options|_macdrv_init|_macdrv_init_thread_data|_macdrv_get_input_source_info"
                      r"|___macdrv_get_input_source_info_block_invoke"
@@ -50,7 +52,8 @@ ALLOWED = re.compile(r"^(_macdrv_compute_keyboard_layout|_macdrv_GetKeyNameText|
                      r"|export_cached_insets|emulated_mode_needs_update|init_session)"
                      r"|___macdrv_nativefs_(start|request_display_refresh)_block_invoke"
                      r"|_screen_covered_by_rect|_macdrv_get_monitors|_find_best_display_mode"
-                     r"|_display_get_modes|_display_get_current_mode|_macdrv_displays_changed|_macdrv_UpdateDisplayDevices)$")
+                     r"|_display_get_modes|_display_get_current_mode|_macdrv_displays_changed|_macdrv_UpdateDisplayDevices"
+                     r"|_set_app_icon|_swtor_app_icon_path|_swtor_app_name|_swtor_set_app_identity|___macdrv_set_application_icon_block_invoke)$")
 
 
 def run(*args):
@@ -151,4 +154,4 @@ if problems:
     print("PROBLEMS:", *problems, sep="\n  ")
     sys.exit(1)
 print("OK: the stock rebuild matches the engine's file; the patches change only the keyboard, mouse and native "
-      "fullscreen and MetalFX host code and options")
+      "fullscreen, MetalFX host and app icon code and options")

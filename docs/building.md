@@ -74,10 +74,10 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   athei's build; the engine download pinned in `src/som.sh` for linking) with
   `patches/winemac-physical-keys.patch`, SWGL on Mac's `winemac-swgl-relative-mouse.patch` and
   `winemac-swgl-input-thread.patch` (unchanged copies), `winemac-swtor-mouse.patch`,
-  `winemac-native-fullscreen.patch` and `winemac-metalfx-host.patch`, in that order, into `prebuilt/winemac`, together with an
+  `winemac-native-fullscreen.patch`, `winemac-metalfx-host.patch` and `winemac-app-icon.patch`, in that order, into `prebuilt/winemac`, together with an
   unpatched build: `scripts/winemac-compare.py` checks that one against the engine's own
   `winemac.so` and that the patches change only the keyboard and mouse functions, the native
-  fullscreen and MetalFX host functions and the options; the PE sides are checked by their imports and
+  fullscreen, MetalFX host and app icon functions and the options; the PE sides are checked by their imports and
   sections. It also refuses if a patch hides the cursor by turning it off (`[NSCursor hide]`),
   which would cost Direct presentation (Xcode, Rosetta, Homebrew bison; llvm-mingw pinned as in
   athei's build). The build is reproducible (the PE sides without their debug info).

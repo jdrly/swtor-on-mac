@@ -174,6 +174,15 @@ display that reports what happens to the window when that display goes away. Run
 GUI session that nobody is using: each run takes the screen for a few seconds. The probe isn't part
 of the app.
 
+`scripts/test-app-icon.sh` tests the game's icon and name in the Mac driver: it cuts
+`swtor_app_icon_path` and `swtor_set_app_identity` out of `patches/winemac-app-icon.patch`, builds
+them with a C compiler and runs the first on a readable, a missing, an empty and no
+`SWTOR_APP_ICON`, the second on a stand-in LaunchServices with each part missing in turn, and with a
+readable, a missing, an empty and no `SWTOR_APP_BUNDLE`. It also checks that the patch sets the
+identity before the process becomes a foreground app. Each check runs again on a control without its
+guard or in the wrong order, which must fail. `scripts/test-fixtures.sh` runs it in its `app-icon`
+group.
+
 `scripts/test-wine-waits.sh` tests what `patches/ntdll-msync-waits.patch` and
 `patches/winemac-swtor-mouse.patch` no longer wait for, without Wine or AppKit. Like the native
 fullscreen test below, it cuts plain C out of the patches. `scripts/msync-waits-test.c` runs msync's
