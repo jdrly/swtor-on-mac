@@ -8,3 +8,4 @@ patches, in this order:
   patches/winemac-swtor-mouse.patch sha256 9fb34b59842e03fd761a4cd40be0db80432f3dcea0bd59d00b0f61a92db09789
   patches/winemac-native-fullscreen.patch sha256 ee608dfb2f8ae2c20b691d5106cce092aa6256f7ca8c2bdeaa6c9560c39d3956
   patches/winemac-metalfx-host.patch sha256 eca0cdeb3b23d667e6a69208a90ef3ca598044e1cadaeea971022756a8851f8b
+  patches/winemac-app-icon.patch sha256 7d5925ab61f5080ec58963c4443ea9c192f10f0b67a80890e00a34e21a79fcf0
