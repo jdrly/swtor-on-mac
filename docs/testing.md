@@ -87,6 +87,26 @@ and group `stage` holds that tree against the built app on macOS. The small stan
 `plutil`, `stat -f` and `cp -c` in `scripts/shims/` are used there only, never on macOS or in the app.
 The Linux job runs bash 5 and GNU tools; only the macOS groups run under macOS's bash 3.2.
 
+For the 0.3 backend I run `scripts/test-fixtures.sh <dir.app> backend-030`. I use the staged
+`Contents/Resources/backend/main.sh` with a private `SWTOR_ON_MAC_ROOT`, a planted official app
+and `SWTOR_ON_MAC_TEST_MACOS_VERSION`. The current window still runs `som.sh`.
+
+I supply a test payload through `SWTOR_ON_MAC_COMPONENT_SOURCE` in the sandbox. It holds
+`engine-arm64/` and a C-sorted SHA-256 listing of every file relative to that directory
+(`./bin/wine`, etc.) in `manifest-arm64.sha256`. I check the copied tree against this listing
+before replacing the engine. I ship no Wine payload. The sandbox skips Wine prefix initialization
+and Launch Services registration.
+
+I read one event per line starting with `@protocol 1`. I use `@kv key value` for status and
+settings, with spaces allowed in the value. I only accept a launch after `prepare-play` returns
+`@ready broadsword-mac <path>`, `@done` and a zero exit status without an error.
+
+I keep the old engine, prefix, settings and environment in place. I save the old wrappers and
+Game Mode bundle in `rollback-03` and activate `generation=arm64` only after verifying the copy
+and installing the hook. I test a failure halfway through the hook change with
+`SWTOR_ON_MAC_TEST_FAULT=hook`. Rollback restores the old wrappers and bundle. Uninstall puts
+the original preloaders back. In both cases I leave `prefix-arm64` in place to keep player data.
+
 The groups: the
 session report on a sample log (the suite's section 6f, which `test-sandbox.sh` runs from the same
 file in `scripts/fixtures/`), the suite's end under a job runner on planted sandboxes, the d9mt

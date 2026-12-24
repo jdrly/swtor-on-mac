@@ -1,0 +1,77 @@
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C
+umask 077
+echo '@protocol 1'
+BACKEND="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=src/backend/lib/protocol.sh
+. "$BACKEND/lib/protocol.sh"
+# shellcheck source=src/backend/lib/paths.sh
+. "$BACKEND/lib/paths.sh"
+# shellcheck source=src/backend/lib/transaction.sh
+. "$BACKEND/lib/transaction.sh"
+# shellcheck source=src/backend/lib/lock.sh
+. "$BACKEND/lib/lock.sh"
+# shellcheck source=src/backend/lib/settings.sh
+. "$BACKEND/lib/settings.sh"
+# shellcheck source=src/backend/lib/components.sh
+. "$BACKEND/lib/components.sh"
+# shellcheck source=src/backend/lib/identity.sh
+. "$BACKEND/lib/identity.sh"
+# shellcheck source=src/backend/lib/hook.sh
+. "$BACKEND/lib/hook.sh"
+# shellcheck source=src/backend/lib/migrate.sh
+. "$BACKEND/lib/migrate.sh"
+# shellcheck source=src/backend/lib/lifecycle.sh
+. "$BACKEND/lib/lifecycle.sh"
+# shellcheck source=src/backend/lib/play.sh
+. "$BACKEND/lib/play.sh"
+
+trap finish EXIT
+trap 'exit 1' HUP TERM INT
+# Filesystem errors can contain account names and untrusted line breaks.
+exec 2>/dev/null
+command=${1:-}
+case "$command" in
+  settings-set) [ "$#" = 3 ] || die "Expected a key and value" ;;
+  status|settings-get|prepare-play|install|repair|reset-prefix|migrate|rollback|uninstall)
+    [ "$#" = 1 ] || die "Unexpected argument" ;;
+  *) die "Unknown command $command" ;;
+esac
+case "$command" in
+  status|settings-get) ;;
+  *)
+    if [ -n "${SWTOR_ON_MAC_DRY_RUN:-}" ]; then proto_notice dry-run; proto_done; exit 0; fi
+    acquire ;;
+esac
+generation
+case "$command" in
+  status)
+    proto_kv generation "$active"
+    if [ -d "$APP" ]; then proto_kv official_app "$APP"; else proto_kv official_app missing; fi
+    if legacy_present; then proto_kv legacy 1; else proto_kv legacy 0; fi ;;
+  settings-get)
+    if [ -e "$SETTINGS" ] || [ "$active" = arm64 ]; then settings_load; fi
+    for key in $keys; do proto_kv "$key" "${!key}"; done ;;
+  settings-set)
+    if [ -e "$SETTINGS" ] || [ "$active" = arm64 ]; then settings_load; fi
+    set_value "$2" "$3" || die "Invalid setting $2"
+    settings_write ;;
+  *)
+    check_session
+    case "$command" in
+      install|migrate|repair) install_backend "$command" ;;
+      prepare-play) prepare_play ;;
+      reset-prefix)
+        require_arm64
+        verify_prefix
+        components_match "$ENGINE" "$MANIFEST" || die "Repair the engine"
+        new_prefix reset ;;
+      rollback) rollback ;;
+      uninstall) uninstall ;;
+    esac ;;
+esac
+committed=1
+case "$command" in install|migrate|repair|rollback|uninstall) register_identity ;; esac
+if [ "$command" = prepare-play ]; then proto_ready broadsword-mac "$APP"; fi
+proto_done

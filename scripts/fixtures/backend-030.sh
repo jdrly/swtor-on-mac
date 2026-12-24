@@ -1,0 +1,211 @@
+# shellcheck shell=bash
+fx_030() {
+  local expect=$1 rc=0
+  shift
+  HOME="$d/home" SWTOR_ON_MAC_ROOT="$d" SWTOR_ON_MAC_COMPONENT_SOURCE="$payload" \
+    SWTOR_ON_MAC_TEST_MACOS_VERSION="$version" SWTOR_ON_MAC_SETTLE="$settle" \
+    SWTOR_ON_MAC_TEST_FAULT="$fault" "$BASH" "$main" "$@" >"$out" || rc=$?
+  if [ "$(head -1 "$out")" != "@protocol 1" ]; then
+    bad "$*: missing protocol"
+  elif [ "$expect" = ok ] && [ "$rc" = 0 ] && [ "$(tail -1 "$out")" = @done ] &&
+       ! grep -q '^@error' "$out"; then
+    ok "$*"
+  elif [ "$expect" = fail ] && [ "$rc" != 0 ] && grep -q '^@error ' "$out" &&
+       ! grep -Eq '^@(done|ready)' "$out"; then
+    ok "${1%%[[:cntrl:]]*} refused without launch or completion"
+  else
+    bad "$1 exited $rc (expected $expect)"
+    cat "$out"
+  fi
+}
+
+fx_backend_030() {
+  local r=$1 d=$2 main=$1/backend/main.sh out=$2/out payload=$2/payload
+  local version=27.0 fault="" settle=0 name="Star Wars - The Old Republic" b key pair file hash
+  local base="$d/home/Library/Application Support" cache="$d/home/Library/Caches/SWTOR on Mac/arm64"
+  local som="$base/SWTOR on Mac" bs="$base/com.broadsword.swtor/$name" app="$d/Applications/$name.app"
+  local wine="$bs/swtor-precompiled/Libraries/Wine" tree=$payload/engine-arm64
+  local conf="$som/settings-03.conf" prefix="$som/prefix-arm64" identity="$som/gamemode/$name.app"
+  local user="drive_c/users/Test Player" localdata="AppData/Local/SWTOR" settings docs
+  local pairs="renderer=dx12 metalfx=1 retina=0 native_fullscreen=0 fps_limit=40 fps_limit_battery=1
+    game_mode=0 metal_hud=1 physical_keyboard=0 mouse_look_speed=1.5 debug_logging=1"
+  local -a digest
+  if [ "$(uname -s)" = Darwin ]; then digest=(shasum -a 256); else digest=(sha256sum); fi
+  check "staged backend executable" test -x "$main"
+  mkdir -p "$tree"/{bin,d9mt,mullion,fex} "$app/Contents/Resources" "$wine/bin" "$bs/game"
+  mkdir "$app/Contents/MacOS"
+  echo '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>launcher</string></dict></plist>' >"$app/Contents/Info.plist"
+  install -m 755 "$r/wine/ntdll.so" "$app/Contents/MacOS/launcher"
+  echo icon >"$app/Contents/Resources/app.icns"
+  echo untouched >"$bs/game/asset"
+  for b in wine64 wine-preloader wine64-preloader; do
+    install -m 755 "$r/wine/ntdll.so" "$wine/bin/$b"
+    echo "$b" >>"$wine/bin/$b"
+  done
+  cp -R "$bs" "$d/stock"
+  for file in bin/wine bin/wineserver d9mt/d3d9.dll fex/libFEXCore.dylib mullion/d3d12core.dll; do
+    echo "$file" >"$tree/$file"
+  done
+  cat >"$tree/bin/wine" <<'STANDIN'
+#!/bin/bash
+printf '%s\n' "$WINEPREFIX" "$D9MT_AIR_CACHE" "$D9MT_FPS_CAP" "${WINE_MAC_APP_BUNDLE_ID:-helper}" "$@"
+STANDIN
+  chmod +x "$tree"/bin/*
+  (cd "$tree" && find . -type f -exec "${digest[@]}" {} + | LC_ALL=C sort) >"$payload/manifest-arm64.sha256"
+
+  fx_030 fail $'bad\r\n@ready bad\n@done\t\033'
+  check "one error frame, all controls removed" grep -Fxq "@error Unknown command bad@ready bad@done" "$out"
+  mv "$tree/fex" "$d/fex"
+  fx_030 fail install
+  check "partial payload cannot modify the launcher" diff -r "$d/stock" "$bs"
+  mv "$d/fex" "$tree/fex"
+  fx_030 ok install
+  fx_030 ok status
+  check "active generation" grep -Fxq "@kv generation arm64" "$out"
+  for b in d9mt mullion fex; do check "$b cache" test -d "$cache/$b"; done
+  ln "$conf" "$d/defaults"
+  for pair in $pairs; do fx_030 ok settings-set "${pair%%=*}" "${pair#*=}"; done
+  check "atomic replacement keeps old inode intact" grep -Fxq renderer=dx9 "$d/defaults"
+  fx_030 ok settings-get
+  for pair in $pairs; do check "read $pair" grep -Fxq "@kv ${pair%%=*} ${pair#*=}" "$out"; done
+  cp "$conf" "$d/valid"
+  for key in memory vsync dx12driver dx12fit overlay overlaylines dx12.foo; do fx_030 fail settings-set "$key" 1; done
+  fx_030 fail settings-set fps_limit 31
+  fx_030 fail settings-set retina "\$(touch '$d/pwned')"
+  check "rejections preserved settings" cmp "$conf" "$d/valid"
+  version=26.7.3
+  fx_030 fail prepare-play
+  check "macOS floor" grep -Fxq "@error macOS 27 or later is required" "$out"
+  version=27.0
+  mkdir "$som/.op.lock"
+  echo "$$" >"$som/.op.lock/pid"
+  fx_030 fail prepare-play
+  check "live lock" grep -Fxq "@notice busy" "$out"
+  echo 99999999 >"$som/.op.lock/pid"
+  mkdir "$som/.lock"
+  ln "$som/.op.lock/pid" "$som/.lock/backend-pid"
+  settle=20
+  fx_030 ok prepare-play
+  check "launch route" grep -Fxq "@ready broadsword-mac $app" "$out"
+  check "new frame limit" grep -Fxq D9MT_FPS_CAP=40 "$som/env-arm64"
+  HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
+  printf '%s\n' "$prefix" "$cache/d9mt/air-cache.sqlite3" 40 cz.jandrly.swtoronmac.swtor swtor.exe >"$d/expected"
+  check "the installed hook selects the new prefix and game identity" cmp "$d/launch" "$d/expected"
+  HOME="$d/home" "$BASH" "$wine/bin/wine64-preloader" wine64 reg.exe >"$d/launch"
+  check "helpers get no game identity" grep -Fxq helper "$d/launch"
+  check "only current runtime controls" test -z "$(grep -E '^(D9MT_|MULLION_)' "$som/env-arm64" | grep -Ev '^D9MT_(AIR_CACHE|PSO_ARCHIVE_DIR|FPS_CAP)=' || true)"
+  printf 'retina=$(touch "%s/pwned")\n' "$d" >"$conf"
+  fx_030 fail prepare-play
+  check "settings never executed" test ! -e "$d/pwned"
+  cp "$d/valid" "$conf"
+  printf '\0' >>"$conf"
+  fx_030 fail prepare-play
+  cp "$d/valid" "$conf"
+  mkdir -p "$prefix/$user/$localdata"
+  echo data >"$prefix/$user/$localdata/keep"
+  cp -R "$prefix" "$d/prefix"
+  echo damaged >>"$som/engine-arm64/bin/wine"
+  fx_030 fail prepare-play
+  fx_030 ok repair
+  check "component restored" cmp "$tree/bin/wine" "$som/engine-arm64/bin/wine"
+  check "repair leaves prefix alone" diff -r "$prefix" "$d/prefix"
+  echo damaged >>"$identity/Contents/Info.plist"
+  fx_030 fail prepare-play
+  fx_030 ok repair
+  mv "$wine/bin/wine-preloader" "$d/missing"
+  fx_030 fail prepare-play
+  check "changing launcher" grep -Fxq "@notice changing" "$out"
+  cp -p "$d/stock/swtor-precompiled/Libraries/Wine/bin/wine-preloader" "$wine/bin/"
+  fx_030 fail prepare-play
+  check "recent stock preloader" grep -Fxq "@notice changing" "$out"
+  settle=0
+  fx_030 ok prepare-play
+  check "hook repaired" cmp "$d/missing" "$wine/bin/wine-preloader"
+  touch "$prefix/discard"
+  ln -s "$bs/game" "$prefix/$user/$localdata/link"
+  fx_030 fail reset-prefix
+  check "failed backup preserves prefix" test -f "$prefix/discard"
+  rm "$prefix/$user/$localdata/link"
+  fx_030 ok reset-prefix
+  check "reset keeps player files and drops other state" diff -r "$prefix" "$d/prefix"
+  cp -p "$wine/bin-real/wine64-preloader" "$d/backup"
+  echo damaged >>"$wine/bin-real/wine64-preloader"
+  fx_030 fail uninstall
+  check "bad backup blocks both restores" cmp "$d/missing" "$wine/bin/wine-preloader"
+  cp -p "$d/backup" "$wine/bin-real/wine64-preloader"
+  fx_030 ok uninstall
+  check "stock preloaders and game restored exactly" diff -r "$d/stock" "$bs"
+  check "uninstall preserves player data" diff -r "$prefix" "$d/prefix"
+  check "engine removed" test ! -e "$som/engine-arm64"
+  mv "$prefix" "$d/retained"
+  mv "$cache" "$d/retained-cache"
+
+  settings="$user/$localdata/swtor/settings"
+  docs="$user/Documents/$name"
+  mkdir -p "$som/engine/bin" "$som/prefix/$settings/GUIProfiles" "$som/prefix/$docs"/{Screenshots,CombatLogs} "$identity" "$wine/bin-real"
+  for file in client_settings.ini client_settings_DX12.ini KeyBindings.ini GUIProfiles/layout.xml account.ini ContextError.ini; do
+    echo "$file" >"$som/prefix/$settings/$file"
+  done
+  echo shot >"$som/prefix/$docs/Screenshots/a.jpg"
+  echo log >"$som/prefix/$docs/CombatLogs/a.txt"
+  echo old >"$identity/old"
+  echo legacy >"$som/generation"
+  echo previous >"$som/env"
+  touch "$wine/bin-real/hold-launcher" "$wine/bin-real/setsid-exec"
+  echo previous >"$som/engine/bin/wine"
+  chmod +x "$som/engine/bin/wine"
+  printf '%s\n' dx12=on metalfx=quality dx12fps=45 physkeys=off hud=off dx12.hud=on debug=on \
+    memory=high overlay=on vsync=off "retina=\$(touch '$d/pwned')" >"$som/settings.conf"
+  for b in wine-preloader wine64-preloader; do
+    mv "$wine/bin/$b" "$wine/bin-real/$b"
+    printf '#!/bin/bash\n# SWTOR_ON_MAC_WRAPPER v1\nCONF="%s/env"\n' "$som" >"$wine/bin/$b"
+    chmod +x "$wine/bin/$b"
+  done
+  hash=$("${digest[@]}" <"$wine/bin-real/wine-preloader")
+  printf '{"original_preloaders_sha256":{"wine-preloader":"%s",' "${hash%% *}" >"$som/install-manifest.json"
+  hash=$("${digest[@]}" <"$wine/bin-real/wine64-preloader")
+  printf '"wine64-preloader":"%s"}}\n' "${hash%% *}" >>"$som/install-manifest.json"
+  cp -R "$som" "$d/legacy"
+  cp -R "$bs" "$d/previous"
+  fault=hook
+  fx_030 fail migrate
+  check "fault after first hook replacement" grep -Fxq "@error Injected hook failure" "$out"
+  check "no partial generation" diff -r "$som" "$d/legacy"
+  check "original hook and game intact" diff -r "$bs" "$d/previous"
+  check "no staged caches" test ! -e "$cache"
+  fault=""
+  fx_030 ok migrate
+  fx_030 ok prepare-play
+  check "legacy import never executes settings" test ! -e "$d/pwned"
+  for pair in renderer=dx12 metalfx=1 fps_limit=45 physical_keyboard=0 metal_hud=1 debug_logging=1; do
+    check "imported $pair" grep -Fxq "$pair" "$conf"
+  done
+  check "only 11 current settings" test "$(wc -l <"$conf" | tr -d ' ')" = 11
+  cp -R "$som/prefix" "$d/migrated"
+  rm "$d/migrated/$settings/ContextError.ini"
+  check "all settings and local files except ContextError.ini" diff -r "$d/migrated/drive_c" "$prefix/drive_c"
+  fx_030 ok rollback
+  check "back to legacy" grep -Fxq legacy "$som/generation"
+  fx_030 fail prepare-play
+  check "legacy wrappers restored exactly" diff -r "$bs" "$d/previous"
+  check "legacy Game Mode bundle" diff -r "$som/gamemode" "$d/legacy/gamemode"
+  fx_030 ok migrate
+  file=swtor-precompiled/Libraries/Wine/bin/wine-preloader
+  echo update >>"$d/stock/$file"
+  cp -p "$d/stock/$file" "$bs/$file"
+  fx_030 ok prepare-play
+  # A migration interrupted after replacing only the first preloader.
+  cp -p "$som/rollback-03/wine64-preloader" "$wine/bin/"
+  rm "$som/wine64-preloader.arm64.sha256"
+  echo legacy >"$som/generation"
+  fx_030 ok rollback
+  fx_030 ok migrate
+  fx_030 ok uninstall
+  for file in engine prefix env settings.conf install-manifest.json gamemode; do
+    check "legacy $file untouched" diff -r "$som/$file" "$d/legacy/$file"
+  done
+  check "official install byte-for-byte" diff -r "$bs" "$d/stock"
+  fx_030 ok install
+  fx_030 ok uninstall
+  check "reinstall preserves the old bundle" diff -r "$som/gamemode" "$d/legacy/gamemode"
+}
