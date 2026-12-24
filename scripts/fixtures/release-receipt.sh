@@ -82,6 +82,22 @@ EOF
     ok "release-receipt: the squash commit, same tree, other id: passes"
   else bad "release-receipt: the squash commit: $(grep -m1 '^FAIL' "$dir/out.txt")"; fi
 
+  "$rr" gate "$dir/rc" binary-diff pass >/dev/null
+  if "$rr" verify "$dir/rc" --require-gate smoke --require-gate binary-diff --require-gate sandbox-suite >"$dir/out.txt" ||
+    ! grep -q '^FAIL gate smoke: missing' "$dir/out.txt" || ! grep -q '^FAIL gate sandbox-suite: missing' "$dir/out.txt"; then
+    bad "release-receipt: a missing required gate must fail by name"
+  else ok "release-receipt: verify names both missing gates"; fi
+  "$rr" gate "$dir/rc" binary-diff fail >/dev/null
+  "$rr" gate "$dir/rc" sandbox-suite pass >/dev/null
+  rr_refused "binary-diff failed on its last run" "$dir/rc" "$sq" "FAIL gate binary-diff: failed"
+  if "$rr" verify "$dir/rc" --require-gate binary-diff >"$dir/out.txt" ||
+    ! grep -q '^FAIL gate binary-diff: failed' "$dir/out.txt"; then
+    bad "release-receipt: a failed required gate must fail by name"
+  else ok "release-receipt: the required gate failed"; fi
+  "$rr" gate "$dir/rc" binary-diff pass >/dev/null
+  check "release-receipt: both required gates pass after I rerun binary-diff" \
+    eval '(cd "$g" && "$rr" verify "$dir/rc" --require-gate binary-diff --commit "$sq" --notes "release-notes/$v.md" --require-gate sandbox-suite >/dev/null)'
+
   rr_rel other "$t_base clean"
   rr_refused "an app from another tree in dist/" "$dir/other" "$sq" "isn't the receipt's"
   rr_rel dirty "$t_feat changed"
@@ -137,7 +153,7 @@ EOF
   # after publishing: the downloaded assets against the receipt
   mkdir -p "$FX_ASSETS"
   cp "$dir/rc/SWTOR-on-Mac-$v.dmg" "$dir/rc/SWTOR-on-Mac-$v-from-9.8.6.delta" "$dir/rc/appcast.xml" "$FX_ASSETS/"
-  if out=$(PATH="$dir/bin:$PATH" "$rr" verify "$dir/rc" --release "v$v") &&
+  if out=$(PATH="$dir/bin:$PATH" "$rr" verify "$dir/rc" --release "v$v" --require-gate binary-diff) &&
     printf '%s\n' "$out" | piped -F "ok   SWTOR-on-Mac-$v.dmg"; then
     ok "release-receipt: the published assets pass, and verify names each file it compared"
   else bad "release-receipt: the published assets: $(printf '%s\n' "$out" | grep -m1 '^FAIL')"; fi

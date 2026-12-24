@@ -203,7 +203,7 @@ final class Installer {
     Task {
       // the check and the fresh status both inside the reservation: nothing else starts, and
       // a quit or an app update waits, until both have finished
-      let answer = Installer.rehookAnswer(await Installer.capture(script: script, arguments: ["rehook"]))
+      let answer = Installer.rehookAnswer(await Installer.captureResult(script: script, arguments: ["rehook"]))
       let values = Installer.parseStatus(await Installer.capture(script: script, arguments: ["status"]))
       applyStatus(values)
       rehooking = false
@@ -252,11 +252,17 @@ final class Installer {
   static let backgroundDismissedKey = "backgroundEndDismissed"
   static let loginItemsSettings = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!
 
-  // som.sh rehook's last "@done", "@notice" or "@error" line
-  nonisolated static func rehookAnswer(_ output: String) -> String {
-    output.split(separator: "\n").last {
-      $0.hasPrefix("@done ") || $0.hasPrefix("@notice ") || $0.hasPrefix("@error ")
-    }.map(String.init) ?? ""
+  // An error must survive a later @done line, even on a successful exit.
+  nonisolated static func rehookAnswer(_ result: (output: String, status: Int32)) -> String {
+    let lines = result.output.split(whereSeparator: { $0.isNewline })
+    if let error = lines.last(where: { $0 == "@error" || $0.hasPrefix("@error ") }) {
+      return String(error)
+    }
+    if let notice = lines.last(where: { $0 == "@notice busy" || $0 == "@notice changing" }) {
+      return String(notice)
+    }
+    if result.status != 0 { return "@error" }
+    return lines.last { $0.hasPrefix("@done ") || $0.hasPrefix("@notice ") }.map(String.init) ?? ""
   }
 
   // End Leftover Wine Processes: som.sh ends them if nothing else of SWTOR runs. Returns its
@@ -466,24 +472,13 @@ final class Installer {
   }
 
   static func capture(script: URL, arguments: [String]) async -> String {
+    await captureResult(script: script, arguments: arguments).output
+  }
+
+  private static func captureResult(script: URL, arguments: [String]) async -> (output: String, status: Int32) {
     await withCheckedContinuation { continuation in
-      let process = Process()
-      process.executableURL = URL(fileURLWithPath: "/bin/bash")
-      process.arguments = [script.path] + arguments
-      process.standardInput = FileHandle.nullDevice
-      let pipe = Pipe()
-      process.standardOutput = pipe
-      process.standardError = FileHandle.nullDevice
-      do {
-        try process.run()
-      } catch {
-        continuation.resume(returning: "")
-        return
-      }
       DispatchQueue.global().async {
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        continuation.resume(returning: String(decoding: data, as: UTF8.self))
+        continuation.resume(returning: runScript(arguments, script: script))
       }
     }
   }

@@ -215,8 +215,10 @@ This does not cover a power loss, a forced kill or the launcher changing its Win
 ## Launcher updates (the hook check when the app opens)
 
 The official launcher sometimes updates its own Wine and puts Broadsword's preloaders back in
-place of SWTOR on Mac's wrapper. SWTOR on Mac checks its hook each time the app opens, and
-right before **Play SWTOR** if the hook is gone (`som.sh rehook`). If a launcher update replaced
+place of SWTOR on Mac's wrapper. SWTOR on Mac checks its hook each time the app opens and
+before **Play SWTOR** opens the official app (`som.sh rehook`). If the check fails, I see the
+error and the official app stays closed. The same check applies if I click **Show SWTOR**
+just as the game quits and the app needs to start the launcher again. If a launcher update replaced
 the wrapper, it puts it back exactly like Install does and records the new preloaders in
 `install-manifest.json`; its log is `~/Library/Logs/SWTOR on Mac/rehook.log`. It leaves
 everything alone while an install, uninstall or settings change runs, when another Wine wrapper

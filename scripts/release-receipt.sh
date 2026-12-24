@@ -21,7 +21,7 @@
 #       the gate lines when the DMG and the deltas are unchanged.
 #   scripts/release-receipt.sh gate <dir> <name> pass|fail
 #       records a gate run, after checking that <dir>'s files are the receipt's
-#   scripts/release-receipt.sh verify <dir> [--commit <rev> --notes <file>]
+#   scripts/release-receipt.sh verify <dir> [--commit <rev> --notes <file>] [--require-gate <name>]...
 #       read-only, before publishing: the files in <dir> against their hashes, the DMG's name, the
 #       channel and the feed's versions against the receipt; with --commit, the commit to be
 #       tagged: its tree is the receipt's (a squash merge's equal tree passes; a tree that
@@ -30,9 +30,11 @@
 #       and so is <file>, the notes the publish uploads. The build number is checked with
 #       bundle_version from the build.sh beside this script; nothing of <rev> runs. Runs git in
 #       the current directory.
-#   scripts/release-receipt.sh verify <dir> --release <tag>
+#   scripts/release-receipt.sh verify <dir> --release <tag> [--require-gate <name>]...
 #       after publishing: downloads the release's assets (gh) and compares them with the
 #       receipt, the same files and the same hashes, and names each one it compared
+#   Every verify checks the last line for each gate: a fail blocks until a later pass.
+#   Repeat --require-gate to also reject a missing gate for each name given.
 #
 # Exit status: 0 passed; 1 a check failed; 2 usage.
 set -euo pipefail
@@ -41,11 +43,34 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 APP_NAME="SWTOR on Mac.app"
 
 die() { echo "release-receipt: $*" >&2; exit 1; }
-usage() { sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,/^# Exit status:/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 fails=0
 ok() { echo "ok   $*"; }
 no() { echo "FAIL $*"; fails=$((fails + 1)); }
+
+gate_name() {
+  local LC_ALL=C
+  case "$1" in ''|*[!a-z0-9-]*) die "a gate's name is lower-case letters, digits and -" ;; esac
+}
+
+check_gates() {
+  local problems problem
+  problems=$(awk -v required="$2" '
+    BEGIN {
+      n = split(required, names, " ")
+      for (i = 1; i <= n; i++) latest[names[i]] = "missing"
+    }
+    $1 == "gate" { latest[$2] = $3 }
+    END {
+      for (name in latest)
+        if (latest[name] != "pass") print "gate " name ": " (latest[name] == "fail" ? "failed" : "missing")
+    }
+  ' "$1")
+  while IFS= read -r problem; do
+    if [ -n "$problem" ]; then no "$problem"; fi
+  done <<<"$problems"
+}
 
 # field <receipt> <key>: the value of the receipt's one <key> line
 field() { sed -n "s/^$2 //p" "$1"; }
@@ -174,7 +199,7 @@ case "$cmd" in
     echo "release-receipt: $R ($(grep -c '^file ' "$R") files, source $src)" ;;
   gate)
     [ $# = 4 ] || usage
-    case "$3" in ''|*[!a-z0-9-]*) die "a gate's name is lower-case letters, digits and -" ;; esac
+    gate_name "$3"
     case "$4" in pass|fail) ;; *) usage ;; esac
     [ -f "$R" ] || die "no receipt at $R"
     well_formed "$R" && check_files "$R" "$dir" >/dev/null
@@ -183,13 +208,20 @@ case "$cmd" in
     echo "release-receipt: gate $3 $4 recorded" ;;
   verify)
     [ -f "$R" ] || die "no receipt at $R"
-    mode=${3:-} arg=${4:-} notes=""
-    case "$mode" in
-      '') [ $# = 2 ] || usage ;;
-      --release) [ $# = 4 ] || usage ;;
-      --commit) [ $# = 6 ] && [ "$5" = --notes ] || usage; notes=$6 ;;
-      *) usage ;;
-    esac
+    shift 2
+    mode="" arg="" notes="" required=""
+    while [ $# -gt 0 ]; do
+      [ $# -ge 2 ] && [ -n "$2" ] || usage
+      case "$1" in
+        --require-gate) gate_name "$2"; required="$required $2" ;;
+        --release|--commit) [ -z "$mode" ] || usage; mode=$1 arg=$2 ;;
+        --notes) [ -z "$notes" ] || usage; notes=$2 ;;
+        *) usage ;;
+      esac
+      shift 2
+    done
+    if [ "$mode" = --commit ]; then [ -n "$notes" ] || usage
+    else [ -z "$notes" ] || usage; fi
     echo "== $R: $(field "$R" version) $(field "$R" channel), source $(field "$R" source)"
     if well_formed "$R"; then
       if [ "$mode" = --release ]; then
@@ -200,6 +232,7 @@ case "$cmd" in
         [ "$mode" != --commit ] || check_commit "$R" "$arg" "$notes"
       fi
       sed -n 's/^gate \([^ ]*\) \([^ ]*\) \(.*\)/gate: \1 \2 (\3)/p' "$R"
+      check_gates "$R" "$required"
     fi
     if [ "$fails" = 0 ]; then echo "verify: PASS"; else echo "verify: FAIL ($fails)"; exit 1; fi ;;
   *) usage ;;
