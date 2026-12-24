@@ -2269,6 +2269,7 @@ echo "== 17. DirectX 12 (experimental, macOS 26.4+): settings, env, user.reg and
 # shellcheck source=scripts/fixtures/dx12-mullion.sh
 . scripts/fixtures/dx12-mullion.sh
 fx_dx12 "$APP" "$SANDBOX/dx12"
+fx_dx12_app "$APP" "$SANDBOX/dx12-app"
 # the game running as swtor_RC2.exe: install, uninstall and the registry settings wait for it,
 # and the window takes it for the game
 mkdir -p "$SANDBOX/decoy" "$SANDBOX/usertmp/winetemp-9-8-7-5"

@@ -84,11 +84,6 @@ fx_app_icon() {
   chmod 755 "$som/engine/lib/wine/x86_64-unix/wine"
   printf '#!/bin/bash\necho "$*" >>%q\n' "$d/registered" >"$d/lsregister"
   chmod 755 "$d/lsregister"
-  if [ "$(uname -s)" != Darwin ]; then   # (GNU cp has no -c, macOS's clone, and its stat another -f)
-    printf '#!/bin/bash\n[ "$1" != -c ] || shift\nexec /bin/cp "$@"\n' >"$d/bin/cp"
-    printf '#!/bin/bash\ncase "$2" in %%Fm) f=%%.9Y ;; %%i-%%z) f=%%i-%%s ;; *) exit 1 ;; esac\nexec /usr/bin/stat -c "$f" "$3"\n' >"$d/bin/stat"
-    chmod 755 "$d/bin/cp" "$d/bin/stat"
-  fi
 
   fx_ai_lib 'winetemp_link "$(engine_loader "$ENG")" wine'
   FX_AI_LINK=$(cat "$d/out.txt")

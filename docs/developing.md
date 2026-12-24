@@ -402,19 +402,21 @@ fail the run if anything tries to launch Wine or the official app:
 # All fixture groups (macOS, after ./build.sh)
 scripts/test-fixtures.sh
 
-# The same, three groups at a time, as Checks runs them
-scripts/test-fixtures.sh --jobs 3
+# Only those that need macOS, three at a time, as Checks runs them there
+scripts/test-fixtures.sh --jobs 3 --macos
+
+# The portable groups on Linux, on the app staged without Xcode, as Checks runs them there
+./build.sh --stage-only ".cache/stage/SWTOR on Mac.app"
+scripts/test-fixtures.sh --jobs 4 --portable ".cache/stage/SWTOR on Mac.app"
 
 # Specific groups (fast loop for DirectX 12, Mullion, settings sets, A/B switches)
 scripts/test-fixtures.sh "dist/SWTOR on Mac.app" dx12 dx12-mullion settings-sets session-report-dx12 d9mt-ab
 ```
 
-On Linux, pass a staged directory with `Contents/Resources/` (`session-report.sh`, `som.sh`,
-`wine-wrapper.sh`, `collect-logs.sh`, `dxvk.conf`, `d9mt/VERSION`) to run the portable groups
-(`session-report`, `session-report-dx12`, `d9mt-ab`, `air-codegen`, `d9mt-pin`, `mullion-pin`,
-`eval-exit`, `is-launcher`). Groups that call macOS tools (`plutil` in `som.sh` for `dx12`,
-`dx12-mullion` and `settings-sets`; `hdiutil` for `dx12-gptk`; `swiftc` for `version-table`;
-Rosetta for `exception-ports`) run on macOS or in CI's `build` job.
+`scripts/verify.sh` does both steps on Linux. A new group goes into `FX_ALL` and into one of
+`FX_GROUPS_PORTABLE` and `FX_GROUPS_MACOS` in `scripts/test-fixtures.sh`; until it does, nothing
+runs. Groups that need macOS are left out on Linux and named (`NOT RUN (macOS only)`). They run on a
+Mac or in CI's `build` job.
 
 ### Pin checks (Linux or macOS, needs `gh`)
 

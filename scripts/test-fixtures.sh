@@ -4,8 +4,12 @@
 # official app and no engine. The groups are in scripts/fixtures/<group>.sh; scripts/test-sandbox.sh
 # runs the same groups in its sections, with no copy of their checks.
 #
-#   scripts/test-fixtures.sh [--jobs N] [path/to/SWTOR on Mac.app] [group...]
+#   scripts/test-fixtures.sh [--jobs N] [--portable|--macos] [path/to/SWTOR on Mac.app] [group...]
 #
+# --portable: the groups that give the same results on Linux (FX_GROUPS_PORTABLE); there the app may
+# be build.sh's --stage-only tree, and scripts/shims stands in for macOS's plutil, stat -f and cp -c.
+# --macos: the rest. A group has to be in one of the lists, or nothing runs. Not on macOS, the
+# groups of the other list are left out of any run and named: NOT RUN (macOS only).
 # --jobs N (default 1: one after another in this shell) runs up to N groups at a time, each in a
 # shell, a folder, an empty home and an empty sandbox of its own; their output comes in the order
 # of the groups, and a group that stops before its end is a FAIL.
@@ -37,7 +41,9 @@
 # its own, kept from start to start, and Mullion's switches their variables; only here,
 # the suite's section 4d checks the other switches); dx12 (DirectX 12, development builds: what som.sh writes into env and the prefix's
 # user.reg as a development and as a release build, and the wrapper's swtor_RC2.exe start on a
-# planted install with a stand-in engine; also the suite's section 17); dx12-mullion
+# planted install with a stand-in engine; also the suite's section 17); dx12-app (what the compiled
+# app's Play does with a development build's DirectX 12 install before Update, and Play.swift's
+# windowFit (needs swiftc); also the suite's section 17); dx12-mullion
 # (development builds' Mullion for DirectX 12, som.sh set on a planted
 # install with the engine's real dxmt tree, downloaded once into .cache, and stand-ins of my
 # fork's archives: installed, named in env from its VERSION, the engine's files kept and put
@@ -71,10 +77,12 @@
 # packaged app's Windows binaries, and on made-up PE files of the wrong architecture, which must
 # fail; only here); content-sync (som.sh install on a planted Wine folder, then installed binaries
 # with other bytes under the same version: status says update_needed=yes, rehook and Reinstall put
-# the app's back, with a version-only control that misses it; only here); self (this
+# the app's back, with a version-only control that misses it; only here); stage (build.sh
+# --stage-only gives the built app's files, so the Linux runs test what ships; only here); self (this
 # script's own promises, each on a run of its own: a wrong session report fails the checks, also
 # with --jobs, where a group that stops early fails the run too, a check that starts Wine or the
-# app fails the run, the cleanup removes the root and nothing beside it).
+# app fails the run, a group in no list or in two stops it, the cleanup removes the root and nothing
+# beside it).
 # Env: FIXTURE_ROOT (default: a new folder in $TMPDIR; it must not exist yet; under a job runner
 #      it must be named, outside the temporary folders), KEEP=1 (leave the root for a look; it
 #      also stays when a check failed)
@@ -144,21 +152,56 @@ pass=0 fail=0
 . scripts/fixtures/pe-arch.sh
 # shellcheck source=scripts/fixtures/content-sync.sh
 . scripts/fixtures/content-sync.sh
-JOBS=1
-if [ "${1:-}" = --jobs ]; then
-  JOBS=${2:-}
-  case $JOBS in ''|0*|*[!0-9]*) echo "--jobs needs a number from 1, not \"$JOBS\"" >&2; exit 2 ;; esac
-  shift 2
-fi
+# shellcheck source=scripts/fixtures/stage.sh
+. scripts/fixtures/stage.sh
+JOBS=1 ONLY=""
+while :; do
+  case "${1:-}" in
+    --jobs)
+      JOBS=${2:-}
+      case $JOBS in ''|0*|*[!0-9]*) echo "--jobs needs a number from 1, not \"$JOBS\"" >&2; exit 2 ;; esac
+      shift 2 ;;
+    --portable|--macos) ONLY=${1#--}; shift ;;
+    *) break ;;
+  esac
+done
 APP="dist/SWTOR on Mac.app"
 if [ $# -gt 0 ] && [ -d "$1" ]; then APP=$1; shift; fi
 APP="$(cd "$APP" 2>/dev/null && pwd)" || { echo "no app at $APP; run ./build.sh" >&2; exit 1; }
 [ -x "$APP/Contents/Resources/session-report.sh" ] || { echo "no session-report.sh in $APP" >&2; exit 1; }
-FX_ALL="session-report session-report-dx12 field-kit job-sandbox orphan-as is-launcher eval-exit bridge fetch-errors system-reports d9mt-pin mullion-pin air-codegen d9mt-ab nativefs app-icon flushcap release-receipt version-table exception-ports dx12 dx12-mullion dx12-gptk settings-sets pe-arch content-sync self"
-FX_GROUPS="${*:-$FX_ALL}"
+FX_ALL="session-report session-report-dx12 field-kit job-sandbox orphan-as is-launcher eval-exit bridge fetch-errors system-reports d9mt-pin mullion-pin air-codegen d9mt-ab nativefs app-icon flushcap release-receipt version-table exception-ports dx12 dx12-app dx12-mullion dx12-gptk settings-sets pe-arch content-sync stage self"
+# Where each of them runs in Checks: its fixtures-linux job, or its macOS build job. What reads macOS
+# itself (hdiutil, swiftc, Rosetta, sysctl, its plutil on its reports, its ps) or the compiled app is
+# macOS only; self runs in both.
+FX_GROUPS_PORTABLE="session-report session-report-dx12 job-sandbox is-launcher eval-exit bridge fetch-errors d9mt-pin mullion-pin air-codegen d9mt-ab nativefs app-icon flushcap release-receipt dx12 dx12-mullion settings-sets pe-arch content-sync"
+FX_GROUPS_MACOS="field-kit orphan-as system-reports version-table exception-ports dx12-app dx12-gptk stage"
+FX_GROUPS_BOTH="self"
+split="$(printf '%s\n' $FX_GROUPS_PORTABLE $FX_GROUPS_MACOS $FX_GROUPS_BOTH | sort)"
+if [ "$split" != "$(printf '%s\n' $FX_ALL | sort -u)" ]; then
+  echo "each group must be in exactly one of FX_GROUPS_PORTABLE, FX_GROUPS_MACOS and FX_GROUPS_BOTH; not so:" \
+    "$(printf '%s\n' "$split" $FX_ALL | sort | uniq -c | awk '$1 != 2 { printf "%s ", $2 }')" >&2
+  exit 2
+fi
+case $ONLY in
+  portable) FX_GROUPS="$FX_GROUPS_PORTABLE $FX_GROUPS_BOTH" ;;
+  macos) FX_GROUPS="$FX_GROUPS_MACOS $FX_GROUPS_BOTH" ;;
+  *) FX_GROUPS="${*:-$FX_ALL}" ;;
+esac
+[ -z "$ONLY" ] || [ $# = 0 ] || { echo "--$ONLY names the groups; leave out: $*" >&2; exit 2; }
 for g in $FX_GROUPS; do
   case " $FX_ALL " in *" $g "*) ;; *) echo "unknown group $g (groups: $FX_ALL)" >&2; exit 2 ;; esac
 done
+NOT_RUN=""
+if [ "$(uname -s)" != Darwin ]; then
+  here=""
+  for g in $FX_GROUPS; do
+    case " $FX_GROUPS_MACOS " in *" $g "*) NOT_RUN="$NOT_RUN $g" ;; *) here="$here $g" ;; esac
+  done
+  FX_GROUPS=${here# }
+  PATH="$REPO/scripts/shims:$PATH"
+  # (the C tests take clang by default)
+  [ -n "${CC:-}" ] || command -v clang >/dev/null 2>&1 || export CC=gcc
+fi
 
 if under_job_runner; then owned_path FIXTURE_ROOT "${FIXTURE_ROOT:-}" || exit 64; fi
 if [ -n "${FIXTURE_ROOT:-}" ]; then
@@ -204,6 +247,7 @@ run_group() {
     air-codegen) fx_air_codegen "$REPO/scripts/air-codegen-guard.sh" "$REPO/scripts/build-d9mt.sh" "$ROOT/air-codegen" ;;
     d9mt-ab) fx_d9mt_ab "$REPO/scripts/d9mt-ab.sh" "$ROOT/d9mt-ab" ;;
     dx12) fx_dx12 "$APP" "$ROOT/dx12" ;;
+    dx12-app) fx_dx12_app "$APP" "$ROOT/dx12-app" ;;
     dx12-mullion) fx_dx12_mullion "$APP" "$ROOT/dx12-mullion" ;;
     dx12-gptk) fx_dx12_gptk "$APP" "$ROOT/dx12-gptk" ;;
     settings-sets) FX_SS_REPO=$REPO fx_settings_sets "$APP" "$ROOT/settings-sets" ;;
@@ -218,7 +262,9 @@ run_group() {
     exception-ports) fx_exception_ports "$APP" "$ROOT/exception-ports" ;;
     pe-arch) fx_pe_arch "$REPO/scripts/check-pe-arch.sh" "$APP" "$ROOT/pe-arch" ;;
     content-sync) fx_content_sync "$APP" "$ROOT/content-sync" ;;
+    stage) fx_stage "$REPO/build.sh" "$APP" "$ROOT/stage" ;;
     self) fx_self "$REPO/scripts/test-fixtures.sh" "$APP" "$ROOT/self" ;;
+    *) bad "$1: run_group doesn't know it" ;;
   esac
 }
 # run_job <number> <group>: run_group with a root of its own, $ROOT/jobs/<number>; its counts go
@@ -265,5 +311,6 @@ echo "== the end"
 [ ! -s "$ROOT/started.txt" ] || sed 's/^/  started: /' "$ROOT/started.txt"
 check "end: no check started Wine or the app" test ! -s "$ROOT/started.txt"
 echo "== $pass passed, $fail failed"
+[ -z "$NOT_RUN" ] || echo "== NOT RUN (macOS only):$NOT_RUN"
 if [ -z "${KEEP:-}" ] && [ "$fail" = 0 ]; then chmod -R u+w "$ROOT"; rm -rf "$ROOT"; else echo "(the root stays: $ROOT)"; fi
 [ "$fail" = 0 ]

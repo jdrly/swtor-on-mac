@@ -7,6 +7,8 @@
 #   the total is every group's checks;
 # - a check that starts Wine or the app fails the run and names the command, even when the
 #   command's failure is ignored (the stand-ins run nothing; the paths don't exist either);
+# - a group that is in neither the portable nor the macOS list, or in both, stops the run before any
+#   check;
 # - the cleanup removes the run's root and nothing beside it, and an existing folder is refused;
 # - under a job runner a temporary or missing root is refused, and so is the sandbox of
 #   scripts/test-sandbox.sh (on a stand-in app and a home without the official install: a run
@@ -15,7 +17,7 @@
 #
 #   fx_self <test-fixtures.sh> <app> <folder>
 fx_self() {
-  local tf=$1 real=$2/Contents/Resources/session-report.sh d=$3 suite a sent
+  local tf=$1 real=$2/Contents/Resources/session-report.sh d=$3 suite a sent refused=/tmp/som-refused.$$
   suite="$(dirname "$1")/test-sandbox.sh"
   mkdir -p "$d"
   for a in wrong starts suite; do mkdir -p "$d/$a.app/Contents/Resources"; done
@@ -36,6 +38,16 @@ fx_self() {
   check "self: Wine or the app started by a check fails the run, named ($FX_RC)" \
     eval '[ "$FX_RC" = 1 ] && grep -qx "  FAIL end: no check started Wine or the app" "$d/starts.txt" && grep -qx "  started: wine --version" "$d/starts.txt" && grep -qx "  started: open /nonexistent/fixture-check.app" "$d/starts.txt" && [ "$(grep -c "^  FAIL" "$d/starts.txt")" = 1 ]'
 
+  mkdir -p "$d/tree/scripts"
+  ln -s "$(dirname "$tf")/fixtures" "$(dirname "$tf")/cache-env.sh" "$d/tree/scripts/"
+  sed 's/^FX_ALL="/&unlisted /' "$tf" >"$d/tree/scripts/none.sh"
+  sed 's/^FX_GROUPS_MACOS="/&bridge /' "$tf" >"$d/tree/scripts/two.sh"
+  chmod 755 "$d/tree/scripts/none.sh" "$d/tree/scripts/two.sh"
+  FX_RC=0; "$d/tree/scripts/none.sh" "$2" session-report >"$d/none.txt" 2>&1 || FX_RC=$?
+  check "self: a group in no list stops the run, named ($FX_RC)" eval '[ "$FX_RC" = 2 ] && grep -q "not so: unlisted $" "$d/none.txt" && ! grep -q "^  ok " "$d/none.txt"'
+  FX_RC=0; "$d/tree/scripts/two.sh" "$2" session-report >"$d/two.txt" 2>&1 || FX_RC=$?
+  check "self: a group in two lists stops the run, named ($FX_RC)" eval '[ "$FX_RC" = 2 ] && grep -q "not so: bridge $" "$d/two.txt" && ! grep -q "^  ok " "$d/two.txt"'
+
   echo sentinel >"$d/sentinel"; touch -t 202001010000 "$d/sentinel"
   # shellcheck disable=SC2034 # (used in check's eval strings)
   sent="sentinel $(stat -f %m "$d/sentinel")"
@@ -46,8 +58,8 @@ fx_self() {
   FX_RC=0; KEEP='' FIXTURE_ROOT="$d/there" "$tf" "$2" session-report >"$d/there.txt" 2>&1 || FX_RC=$?
   check "self: an existing root is refused and left as it was ($FX_RC)" eval '[ "$FX_RC" = 2 ] && [ "$(ls "$d/there")" = file ] && [ "$(cat "$d/there/file")" = keep ]'
 
-  FX_RC=0; KEEP='' JOB_ID=00000001 JOB_ROOT="$d/queue" FIXTURE_ROOT=/tmp/som-fixtures-refused "$tf" "$2" session-report >"$d/job-tmp.txt" 2>&1 || FX_RC=$?
-  check "self: under a job runner a root in /tmp is refused ($FX_RC)" eval '[ "$FX_RC" = 64 ] && [ ! -e /tmp/som-fixtures-refused ] && grep -q "is in a temporary folder" "$d/job-tmp.txt"'
+  FX_RC=0; KEEP='' JOB_ID=00000001 JOB_ROOT="$d/queue" FIXTURE_ROOT="$refused" "$tf" "$2" session-report >"$d/job-tmp.txt" 2>&1 || FX_RC=$?
+  check "self: under a job runner a root in /tmp is refused ($FX_RC)" eval '[ "$FX_RC" = 64 ] && [ ! -e "$refused" ] && grep -q "is in a temporary folder" "$d/job-tmp.txt"'
   FX_RC=0; ( unset FIXTURE_ROOT KEEP; JOB_ID=00000001 JOB_ROOT="$d/queue" "$tf" "$2" session-report ) >"$d/job-none.txt" 2>&1 || FX_RC=$?
   check "self: under a job runner a root must be named ($FX_RC)" eval '[ "$FX_RC" = 64 ] && grep -q "FIXTURE_ROOT: under a job runner, name a folder" "$d/job-none.txt"'
   # (a root of its own outside the temporary folders: only when this run's root is one)
@@ -59,8 +71,8 @@ fx_self() {
   fi
 
   mkdir -p "$d/nohome"
-  FX_RC=0; HOME="$d/nohome" JOB_ID=00000001 JOB_ROOT="$d/queue" SANDBOX=/tmp/som-sandbox-refused "$suite" "$d/suite.app" >"$d/suite-tmp.txt" 2>&1 || FX_RC=$?
-  check "self: under a job runner the suite refuses a sandbox in /tmp ($FX_RC)" eval '[ "$FX_RC" = 64 ] && [ ! -e /tmp/som-sandbox-refused ] && grep -q "SANDBOX=/tmp/som-sandbox-refused is in a temporary folder" "$d/suite-tmp.txt"'
+  FX_RC=0; HOME="$d/nohome" JOB_ID=00000001 JOB_ROOT="$d/queue" SANDBOX=$refused "$suite" "$d/suite.app" >"$d/suite-tmp.txt" 2>&1 || FX_RC=$?
+  check "self: under a job runner the suite refuses a sandbox in /tmp ($FX_RC)" eval '[ "$FX_RC" = 64 ] && [ ! -e $refused ] && grep -q "SANDBOX=$refused is in a temporary folder" "$d/suite-tmp.txt"'
   FX_RC=0; ( unset SANDBOX; HOME="$d/nohome" JOB_ID=00000001 JOB_ROOT="$d/queue" "$suite" "$d/suite.app" ) >"$d/suite-none.txt" 2>&1 || FX_RC=$?
   check "self: under a job runner the suite refuses its default sandbox ($FX_RC)" eval '[ "$FX_RC" = 64 ] && grep -q "SANDBOX: under a job runner, name a folder" "$d/suite-none.txt"'
 }

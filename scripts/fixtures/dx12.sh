@@ -5,7 +5,7 @@
 # whose bin/wine records the command and the environment it got. Also covers the macOS 26.4
 # floor (26.3 refuses and falls back to DirectX 9; 26.4 and 27.0 work) and engine-update
 # preservation of the dxgi/dxmt and dxgi/gptk trees. No Wine, no game, no official app.
-# Fixture group dx12 (scripts/test-fixtures.sh) and scripts/test-sandbox.sh's section 17.
+# Fixture groups dx12 and dx12-app (scripts/test-fixtures.sh) and scripts/test-sandbox.sh's section 17.
 # Sourced; check and its counters come from lib.sh.
 
 # fx_dx12_res <dev|release>: the app's som.sh and the files it reads, with an app.properties of
@@ -334,12 +334,10 @@ STUB
   fx_dx12_engine_update "$d/engine-update"
 }
 
-# fx_dx12_pre_update <folder>: regression check for replacing a dev app with a release app before
-# clicking Update. rehook leaves env untouched (SWTOR_DX12_DRIVER=gptk or mullion); som.sh status
-# exposes dx12_driver=mullion-mtl3 vs installed_dx12_driver, and on macOS the release app's
-# --play-target / --play-check refuse to launch until Update or Reinstall runs.
-fx_dx12_pre_update() {
-  local d=$1 root som bs_app bs_wine app_ver pt pc
+# fx_dx12_pre_update_plant <folder>: an install of a development build with DirectX 12 on (D3DMetal),
+# hooked into a stand-in official app; the caller's root, som and bs_app name its parts
+fx_dx12_pre_update_plant() {
+  local d=$1 bs_wine
   mkdir -p "$d/root"
   root="$(cd "$d/root" && pwd -P)"
   som="$root/home/Library/Application Support/SWTOR on Mac"
@@ -356,6 +354,15 @@ fx_dx12_pre_update() {
   printf '{"version": "0.1.11-dev.1", "settings_sets": "yes"}\n' >"$som/install-manifest.json"
   printf 'dx12=on\ndx12driver=gptk\ndx12.hud=off\ndx12.hudpos=topcenter\n' >"$som/settings.conf"
   printf 'SWTOR_DX12=1\nSWTOR_DX12_DRIVER=gptk\n' >"$som/env"
+}
+
+# fx_dx12_pre_update <folder>: regression check for replacing a dev app with a release app before
+# clicking Update. rehook leaves env untouched (SWTOR_DX12_DRIVER=gptk or mullion); som.sh status
+# exposes dx12_driver=mullion-mtl3 vs installed_dx12_driver. (What the app's Play makes of it:
+# fx_dx12_app.)
+fx_dx12_pre_update() {
+  local d=$1 root som bs_app
+  fx_dx12_pre_update_plant "$d"
 
   FX_RC=0
   SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 "$FX_DX12_D/release/som.sh" rehook >"$d/rehook.txt" 2>&1 || FX_RC=$?
@@ -366,8 +373,23 @@ fx_dx12_pre_update() {
   check "dx12 pre-update: release status reports dx12_driver=mullion-mtl3 vs installed_dx12_driver=gptk ($FX_RC)" \
     eval '[ "$FX_RC" = 0 ] && grep -qx dx12=on "$d/status.txt" && grep -qx settings_sets=yes "$d/status.txt" && grep -qx dx12_driver=mullion-mtl3 "$d/status.txt" && grep -qx installed_dx12_driver=gptk "$d/status.txt"'
 
-  if [ -x "$FX_DX12_APP/Contents/MacOS/SWTORonMac" ] &&
-     [ "$(sed -n 's/^channel=//p' "$FX_DX12_APP/Contents/Resources/app.properties" 2>/dev/null)" = release ]; then
+  # Missing env: status must not fail under set -euo pipefail
+  rm -f "$som/env"
+  FX_RC=0
+  SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 "$FX_DX12_D/release/som.sh" status >"$d/status-noenv.txt" 2>&1 || FX_RC=$?
+  check "dx12 pre-update: status succeeds when env is absent ($FX_RC)" \
+    eval '[ "$FX_RC" = 0 ] && grep -qx dx12=off "$d/status-noenv.txt" && grep -qx installed_dx12_driver= "$d/status-noenv.txt"'
+}
+
+# fx_dx12_app <app> <folder>: fixture group dx12-app, the DirectX 12 checks that need the compiled app
+# or swiftc: what Play (--play-target, --play-check) does with a development build's install before
+# Update, and Play.swift's windowFit
+fx_dx12_app() {
+  local d=$2 root som bs_app app_ver pt pc playswift="$REPO/src/native/Play.swift"
+  FX_DX12_APP=$1
+  fx_dx12_pre_update_plant "$d"
+
+  if [ "$(sed -n 's/^channel=//p' "$FX_DX12_APP/Contents/Resources/app.properties")" = release ]; then
     # shellcheck disable=SC2034 # (pt/pc are read in check's eval strings)
     pt=$(SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null || true)
     # shellcheck disable=SC2034
@@ -396,14 +418,46 @@ fx_dx12_pre_update() {
     pt=$(SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 "$FX_DX12_APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null || true)
     check "dx12 pre-update: release Play allows launch when DirectX 12 is off in env ($pt)" \
       eval '[ "$pt" = "launch $bs_app" ]'
+  else
+    echo "  (skipped: what Play does before an Update; this is a development build)"
   fi
 
-  # Missing env: status must not fail under set -euo pipefail
-  rm -f "$som/env"
-  FX_RC=0
-  SWTOR_ON_MAC_ROOT="$root" SWTOR_ON_MAC_MACOS_VERSION=26.4 "$FX_DX12_D/release/som.sh" status >"$d/status-noenv.txt" 2>&1 || FX_RC=$?
-  check "dx12 pre-update: status succeeds when env is absent ($FX_RC)" \
-    eval '[ "$FX_RC" = 0 ] && grep -qx dx12=off "$d/status-noenv.txt" && grep -qx installed_dx12_driver= "$d/status-noenv.txt"'
+  if ! command -v swiftc >/dev/null 2>&1; then
+    bad "dx9 fit: Installer.windowFit not checked: no swiftc"
+  else
+    sed -n '/^  nonisolated static func windowFit(/,/^  }$/p' "$playswift" >"$d/windowFit.swift.part"
+    if grep -q 'static func windowFit(' "$d/windowFit.swift.part"; then
+      { echo 'import AppKit'
+        echo 'enum Installer {'
+        cat "$d/windowFit.swift.part"
+        echo '}'
+        cat <<'SWIFT'
+let a = Installer.windowFit(screens: [(frame: NSRect(x: 0, y: 0, width: 1512, height: 982),
+                                       visible: NSRect(x: 0, y: 0, width: 1512, height: 949),
+                                       safeTop: 32)], titleBar: 28)
+assert(a == ["0.00,0.00,1512.00,982.00,0.00,61.00,1512.00,921.00,32.00,33.00"], "single: \(a)")
+let b = Installer.windowFit(screens: [
+  (frame: NSRect(x: 0, y: 0, width: 1512, height: 982),
+   visible: NSRect(x: 0, y: 0, width: 1512, height: 949),
+   safeTop: 32),
+  (frame: NSRect(x: 1512, y: -98, width: 1920, height: 1080),
+   visible: NSRect(x: 1512, y: -98, width: 1920, height: 1055),
+   safeTop: 0)
+], titleBar: 28)
+assert(b == [
+  "0.00,0.00,1512.00,982.00,0.00,61.00,1512.00,921.00,32.00,33.00",
+  "1512.00,0.00,1920.00,1080.00,1512.00,53.00,1920.00,1027.00,0.00,25.00"
+], "dual: \(b)")
+assert(Installer.windowFit(screens: [], titleBar: 28).isEmpty)
+print("ok")
+SWIFT
+      } >"$d/windowFit.swift"
+      check "dx9 fit: Play.swift Installer.windowFit compiles and emits 10-field screen metrics" \
+        eval 'swiftc -o "$d/windowFit" "$d/windowFit.swift" && [ "$("$d/windowFit")" = ok ]'
+    else
+      bad "dx9 fit: Installer.windowFit not found in $playswift"
+    fi
+  fi
 }
 
 # fx_dx12_fit <folder>: DirectX 12's game window (Settings: "Fit game window to screen", som.sh
@@ -884,42 +938,6 @@ SH
   check "dx9 fit: Uninstall removes every size fit-window keeps" \
     eval '[ -e "$FX_DX12_SOM/fit-dx9" ] && [ -e "$FX_DX12_SOM/fit-dx12" ] && grep -q " fit-dx9 fit-dx12$" "$d/app-files.txt"'
   rm -rf "$set/client_settings.ini.new.123" "$set/client_settings_DX12.ini.new.456" "$FX_DX12_D/root/home/Library/Application Support/com.broadsword.swtor"
-
-  local playswift="${REPO:-.}/src/native/Play.swift"
-  if [ -f "$playswift" ] && command -v swiftc >/dev/null 2>&1; then
-    sed -n '/^  nonisolated static func windowFit(/,/^  }$/p' "$playswift" >"$d/windowFit.swift.part"
-    if grep -q 'static func windowFit(' "$d/windowFit.swift.part"; then
-      { echo 'import AppKit'
-        echo 'enum Installer {'
-        cat "$d/windowFit.swift.part"
-        echo '}'
-        cat <<'SWIFT'
-let a = Installer.windowFit(screens: [(frame: NSRect(x: 0, y: 0, width: 1512, height: 982),
-                                       visible: NSRect(x: 0, y: 0, width: 1512, height: 949),
-                                       safeTop: 32)], titleBar: 28)
-assert(a == ["0.00,0.00,1512.00,982.00,0.00,61.00,1512.00,921.00,32.00,33.00"], "single: \(a)")
-let b = Installer.windowFit(screens: [
-  (frame: NSRect(x: 0, y: 0, width: 1512, height: 982),
-   visible: NSRect(x: 0, y: 0, width: 1512, height: 949),
-   safeTop: 32),
-  (frame: NSRect(x: 1512, y: -98, width: 1920, height: 1080),
-   visible: NSRect(x: 1512, y: -98, width: 1920, height: 1055),
-   safeTop: 0)
-], titleBar: 28)
-assert(b == [
-  "0.00,0.00,1512.00,982.00,0.00,61.00,1512.00,921.00,32.00,33.00",
-  "1512.00,0.00,1920.00,1080.00,1512.00,53.00,1920.00,1027.00,0.00,25.00"
-], "dual: \(b)")
-assert(Installer.windowFit(screens: [], titleBar: 28).isEmpty)
-print("ok")
-SWIFT
-      } >"$d/windowFit.swift"
-      check "dx9 fit: Play.swift Installer.windowFit compiles and emits 10-field screen metrics" \
-        eval 'swiftc -o "$d/windowFit" "$d/windowFit.swift" && [ "$("$d/windowFit")" = ok ]'
-    else
-      bad "dx9 fit: Installer.windowFit not found in $playswift"
-    fi
-  fi
 
   mv "$d/settings.conf.before-dx9-fit" "$FX_DX12_SOM/settings.conf"
   rm -rf "$ini" "$FX_DX12_SOM/backup" "$FX_DX12_SOM/fit-dx9" "$FX_DX12_SOM/fit-dx12"

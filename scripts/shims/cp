@@ -1,0 +1,7 @@
+#!/bin/bash
+# macOS's cp for the fixture groups on Linux (README.md): GNU cp has no -c, a clone on APFS.
+args=()
+for a in "$@"; do
+  [ "$a" = -c ] || args+=("$a")
+done
+exec /bin/cp "${args[@]}"

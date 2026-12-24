@@ -3,8 +3,8 @@
 # builds. No secrets and read-only access; no workflow signs, notarizes or builds a release
 # (docs/building.md, *Releasing*). (The installer's end-to-end test, scripts/test-sandbox.sh,
 # needs the official SWTOR Mac app installed, so it runs on a developer's Mac, not here; its
-# fixture groups,
-# scripts/test-fixtures.sh, need neither that app nor Wine and run here on the built app.)
+# fixture groups, scripts/test-fixtures.sh, need neither that app nor Wine and run here: the
+# portable ones on Linux, on the app staged without Xcode, the others on macOS, on the built app.)
 name: Checks
 
 on:
@@ -31,7 +31,7 @@ jobs:
       # One script a process, four at a time. -x: a script's sourced files are read too, as they
       # are when all scripts go to one process; without it the findings differ.
       - name: shellcheck
-        run: git ls-files -z '*.sh' | xargs -0 -P4 -n1 shellcheck -x -S warning
+        run: git ls-files -z '*.sh' scripts/shims/cp scripts/shims/stat | xargs -0 -P4 -n1 shellcheck -x -S warning
 
       - name: actionlint
         run: |
@@ -43,7 +43,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
 
-  # Skips the macOS build and update-window jobs on pure docs-only pull requests (*.md, docs/**)
+  # Skips the fixtures-linux, build and update-window jobs on pure docs-only pull requests (*.md, docs/**)
   # without using paths-ignore, so required status checks still resolve cleanly. A job of its own,
   # so the build doesn't wait for lint. It isn't a required check: the build is skipped only when
   # this job said so, never because it failed.
@@ -80,10 +80,10 @@ jobs:
               fi
             done <"$RUNNER_TEMP/changed.nul"
             if [[ $build == false ]]; then
-              echo "docs-only change since $mb; skipping macOS build and update-window" | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "docs-only change since $mb; skipping fixtures-linux, build and update-window" | tee -a "$GITHUB_STEP_SUMMARY"
             fi
           else
-            echo "could not determine changed files since $BASE; running macOS build"
+            echo "could not determine changed files since $BASE; running them all"
             build=true
           fi
           echo "build=$build" >>"$GITHUB_OUTPUT"
@@ -122,6 +122,41 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/check-mullion-pin.sh --wait 45
 
+  # The fixture groups that give the same results on Linux, with their negative controls, on the
+  # files of the app that nothing compiles (build.sh --stage-only; the build job's stage group holds
+  # them against the built app). No macOS runner, so no waiting for one.
+  fixtures-linux:
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pinned download hashes
+        id: pins
+        run: |
+          {
+            echo "sparkle=$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"
+            echo "mullion=$(sed -n 's/^MULLION_SHA256=//p' src/som.sh)"
+            echo "engine=$(sed -n 's/^ENGINE_SHA256=//p' src/som.sh)"
+          } >>"$GITHUB_OUTPUT"
+
+      # Sparkle (its license) and Mullion for the staged app, the pinned Wine engine for the
+      # dx12-mullion group. No restore-keys: a new pin downloads its file once.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/swtor-on-mac/downloads
+          key: downloads-linux-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.mullion }}-${{ steps.pins.outputs.engine }}
+
+      - name: Stage the app
+        run: ./build.sh --stage-only "$RUNNER_TEMP/SWTOR on Mac.app"
+
+      - name: fixtures
+        run: FIXTURE_ROOT="$RUNNER_TEMP/fixtures" scripts/test-fixtures.sh --jobs 4 --portable "$RUNNER_TEMP/SWTOR on Mac.app"
+
   build:
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
@@ -140,37 +175,34 @@ jobs:
       - name: Syntax (bash 3.2)
         run: git ls-files -z '*.sh' | xargs -0 -n 1 /bin/bash -n
 
-      # Shared host download cache (~/.cache/swtor-on-mac/downloads) for Sparkle, Mullion, and
-      # the pinned Wine engine used by build.sh and the dx12-mullion fixture group.
+      # Shared host download cache (~/.cache/swtor-on-mac/downloads) for Sparkle and Mullion.
       - name: Pinned download hashes
         id: pins
         run: |
           {
             echo "sparkle=$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"
             echo "mullion=$(sed -n 's/^MULLION_SHA256=//p' src/som.sh)"
-            echo "engine=$(sed -n 's/^ENGINE_SHA256=//p' src/som.sh)"
             echo "xcode=$(xcodebuild -version | awk '{ print $NF }' | paste -sd- -)"
           } >>"$GITHUB_OUTPUT"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/swtor-on-mac/downloads
-          key: downloads-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.mullion }}-${{ steps.pins.outputs.engine }}
+          key: downloads-macos-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.mullion }}
           restore-keys: |
-            downloads-
+            downloads-macos-
 
       - name: Prune stale cached downloads
         env:
           KEEP_SPARKLE: ${{ steps.pins.outputs.sparkle }}
           KEEP_MULLION: ${{ steps.pins.outputs.mullion }}
-          KEEP_ENGINE: ${{ steps.pins.outputs.engine }}
         run: |
           dir="$HOME/.cache/swtor-on-mac/downloads"
           [ -d "$dir" ] || exit 0
           for d in "$dir"/*; do
             [ -d "$d" ] || continue
             b="${d##*/}"
-            case "$b" in "$KEEP_SPARKLE"|"$KEEP_MULLION"|"$KEEP_ENGINE") ;; *) rm -rf "$d" ;; esac
+            case "$b" in "$KEEP_SPARKLE"|"$KEEP_MULLION") ;; *) rm -rf "$d" ;; esac
           done
 
       # What build.sh builds or unpacks once into ~/.cache/swtor-on-mac/deps (the window's binary,
@@ -235,11 +267,11 @@ jobs:
           echo "$play"
           grep -q '^unavailable The official SWTOR app was not found' <<<"$play"
 
-      # The fixture groups (all of them, with their negative controls) on the packaged app, three
-      # at a time (the runner has three cores), in a new root of their own; the script removes it
-      # after a pass and keeps it after a failure.
+      # The fixture groups that need macOS or the compiled app (with their negative controls) on
+      # the packaged app, three at a time (the runner has three cores), in a new root of their own;
+      # the script removes it after a pass and keeps it after a failure. The others: fixtures-linux.
       - name: fixtures
-        run: FIXTURE_ROOT="$RUNNER_TEMP/fixtures" scripts/test-fixtures.sh --jobs 3 "dist/SWTOR on Mac.app"
+        run: FIXTURE_ROOT="$RUNNER_TEMP/fixtures" scripts/test-fixtures.sh --jobs 3 --macos "dist/SWTOR on Mac.app"
 
       # The update window through a whole update (ui-snapshot updateflow, scripts/ui-snapshot.sh):
       # here on macOS 27, and built here for the update-window job on macOS 26, where a window
@@ -294,3 +326,24 @@ jobs:
           path: ${{ runner.temp }}/update-window/macos-26
           retention-days: 7
           if-no-files-found: ignore
+
+  # One result for all of the above: every job passed, or, on a docs-only pull request alone, was
+  # skipped as the changes job said. It runs whatever the others did, so it is never missing.
+  gate:
+    needs: [changes, lint, d9mt-pin, mullion-pin, fixtures-linux, build, update-window]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r '
+            (.changes.result == "success" and .changes.outputs.build == "false") as $docs
+            | del(.changes) | to_entries[]
+            | (.value.result == "success" or
+                ($docs and .value.result == "skipped" and
+                  (.key | IN("fixtures-linux", "build", "update-window")))) as $ok
+            | "\(if $ok then "ok  " else "FAIL" end) \(.key): \(.value.result)"' <<<"$NEEDS" | tee "$RUNNER_TEMP/gate.txt"
+          [ "$(grep -c '^ok ' "$RUNNER_TEMP/gate.txt")" = 6 ] && ! grep -q '^FAIL' "$RUNNER_TEMP/gate.txt"

@@ -1,0 +1,14 @@
+#!/bin/bash
+# macOS's stat -f <format> for the fixture groups on Linux (README.md), where -f means another
+# thing. Any other form goes to GNU stat as it is.
+[ "${1:-}" = -f ] || exec /usr/bin/stat "$@"
+format=${2:-}
+shift 2 || exit 64
+gnu=${format//%Fm/%.9Y}
+gnu=${gnu//%Lp/%a}
+gnu=${gnu//%m/%Y}
+gnu=${gnu//%z/%s}
+rest=$gnu
+for known in %.9Y %a %Y %s %i; do rest=${rest//$known/}; done
+case "$rest" in *%*) echo "scripts/shims/stat: no stand-in for -f '$format'" >&2; exit 64 ;; esac
+exec /usr/bin/stat -c "$gnu" "$@"
