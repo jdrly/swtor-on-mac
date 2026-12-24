@@ -93,7 +93,11 @@ STANDIN
   fx_030 ok prepare-play
   check "launch route" grep -Fxq "@ready broadsword-mac $app" "$out"
   check "new frame limit" grep -Fxq SWTOR_FPS_LIMIT=40 "$som/env-arm64"
-  HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
+  printf '#!/bin/sh\necho "$POWER Power"\n' >"$d/pmset"
+  chmod +x "$d/pmset"
+  PATH="$d:$PATH" POWER=AC HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
+  check "battery-only limit off on AC" grep -Fxq 0 "$d/launch"
+  PATH="$d:$PATH" POWER=Battery HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
   printf '%s\n' "$prefix" "$cache/d9mt/air-cache.sqlite3" 40 cz.jandrly.swtoronmac.swtor swtor.exe >"$d/expected"
   check "the installed hook selects the new prefix and game identity" cmp "$d/launch" "$d/expected"
   HOME="$d/home" "$BASH" "$wine/bin/wine64-preloader" wine64 reg.exe >"$d/launch"

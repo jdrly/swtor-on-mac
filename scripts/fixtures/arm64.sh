@@ -20,6 +20,7 @@ fx_wrapper_arm64() {
   fx_hold "$engine/hold-launcher"
   cat >"$bin/wine" <<'STUB'
 #!/bin/bash
+if [ "$1" = start.exe ] && [ "$2" = /exec ]; then echo started; shift 2; fi
 [ "$2" = "--session=SecretCanary" ] || exit 1
 printf '%s\n' "$1" "$FEX_HARDWARE_TSO" "$FEX_APP_DATA_LOCATION" "${HELD:-no}" \
   "${WINE_MAC_APP_NAME:-}" "${WINE_MAC_APP_BUNDLE:-}" "${WINE_MAC_APP_BUNDLE_ID:-}" \
@@ -33,11 +34,11 @@ STUB
     {
       printf '%s\n' "C:\\$exe" 1 "$cache/fex"
       if [ "$exe" = reg.exe ]; then
-        printf '%s\n' no "" "" "" "" "" ""
+        printf '%s\n' no "" "" "" d3d9=b "" ""
       else
         printf '%s\n' 1 "Star Wars - The Old Republic" "$som/gamemode/Star Wars - The Old Republic.app" cz.jandrly.swtoronmac.swtor
         if [ "$exe" = swtor.exe ]; then printf '%s\n' d3d9=n,b "$cache/d9mt/air-cache.sqlite3" ""
-        else printf '%s\n' d3d12,d3d12core,dxgi,winemetal=b "" "$cache/mullion"; fi
+        else printf '%s\n' 'd3d9=b;d3d12,d3d12core,dxgi,winemetal=b' "" "$cache/mullion"; fi
       fi
     } >"$d/expected"
     check "$exe overrides, identity and caches" cmp "$d/expected" "$d/out"
@@ -46,6 +47,9 @@ STUB
   touch "$d/swtor_RC2.exe"
   HOME=$d "$wrapper" wine64 "$d/swtor.exe" --session=SecretCanary >"$d/out"
   check "the sibling client starts with dx12 selected" grep -Fxq "$d/swtor_RC2.exe" "$d/out"
+  { echo started; cat "$d/out"; } >"$d/expected"
+  HOME=$d "$wrapper" wine64 start.exe /exec "$d/swtor.exe" --session=SecretCanary >"$d/out" || true
+  check "start.exe preserves /exec and the same DX12 launch" cmp "$d/expected" "$d/out"
   echo "MTL_HUD_ENABLED=\$(touch '$d/executed')" >>"$som/env-arm64"
   if HOME=$d "$wrapper" wine64 swtor.exe --session=SecretCanary >"$logs/rejected" 2>&1 || [ -e "$d/executed" ]; then
     bad "env data executed or accepted"
@@ -118,6 +122,10 @@ fx_collect_logs_030() {
   local gs="$som/prefix-arm64/drive_c/users/UserCanary/AppData/Local/SWTOR/swtor/settings"
   local logs="$d/home/Library/Logs/SWTOR on Mac"
   mkdir -p "$gs" "$logs" "$d/home/Library/Caches/SWTOR on Mac/arm64/d9mt" "$d/bin"
+  local diag="$d/home/Library/Logs/DiagnosticReports"
+  mkdir -p "$diag" "$som/prefix-arm64/drive_c/users/Public"
+  echo '"procPath" : "/Users/UserCanary/Library/Application Support/SWTOR on Mac/engine-arm64/wine.app/Contents/MacOS/wine"' >"$diag/wine-arm64.ips"
+  echo 'Star Wars - The Old Republic' >>"$diag/wine-arm64.ips"
   touch "$gs/AccountCanary_Account.ini"
   printf '%s\n' '[Renderer]' 'Width = 2560' '[Game]' 'secret = IniCanary' >"$gs/client_settings.ini"
   echo arm64 >"$som/generation"
@@ -131,6 +139,7 @@ fx_collect_logs_030() {
   unzip -p "$zip" >"$d/all"
   check "ARM64 account, profile, email, settings and arguments excluded" eval '! grep -Ei "Canary|name@example" "$d/all"'
   check "leak check drops an incomplete token" grep -q 'logs/test.log' "$d/all"
+  check "Mach9 crash report preserves the title" grep -Fxq 'Star Wars - The Old Republic' "$d/all"
   check "ARM64 graphics" grep -Fxq 'Width = 2560' "$d/all"
   check "ARM64 cache sizes" grep -q 'ARM64 d9mt cache' "$d/all"
   check "safe env" grep -Fxq FEX_HARDWARE_TSO=1 "$d/all"

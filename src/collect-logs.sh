@@ -77,7 +77,7 @@ literals="$work/literals" literals_short="$work/literals-short"
 { scutil --get ComputerName; scutil --get LocalHostName; scutil --get HostName; hostname -s; hostname
   printf '%s\n' "$launcher_accounts"
   for profile in "$SOM/prefix-arm64/drive_c/users/"*; do
-    [ ! -d "$profile" ] || printf '%s\n' "${profile##*/}"
+    [ "${profile##*/}" = Public ] || [ ! -d "$profile" ] || printf '%s\n' "${profile##*/}"
   done
   LC_ALL=C grep -h -o -E 'Machine Name: .+$' "$LAUNCHER_LOGS"/*.log | sed 's/^Machine Name: //'
 } 2>/dev/null | tr -d '\r' | LC_ALL=C awk '
@@ -259,7 +259,7 @@ report_ours() {
     /^Path:/ { sub(/^Path:[ \t]*/, ""); sub(/[ \t\r]+$/, ""); print; exit }
     /^[ \t]*"procPath"[ \t]*:[ \t]*"/ { sub(/^[ \t]*"procPath"[ \t]*:[ \t]*"/, ""); sub(/",?[ \t\r]*$/, ""); gsub(/\\\//, "/"); print; exit }' "$1" 2>/dev/null)
   case "$p" in
-    "${RES%/Contents/Resources}/"*) return 0 ;;
+    "${RES%/Contents/Resources}/"* | *"/Library/Application Support/SWTOR on Mac/engine-arm64/wine.app/"*) return 0 ;;
     *"/Library/Application Support/SWTOR on Mac/"* | *"/Library/Application Support/com.broadsword.swtor/"*) ;;
     *"/Library/Application Support/"*) return 1 ;;
   esac

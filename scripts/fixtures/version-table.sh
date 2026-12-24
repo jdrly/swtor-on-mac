@@ -1,5 +1,4 @@
 # shellcheck shell=bash
-# I check the bundle versions Sparkle compares.
 # oldest first; each sorts above the one before it
 VT_ORDER="0.0.5 0.0.6-dev.1 0.0.6-dev.2 0.0.6 0.1.0-dev.1 0.1.0 0.1.1-dev.1 0.1.1 0.1.5 0.1.5.1
 0.1.6-dev.1 0.1.6 0.1.7 0.1.7.1 0.1.8 0.1.9-dev.1 0.1.9-dev.908 0.1.9-dev.9080 0.1.9 0.1.10-dev.3

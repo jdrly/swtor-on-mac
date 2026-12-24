@@ -1,5 +1,4 @@
 #!/bin/bash
-# I build the macOS 27 launcher with the pinned ARM64 components.
 # SWTOR_ON_MAC_STANDIN=1 stages offline component fixtures for CI.
 #   ./build.sh                 build into dist/, ad-hoc signed (for CI & fixture tests)
 #   ./build.sh --fast          restage only changed scripts/binaries when launcher stamp matches
@@ -172,7 +171,8 @@ if [ "${SWTOR_ON_MAC_STANDIN:-0}" = 1 ]; then
   [ "$SIGN_MODE" = adhoc ] && [ "$OPT_INSTALL" = 0 ] || { echo "STANDIN is for fixtures only" >&2; exit 1; }
   component_mode=--standin
 fi
-if [ "$CHANNEL" = release ] && [ -n "${SWTOR_ON_MAC_COMPONENTS_DIR:-}${SWTOR_ON_MAC_KIT_DIR:-}${SWTOR_ON_MAC_STANDIN:-}" ]; then
+if [ "$CHANNEL" = release ] && { [ "$component_mode" = --standin ] ||
+  [ -n "${SWTOR_ON_MAC_COMPONENTS_DIR:-}${SWTOR_ON_MAC_KIT_DIR:-}" ]; }; then
   echo "Release builds require pinned components and Launcher Kit" >&2; exit 1
 fi
 

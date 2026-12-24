@@ -41,7 +41,14 @@ status=0
 case $status in 0|3) ;; *) exit 1 ;; esac
 
 # Only the executable selects the renderer. Later arguments can contain account data.
-program=${1:-}
+program=${1:-} index=0
+case "${program##*[/\\]}" in
+  start|start.exe)
+    case "${2:-}" in
+      /exec|/unix) index=2; program=${3:-} ;;
+      *) index=1; program=${2:-} ;;
+    esac ;;
+esac
 if [ "${program##*[/\\]}" = swtor.exe ] && [ "$renderer" = dx12 ]; then
   candidate=${program%swtor.exe}swtor_RC2.exe
   path=$candidate
@@ -50,19 +57,23 @@ if [ "${program##*[/\\]}" = swtor.exe ] && [ "$renderer" = dx12 ]; then
   esac
   if [ -f "${path//\\//}" ]; then
     program=$candidate
-    shift
-    set -- "$program" "$@"
+    args=("$@")
+    args[index]=$program
+    set -- "${args[@]}"
   fi
 fi
 game=${program##*[/\\]}
 case "$game" in
   swtor.exe)
+    if [ "$fps" != 0 ] && [ "${SWTOR_FPS_LIMIT_BATTERY:-0}" = 1 ]; then
+      case "$(pmset -g ps 2>/dev/null)" in *"Battery Power"*) ;; *) fps=0 ;; esac
+    fi
     export WINEDLLOVERRIDES="d3d9=n,b" D9MT_FPS_CAP="$fps"
     export D9MT_AIR_CACHE="$cache/d9mt/air-cache.sqlite3" D9MT_PSO_ARCHIVE_DIR="$cache/d9mt/pso" ;;
   swtor_RC2.exe)
     export WINE_COMPATDB="exe=swtor_RC2.exe;dxgi=dxmt"
-    export WINEDLLOVERRIDES="d3d12,d3d12core,dxgi,winemetal=b" DXMT_CACHE_DIR="$cache/mullion" ;;
-  *) exec "$runtime/bin/wine" "$@" ;;
+    export WINEDLLOVERRIDES="d3d9=b;d3d12,d3d12core,dxgi,winemetal=b" DXMT_CACHE_DIR="$cache/mullion" ;;
+  *) export WINEDLLOVERRIDES=d3d9=b; exec "$runtime/bin/wine" "$@" ;;
 esac
 export WINE_MAC_APP_NAME="Star Wars - The Old Republic"
 export WINE_MAC_APP_BUNDLE="$som/gamemode/$WINE_MAC_APP_NAME.app" WINE_MAC_APP_BUNDLE_ID=cz.jandrly.swtoronmac.swtor

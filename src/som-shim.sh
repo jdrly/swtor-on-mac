@@ -20,14 +20,12 @@ cmd_btm_check() {
   if [ -z "${SWTOR_ON_MAC_BTM_LOG:-}" ] && [ -n "$ROOT" ]; then
     echo "@error btm-check: macOS's log is not read in a sandbox (SWTOR_ON_MAC_BTM_LOG)"; exit 2
   fi
-  # the query, a child of this script ($! is the query itself), ended with it in any case
   BTM_OUT=$(mktemp "${TMPDIR:-/tmp}/som-btm.XXXXXX") BTM_QPID=""
   trap 'btm_stop; rm -f "$BTM_OUT"' EXIT
   trap 'exit 2' TERM INT HUP
   if [ -n "${SWTOR_ON_MAC_BTM_LOG:-}" ]; then
     cat "$SWTOR_ON_MAC_BTM_LOG" </dev/null >"$BTM_OUT" 2>/dev/null &
   else
-    # (/usr/bin/log, never zsh's log builtin)
     /usr/bin/log show --last "$window" --style compact --info --predicate "$BTM_PREDICATE" </dev/null >"$BTM_OUT" 2>/dev/null &
   fi
   BTM_QPID=$!
