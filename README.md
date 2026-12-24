@@ -79,36 +79,31 @@ Uninstall and every Settings pane.
 
 ## Current version
 
-The current release is [0.1.18](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.18),
+The current release is [0.1.18.1](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.18.1),
 published on 24 December 2026. Every release lists its changes on the
 [releases page](https://github.com/jdrly/swtor-on-mac/releases) and on
 [swonmac.com](https://swonmac.com).
 
-0.1.18 removes system calls and waits the game didn't need from Wine's thread synchronization and
-from raw mouse-look ([#211](https://github.com/jdrly/swtor-on-mac/pull/211)), shows SWTOR's own icon
-in the Game Mode banner and its icon and name in the Dock and Cmd+Tab
-([#214](https://github.com/jdrly/swtor-on-mac/pull/214)), keeps a lower fullscreen resolution you
-chose in the game ([#209](https://github.com/jdrly/swtor-on-mac/pull/209)), and replaces installed
-driver and Wine files that differ from the app's, also within one version
-([#213](https://github.com/jdrly/swtor-on-mac/pull/213)).
+0.1.18.1 fixes the rectangular, blocky patches DirectX 9 could show with Anti-Aliasing on High or
+Very High since 0.1.18 ([jdrly/d9mt#304](https://github.com/jdrly/d9mt/pull/304)).
 
 It pins d9mt
-[`aff5c3e`](https://github.com/jdrly/d9mt/tree/aff5c3eed1246fb24a3d52242f91fec5935e4073)
-(a Metal shader cache of the game's own, fewer GPU submissions per frame, anti-aliasing resolves
-folded into the pass that drew them, and the MetalFX rounding fix at 50% with Retina Mode off) and
-Mullion
-[`376c6da`](https://github.com/jdrly/mullion/tree/376c6daefd72873533c5863cd0bae9e9925c9366)
-(converted shaders that survive a restart of the Mac, no GPU progress markers for `swtor_RC2.exe`,
-and pipeline compiles outside the archive lock). Both keep their shader compilers (d9mt the AIR
-codegen `25fc2491` of 0.1.8 to 0.1.17, Mullion the shader converter `4e3ece09bd25` of `f52b91e`).
-DirectX 9's converted shaders carry over. The first DirectX 12 start converts its shaders once more,
-because their cache key now names the GPU's model, and Metal's own DirectX 9 cache starts empty in
-its new folder.
+[`bb1072f`](https://github.com/jdrly/d9mt/tree/bb1072f1ecef9f9f9b6543d3c48afadeb8f2c493)
+(the same store action for depth and stencil when their anti-aliasing resolve is folded into the
+pass that drew them, samples kept after a resolve in a pass of its own, and no colour resolve into a
+texture the same pass reads) and, as 0.1.18 did, Mullion
+[`376c6da`](https://github.com/jdrly/mullion/tree/376c6daefd72873533c5863cd0bae9e9925c9366). Both
+keep their shader compilers (d9mt the AIR codegen `25fc2491` of 0.1.8 to 0.1.18, Mullion the shader
+converter `4e3ece09bd25` of `f52b91e`), so the shaders 0.1.18 converted stay valid.
 
 [docs/building.md](docs/building.md#d9mt-pin) lists everything the d9mt pin brings, and
 [docs/building.md](docs/building.md#mullion-pin) covers the Mullion pin.
 
-Earlier releases: [0.1.17](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.17) added MetalFX
+Earlier releases: [0.1.18](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.18) took waits
+off the game's main thread in Wine and in raw mouse-look, showed SWTOR's own icon and name in macOS,
+kept a lower fullscreen resolution you chose in the game and kept DirectX 12's converted shaders
+across restarts of the Mac,
+[0.1.17](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.17) added MetalFX
 Upscaling, Native fullscreen on notched MacBooks and the fullscreen resolution sync,
 [0.1.12.1](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.12.1) fixed a
 DirectX 9 Metal 4 residency lifetime crash (`d9mt` `141f8d0`),
@@ -492,11 +487,11 @@ are built on my Mac.
 | Wine engine `cx-26.3.0-8`, CrossOver 26.3 with Wine 11.0, x86_64 WoW64 | [jdrly/wine-engine cx-26.3.0-8](https://github.com/jdrly/wine-engine/releases/download/cx-26.3.0-8/wine-cx-26.3.0-8-macos-x86_64.tar.xz) | `1976c3310a1f8be2f8e9a46fcb524f77b4316df3d281d94af2c8542bef60456d` |
 | Mullion `376c6da`, my fork's build, bundled in the app (installed when DirectX 12 is on with a Mullion driver on macOS 26.4+; Mullion on Metal 3 by default and always in releases) | [jdrly/mullion swtor-builds](https://github.com/jdrly/mullion/releases/download/swtor-builds/mullion-swtor-376c6daefd72873533c5863cd0bae9e9925c9366.tar.xz) | `19abdd1c8a7964cdb5dc643bf210737ddfe89f5bc7c5f0405911bb38f86e1603` |
 | Sparkle 2.10.0, bundled | [sparkle-project/Sparkle](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.0) | `c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c` |
-| d9mt `aff5c3e`, bundled in `prebuilt/d9mt` | [jdrly/d9mt](https://github.com/jdrly/d9mt/tree/aff5c3eed1246fb24a3d52242f91fec5935e4073) | see `prebuilt/d9mt` |
+| d9mt `bb1072f`, bundled in `prebuilt/d9mt` | [jdrly/d9mt](https://github.com/jdrly/d9mt/tree/bb1072f1ecef9f9f9b6543d3c48afadeb8f2c493) | see `prebuilt/d9mt` |
 | Wine sources for the Mac driver and `ntdll.so`, athei/wine `d23b397` | [athei/wine](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0), codeload tar.gz; the same archive in [jdrly/wine-engine](https://github.com/jdrly/wine-engine/releases/download/cx-26.3.0-8/wine-d23b39774528237cafe49f9a073286f854b779c0-source.tar.gz) | `7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e` |
 | llvm-mingw 20261006, only to configure that build | [mstorsjo/llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261006) | `a7a19b11048e89372637d26279cdb7c430ed3cf8c1e224310421312bf986ebf6` |
 
-Release 0.1.18 was built from `main` with d9mt `aff5c3e` and Mullion `376c6da`. Release 0.1.17 was built from `main` with d9mt `5e29745` and Mullion `dcaa47a`. Release 0.1.12.1 was built from the `release/0.1.12.1` branch with d9mt `141f8d0` and Mullion `6ef43e2`. Release 0.1.12 was built from `main` with d9mt `2b73bb9` and Mullion `6ef43e2`. Release 0.1.11.1 was built from the `release/0.1.11.1` branch with the d9mt and Mullion builds
+Release 0.1.18.1 was built from `main` with d9mt `bb1072f` and Mullion `376c6da`. Release 0.1.18 was built from `main` with d9mt `aff5c3e` and Mullion `376c6da`. Release 0.1.17 was built from `main` with d9mt `5e29745` and Mullion `dcaa47a`. Release 0.1.12.1 was built from the `release/0.1.12.1` branch with d9mt `141f8d0` and Mullion `6ef43e2`. Release 0.1.12 was built from `main` with d9mt `2b73bb9` and Mullion `6ef43e2`. Release 0.1.11.1 was built from the `release/0.1.11.1` branch with the d9mt and Mullion builds
 0.1.11 shipped. Release 0.1.11 was built from `main` with d9mt `99fb1f0` and Mullion `f52b91e`. Release 0.1.10 was built from `main` with d9mt `b195bc2`. Release 0.1.9 was built from `main` with d9mt `9b64581`. Release 0.1.8 was built from `main` with d9mt `f5439a6`. Release 0.1.7.1 was built from `main` with d9mt `1d33ea4`, as was release 0.1.7. Release 0.1.6 was built from `main` with d9mt `b532e9c`. Release 0.1.5.1 was built from the
 `release/0.1.5` branch with the d9mt build it shipped.
 

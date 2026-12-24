@@ -97,7 +97,7 @@ if [ -n "$STAGE_ONLY" ]; then
 fi
 
 # SWTOR_ON_MAC_VERSION overrides the version for test builds.
-APP_VERSION=${SWTOR_ON_MAC_VERSION:-0.1.18}
+APP_VERSION=${SWTOR_ON_MAC_VERSION:-0.1.18.1}
 
 # Development builds: a version with a prerelease suffix, X.Y.Z-dev.N. They are published only
 # as GitHub pre-releases, never in the appcast. CFBundleShortVersionString is the version as is;
