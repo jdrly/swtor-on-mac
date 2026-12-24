@@ -37,7 +37,7 @@ extension SWTORLauncherModel {
     })
     return .init(id: "updates", title: "Automatic Updates", kind: .custom(AnyView(
       HStack(spacing: 16) {
-        Button("Check Now") { updater.check() }.buttonStyle(LauncherDrawerPillButtonStyle())
+        Button("Check Now") { self.updater.check() }.buttonStyle(LauncherDrawerPillButtonStyle())
         Toggle("Automatic Updates", isOn: automatic)
           .toggleStyle(LauncherSwitchToggleStyle()).labelsHidden().disabled(updater.development)
       }
