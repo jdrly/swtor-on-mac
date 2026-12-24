@@ -57,7 +57,7 @@ finish() {
   trap '' HUP INT TERM
   set +e
   if [ "$committed" = 0 ] && ! undo; then
-    proto_error "Restore failed. I kept the backups in $WORK"
+    proto_error "Restore failed. I kept the backups in ${WORK##*/}"
     reported=1
   elif [ -n "$WORK" ]; then
     rm -rf "$WORK"

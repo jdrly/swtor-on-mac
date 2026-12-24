@@ -27,8 +27,11 @@ stage_identity() {
   build_identity
   ensure_dir "$SOM/gamemode"
   replace "$IDENTITY" "$WORK/identity"
-  if [ -z "$ROOT" ] && [ "$(uname -s)" = Darwin ]; then
-    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$IDENTITY" >/dev/null
+}
+
+register_identity() {
+  if [ -z "$ROOT" ] && [ -d "$IDENTITY" ] && [ "$(uname -s)" = Darwin ]; then
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$IDENTITY" >/dev/null || true
   fi
 }
 

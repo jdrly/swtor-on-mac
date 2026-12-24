@@ -57,14 +57,18 @@ save_legacy() {
   mkdir "$WORK/legacy"
   safe_path "$IDENTITY"
   if [ -d "$IDENTITY" ]; then cp -RP "$IDENTITY" "$WORK/legacy/identity"; fi
-  for b in $PRELOADERS; do
-    legacy_wrapper "$BIN/$b" || die "Restore the previous launcher hook before migrating"
-    cp -p "$BIN/$b" "$WORK/legacy/$b"
-  done
+  if [ "$1" = migrate ]; then
+    for b in $PRELOADERS; do
+      safe_path "$BIN/$b"
+      legacy_wrapper "$BIN/$b" || die "Restore the previous launcher hook before migrating"
+      cp -p "$BIN/$b" "$WORK/legacy/$b"
+    done
+  fi
   replace "$LEGACY" "$WORK/legacy"
 }
 
 restore_identity() {
+  safe_path "$LEGACY/identity"
   replace "$IDENTITY"
   if [ -d "$LEGACY/identity" ]; then
     cp -RP "$LEGACY/identity" "$WORK/previous"
@@ -74,8 +78,7 @@ restore_identity() {
 }
 
 rollback() {
-  require_arm64
-  legacy_present && [ -d "$LEGACY" ] || die "No previous installation to restore"
+  legacy_present && [ -f "$LEGACY/wine-preloader" ] || die "No previous installation to restore"
   update_hook rollback
   restore_identity
   activate legacy

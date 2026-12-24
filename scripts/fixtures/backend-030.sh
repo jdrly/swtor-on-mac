@@ -1,10 +1,9 @@
 # shellcheck shell=bash
-# Run the staged entry point with this suite's Bash, including on 3.2.
 fx_030() {
   local expect=$1 rc=0
   shift
   HOME="$d/home" SWTOR_ON_MAC_ROOT="$d" SWTOR_ON_MAC_COMPONENT_SOURCE="$payload" \
-    SWTOR_ON_MAC_TEST_MACOS_VERSION="$version" SWTOR_ON_MAC_SETTLE=0 \
+    SWTOR_ON_MAC_TEST_MACOS_VERSION="$version" SWTOR_ON_MAC_SETTLE="$settle" \
     SWTOR_ON_MAC_TEST_FAULT="$fault" "$BASH" "$main" "$@" >"$out" || rc=$?
   if [ "$(head -1 "$out")" != "@protocol 1" ]; then
     bad "$*: missing protocol"
@@ -22,7 +21,7 @@ fx_030() {
 
 fx_backend_030() {
   local r=$1 d=$2 main=$1/backend/main.sh out=$2/out payload=$2/payload
-  local version=27.0 fault="" name="Star Wars - The Old Republic" b key pair file hash
+  local version=27.0 fault="" settle=0 name="Star Wars - The Old Republic" b key pair file hash
   local base="$d/home/Library/Application Support" cache="$d/home/Library/Caches/SWTOR on Mac/arm64"
   local som="$base/SWTOR on Mac" bs="$base/com.broadsword.swtor/$name" app="$d/Applications/$name.app"
   local wine="$bs/swtor-precompiled/Libraries/Wine" tree=$payload/engine-arm64
@@ -85,6 +84,7 @@ STANDIN
   echo 99999999 >"$som/.op.lock/pid"
   mkdir "$som/.lock"
   ln "$som/.op.lock/pid" "$som/.lock/backend-pid"
+  settle=20
   fx_030 ok prepare-play
   check "launch route" grep -Fxq "@ready broadsword-mac $app" "$out"
   check "new frame limit" grep -Fxq D9MT_FPS_CAP=40 "$som/env-arm64"
@@ -116,6 +116,9 @@ STANDIN
   fx_030 fail prepare-play
   check "changing launcher" grep -Fxq "@notice changing" "$out"
   cp -p "$d/stock/swtor-precompiled/Libraries/Wine/bin/wine-preloader" "$wine/bin/"
+  fx_030 fail prepare-play
+  check "recent stock preloader" grep -Fxq "@notice changing" "$out"
+  settle=0
   fx_030 ok prepare-play
   check "hook repaired" cmp "$d/missing" "$wine/bin/wine-preloader"
   touch "$prefix/discard"
@@ -148,6 +151,7 @@ STANDIN
   echo old >"$identity/old"
   echo legacy >"$som/generation"
   echo previous >"$som/env"
+  touch "$wine/bin-real/hold-launcher" "$wine/bin-real/setsid-exec"
   echo previous >"$som/engine/bin/wine"
   chmod +x "$som/engine/bin/wine"
   printf '%s\n' dx12=on metalfx=quality dx12fps=45 physkeys=off hud=off dx12.hud=on debug=on \
@@ -186,9 +190,22 @@ STANDIN
   check "legacy wrappers restored exactly" diff -r "$bs" "$d/previous"
   check "legacy Game Mode bundle" diff -r "$som/gamemode" "$d/legacy/gamemode"
   fx_030 ok migrate
+  file=swtor-precompiled/Libraries/Wine/bin/wine-preloader
+  echo update >>"$d/stock/$file"
+  cp -p "$d/stock/$file" "$bs/$file"
+  fx_030 ok prepare-play
+  # A migration interrupted after replacing only the first preloader.
+  cp -p "$som/rollback-03/wine64-preloader" "$wine/bin/"
+  rm "$som/wine64-preloader.arm64.sha256"
+  echo legacy >"$som/generation"
+  fx_030 ok rollback
+  fx_030 ok migrate
   fx_030 ok uninstall
   for file in engine prefix env settings.conf install-manifest.json gamemode; do
     check "legacy $file untouched" diff -r "$som/$file" "$d/legacy/$file"
   done
   check "official install byte-for-byte" diff -r "$bs" "$d/stock"
+  fx_030 ok install
+  fx_030 ok uninstall
+  check "reinstall preserves the old bundle" diff -r "$som/gamemode" "$d/legacy/gamemode"
 }

@@ -6,7 +6,7 @@ generation() {
     [ -f "$GENERATION" ] || die "Invalid generation"
     active=$(cat "$GENERATION")
     case "$active" in arm64|legacy) ;; *) die "Invalid generation" ;; esac
-  elif legacy_present; then
+  elif legacy_present && { legacy_wrapper "$BIN/wine-preloader" || legacy_wrapper "$BIN/wine64-preloader"; }; then
     active=legacy
   fi
 }
@@ -23,12 +23,14 @@ install_backend() {
   check_floor
   if [ "$mode" = migrate ]; then
     [ "$active" = legacy ] || die "No previous installation to migrate"
-    save_legacy
+    save_legacy "$mode"
   elif [ "$mode" = repair ]; then
     require_arm64
     verify_prefix
   elif [ "$active" = legacy ]; then
     die "Migrate the previous installation first"
+  elif [ "$active" = none ] && legacy_present; then
+    save_legacy "$mode"
   fi
   stage_components
   proto_progress 0.5 "Preparing settings"
@@ -62,11 +64,14 @@ uninstall() {
 }
 
 check_session() {
-  local processes
+  local processes process
   [ -z "$ROOT" ] || return 0
   processes=$("$BACKEND/../helpers/hold-launcher" --paths)
-  case "$processes" in
-    *"$ENGINE/"*|*"$SOM/engine/"*|*"$WINE/"*|*"$APP/"*|*/swtor.exe*|*/swtor_RC2.exe*)
-      die "Close the launcher and game first" ;;
-  esac
+  while IFS= read -r process; do
+    case "${process#* }" in
+      "$APP/Contents/MacOS/mac_wine") continue ;;
+      "$ENGINE/"*|"$SOM/engine/"*|"$WINE/"*|"$APP/"*|*/swtor.exe|*/swtor_RC2.exe)
+        die "Close the launcher and game first" ;;
+    esac
+  done <<<"$processes"
 }

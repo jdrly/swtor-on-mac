@@ -72,5 +72,6 @@ case "$command" in
     esac ;;
 esac
 committed=1
+case "$command" in install|migrate|repair|rollback|uninstall) register_identity ;; esac
 if [ "$command" = prepare-play ]; then proto_ready broadsword-mac "$APP"; fi
 proto_done
