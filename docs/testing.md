@@ -25,8 +25,11 @@ re-run multi-round benchmarks on trivial non-performance follow-up deltas.
 `som.sh` takes `SWTOR_ON_MAC_ROOT=/abs/dir` (every path, official install included, under that
 directory) and `SWTOR_ON_MAC_DRY_RUN=1` (print the changes, make none). The app passes both on,
 so `SWTOR_ON_MAC_ROOT=/tmp/x "SWTOR on Mac.app/Contents/MacOS/SWTORonMac"` shows the window for
-a sandbox. In a sandbox notifications go to `notifications.log`, and Play SWTOR opens only the sandbox's official app
-(`SWTORonMac --play-target` prints what the button would do, without opening anything, and `--play-check` what a press does after the hook check). `scripts/test-sandbox.sh` builds a sandbox from an APFS clone of this Mac's
+a sandbox. I use `SWTORonMac --test-model` for 0.3. It runs temporary backend scripts,
+checks the launcher stages, settings, Sparkle hold and Play failures, and reads the bundled
+licenses. In sandbox mode I suppress activation and launch of the official app.
+
+`scripts/test-sandbox.sh` builds a sandbox from an APFS clone of this Mac's
 Broadsword Wine folder and a stand-in for the official app (its `Info.plist`, ad-hoc signed,
 with the test's stand-ins for the launcher built in, so Gatekeeper never sees a changed copy
 of Broadsword's signed app) and runs install, the settings, reinstall, the wrapper's update check (with a

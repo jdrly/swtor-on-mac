@@ -2,7 +2,14 @@
 
 How SWTOR on Mac updates itself and the installed setup, and how development builds differ from releases.
 
-## Updates
+## 0.3 launcher
+
+I show scheduled Sparkle offers in the window. I use **Update** to open Sparkle and the
+version pill to read patch notes. I wait for backend work and the official launcher and game
+to finish before relaunching. In a development build I keep automatic checks off. I can still
+use **Check Now** in Settings under **Maintenance**.
+
+## 0.1.x updates
 
 - The app checks [its feed](https://github.com/jdrly/swtor-on-mac/releases/latest/download/appcast.xml)
   with Sparkle, signed with an EdDSA key (`SUPublicEDKey`), and asks before installing; SWTOR on

@@ -361,6 +361,7 @@ som_ensure_swift_binary() {
     printf 'sparkle=%s:%s\nsdk=%s\nswift=%s\n' "$sparkle_ver" "$sparkle_sha" "$sdk" "$swift_ver"
     printf 'flag=%s\n' "$@"
     som_hash_tree "$native_dir"
+    som_hash_tree "$KIT"
   } | som_sha256_stdin | cut -c1-16)
   dir="$SWTOR_ON_MAC_CACHE_DIR/deps/swift-$key"
   if [ -x "$dir/SWTORonMac" ]; then

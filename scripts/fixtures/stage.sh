@@ -35,6 +35,12 @@ fx_stage() {
   SWTOR_ON_MAC_VERSION="$version" "$buildsh" --stage-only "$t" >"$d/out.txt" 2>&1 || FX_RC=$?
   check "stage: build.sh --stage-only makes a tree ($FX_RC)" eval '[ "$FX_RC" = 0 ] && [ -f "$t/Contents/Resources/som.sh" ]'
   [ "$FX_RC" = 0 ] || { tail "$d/out.txt"; return; }
+  local file
+  for file in Art/swtor-background.jpg Fonts/BarlowCondensed-Bold.ttf Licenses/LICENSE-onmac-kit.txt \
+              Licenses/BarlowCondensed-OFL.txt Licenses/sparkle/LICENSE Licenses/SWTOR-on-Mac-LICENSE.txt; do
+    check "stage: $file" test -s "$t/Contents/Resources/$file"
+  done
+  check "stage: launcher version" test "$("$app/Contents/MacOS/SWTORonMac" --version)" = "$version"
   out=$(fx_stage_diff "$t" "$app")
   check "stage: its files are the built app's, all but the compiled ones (${out:-no difference})" test -z "$out"
   echo >>"$t/Contents/Resources/som.sh"

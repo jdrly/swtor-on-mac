@@ -60,11 +60,12 @@ extension LauncherProfile {
 
 extension LauncherLegalModel {
   @MainActor static let swtor = LauncherLegalModel(
-    sectionTitle: "Licenses",
+    sectionTitle: "Disclaimer",
     notices: LauncherLicenseLoader.loadNotices(specs: [
       .init(id: "swtor", title: "SWTOR on Mac", subtitle: "zlib", filenames: ["SWTOR-on-Mac-LICENSE.txt"]),
-      .init(id: "kit", title: "Launcher Kit", subtitle: "MIT", filenames: ["Launcher-Kit-LICENSE.txt"]),
+      .init(id: "kit", title: "Launcher Kit", subtitle: "MIT", filenames: ["LICENSE-onmac-kit.txt"]),
       .init(id: "barlow", title: "Barlow Condensed", subtitle: "SIL OFL 1.1", filenames: ["BarlowCondensed-OFL.txt"]),
+      .init(id: "sparkle", title: "Sparkle", subtitle: "MIT", filenames: ["sparkle/LICENSE"]),
     ])
   )
 }
