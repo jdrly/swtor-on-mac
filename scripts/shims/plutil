@@ -64,8 +64,8 @@ def extract(keypath, path):
 def replace(keypath, kind, text, path):
     if kind == "-string":
         value = text
-    elif kind == "-bool":
-        value = text.lower() in ("yes", "true")
+    elif kind == "-bool" and text in ("YES", "true", "NO", "false"):
+        value = text in ("YES", "true")
     else:
         unsupported()
     root, form = load(path)

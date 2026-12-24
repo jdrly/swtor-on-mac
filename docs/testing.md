@@ -126,7 +126,8 @@ set; macOS 26.3 staying on `dx9`; the set in the session report. Settings greyin
 the Mac, by hand), DirectX 12 settings, the macOS 26.4 floor and engine-update `dxmt`/`gptk`
 preservation (group `dx12`: release and development builds on macOS 26.4+ and 27.0, default
 `mullion-mtl3` driver, release refusal of `set dx12driver` and forcing `mullion-mtl3` over
-carried-over dev drivers, pre-Update Play blocking when `env` still names a development driver,
+carried-over dev drivers, a release's hook check leaving a development driver's `env` alone (the app
+blocking Play until Update, and its screen measurements, are group `dx12-app`, on the built app),
 refusal and DirectX 9 fallback on macOS 26.3, window fitting, and engine
 unpack/reinstall keeping `dxgi/dxmt` and `dxgi/gptk` intact without touching d9mt's bridge), bundled
 Mullion for DirectX 12 (group `dx12-mullion`: `som.sh set` on a planted install with the engine's
