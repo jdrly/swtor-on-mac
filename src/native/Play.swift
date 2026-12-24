@@ -265,8 +265,10 @@ extension Installer {
     // (an install, uninstall or settings change runs, a switch of DirectX 12 among them: the game
     // waits for its files)
     if answer == "@notice busy" { return .unavailable(busyMessage) }
-    // (settings.conf became unreadable since the last status: som.sh refused the check)
-    if answer.hasPrefix("@error Settings can't be read"), case .launch = action { return .unavailable(String(answer.dropFirst(7))) }
+    if case .launch = action, answer == "@error" || answer.hasPrefix("@error ") {
+      let message = answer.dropFirst("@error".count).trimmingCharacters(in: .whitespacesAndNewlines)
+      return .unavailable(message.isEmpty ? "Couldn't check the launcher hook. Try again." : message)
+    }
     return action
   }
 
@@ -276,7 +278,10 @@ extension Installer {
   func play(then: @escaping (String?) -> Void) {
     switch playButtonAction {
     case .unavailable(let reason): then(reason)
-    case .show: showSWTOR(then: then)
+    case .show:
+      if showSWTOR() { then(nil); return }
+      // The target quit before activation. A new start needs the same check as Play.
+      fallthrough
     case .launch:
       rehook { [weak self] answer in
         guard let self else { return }
@@ -285,7 +290,9 @@ extension Installer {
         switch Installer.playAfterCheck(answer: answer, status: self.status, working: self.isBusy,
                                         launcher: self.runningLauncher, game: self.runningGame) {
         case .unavailable(let reason): then(reason)
-        case .show: self.showSWTOR(then: then)
+        case .show:
+          if !self.showSWTOR() { self.refresh() }
+          then(nil)
         case .launch(let url): self.launch(url, then: then)
         }
       }
@@ -352,25 +359,19 @@ extension Installer {
     }
   }
 
-  // The game if it runs (the launcher waits behind it), else the launcher; neither found (it
-  // has just quit): open the official app, which also brings a running one to the front.
-  private func showSWTOR(then: @escaping (String?) -> Void) {
+  // The game if it runs (the launcher waits behind it), else the launcher.
+  private func showSWTOR() -> Bool {
     let running = Installer.runningSWTOR(status)
-    guard let app = running.game ?? running.launcher else {
-      // (it ended meanwhile: a new start, which waits as Play's does)
-      if let reason = Installer.launchBlocked(status) { then(reason); return }
-      if let url = Installer.officialAppURL(status) { launch(url, then: then) } else { refresh() }
-      return
-    }
+    guard let app = running.game ?? running.launcher else { return false }
     app.unhide()
     NSApp.yieldActivation(to: app)
     app.activate()
-    then(nil)
+    return true
   }
 
-  // som.sh <arguments>, synchronously (the command-line modes)
-  nonisolated static func runScript(_ arguments: [String]) -> String {
-    let script = Bundle.main.resourceURL!.appendingPathComponent("som.sh")
+  // som.sh <arguments>, synchronously for the command-line modes and on a worker for captureResult.
+  nonisolated static func runScript(_ arguments: [String], script: URL = Bundle.main.resourceURL!.appendingPathComponent("som.sh"))
+    -> (output: String, status: Int32) {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/bash")
     process.arguments = [script.path] + arguments
@@ -378,18 +379,20 @@ extension Installer {
     process.standardError = FileHandle.nullDevice
     let pipe = Pipe()
     process.standardOutput = pipe
-    var output = ""
-    if (try? process.run()) != nil {
-      output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-      process.waitUntilExit()
+    do {
+      try process.run()
+    } catch {
+      return ("", -1)
     }
-    return output
+    let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    process.waitUntilExit()
+    return (output, process.terminationStatus)
   }
 
   // SWTORonMac --play-target, and --play-check (after the hook check a press runs first)
   nonisolated static func printPlayTarget(check: Bool = false) {
     let answer = check ? rehookAnswer(runScript(["rehook"])) : ""
-    let status = parseStatus(runScript(["status"]))
+    let status = parseStatus(runScript(["status"]).output)
     let running = runningSWTOR(status)
     let action = check
       ? playAfterCheck(answer: answer, status: status, launcher: running.launcher != nil, game: running.game != nil)

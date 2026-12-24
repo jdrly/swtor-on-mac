@@ -381,6 +381,35 @@ fx_dx12_pre_update() {
     eval '[ "$FX_RC" = 0 ] && grep -qx dx12=off "$d/status-noenv.txt" && grep -qx installed_dx12_driver= "$d/status-noenv.txt"'
 }
 
+# Run the compiled Play check with a stand-in som.sh so even a failed rehook can
+# leave a fresh status that would allow launch.
+fx_play_check() {
+  local app=$1 root=$2 contents="$2/Play.app/Contents" target="$2/Official.app"
+  mkdir -p "$contents/MacOS" "$contents/Resources" "$target"
+  cp "$app/Contents/MacOS/SWTORonMac" "$contents/MacOS/"
+  cp "$app/Contents/Info.plist" "$contents/"
+  ln -s "$app/Contents/Frameworks" "$contents/Frameworks"
+  cat >"$contents/Resources/som.sh" <<'EOF'
+case "$1" in
+  rehook) printf '%s\n' "$FX_ANSWER"; exit "$FX_EXIT" ;;
+  status) printf 'official_app=yes\nofficial_app_path=%s/Official.app\ninstalled=yes\nwrapper=%s\n' "$SWTOR_ON_MAC_ROOT" "$FX_WRAPPER" ;;
+esac
+EOF
+  play_result() {
+    local got
+    got=$(SWTOR_ON_MAC_ROOT="$root" FX_ANSWER="$1" FX_EXIT="$2" FX_WRAPPER="${4:-ours}" \
+      "$contents/MacOS/SWTORonMac" --play-check) || return 1
+    [ "$got" = "$3" ]
+  }
+  check "Play: a later done line cannot hide an error" play_result $'@error Refresh failed\n@done in place' 0 "unavailable Refresh failed"
+  check "Play: a silent failure blocks launch" play_result "" 1 "unavailable Couldn't check the launcher hook. Try again."
+  check "Play: an empty error blocks launch" play_result "@error " 0 "unavailable Couldn't check the launcher hook. Try again."
+  check "Play: busy" play_result "@notice busy" 1 "unavailable SWTOR on Mac is busy. Try again in a moment."
+  check "Play: changing with a missing hook" play_result "@notice changing" 0 "unavailable The SWTOR launcher is updating. Wait a moment and try again." replaced
+  check "Play: changing with the hook in place" play_result "@notice changing" 0 "launch $target"
+  check "Play: a clean check allows launch" play_result "@done in place" 0 "launch $target"
+}
+
 # fx_dx12_app <app> <folder>: fixture group dx12-app, the DirectX 12 checks that need the compiled app
 # or swiftc: what Play (--play-target, --play-check) does with a development build's install before
 # Update, and Play.swift's windowFit
@@ -388,6 +417,7 @@ fx_dx12_app() {
   local d=$2 root som bs_app app_ver pt pc playswift="$REPO/src/native/Play.swift"
   FX_DX12_APP=$1
   fx_dx12_pre_update_plant "$d"
+  fx_play_check "$FX_DX12_APP" "$root"
 
   if [ "$(sed -n 's/^channel=//p' "$FX_DX12_APP/Contents/Resources/app.properties")" = release ]; then
     # shellcheck disable=SC2034 # (pt/pc are read in check's eval strings)

@@ -178,9 +178,12 @@ finished.
    `release/<version>/RECEIPT` (`scripts/release-receipt.sh`): the version, build and channel, the
    source tree the app was built from (the `source` line of its `VERSIONS`: git's tree id and
    whether the working tree was clean), the notes' sha256 and the sha256 of the DMG, each delta
-   and `appcast.xml`. No keys, user names or paths. Each gate below that passes on these files
-   is added with `scripts/release-receipt.sh gate release/<version> <name> pass`, which first
-   checks that the files are still the receipt's.
+   and `appcast.xml`. No keys, user names or paths. I record each result with
+   `scripts/release-receipt.sh gate release/<version> <name> pass` or `fail`, which first
+   checks that the files are still the receipt's. Every `verify` checks the last entry for
+   each gate. A failure blocks publication until I rerun that gate and record a pass.
+   I can add `--require-gate <name>` to any `verify` command, once per gate, to catch missing
+   results too.
 4. **The checks of the DMG's own app**, without Wine: `codesign --verify --deep --strict`,
    `spctl` for the app and the DMG, `stapler validate`, the `Info.plist` keys and versions, the
    feed (`check-appcast.swift`, and it names the version), `som.sh status` in an empty sandbox
