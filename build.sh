@@ -471,6 +471,7 @@ stage_bundle() {
   printf 'APPL????' >"$app/Contents/PkgInfo"
 
   install -m 755 src/som.sh "$R/som.sh"
+  cp -R src/backend "$R/backend"
   install -m 755 src/collect-logs.sh "$R/collect-logs.sh"
   install -m 755 scripts/session-report.sh "$R/session-report.sh"
   # Development builds: d9mt's A/B switches for test sessions (only their env reads its file)
@@ -581,6 +582,11 @@ if [ "$DO_FAST" = 1 ]; then
   changed_machos=()
 
   install_if_changed 755 src/som.sh "$R/som.sh"
+  if ! diff -qr src/backend "$R/backend" >/dev/null 2>&1 || [ ! -x "$R/backend/main.sh" ]; then
+    rm -rf "$R/backend"
+    cp -R src/backend "$R/backend"
+    STAGE_CHANGED=1
+  fi
   install_if_changed 755 src/collect-logs.sh "$R/collect-logs.sh"
   install_if_changed 755 scripts/session-report.sh "$R/session-report.sh"
   if [ "$CHANNEL" = release ]; then
