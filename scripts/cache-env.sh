@@ -123,7 +123,7 @@ som_fetch_verified() {
   local url=$1 sha=$2 local_copy=${3:-} legacy_root=${4:-${ROOT:-}}
   local base dir file legacy got part
   base=$(basename "$url")
-  dir="$SWTOR_ON_MAC_CACHE_DIR/downloads/$sha"
+  dir=${5:-$SWTOR_ON_MAC_CACHE_DIR/downloads/$sha}
   file="$dir/$base"
   if [ -f "$file" ]; then
     got=$(som_sha256_file "$file") || return 1
@@ -173,6 +173,53 @@ som_fetch_verified() {
   som_cache_unlock "dl-$sha"
   printf '%s\n' "$file"
 }
+
+som_verify_kit() (
+  local dir=$1 file
+  for file in standalone-base-sources.list launcher-sources.list LICENSE Resources/Fonts/BarlowCondensed-Bold.ttf; do
+    [ -f "$dir/$file" ] || { echo "Missing $dir/$file" >&2; exit 1; }
+  done
+  if [ -n "${2:-}" ]; then
+    # A cached tree cannot vouch for itself. Compare its manifest with the pinned archive.
+    tar -xJOf "$2" "${dir##*/}/MANIFEST.sha256" | cmp -s - "$dir/MANIFEST.sha256" ||
+      { echo "Missing or changed MANIFEST.sha256 in $dir" >&2; exit 1; }
+  elif [ ! -e "$dir/MANIFEST.sha256" ]; then
+    exit 0
+  fi
+  cd "$dir" || exit 1
+  if [ "$(uname -s)" = Darwin ]; then
+    shasum -a 256 -c MANIFEST.sha256 >/dev/null
+  else
+    sha256sum -c MANIFEST.sha256 >/dev/null
+  fi
+)
+
+som_ensure_kit() (
+  local dir name archive part=""
+  if [ -n "${SWTOR_ON_MAC_KIT_DIR:-}" ]; then
+    som_verify_kit "$SWTOR_ON_MAC_KIT_DIR" || exit 1
+    cd "$SWTOR_ON_MAC_KIT_DIR" && pwd -P
+    exit $?
+  fi
+
+  # shellcheck source=kit.lock
+  . "$(dirname "${BASH_SOURCE[0]}")/../kit.lock" || exit 1
+  name="onmac-kit-$KIT_VERSION"
+  dir="$SWTOR_ON_MAC_CACHE_DIR/kit/$name"
+  archive=$(som_fetch_verified "$KIT_URL" "$KIT_SHA256" "" "" "$SWTOR_ON_MAC_CACHE_DIR/downloads") || exit 1
+  som_cache_lock "$name" || exit 1
+  trap '[ -z "$part" ] || rm -rf "$part"; som_cache_unlock "$name"' EXIT
+  if [ -d "$dir" ]; then
+    som_verify_kit "$dir" "$archive" || exit 1
+  else
+    mkdir -p "$SWTOR_ON_MAC_CACHE_DIR/kit" || exit 1
+    part=$(mktemp -d "$dir.part.XXXXXX") || exit 1
+    tar -xJf "$archive" -C "$part" || exit 1
+    som_verify_kit "$part/$name" "$archive" || exit 1
+    mv "$part/$name" "$dir" || exit 1
+  fi
+  printf '%s\n' "$dir"
+)
 
 som_sparkle_dir() {
   local ver=$1 sha=$2

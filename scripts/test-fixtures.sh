@@ -124,6 +124,8 @@ pass=0 fail=0
 . scripts/fixtures/d9mt-pin.sh
 # shellcheck source=scripts/fixtures/mullion-pin.sh
 . scripts/fixtures/mullion-pin.sh
+# shellcheck source=scripts/fixtures/kit-lock.sh
+. scripts/fixtures/kit-lock.sh
 # shellcheck source=scripts/fixtures/air-codegen.sh
 . scripts/fixtures/air-codegen.sh
 # shellcheck source=scripts/fixtures/d9mt-ab.sh
@@ -169,11 +171,11 @@ APP="dist/SWTOR on Mac.app"
 if [ $# -gt 0 ] && [ -d "$1" ]; then APP=$1; shift; fi
 APP="$(cd "$APP" 2>/dev/null && pwd)" || { echo "no app at $APP; run ./build.sh" >&2; exit 1; }
 [ -x "$APP/Contents/Resources/session-report.sh" ] || { echo "no session-report.sh in $APP" >&2; exit 1; }
-FX_ALL="session-report session-report-dx12 field-kit job-sandbox orphan-as is-launcher eval-exit bridge fetch-errors system-reports d9mt-pin mullion-pin air-codegen d9mt-ab nativefs app-icon flushcap release-receipt version-table exception-ports dx12 dx12-app dx12-mullion dx12-gptk settings-sets pe-arch content-sync stage self"
+FX_ALL="session-report session-report-dx12 field-kit job-sandbox orphan-as is-launcher eval-exit bridge fetch-errors system-reports d9mt-pin mullion-pin kit-lock air-codegen d9mt-ab nativefs app-icon flushcap release-receipt version-table exception-ports dx12 dx12-app dx12-mullion dx12-gptk settings-sets pe-arch content-sync stage self"
 # Where each of them runs in Checks: its fixtures-linux job, or its macOS build job. What reads macOS
 # itself (hdiutil, swiftc, Rosetta, sysctl, its plutil on its reports, its ps) or the compiled app is
 # macOS only; self runs in both.
-FX_GROUPS_PORTABLE="session-report session-report-dx12 job-sandbox is-launcher eval-exit bridge fetch-errors d9mt-pin mullion-pin air-codegen d9mt-ab nativefs app-icon flushcap release-receipt dx12 dx12-mullion settings-sets pe-arch content-sync"
+FX_GROUPS_PORTABLE="session-report session-report-dx12 job-sandbox is-launcher eval-exit bridge fetch-errors d9mt-pin mullion-pin kit-lock air-codegen d9mt-ab nativefs app-icon flushcap release-receipt dx12 dx12-mullion settings-sets pe-arch content-sync"
 FX_GROUPS_MACOS="field-kit orphan-as system-reports version-table exception-ports dx12-app dx12-gptk stage"
 FX_GROUPS_BOTH="self"
 split="$(printf '%s\n' $FX_GROUPS_PORTABLE $FX_GROUPS_MACOS $FX_GROUPS_BOTH | sort)"
@@ -244,6 +246,7 @@ run_group() {
     system-reports) fx_system_reports "$APP/Contents/Resources/collect-logs.sh" "$ROOT/system-reports" ;;
     d9mt-pin) fx_d9mt_pin "$REPO/scripts/check-d9mt-pin.sh" "$REPO" "$ROOT/d9mt-pin" ;;
     mullion-pin) fx_mullion_pin "$REPO/scripts/check-mullion-pin.sh" "$REPO" "$ROOT/mullion-pin" ;;
+    kit-lock) fx_kit_lock "$ROOT/kit-lock" ;;
     air-codegen) fx_air_codegen "$REPO/scripts/air-codegen-guard.sh" "$REPO/scripts/build-d9mt.sh" "$ROOT/air-codegen" ;;
     d9mt-ab) fx_d9mt_ab "$REPO/scripts/d9mt-ab.sh" "$ROOT/d9mt-ab" ;;
     dx12) fx_dx12 "$APP" "$ROOT/dx12" ;;

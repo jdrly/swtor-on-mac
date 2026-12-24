@@ -54,6 +54,10 @@ case "$MODE" in
   ""|--sign-only|--no-notarize|--no-release|--dev) ;;
   *) echo "unknown option: $MODE" >&2; exit 2 ;;
 esac
+if [ "$MODE" != --dev ] && [ -n "${SWTOR_ON_MAC_KIT_DIR:-}" ]; then
+  echo "SWTOR_ON_MAC_KIT_DIR is for development builds only" >&2
+  exit 1
+fi
 IDENTITY="${IDENTITY:-Developer ID Application: Jan Drly (3JT82CY6ZK)}"
 PROFILE="${NOTARY_PROFILE:-swgl-notary}"
 REPO=jdrly/swtor-on-mac

@@ -175,30 +175,36 @@ jobs:
       - name: Syntax (bash 3.2)
         run: git ls-files -z '*.sh' | xargs -0 -n 1 /bin/bash -n
 
-      # Shared host download cache (~/.cache/swtor-on-mac/downloads) for Sparkle and Mullion.
+      # Shared host download cache (~/.cache/swtor-on-mac/downloads) for Sparkle, Mullion and Launcher Kit.
       - name: Pinned download hashes
         id: pins
         run: |
           {
             echo "sparkle=$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"
             echo "mullion=$(sed -n 's/^MULLION_SHA256=//p' src/som.sh)"
+            echo "kit=$(sed -n 's/^KIT_SHA256=//p' kit.lock)"
             echo "xcode=$(xcodebuild -version | awk '{ print $NF }' | paste -sd- -)"
           } >>"$GITHUB_OUTPUT"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/swtor-on-mac/downloads
-          key: downloads-macos-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.mullion }}
+          key: downloads-macos-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.mullion }}-${{ steps.pins.outputs.kit }}
           restore-keys: |
             downloads-macos-
 
       - name: Prune stale cached downloads
         env:
+          KEEP_KIT: ${{ steps.pins.outputs.kit }}
           KEEP_SPARKLE: ${{ steps.pins.outputs.sparkle }}
           KEEP_MULLION: ${{ steps.pins.outputs.mullion }}
         run: |
           dir="$HOME/.cache/swtor-on-mac/downloads"
           [ -d "$dir" ] || exit 0
+          for f in "$dir"/onmac-kit-*.tar.xz; do
+            [ -f "$f" ] || continue
+            [ "$(shasum -a 256 "$f" | cut -d' ' -f1)" = "$KEEP_KIT" ] || rm -f "$f"
+          done
           for d in "$dir"/*; do
             [ -d "$d" ] || continue
             b="${d##*/}"
@@ -223,6 +229,16 @@ jobs:
       # (unoptimized, with the Sparkle the build above fetched); dist/ stays the release app.
       - name: Development build compiles
         run: SWTOR_ON_MAC_COMPILE_ONLY=1 SWTOR_ON_MAC_VERSION=0.0.1-dev.1 ./build.sh
+
+      - name: Render launcher previews
+        run: scripts/render-launcher-kit.sh "$RUNNER_TEMP/launcher-kit-previews"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launcher-kit-previews
+          path: ${{ runner.temp }}/launcher-kit-previews/*.png
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Check the app
         run: |

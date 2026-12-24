@@ -50,6 +50,11 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   drafts the GitHub release (`--sign-only`, `--no-notarize`, `--no-release` for local runs
   and the release build; `--dev` for development builds). Before it builds a release, it checks
   the notes' title, summary and Discord invite (release-notes/README.md).
+- I run `scripts/render-launcher-kit.sh [output-directory]` on Apple Silicon with Xcode 27 to
+  check the next window separately from the app. It writes nine PNGs to `.cache/launcher-kit-previews/`
+  by default. I pin Launcher Kit in `kit.lock` and check both the archive SHA-256 and its
+  `MANIFEST.sha256`. For local previews I can set `SWTOR_ON_MAC_KIT_DIR` to a kit checkout.
+  Release builds refuse that override. Checks keeps the `launcher-kit-previews` artifact for seven days.
 - `scripts/ui-snapshot.sh` builds the app's windows into a small test bundle and runs it on a
   temporary virtual display (swtor-mac-proper's `tools/vd/with-vd.sh`), never on the main one:
   screenshots of the main window in its states, of Settings, of the Logs collected alert and of
@@ -61,7 +66,7 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   runs only on CI (the Checks workflow, on macOS 27 and 26).
 - `.github/workflows/checks.yml` lints the scripts, runs the portable fixture groups on Linux
   (`fixtures-linux`), caches the shared host downloads (`~/.cache/swtor-on-mac/downloads` for
-  Sparkle, Mullion and, on Linux, the pinned Wine engine) and what
+  Sparkle, Mullion, Launcher Kit on macOS and the pinned Wine engine on Linux) and what
   `build.sh` made from them and from the window's, helpers' and icon's sources
   (`~/.cache/swtor-on-mac/deps`, one cache for each set of inputs and Xcode build), and builds
   the app on GitHub's `xcode-27` image (macOS 27 with Xcode 27, a public preview; there is no
