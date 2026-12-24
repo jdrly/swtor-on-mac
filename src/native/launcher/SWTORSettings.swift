@@ -18,8 +18,8 @@ extension SWTORLauncherModel {
     return .init(id: key, title: title, kind: .custom(AnyView(control.frame(width: 258).disabled(!canConfigure))))
   }
 
-  private func toggle(_ key: String, _ title: String) -> LauncherSettingsRow {
-    .init(id: key, title: title, kind: .toggle(isOn: values[key] == "1", enabled: canConfigure) {
+  private func toggle(_ key: String, _ title: String, subtitle: String? = nil) -> LauncherSettingsRow {
+    .init(id: key, title: title, subtitle: subtitle, kind: .toggle(isOn: values[key] == "1", enabled: canConfigure) {
       self.set(key, $0 ? "1" : "0")
     })
   }
@@ -73,7 +73,8 @@ extension SWTORLauncherModel {
       .init(id: "settings-graphics", title: "Graphics", symbolName: "display", sections: [
         .init(id: "display", title: "Display", rows: [
           .init(id: "renderer", title: "Renderer", kind: .custom(AnyView(renderer.frame(width: 258)))),
-          toggle("metalfx", "MetalFX Upscaling"), toggle("retina", "Retina Mode"),
+          toggle("metalfx", "MetalFX Upscaling", subtitle: "For DirectX 9, set in-game Anti-Aliasing to Off or Medium."),
+          toggle("retina", "Retina Mode"),
           toggle("native_fullscreen", "Native Fullscreen"),
         ]),
         .init(id: "performance", title: "Performance", rows: [

@@ -40,6 +40,7 @@ components_match() {
   [ -d "$ENGINE" ] && [ ! -L "$ENGINE" ] && [ -f "$MANIFEST" ] && [ ! -L "$MANIFEST" ] &&
     [ -x "$RUNTIME/bin/wine" ] && [ -x "$RUNTIME/bin/wineserver" ] && [ -x "$ENGINE/hold-launcher" ] &&
     [ ! "$lib/aarch64-unix/d9mtmetal.so" -ef "$lib/dxgi/dxmt/aarch64-unix/winemetal.so" ] &&
+    [ -x "$ENGINE/launch-game.sh" ] && cmp -s "$BACKEND/launch-game.sh" "$ENGINE/launch-game.sh" &&
     component_inventory >"$WORK/payload" && cmp -s "$ENGINE/components.sha256" "$WORK/payload" &&
     engine_inventory "$ENGINE" >"$WORK/hashes" && cmp -s "$WORK/hashes" "$MANIFEST"
 }
@@ -61,6 +62,7 @@ stage_components() {
       mv "$WORK/mach9/wine/wine.app" "$tree/"
     fi
     install -m 755 "$helper" "$tree/hold-launcher"
+    install -m 755 "$BACKEND/launch-game.sh" "$tree/launch-game.sh"
     cp "$SOURCE/VERSION" "$tree/"
     mv "$WORK/payload" "$tree/components.sha256"
     lib=$tree/wine.app/Contents/SharedSupport/wine/lib/wine
