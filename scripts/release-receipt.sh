@@ -108,9 +108,11 @@ check_versions() {
   [ "$c" = "$want" ] && ok "channel $c for $v" || no "channel $c for $v, which is a $want version"
   if grep -q '^file [0-9a-f]* appcast\.xml$' "$r"; then
     [ -f "$d/appcast.xml" ] || return 0   # check_files reported it
-    short=$(sed -n 's|.*<sparkle:shortVersionString>\([^<]*\)</sparkle:shortVersionString>.*|\1|p' "$d/appcast.xml" | sort -u)
-    long=$(sed -n 's|.*<sparkle:version>\([^<]*\)</sparkle:version>.*|\1|p' "$d/appcast.xml" | sort -u)
-    [ "$short" = "$v" ] && [ "$long" = "$b" ] && ok "the feed names $v (build $b)" ||
+    short=$(sed -n 's|.*<sparkle:shortVersionString>\([^<]*\)</sparkle:shortVersionString>.*|\1|p' "$d/appcast.xml")
+    long=$(sed -n 's|.*<sparkle:version>\([^<]*\)</sparkle:version>.*|\1|p' "$d/appcast.xml")
+    local prefix=""
+    if [[ $v = 0.3.* ]]; then prefix=0.1.18.1$'\n'; fi
+    [ "$short" = "$prefix$v" ] && [ "$long" = "$prefix$b" ] && ok "the feed names $v (build $b)" ||
       no "the feed names $(echo $short) (build $(echo $long)), the receipt $v (build $b)"
   elif [ "$c" = release ]; then
     no "a release without appcast.xml in the receipt"

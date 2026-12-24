@@ -1,11 +1,11 @@
 #!/bin/bash
 # End-to-end test of app updates (Sparkle) with a local feed: two Developer ID builds,
-# 0.0.1 and 0.0.2 (signed, not notarized; ad-hoc builds cannot update each other), a feed
-# with a delta update on http://127.0.0.1:8000, and 0.0.1 installed outside /Applications.
+# 0.3.0 and 0.3.1 (signed, not notarized; ad-hoc builds cannot update each other), a feed
+# with a delta update on http://127.0.0.1:8000, and 0.3.0 installed outside /Applications.
 #
 #   scripts/test-update.sh prepare   build both versions and the feed (~10 min; leaves no
 #                                    app in dist/, run ./build.sh afterwards)
-#   scripts/test-update.sh install   copy 0.0.1 to $TEST_DIR/Apps, point the app's feed here
+#   scripts/test-update.sh install   copy 0.3.0 to $TEST_DIR/Apps, point the app's feed here
 #   scripts/test-update.sh serve     serve the feed on http://127.0.0.1:8000 (Ctrl-C stops)
 #   scripts/test-update.sh status    version and signature of the installed test app
 #   scripts/test-update.sh cleanup   remove the feed override (the app reads the real feed again)
@@ -17,8 +17,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
 TEST_DIR="${TEST_DIR:-$ROOT/work/update-test}"
-FROM="${FROM:-0.0.1}"
-TO="${TO:-0.0.2}"
+FROM="${FROM:-0.3.0}"
+TO="${TO:-0.3.1}"
 PORT=8000
 DOMAIN=cz.jandrly.swtoronmac
 APP_NAME="SWTOR on Mac.app"

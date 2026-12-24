@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 PRELOADERS="wine-preloader wine64-preloader"
-wrapper=$BACKEND/lib/preloader.sh
+wrapper=$BACKEND/wrapper-arm64.sh
 
 legacy_wrapper() {
   [ -f "$1" ] && [ -x "$1" ] && grep -qF SWTOR_ON_MAC_WRAPPER "$1" &&

@@ -40,3 +40,4 @@ This table is the status source of truth. Update both it and the ADR's frontmatt
 | [0007](0007-releases-from-the-maintainers-mac.md) | Releases are built, checked and published from the maintainer's Mac, gated by a binary-diff against the played release candidate and the last release; CI builds no release | `accepted` |
 | [0008](0008-settings-per-renderer.md) | One app keeps a set of settings per renderer in one settings.conf (DirectX 9's as before, DirectX 12's as `dx12.` lines); the game runs with the set of the client that starts | `superseded by ADR-0009` |
 | [0009](0009-dx12-in-releases-and-bundled-mullion.md) | Releases carry the experimental DirectX 12 toggle (macOS 26.4+), both settings sets in `settings.conf`, and bundled, signed Mullion in `Resources/mullion/` | `accepted` |
+| [0010](0010-mach9-arm64.md) | I run the 0.3 game on Mach9 and keep the 0.1 update available | `accepted` |

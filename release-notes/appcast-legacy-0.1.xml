@@ -1,0 +1,9 @@
+        <item>
+            <title>0.1.18.1</title>
+            <pubDate>Thu, 24 Dec 2026 10:57:29 +0100</pubDate>
+            <sparkle:version>0.1.18.1</sparkle:version>
+            <sparkle:shortVersionString>0.1.18.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/jdrly/swtor-on-mac/releases/download/v0.1.18.1/SWTOR-on-Mac-0.1.18.1.dmg" length="22636728" type="application/octet-stream" sparkle:edSignature="1zvW674wk2DBS+RVnEXOE+HighLr5tizlkCI01f8YqmhI1nBOiIE1F3GNBdwyq/Pp5Ju0lvxLnfpqgMX83mPBg=="/>
+        </item>

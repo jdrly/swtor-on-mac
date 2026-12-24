@@ -1,6 +1,6 @@
 #!/bin/bash
 # Diff-scoped local verification runner for SWTOR on Mac.
-# Classifies changed files relative to --base (default: origin/main) plus working-tree changes
+# Classifies changed files relative to --base (default: origin/0.3) plus working-tree changes
 # into only the gates those files can affect, with safe fallback to full checks on core/unknown
 # changes. Strictly macOS /bin/bash 3.2 compatible.
 # On Linux it stages the app without Xcode (build.sh --stage-only) and runs the portable fixture
@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-BASE="origin/main"
+BASE="origin/0.3"
 DRY_RUN=0
 SCOPE_TOKENS=()
 
@@ -21,7 +21,7 @@ usage() {
 usage: scripts/verify.sh [--scope auto|<area>...|full] [--base <ref>] [--dry-run]
   --scope <spec>   auto (default), full, or comma/space-separated areas:
                    docs, ci, scripts, native, drivers
-  --base <ref>     Git ref to diff against in auto mode (default: origin/main)
+  --base <ref>     Git ref to diff against in auto mode (default: origin/0.3)
   --dry-run        Print classified areas and commands without running them
   -h, --help       Show this help
 EOF
@@ -109,9 +109,6 @@ TOUCHED_NOTES=()
 NEED_FULL_BUILD=0
 NEED_FAST_BUILD=0
 NEED_BTM=0
-NEED_NATIVEFS_C=0
-NEED_D9MT_PIN=0
-NEED_MULLION_PIN=0
 CHANGED_FILES=()
 
 add_fixture_group() {
@@ -152,7 +149,7 @@ classify_file() {
     release-notes/*.md)
       AREA_DOCS=1
       TOUCHED_NOTES+=("$f") ;;
-    *.md|docs/*|release-notes/*|LICENSE*|COPYING*|.gitignore)
+    *.md|docs/*|LICENSE*|COPYING*|.gitignore)
       AREA_DOCS=1 ;;
     .github/*)
       AREA_CI=1 ;;
@@ -160,114 +157,19 @@ classify_file() {
       AREA_NATIVE=1
       NEED_FULL_BUILD=1
       add_fixture_group version-table
-      add_fixture_group dx12-app
       case "$f" in
         src/helpers/*) add_fixture_group exception-ports; NEED_BTM=1 ;;
       esac ;;
-    scripts/render-launcher-kit.sh)
-      AREA_SCRIPTS=1
-      AREA_NATIVE=1
-      NEED_FULL_BUILD=1
-      add_fixture_group version-table ;;
-    prebuilt/*|patches/*|scripts/*-compare.py|scripts/nativefs-decide-test.c|\
-    scripts/msync-waits-test.c|scripts/raw-mouse-test.c)
-      AREA_DRIVERS=1
-      NEED_FAST_BUILD=1
-      case "$f" in
-        prebuilt/d9mt/*) NEED_D9MT_PIN=1; add_fixture_group d9mt-pin; add_fixture_group air-codegen ;;
-        patches/winemac-native-fullscreen.patch|scripts/nativefs-decide-test.c) NEED_NATIVEFS_C=1; add_fixture_group nativefs ;;
-        patches/winemac-app-icon.patch) NEED_NATIVEFS_C=1; add_fixture_group app-icon ;;
-        patches/*|prebuilt/winemac/*|prebuilt/ntdll/*|prebuilt/d3dx9/*) NEED_NATIVEFS_C=1; add_fixture_group nativefs; add_fixture_group dx12; add_fixture_group dx12-mullion ;;
-        *) NEED_NATIVEFS_C=1; add_fixture_group nativefs ;;
-      esac ;;
-    scripts/build-*.sh)
-      AREA_SCRIPTS=1
-      AREA_DRIVERS=1
-      NEED_FAST_BUILD=1
-      case "$f" in
-        scripts/build-d9mt.sh) NEED_D9MT_PIN=1; add_fixture_group d9mt-pin; add_fixture_group air-codegen ;;
-        scripts/build-winemac.sh) NEED_NATIVEFS_C=1; add_fixture_group nativefs ;;
-        *) add_fixture_group dx12-mullion ;;
-      esac ;;
-    build.sh)
-      AREA_SCRIPTS=1
-      NEED_FULL_BUILD=1
-      FIXTURE_ALL=1 ;;
-    src/som.sh|src/wine-wrapper.sh|scripts/fixtures/lib.sh|scripts/test-fixtures.sh|scripts/shims/*)
-      AREA_SCRIPTS=1
-      NEED_FAST_BUILD=1
-      FIXTURE_ALL=1
-      NEED_BTM=1
-      case "$f" in
-        src/som.sh) NEED_MULLION_PIN=1 ;;
-      esac ;;
     src/collect-logs.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group system-reports; add_fixture_group field-kit; NEED_BTM=1 ;;
-    src/dxvk.conf)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group dx12; add_fixture_group settings-sets ;;
-    scripts/session-report.sh|scripts/fixtures/session-report*.sh|scripts/fixtures/mullion-session.log)
+      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group system-reports; add_fixture_group field-kit; add_fixture_group collect-logs-030 ;;
+    scripts/session-report.sh|scripts/fixtures/session-report*|scripts/fixtures/mullion-session.log)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group session-report; add_fixture_group session-report-dx12; add_fixture_group field-kit ;;
-    scripts/d9mt-ab.sh|scripts/fixtures/d9mt-ab.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group d9mt-ab ;;
-    scripts/check-d9mt-pin.sh|scripts/fixtures/d9mt-pin.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_D9MT_PIN=1; add_fixture_group d9mt-pin ;;
-    scripts/check-mullion-pin.sh|scripts/fixtures/mullion-pin.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_MULLION_PIN=1; add_fixture_group mullion-pin ;;
-    scripts/air-codegen-guard.sh|scripts/fixtures/air-codegen.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group air-codegen ;;
-    scripts/check-pe-arch.sh|scripts/fixtures/pe-arch.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group pe-arch ;;
-    scripts/fixtures/content-sync.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group content-sync ;;
-    scripts/release-receipt.sh|scripts/fixtures/release-receipt.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group release-receipt ;;
-    scripts/test-d3dx9-scene-scale.sh|scripts/d3dx9-scene-scale-test.c|\
-    scripts/test-nativefs-decide.sh|scripts/test-metalfx-host.sh|scripts/metalfx-host-test.c|scripts/test-wine-waits.sh|\
-    scripts/fixtures/nativefs.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_NATIVEFS_C=1; add_fixture_group nativefs ;;
-    scripts/test-app-icon.sh|scripts/fixtures/app-icon.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_NATIVEFS_C=1; add_fixture_group app-icon ;;
-    scripts/test-btm.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; NEED_BTM=1 ;;
-    scripts/cache-env.sh|scripts/restage-mac.sh|scripts/verify.sh|scripts/release.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group dx12-mullion ;;
-    scripts/fixtures/dx12.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group dx12; add_fixture_group dx12-app ;;
-    scripts/fixtures/stage.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group stage ;;
-    scripts/fixtures/dx12-mullion.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group dx12-mullion ;;
-    scripts/fixtures/dx12-gptk.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group dx12-gptk ;;
-    scripts/fixtures/settings-sets.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group settings-sets ;;
-    scripts/fixtures/flushcap.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group flushcap ;;
-    scripts/fixtures/version-table.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group version-table ;;
-    scripts/fixtures/exception-ports.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group exception-ports ;;
-    scripts/fixtures/bridge.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group bridge ;;
-    scripts/fixtures/eval-exit.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group eval-exit ;;
-    scripts/fixtures/job-sandbox.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group job-sandbox ;;
-    scripts/fixtures/launcher.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group is-launcher ;;
-    scripts/fixtures/orphan.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group orphan-as ;;
-    scripts/fixtures/field-kit.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group field-kit ;;
-    scripts/fixtures/system-reports.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group system-reports ;;
-    scripts/fixtures/self.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group self ;;
-    src/*.sh|scripts/*.sh)
-      # Safe fallback: any unmapped script triggers full fixtures.
-      AREA_SCRIPTS=1
-      NEED_FAST_BUILD=1
-      FIXTURE_ALL=1 ;;
+    release-notes/*.xml|scripts/release*|scripts/check-appcast.swift|scripts/insert-legacy-item.awk)
+      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group release-receipt; add_fixture_group appcast-030; add_fixture_group prebuilt-lock ;;
+    src/backend/*)
+      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group backend-030; add_fixture_group wrapper-arm64 ;;
+    scripts/*|src/*.sh|build.sh|*.lock)
+      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; FIXTURE_ALL=1 ;;
     *)
       # Safe fallback: any unrecognized file triggers full verification.
       WANT_FULL=1 ;;
@@ -295,9 +197,6 @@ if [ "$WANT_FULL" = 1 ]; then
   NEED_FULL_BUILD=1
   FIXTURE_ALL=1
   NEED_BTM=1
-  NEED_NATIVEFS_C=1
-  NEED_D9MT_PIN=1
-  NEED_MULLION_PIN=1
 else
   if [ "$WANT_AUTO" = 0 ]; then
     if [ "$AREA_SCRIPTS" = 1 ]; then
@@ -307,14 +206,10 @@ else
     if [ "$AREA_NATIVE" = 1 ]; then
       NEED_FULL_BUILD=1
       add_fixture_group version-table
-      add_fixture_group dx12-app
     fi
     if [ "$AREA_DRIVERS" = 1 ]; then
       NEED_FAST_BUILD=1
-      NEED_NATIVEFS_C=1
-      NEED_D9MT_PIN=1
-      NEED_MULLION_PIN=1
-      for g in d9mt-pin mullion-pin air-codegen nativefs dx12 dx12-mullion dx12-gptk; do
+      for g in prebuilt-lock wrapper-arm64 backend-030; do
         add_fixture_group "$g"
       done
     fi
@@ -412,60 +307,21 @@ for p in sorted(glob.glob(".github/workflows/*.yml")):
 
 run_shell_lint() {
   if [ "$DRY_RUN" = 1 ]; then
-    echo "[dry-run] shellcheck: git ls-files -z --cached --others --exclude-standard '*.sh' scripts/shims/cp scripts/shims/stat | xargs -0 shellcheck -S warning"
+    echo "[dry-run] shellcheck: git ls-files -z --cached --others --exclude-standard '*.sh' scripts/shims/cp scripts/shims/stat | xargs -0 shellcheck -x -S warning"
     echo "[dry-run] bash -n: git ls-files -z --cached --others --exclude-standard '*.sh' | xargs -0 -n 1 /bin/bash -n"
     return 0
   fi
-  echo "[verify] shellcheck -S warning"
+  echo "[verify] shellcheck -x -S warning"
   if command -v shellcheck >/dev/null 2>&1 && shellcheck --version >/dev/null 2>&1; then
-    git ls-files -z --cached --others --exclude-standard '*.sh' scripts/shims/cp scripts/shims/stat | xargs -0 shellcheck -S warning
+    git ls-files -z --cached --others --exclude-standard '*.sh' scripts/shims/cp scripts/shims/stat | xargs -0 shellcheck -x -S warning
   elif command -v mise >/dev/null 2>&1; then
-    git ls-files -z --cached --others --exclude-standard '*.sh' scripts/shims/cp scripts/shims/stat | xargs -0 mise x shellcheck@0.11.0 -- shellcheck -S warning
+    git ls-files -z --cached --others --exclude-standard '*.sh' scripts/shims/cp scripts/shims/stat | xargs -0 mise x shellcheck@0.11.0 -- shellcheck -x -S warning
   else
     echo "shellcheck is not installed" >&2
     return 1
   fi
   echo "[verify] bash -n"
   git ls-files -z --cached --others --exclude-standard '*.sh' | xargs -0 -n 1 /bin/bash -n
-}
-
-run_nativefs_decide() {
-  local cc=""
-  if command -v clang >/dev/null 2>&1; then cc=clang
-  elif command -v gcc >/dev/null 2>&1; then cc=gcc
-  fi
-  if [ "$DRY_RUN" = 1 ]; then
-    echo "[dry-run] nativefs decision test: CC=${cc:-clang} scripts/test-nativefs-decide.sh"
-    echo "[dry-run] D3DX9 scene scale test: CC=${cc:-clang} scripts/test-d3dx9-scene-scale.sh"
-    echo "[dry-run] MetalFX host test: CC=${cc:-clang} scripts/test-metalfx-host.sh"
-    echo "[dry-run] app icon and name test: CC=${cc:-clang} scripts/test-app-icon.sh"
-    echo "[dry-run] Wine waits test: CC=${cc:-clang} scripts/test-wine-waits.sh"
-    return 0
-  fi
-  if [ -z "$cc" ]; then
-    echo "[verify] note: no C compiler found; skipping scripts/test-nativefs-decide.sh"
-    return 0
-  fi
-  echo "[verify] scripts/test-nativefs-decide.sh (CC=$cc)"
-  CC="$cc" scripts/test-nativefs-decide.sh
-  CC="$cc" scripts/test-metalfx-host.sh
-  CC="$cc" scripts/test-app-icon.sh
-  CC="$cc" scripts/test-wine-waits.sh
-  CC="$cc" scripts/test-d3dx9-scene-scale.sh
-}
-
-run_pin_check() {
-  local script=$1 label=$2
-  if [ "$DRY_RUN" = 1 ]; then
-    echo "[dry-run] $label: $script"
-    return 0
-  fi
-  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-    echo "[verify] $label"
-    "$script"
-  else
-    echo "[verify] note: gh not authenticated; skipping $script"
-  fi
 }
 
 # 1. Docs checks
@@ -483,17 +339,7 @@ if [ "$AREA_SCRIPTS" = 1 ]; then
   run_shell_lint
 fi
 
-# 4. Portable driver C & pin checks
-if [ "$NEED_NATIVEFS_C" = 1 ]; then
-  run_nativefs_decide
-fi
-if [ "$NEED_D9MT_PIN" = 1 ]; then
-  run_pin_check scripts/check-d9mt-pin.sh "d9mt pin check"
-fi
-if [ "$NEED_MULLION_PIN" = 1 ]; then
-  run_pin_check scripts/check-mullion-pin.sh "mullion pin check"
-fi
-
+export SWTOR_ON_MAC_STANDIN=1 SWTOR_ON_MAC_VERSION=0.3.0-dev.1
 # 5. Build, dev compile check, fixtures, previews, btm
 NOT_RUN=0
 not_run() { NOT_RUN=1; echo "[verify] NOT RUN (macOS only): $1"; }
@@ -524,14 +370,13 @@ if [ "$NEED_FULL_BUILD" = 1 ] || [ "$NEED_FAST_BUILD" = 1 ] || [ "$FIXTURE_ALL" 
     elif [ "$NEED_FAST_BUILD" = 1 ]; then
       run_cmd "fast restage build" ./build.sh --fast
     fi
-    run_cmd "PE architectures" scripts/check-pe-arch.sh --app "dist/SWTOR on Mac.app"
 
     if [ "$AREA_NATIVE" = 1 ] || [ "$WANT_FULL" = 1 ]; then
       if [ "$DRY_RUN" = 1 ]; then
-        echo "[dry-run] dev compile check: SWTOR_ON_MAC_COMPILE_ONLY=1 SWTOR_ON_MAC_VERSION=0.0.1-dev.1 ./build.sh"
+        echo "[dry-run] dev compile check: SWTOR_ON_MAC_COMPILE_ONLY=1 SWTOR_ON_MAC_VERSION=0.3.0-dev.1 ./build.sh"
       else
         echo "[verify] dev compile check"
-        SWTOR_ON_MAC_COMPILE_ONLY=1 SWTOR_ON_MAC_VERSION=0.0.1-dev.1 ./build.sh
+        SWTOR_ON_MAC_COMPILE_ONLY=1 SWTOR_ON_MAC_VERSION=0.3.0-dev.1 ./build.sh
       fi
     fi
 
@@ -542,6 +387,7 @@ if [ "$NEED_FULL_BUILD" = 1 ] || [ "$NEED_FAST_BUILD" = 1 ] || [ "$FIXTURE_ALL" 
     fi
 
     if [ "$AREA_NATIVE" = 1 ]; then
+      run_cmd "launcher model" "dist/SWTOR on Mac.app/Contents/MacOS/SWTORonMac" --test-model
       run_cmd "launcher previews" scripts/render-launcher-kit.sh
     fi
 

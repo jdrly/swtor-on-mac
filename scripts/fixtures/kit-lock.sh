@@ -3,7 +3,10 @@
 fx_kit_lock() {
   local d=$1 name src archive dir out rc
   local KIT_TAG KIT_VERSION KIT_URL KIT_SHA256
-  . ./kit.lock
+  KIT_TAG=$(sed -n "s/^KIT_TAG=//p" kit.lock)
+  KIT_VERSION=$(sed -n "s/^KIT_VERSION=//p" kit.lock)
+  KIT_URL=$(sed -n "s/^KIT_URL=//p" kit.lock)
+  KIT_SHA256=$(sed -n "s/^KIT_SHA256=//p" kit.lock)
   check "kit-lock: tag and version" eval '[ "$KIT_TAG" = kit-v1.0.0 ] && [ "$KIT_VERSION" = 1.0.0 ]'
   check "kit-lock: SHA-256" grep -Eq '^[0-9a-f]{64}$' <<<"$KIT_SHA256"
   name="onmac-kit-$KIT_VERSION"

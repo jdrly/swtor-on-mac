@@ -11,7 +11,7 @@ fx_stage_diff() {
   local f
   ( cd "$1" && find . ! -type d ) | while IFS= read -r f; do
     case $f in
-      *.so) macho_same "$1/$f" "$2/$f" ;;
+      *.so) cmp -s "$1/$f" "$2/$f" || macho_same "$1/$f" "$2/$f" ;;
       ./Contents/Resources/VERSIONS) [ "$(grep -v '^sdk \|^source ' "$1/$f")" = "$(grep -v '^sdk \|^source ' "$2/$f")" ] ;;
       *) cmp -s "$1/$f" "$2/$f" ;;
     esac && [ "$([ -x "$1/$f" ] && echo x)" = "$([ -x "$2/$f" ] && echo x)" ] || echo "differs: $f"
@@ -19,7 +19,7 @@ fx_stage_diff() {
   ( cd "$2" && find . ! -type d ) | while IFS= read -r f; do
     case $f in
       ./Contents/MacOS/SWTORonMac|./Contents/Frameworks/Sparkle.framework/*|./Contents/_CodeSignature/*|\
-      ./Contents/Resources/helpers/hold-launcher|./Contents/Resources/helpers/setsid-exec|\
+      ./Contents/Resources/helpers/hold-launcher|\
       ./Contents/Resources/Assets.car|./Contents/Resources/AppIcon.icns) ;;
       *) [ -e "$1/$f" ] || echo "not staged: $f" ;;
     esac
@@ -44,12 +44,12 @@ fx_stage() {
   out=$(fx_stage_diff "$t" "$app")
   check "stage: its files are the built app's, all but the compiled ones (${out:-no difference})" test -z "$out"
   echo >>"$t/Contents/Resources/som.sh"
-  rm "$t/Contents/Resources/wine/ntdll.so"
+  rm "$t/Contents/Resources/backend/wrapper-arm64.sh"
   echo >"$t/Contents/Resources/extra"
   out=$(fx_stage_diff "$t" "$app" | LC_ALL=C sort)
   check "stage: control: a changed, an extra and a missing file are named" test "$out" = "differs: ./Contents/Resources/extra
 differs: ./Contents/Resources/som.sh
-not staged: ./Contents/Resources/wine/ntdll.so"
+not staged: ./Contents/Resources/backend/wrapper-arm64.sh"
   FX_RC=0
   mkdir -p "$d/built.app/Contents/Resources" "$d/built.app/Contents/MacOS"
   echo keep >"$d/built.app/Contents/Resources/som.sh"

@@ -1,10 +1,6 @@
 #!/bin/bash
 # Fixture test of the check whether macOS ended what the launcher left running because it is not
-# allowed in the background (som.sh btm-check), and of what uses it: the wrapper's notification
-# after the Wine session's start ended leftover Wine processes (hold-launcher --start-session
-# exit 3), and Collect Logs' line. No Wine, no official install, no game and never macOS's own
-# log: the log is planted text (with the real lines of a field report), the wrapper's
-# hold-launcher a stand-in, and hold-launcher's exit 3 is checked with dummy programs.
+# allowed in the background, the hold-launcher status and Collect Logs.
 #
 #   scripts/test-btm.sh [path/to/SWTOR on Mac.app]
 #
@@ -23,6 +19,7 @@ else
   clang -O2 -o "$HL" src/helpers/hold-launcher/hold_launcher.c
 fi
 SOMSH="$RES/som.sh"
+[ -f "$SOMSH" ] || SOMSH="$RES/som-shim.sh"
 cleanup() {
   pkill -KILL -f "$T/" 2>/dev/null || true
   rm -f "/tmp/.wine-$(id -u)/swtor-on-mac-$(printf '%x-%x' "$(stat -f %d "$T/hl/prefix" 2>/dev/null || echo 0)" "$(stat -f %i "$T/hl/prefix" 2>/dev/null || echo 0)").lock"
@@ -117,77 +114,17 @@ done
 rc=0; SWTOR_ON_MAC_ROOT="$T" /bin/bash "$SOMSH" btm-check 1h >"$T/out" 2>&1 || rc=$?
 check "a sandbox without a fixture: macOS's log not read, error (status $rc)" eval '[ "$rc" = 2 ] && grep -q "not read in a sandbox" "$T/out"'
 
-echo "== the wrapper: the check only after the session's start ended leftover Wine processes"
-W="$T/wrapper"
-mkdir -p "$W/bin" "$W/bin-real" "$W/engine/bin" "$W/prefix" "$W/logs"
-printf '#!/bin/bash\necho "$*" >>"%s/wine-args"\n' "$W" >"$W/engine/bin/wine"
-printf '#!/bin/bash\nexit 0\n' >"$W/engine/bin/wineserver"
-# hold-launcher's stand-in: the exit status in $W/hl-rc; setsid-exec's: logs what it starts
-printf '#!/bin/bash\nexit "$(cat "%s/hl-rc")"\n' "$W" >"$W/bin-real/hold-launcher"
-printf '#!/bin/bash\necho "$*" >>"%s/setsid-args"\n' "$W" >"$W/bin-real/setsid-exec"
-chmod +x "$W/engine/bin/wine" "$W/engine/bin/wineserver" "$W/bin-real/hold-launcher" "$W/bin-real/setsid-exec"
-cat >"$W/env" <<ENV
-SWTOR_ENGINE="$W/engine"
-SWTOR_PREFIX="$W/prefix"
-SWTOR_LOG_DIR="$W/logs"
-SWTOR_NOTIFY_LOG="$W/notifications.log"
-SWTOR_ON_MAC_ROOT="$T"
-SWTOR_SOM_SH="$SOMSH"
-SWTOR_ON_MAC_BTM_LOG="$W/fixture"
-ENV
-sed "s|@CONF@|$W/env|" "$RES/wine-wrapper.sh" >"$W/bin/wine64-preloader"; chmod +x "$W/bin/wine64-preloader"
-call() { "$W/bin/wine64-preloader" "$W/bin/wine64" reg query 'HKCU\Software\Broadsword' >/dev/null 2>&1; }
-notes() { if [ -f "$W/notifications.log" ]; then wc -l <"$W/notifications.log" | tr -d ' '; else echo 0; fi; }
-checks_running() { pgrep -f "$SOMSH btm-check" >/dev/null; }
-
-# exit 3 and the launcher's end in the log. The fixture is a FIFO: the check waits on it until
-# the test writes, so the Wine call must have returned without waiting for the check.
-mkfifo "$W/fixture"; echo 3 >"$W/hl-rc"
-t0=$SECONDS; call; dt=$((SECONDS - t0))
-check "exit 3: the Wine call ran ($(tail -1 "$W/wine-args" 2>/dev/null))" eval 'tail -1 "$W/wine-args" | grep -qF "reg query HKCU\\Software\\Broadsword"'
-check "exit 3: it did not wait for the check ($dt s; the check is still waiting)" eval '[ "$dt" -le 1 ] && checks_running && [ "$(notes)" = 0 ]'
-# (the write waits for the check to open the FIFO: at most 5 s, so a wrapper without the check
-# fails here instead of hanging; KILL: bash holds TERM back while it waits to open a FIFO)
-cat "$T/not-allowed.log" >"$W/fixture" & writer=$!
-check "exit 3: then a notification with the setting" wait_for 5 grep -q "In System Settings > Login Items, turn on the launcher under App Background Activity" "$W/notifications.log"
-kill -KILL "$writer" 2>/dev/null || true
-wait "$writer" 2>/dev/null || true
-check "exit 3: hold.log says what happened" grep -q "macOS ended the last Wine session when the launcher quit" "$W/logs/hold.log"
-check "exit 3: nothing of the check left running" wait_for 3 eval '! checks_running'
-check "exit 3: no fallback wineserver" test ! -e "$W/setsid-args"
-rm -f "$W/fixture"
-cat "$T/allowed.log" >"$W/fixture"; n=$(notes); call; sleep 1.5
-check "exit 3, the launcher allowed: no notification" eval '[ "$(notes)" = "$n" ] && ! checks_running'
-cat "$T/not-allowed.log" >"$W/fixture"; echo 0 >"$W/hl-rc"; call; sleep 1.5
-check "exit 0 (nothing ended): no check, no notification" eval '[ "$(notes)" = "$n" ] && ! checks_running'
-echo 1 >"$W/hl-rc"; call; sleep 1.5
-check "exit 1 (no wineserver): the wrapper starts one itself, no check" eval 'grep -q "engine/bin/wineserver -p10" "$W/setsid-args" && [ "$(notes)" = "$n" ]'
-echo 3 >"$W/hl-rc"; sed -i '' "s|^SWTOR_SOM_SH=.*|SWTOR_SOM_SH=\"$T/gone/som.sh\"|" "$W/env"
-# shellcheck disable=SC2034 # (used in check's eval strings)
-calls=$(wc -l <"$W/wine-args"); call; sleep 1.5
-check "exit 3, the app moved (no som.sh there): the Wine call ran, no notification" eval '[ "$(wc -l <"$W/wine-args")" -gt "$calls" ] && [ "$(notes)" = "$n" ]'
-# a check whose query never answers (the FIFO is never written): it ends itself after its limit
-# (2 s here), with no notification and nothing left running
-rm -f "$W/fixture"; mkfifo "$W/fixture"; echo 3 >"$W/hl-rc"; echo 'SWTOR_ON_MAC_BTM_TIMEOUT=2' >>"$W/env"
-sed -i '' "s|^SWTOR_SOM_SH=.*|SWTOR_SOM_SH=\"$SOMSH\"|" "$W/env"
-call
-check "a stalled query: the check still waits at first" checks_running
-check "a stalled query: the check ends itself after its limit" wait_for 6 eval '! checks_running && ! pgrep -f "$W/fixture" >/dev/null'
-check "a stalled query: no notification" test "$(notes)" = "$n"
-rm -f "$W/fixture"
-check "the wrapper: nothing left running" eval '! pgrep -f "$W/" >/dev/null'
-
 echo "== hold-launcher --start-session: exit 3 when it ended leftover Wine processes (dummy programs)"
 L="$T/hl"
-mkdir -p "$L/engine/bin" "$L/engine/lib/wine/x86_64-unix" "$L/prefix/drive_c/windows" "$L/logs"
+mkdir -p "$L/engine/bin" "$L/engine/lib/wine/aarch64-unix" "$L/prefix/drive_c/windows" "$L/logs"
 printf '#include <stdlib.h>\n#include <unistd.h>\nint main(int c, char **v) { sleep(c > 1 ? atoi(v[1]) : 30); return 0; }\n' >"$T/sleep.c"
-clang -o "$L/engine/lib/wine/x86_64-unix/wine" "$T/sleep.c"   # the engine's loader: a dummy
+clang -o "$L/engine/lib/wine/aarch64-unix/wine" "$T/sleep.c"   # the engine's loader: a dummy
 printf '#!/bin/bash\nexit "$(cat "%s/ws-rc")"\n' "$L" >"$L/engine/bin/wineserver"
-printf '#!/bin/bash\nexit 0\n' >"$L/engine/bin/wine"
+ln -s ../lib/wine/aarch64-unix/wine "$L/engine/bin/wine"
 chmod +x "$L/engine/bin/wineserver" "$L/engine/bin/wine"
 alive() { local s; s=$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' '); [ -n "$s" ] && [ "${s#Z}" = "$s" ]; }
 # a leftover of the prefix's session: the engine's loader working in its C:\windows
-leftover() { ( cd "$L/prefix/drive_c/windows" || exit 1; "$L/engine/lib/wine/x86_64-unix/wine" 60 </dev/null >/dev/null 2>&1 & echo $! >"$L/left.pid" ); cat "$L/left.pid"; }
+leftover() { ( cd "$L/prefix/drive_c/windows" || exit 1; "$L/engine/lib/wine/aarch64-unix/wine" 60 </dev/null >/dev/null 2>&1 & echo $! >"$L/left.pid" ); cat "$L/left.pid"; }
 start_session() { rc=0; SWTOR_ENGINE="$L/engine" WINEPREFIX="$L/prefix" "$HL" --start-session "$L/logs/ws.log" 2>>"$L/logs/hold.log" || rc=$?; }
 echo 0 >"$L/ws-rc"
 # shellcheck disable=SC2034 # (used in check's eval strings)

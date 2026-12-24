@@ -143,27 +143,18 @@ static void close_inherited_fds(int keep)
 
 // The engine's processes at this moment. Sets *SERVER to a live wineserver of the engine (0:
 // none) and puts up to MAX of the others into PIDS; returns how many. Wine runs them from the
-// engine's loader or from hard links of it (CrossOver's winetemp-<inode>-.../<name>.exe), so
-// they are matched by that file: its path, or the same inode. The loader is
-// lib/wine/x86_64-unix/wine (CrossOver 26), or bin/wine-preloader where there is one (the
-// CrossOver 24 engine of SWTOR on Mac 0.0.x). Nothing else matches (the game's copy in
-// the Game Mode bundle is an APFS clone, another inode; this process neither).
+// engine's loader or hard links of it. Mach9's bin/wine points into Contents/MacOS.
 static int engine_procs(pid_t *server, pid_t *pids, int max)
 {
     *server = 0;
     const char *engine = getenv("SWTOR_ENGINE");
     if (!engine || !*engine) return 0;
-    char pre[1024], srv[1024], srv2[1024];
-    snprintf(pre, sizeof(pre), "%s/bin/wine-preloader", engine);
+    char pre[PATH_MAX], srv[PATH_MAX], srv2[PATH_MAX], loader[PATH_MAX];
+    snprintf(loader, sizeof(loader), "%s/bin/wine", engine);
     snprintf(srv, sizeof(srv), "%s/bin/wineserver", engine);
-    // (a wineserver Wine starts itself runs from <engine>/lib/wine/../../bin/wineserver)
     snprintf(srv2, sizeof(srv2), "%s/lib/wine/../../bin/wineserver", engine);
     struct stat ps;
-    int have_ino = stat(pre, &ps) == 0;
-    if (!have_ino) {
-        snprintf(pre, sizeof(pre), "%s/lib/wine/x86_64-unix/wine", engine);
-        have_ino = stat(pre, &ps) == 0;
-    }
+    if (!realpath(loader, pre) || stat(pre, &ps) != 0) return 0;
     int n = proc_listpids(PROC_ALL_PIDS, 0, NULL, 0);
     pid_t *all = n > 0 ? malloc(n) : NULL;
     if (!all) return 0;
@@ -179,7 +170,7 @@ static int engine_procs(pid_t *server, pid_t *pids, int max)
         }
         // (only winetemp paths are looked at: no stat() of other programs' files)
         if (strcmp(path, pre) &&
-            !(have_ino && strstr(path, "/winetemp-") && stat(path, &st) == 0 &&
+            !(strstr(path, "/winetemp-") && stat(path, &st) == 0 &&
               st.st_dev == ps.st_dev && st.st_ino == ps.st_ino))
             continue;
         if (found < max) pids[found] = all[i];

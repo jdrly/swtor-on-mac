@@ -17,6 +17,7 @@ REAL=$WINE/bin-real
 SOM="$H/Library/Application Support/SWTOR on Mac"
 CACHE="$H/Library/Caches/SWTOR on Mac/arm64"
 ENGINE=$SOM/engine-arm64
+RUNTIME=$ENGINE/wine.app/Contents/SharedSupport/wine
 PREFIX=$SOM/prefix-arm64
 SETTINGS=$SOM/settings-03.conf
 ENV_FILE=$SOM/env-arm64

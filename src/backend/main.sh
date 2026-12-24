@@ -65,8 +65,8 @@ case "$command" in
       reset-prefix)
         require_arm64
         verify_prefix
-        components_match "$ENGINE" "$MANIFEST" || die "Repair the engine"
-        new_prefix reset ;;
+        components_match || die "Repair the engine"
+        new_prefix reset; install_d3d9 ;;
       rollback) rollback ;;
       uninstall) uninstall ;;
     esac ;;

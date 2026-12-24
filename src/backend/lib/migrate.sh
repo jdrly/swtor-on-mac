@@ -31,10 +31,10 @@ new_prefix() {
     migrate) copy_users "$SOM/prefix" migrate ;;
     reset) copy_users "$PREFIX" reset ;;
   esac
-  if [ -z "$ROOT" ]; then
+  if [ -z "$ROOT" ] || [ -z "${SWTOR_ON_MAC_COMPONENT_SOURCE:-}" ]; then
     WINEPREFIX="$WORK/prefix" WINEDEBUG=-all FEX_HARDWARE_TSO=1 \
-      "$ENGINE/bin/wine" wineboot -i >/dev/null 2>&1 || die "Cannot initialize the prefix"
-    WINEPREFIX="$WORK/prefix" "$ENGINE/bin/wineserver" -w >/dev/null 2>&1 || die "Wine did not finish"
+      "$RUNTIME/bin/wine" wineboot -i >/dev/null 2>&1 || die "Cannot initialize the prefix"
+    WINEPREFIX="$WORK/prefix" "$RUNTIME/bin/wineserver" -w >/dev/null 2>&1 || die "Wine did not finish"
     [ -s "$WORK/prefix/system.reg" ] || die "Incomplete prefix"
   fi
   echo arm64 >"$WORK/prefix/.generation"
@@ -47,7 +47,9 @@ verify_prefix() {
   safe_path "$PREFIX/.generation"
   [ -d "$PREFIX/drive_c/users" ] && [ -f "$PREFIX/.generation" ] &&
     [ "$(cat "$PREFIX/.generation")" = arm64 ] || die "Invalid ARM64 prefix"
-  [ -n "$ROOT" ] || [ -s "$PREFIX/system.reg" ] || die "Incomplete prefix"
+  if [ -z "$ROOT" ] || [ -z "${SWTOR_ON_MAC_COMPONENT_SOURCE:-}" ]; then
+    [ -s "$PREFIX/system.reg" ] || die "Incomplete prefix"
+  fi
 }
 
 save_legacy() {

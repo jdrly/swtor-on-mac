@@ -43,6 +43,7 @@ install_backend() {
     settings_write
   fi
   if [ -e "$PREFIX" ]; then verify_prefix; else new_prefix "$mode"; fi
+  install_d3d9
   safe_path "$CACHE"
   mkdir -p "${CACHE%/*}"
   ensure_dir "$CACHE"

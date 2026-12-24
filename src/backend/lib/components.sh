@@ -13,24 +13,86 @@ inventory() (
   find . -type f ! -name "$exclude" -exec "${SHA[@]}" {} + | sort
 )
 
+engine_inventory() (
+  cd "$1" || exit 1
+  local link target unsafe
+  unsafe=$(find . ! -type d ! -type f ! -type l -print) || exit 1
+  [ -z "$unsafe" ] || exit 1
+  find . -type l -print0 | while IFS= read -r -d '' link; do
+    target=$(readlink "$link") || exit 1
+    case "${link#./wine.app/Contents/SharedSupport/wine/}:$target" in
+      bin/wine:../../../MacOS/wine|bin/*:wine|lib/wine/aarch64-unix/wine:../../../../../MacOS/wine) ;;
+      *) exit 1 ;;
+    esac
+    printf '%s -> %s\n' "$link" "$target"
+  done | sort || exit 1
+  find . -type f -exec "${SHA[@]}" {} + | sort
+)
+
+component_inventory() {
+  local helper=$BACKEND/../helpers/hold-launcher
+  if [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_COMPONENT_SOURCE:-}" ]; then helper=$SOURCE/hold-launcher; fi
+  [ -d "$SOURCE" ] && [ ! -L "$SOURCE" ] && inventory "$SOURCE" && "${SHA[@]}" <"$helper"
+}
+
 components_match() {
-  local tree=$1 manifest=$2 file
-  [ -d "$tree" ] && [ ! -L "$tree" ] && [ -f "$manifest" ] && [ ! -L "$manifest" ] || return 1
-  for file in bin/wine bin/wineserver fex/libFEXCore.dylib d9mt/d3d9.dll mullion/d3d12core.dll; do
-    [ -s "$tree/$file" ] || return 1
-  done
-  [ -x "$tree/bin/wine" ] && [ -x "$tree/bin/wineserver" ] &&
-    inventory "$tree" >"$WORK/hashes" && cmp -s "$WORK/hashes" "$manifest"
+  local lib=$RUNTIME/lib/wine
+  [ -d "$ENGINE" ] && [ ! -L "$ENGINE" ] && [ -f "$MANIFEST" ] && [ ! -L "$MANIFEST" ] &&
+    [ -x "$RUNTIME/bin/wine" ] && [ -x "$RUNTIME/bin/wineserver" ] && [ -x "$ENGINE/hold-launcher" ] &&
+    [ ! "$lib/aarch64-unix/d9mtmetal.so" -ef "$lib/dxgi/dxmt/aarch64-unix/winemetal.so" ] &&
+    component_inventory >"$WORK/payload" && cmp -s "$ENGINE/components.sha256" "$WORK/payload" &&
+    engine_inventory "$ENGINE" >"$WORK/hashes" && cmp -s "$WORK/hashes" "$MANIFEST"
 }
 
 stage_components() {
+  local tree=$WORK/engine lib dst file helper=$BACKEND/../helpers/hold-launcher
   proto_step engine active "Checking components"
-  if ! components_match "$ENGINE" "$MANIFEST"; then
-    [ -d "$SOURCE/engine-arm64" ] && [ ! -L "$SOURCE/engine-arm64" ] || die "Missing component payload"
-    cp -RP "$SOURCE/engine-arm64" "$WORK/engine"
-    components_match "$WORK/engine" "$SOURCE/manifest-arm64.sha256" || die "Invalid component payload"
-    replace "$ENGINE" "$WORK/engine"
+  if ! components_match; then
+    [ -d "$SOURCE" ] && [ ! -L "$SOURCE" ] || die "Missing component payload"
+    component_inventory >"$WORK/payload" || die "Invalid component payload"
+    mkdir "$tree"
+    if [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_COMPONENT_SOURCE:-}" ]; then
+      cp -RP "$SOURCE/wine.app" "$tree/"
+      helper=$SOURCE/hold-launcher
+    else
+      [ ! -e "$SOURCE/STANDIN" ] || die "Fixture components cannot run the game"
+      SWTOR_ON_MAC_CACHE_DIR="${CACHE%/*}" "$BACKEND/../scripts/stage-components.sh" --mach9 "$WORK/mach9" ||
+        die "Cannot verify Mach9"
+      mv "$WORK/mach9/wine/wine.app" "$tree/"
+    fi
+    install -m 755 "$helper" "$tree/hold-launcher"
+    cp "$SOURCE/VERSION" "$tree/"
+    mv "$WORK/payload" "$tree/components.sha256"
+    lib=$tree/wine.app/Contents/SharedSupport/wine/lib/wine
+    dst=$lib/dxgi/dxmt
+    # Mach9 links this bridge to its main tree. Never write through that link.
+    rm -f "$dst/aarch64-unix/winemetal.so"
+    install -m 755 "$SOURCE/wine/ntdll/ntdll.so" "$SOURCE/wine/macdrv/winemac.so" \
+      "$SOURCE/fex/aarch64-unix/libarm64ecfex.so" "$SOURCE/d9mt/aarch64-unix/d9mtmetal.so" "$lib/aarch64-unix/"
+    install -m 644 "$SOURCE/wine/mmdevapi/mmdevapi.dll" "$SOURCE/wine/d3dx9/d3dx9_43.dll" \
+      "$SOURCE/fex/aarch64-windows/libarm64ecfex.dll" "$SOURCE/d9mt/aarch64-windows/d9mtmetal.dll" "$lib/aarch64-windows/"
+    install -m 644 "$SOURCE/fex/aarch64-windows/libarm64ecfex.dll" "$lib/aarch64-windows/xtajit64.dll"
+    install -m 644 "$SOURCE/d9mt/aarch64-windows/d3d9.dll" "$tree/d3d9.dll"
+    install -m 755 "$SOURCE/mullion/aarch64-unix/winemetal.so" "$dst/aarch64-unix/"
+    for file in d3d12 d3d12core d3d11 d3d10core dxgi winemetal; do
+      install -m 644 "$SOURCE/mullion/aarch64-windows/$file.dll" "$dst/aarch64-windows/"
+    done
+    [ -x "$tree/wine.app/Contents/SharedSupport/wine/bin/wine" ] &&
+      [ -x "$tree/wine.app/Contents/SharedSupport/wine/bin/wineserver" ] &&
+      engine_inventory "$tree" >"$WORK/hashes" || die "Invalid engine"
+    replace "$ENGINE" "$tree"
     replace "$MANIFEST" "$WORK/hashes"
   fi
   proto_step engine "done" "Components verified"
+}
+
+install_d3d9() {
+  local system=$PREFIX/drive_c/windows/system32
+  ensure_dir "$PREFIX/drive_c/windows"
+  ensure_dir "$system"
+  safe_path "$system/d3d9.dll"
+  if ! cmp -s "$ENGINE/d3d9.dll" "$system/d3d9.dll"; then
+    cp "$ENGINE/d3d9.dll" "$WORK/d3d9.dll"
+    replace "$system/d3d9.dll" "$WORK/d3d9.dll"
+  fi
 }

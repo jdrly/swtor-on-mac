@@ -1,0 +1,184 @@
+# shellcheck shell=bash
+fx_hold() {
+  cat >"$1" <<'STUB'
+#!/bin/bash
+case "$1" in
+  --start-session) [ -z "${WINE_MAC_APP_NAME:-}${WINEDLLOVERRIDES:-}" ] ;;
+  --run-game) shift 3; export HELD=1; exec "$@" ;;
+  *) exit 1 ;;
+esac
+STUB
+  chmod +x "$1"
+}
+
+fx_wrapper_arm64() {
+  local d=$2 exe wrapper=$1/backend/wrapper-arm64.sh
+  local som="$d/Library/Application Support/SWTOR on Mac" logs="$d/Library/Logs/SWTOR on Mac"
+  local engine="$som/engine-arm64" cache="$d/Library/Caches/SWTOR on Mac/arm64"
+  local bin="$engine/wine.app/Contents/SharedSupport/wine/bin"
+  mkdir -p "$bin" "$som/prefix-arm64/drive_c" "$som/gamemode/Star Wars - The Old Republic.app"
+  fx_hold "$engine/hold-launcher"
+  cat >"$bin/wine" <<'STUB'
+#!/bin/bash
+[ "$2" = "--session=SecretCanary" ] || exit 1
+printf '%s\n' "$1" "$FEX_HARDWARE_TSO" "$FEX_APP_DATA_LOCATION" "${HELD:-no}" \
+  "${WINE_MAC_APP_NAME:-}" "${WINE_MAC_APP_BUNDLE:-}" "${WINE_MAC_APP_BUNDLE_ID:-}" \
+  "${WINEDLLOVERRIDES:-}" "${D9MT_AIR_CACHE:-}" "${DXMT_CACHE_DIR:-}"
+STUB
+  chmod +x "$bin/wine"
+  echo arm64 >"$som/generation"
+  echo SWTOR_RENDERER=dx9 >"$som/env-arm64"
+  for exe in swtor.exe swtor_RC2.exe reg.exe; do
+    HOME=$d WINEDLLOVERRIDES=old WINE_MAC_APP_NAME=old "$wrapper" wine64 "C:\\$exe" --session=SecretCanary swtor.exe >"$d/out"
+    {
+      printf '%s\n' "C:\\$exe" 1 "$cache/fex"
+      if [ "$exe" = reg.exe ]; then
+        printf '%s\n' no "" "" "" "" "" ""
+      else
+        printf '%s\n' 1 "Star Wars - The Old Republic" "$som/gamemode/Star Wars - The Old Republic.app" cz.jandrly.swtoronmac.swtor
+        if [ "$exe" = swtor.exe ]; then printf '%s\n' d3d9=n,b "$cache/d9mt/air-cache.sqlite3" ""
+        else printf '%s\n' d3d12,d3d12core,dxgi,winemetal=b "" "$cache/mullion"; fi
+      fi
+    } >"$d/expected"
+    check "$exe overrides, identity and caches" cmp "$d/expected" "$d/out"
+  done
+  echo SWTOR_RENDERER=dx12 >"$som/env-arm64"
+  touch "$d/swtor_RC2.exe"
+  HOME=$d "$wrapper" wine64 "$d/swtor.exe" --session=SecretCanary >"$d/out"
+  check "the sibling client starts with dx12 selected" grep -Fxq "$d/swtor_RC2.exe" "$d/out"
+  echo "MTL_HUD_ENABLED=\$(touch '$d/executed')" >>"$som/env-arm64"
+  if HOME=$d "$wrapper" wine64 swtor.exe --session=SecretCanary >"$logs/rejected" 2>&1 || [ -e "$d/executed" ]; then
+    bad "env data executed or accepted"
+  else ok "invalid env refused as data"; fi
+  if grep -rF SecretCanary "$logs"; then bad "account argument logged"; else ok "no account argument logged"; fi
+}
+
+fx_prebuilt_lock() {
+  local d=$1 src=$1/staged rc kind archive hash path
+  local components="$d/dist/SWTOR on Mac.app/Contents/Resources/components-arm64"
+  mkdir -p "$d/scripts" "$components"
+  cp scripts/{stage-components,release,cache-env}.sh "$d/scripts/"
+  cp prebuilt.lock "$d/"
+  "$d/scripts/stage-components.sh" --standin "$src"
+  check "marked offline payload" test -s "$src/STANDIN"
+  check "independent Metal bridges" test ! "$src/d9mt/aarch64-unix/d9mtmetal.so" -ef "$src/mullion/aarch64-unix/winemetal.so"
+  rc=0
+  SWTOR_ON_MAC_COMPONENTS_DIR="$src" "$d/scripts/release.sh" --no-release >"$d/error" 2>&1 || rc=$?
+  check "release refuses component override" eval '[ "$rc" = 1 ] && grep -q SWTOR_ON_MAC_COMPONENTS_DIR "$d/error"'
+  touch "$components/STANDIN"
+  rc=0
+  SWTOR_ON_MAC_STANDIN=0 "$d/scripts/release.sh" --no-release >"$d/error" 2>&1 || rc=$?
+  check "release refuses a staged stand-in" eval '[ "$rc" = 1 ] && grep -q STANDIN "$d/error"'
+  echo "x[\$(touch '$d/injected')]=1" >>"$d/prebuilt.lock"
+  rc=0
+  "$d/scripts/stage-components.sh" --standin "$d/bad" 2>"$d/error" || rc=$?
+  check "lock never evaluated" eval '[ "$rc" = 1 ] && [ ! -e "$d/injected" ]'
+  echo mach9_version=v0.8.1 >"$d/prebuilt.lock"
+  mkdir -p "$d/wine/wine.app"
+  echo mock >"$d/wine/wine.app/loader"
+  for kind in mach9 ntdll macdrv mmdevapi fex d3dx9 d9mt mullion; do
+    case "$kind" in
+      mach9) path=$d ;;
+      fex|d9mt|mullion) path=$src/$kind ;;
+      *) path=$src/wine/$kind ;;
+    esac
+    archive=$kind.tar.xz
+    if [ "$kind" = mach9 ]; then tar -cJf "$d/$archive" -C "$path" wine/wine.app
+    else tar -cJf "$d/$archive" -C "$path" .; fi
+    hash=$(som_sha256_file "$d/$archive")
+    mkdir -p "$d/cache/downloads/$hash"
+    mv "$d/$archive" "$d/cache/downloads/$hash/"
+    printf '%s_url=https://github.com/fixture/%s\n%s_sha256=%s\n' "$kind" "$archive" "$kind" "$hash" >>"$d/prebuilt.lock"
+  done
+  SWTOR_ON_MAC_CACHE_DIR="$d/cache" "$d/scripts/stage-components.sh" "$d/verified"
+  check "verified archives unpacked together" test -s "$d/verified/wine/wine.app/loader"
+  echo damage >>"$d/cache/downloads/$hash/$archive"
+  rc=0
+  SWTOR_ON_MAC_CACHE_DIR="$d/cache" "$d/scripts/stage-components.sh" "$d/bad" 2>"$d/error" || rc=$?
+  check "damaged cache never committed" eval '[ "$rc" = 1 ] && grep -q "SHA-256 mismatch" "$d/error" && [ ! -e "$d/bad" ]'
+  rm "$src/mullion/aarch64-unix/winemetal.so"
+  ln -s "$src/d9mt/aarch64-unix/d9mtmetal.so" "$src/mullion/aarch64-unix/winemetal.so"
+  rc=0
+  SWTOR_ON_MAC_COMPONENTS_DIR="$src" "$d/scripts/stage-components.sh" "$d/bad" 2>"$d/error" || rc=$?
+  check "linked bridge refused" eval '[ "$rc" = 1 ] && [ ! -e "$d/bad" ]'
+}
+
+fx_som_shim() {
+  local shim=$1 d=$2 rc=0
+  mkdir -p "$d"
+  echo "2026-10-25 18:04:57.723 I loginwindow[123] Old Republic Launcher not allowed by BTM so terminating its subordinates" >"$d/log"
+  SWTOR_ON_MAC_BTM_LOG=$d/log "$shim" btm-check 1h >"$d/out"
+  check "legacy probe returns only the timestamp" grep -Fxq "2026-10-25 18:04:57" "$d/out"
+  "$shim" install secret >"$d/out" 2>&1 || rc=$?
+  check "legacy command refused without echoing args" eval '[ "$rc" = 2 ] && grep -q "Upgrade to 0.3.0" "$d/out" && ! grep -q secret "$d/out"'
+}
+
+fx_collect_logs_030() {
+  local r=$1 d=$2 som="$2/home/Library/Application Support/SWTOR on Mac" zip
+  local gs="$som/prefix-arm64/drive_c/users/UserCanary/AppData/Local/SWTOR/swtor/settings"
+  local logs="$d/home/Library/Logs/SWTOR on Mac"
+  mkdir -p "$gs" "$logs" "$d/home/Library/Caches/SWTOR on Mac/arm64/d9mt" "$d/bin"
+  touch "$gs/AccountCanary_Account.ini"
+  printf '%s\n' '[Renderer]' 'Width = 2560' '[Game]' 'secret = IniCanary' >"$gs/client_settings.ini"
+  echo arm64 >"$som/generation"
+  printf '%s\n' renderer=dx9 token=SettingsCanary >"$som/settings-03.conf"
+  printf '%s\n' FEX_HARDWARE_TSO=1 'command=swtor.exe --session=EnvCanary' >"$som/env-arm64"
+  echo 'AccountCanary UserCanary --session=CliCanary name@example.com' >"$logs/wine.log"
+  echo 'eyJLeakCanary' >"$logs/test.log"
+  printf '#!/bin/sh\necho 2147483648\n' >"$d/bin/sysctl"
+  chmod +x "$d/bin/sysctl"
+  zip=$(PATH="$d/bin:$PATH" SWTOR_ON_MAC_ROOT=$d "$r/collect-logs.sh" "$d" 2>"$d/errors")
+  unzip -p "$zip" >"$d/all"
+  check "ARM64 account, profile, email, settings and arguments excluded" eval '! grep -Ei "Canary|name@example" "$d/all"'
+  check "leak check drops an incomplete token" grep -q 'logs/test.log' "$d/all"
+  check "ARM64 graphics" grep -Fxq 'Width = 2560' "$d/all"
+  check "ARM64 cache sizes" grep -q 'ARM64 d9mt cache' "$d/all"
+  check "safe env" grep -Fxq FEX_HARDWARE_TSO=1 "$d/all"
+  check "safe settings" grep -Fxq renderer=dx9 "$d/all"
+}
+
+fx_appcast_030() {
+  local d=$1 signature=fixture pub="" feed=$1/appcast.xml rc=0
+  mkdir -p "$d"
+  printf abc >"$d/SWTOR-on-Mac-0.3.0.dmg"
+  if [ "$(uname -s)" = Darwin ]; then
+    swift - >"$d/keys" <<'SWIFT'
+import CryptoKit
+import Foundation
+let key = Curve25519.Signing.PrivateKey()
+print(key.publicKey.rawRepresentation.base64EncodedString())
+print(try key.signature(for: Data("abc".utf8)).base64EncodedString())
+SWIFT
+    pub=$(head -1 "$d/keys")
+    signature=$(tail -1 "$d/keys")
+  fi
+  cat >"$d/current" <<XML
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
+<item>
+<sparkle:version>0.3.0</sparkle:version>
+<sparkle:shortVersionString>0.3.0</sparkle:shortVersionString>
+<sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+<enclosure url="https://example.org/SWTOR-on-Mac-0.3.0.dmg" length="3" sparkle:edSignature="$signature"/>
+</item>
+</channel></rss>
+XML
+  awk -f scripts/insert-legacy-item.awk release-notes/appcast-legacy-0.1.xml "$d/current" >"$feed"
+  check "the old wrapper sees 0.1.18.1" test "$(sed -n 's|.*<sparkle:shortVersionString>\([^<]*\).*|\1|p' "$feed" | head -1)" = 0.1.18.1
+  check "two items with the new floor second" test "$(sed -n 's|.*<sparkle:minimumSystemVersion>\([^<]*\).*|\1|p' "$feed" | paste -sd, -)" = "26.0,27.0"
+  local res="$d/SWTOR on Mac.app/Contents/Resources"
+  mkdir -p "$res"
+  printf '%s\n' version=0.3.0 build=0.3.0 channel=release >"$res/app.properties"
+  echo 'source unknown' >"$res/VERSIONS"
+  scripts/release-receipt.sh write "$d" "$d/current" >/dev/null
+  check "the two-item feed passes receipt verification" scripts/release-receipt.sh verify "$d"
+  if [ -n "$pub" ]; then
+    check "only the current DMG needs a local signature check" swift scripts/check-appcast.swift "$feed" "$d" "$pub" --allow-remote-legacy 0.3.0
+    sed 's/>27.0</>26.0</' "$feed" >"$d/bad.xml"
+    swift scripts/check-appcast.swift "$d/bad.xml" "$d" "$pub" --allow-remote-legacy 0.3.0 >"$d/error" || rc=$?
+    check "wrong macOS floor rejected" test "$rc" = 1
+    printf xyz >"$d/SWTOR-on-Mac-0.3.0.dmg"
+    rc=0
+    swift scripts/check-appcast.swift "$feed" "$d" "$pub" --allow-remote-legacy 0.3.0 >"$d/error" || rc=$?
+    check "same-length replacement rejected" test "$rc" = 1
+  fi
+}

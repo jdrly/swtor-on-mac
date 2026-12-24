@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Shared host cache, atomic locking, verified downloads, content-stamped deps, and ccache wiring
+# Shared host cache, atomic locking, verified downloads, content-stamped deps
 # for SWTOR on Mac build and test scripts. Sourced, never executed directly.
 # Strictly macOS /bin/bash 3.2 compatible.
 
@@ -30,13 +30,6 @@ som_copy_file() {
   cp "$src" "$dst"
 }
 
-som_copy_tree() {
-  local src=$1 dst=$2
-  if cp -c -R "$src" "$dst" 2>/dev/null; then
-    return 0
-  fi
-  cp -R "$src" "$dst"
-}
 
 som_cache_lock() {
   local name=$1 timeout=${2:-${SWTOR_ON_MAC_LOCK_TIMEOUT:-1800}}
@@ -202,8 +195,13 @@ som_ensure_kit() (
     exit $?
   fi
 
-  # shellcheck source=kit.lock
-  . "$(dirname "${BASH_SOURCE[0]}")/../kit.lock" || exit 1
+  local lock KIT_VERSION KIT_URL KIT_SHA256
+  lock=$(dirname "${BASH_SOURCE[0]}")/../kit.lock
+  KIT_VERSION=$(sed -n 's/^KIT_VERSION=//p' "$lock")
+  KIT_URL=$(sed -n 's/^KIT_URL=//p' "$lock")
+  KIT_SHA256=$(sed -n 's/^KIT_SHA256=//p' "$lock")
+  [[ $KIT_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $KIT_SHA256 =~ ^[0-9a-f]{64}$ ]] &&
+    [ "$KIT_URL" = "https://github.com/jdrly/onmac-io/releases/download/kit-v$KIT_VERSION/onmac-kit-$KIT_VERSION.tar.xz" ] || exit 1
   name="onmac-kit-$KIT_VERSION"
   dir="$SWTOR_ON_MAC_CACHE_DIR/kit/$name"
   archive=$(som_fetch_verified "$KIT_URL" "$KIT_SHA256" "" "" "$SWTOR_ON_MAC_CACHE_DIR/downloads") || exit 1
@@ -246,30 +244,6 @@ som_ensure_sparkle() {
   tar -xJf "$txz" -C "$part" || { rm -rf "$part"; som_cache_unlock "dep-sparkle-$ver-${sha:0:12}"; return 1; }
   rm -rf "$dir" && mv "$part" "$dir" || { rm -rf "$part"; som_cache_unlock "dep-sparkle-$ver-${sha:0:12}"; return 1; }
   som_cache_unlock "dep-sparkle-$ver-${sha:0:12}"
-  printf '%s\n' "$dir"
-}
-
-som_ensure_mullion() {
-  local commit=$1 url=$2 sha=$3 legacy_root=${4:-${ROOT:-}}
-  local dir txz part
-  dir="$SWTOR_ON_MAC_CACHE_DIR/deps/mullion-$commit-${sha:0:12}"
-  if [ -f "$dir/.ready" ] && [ -f "$dir/VERSION" ]; then
-    printf '%s\n' "$dir"
-    return 0
-  fi
-  som_cache_lock "dep-mullion-$commit-${sha:0:12}" || return 1
-  if [ -f "$dir/.ready" ] && [ -f "$dir/VERSION" ]; then
-    som_cache_unlock "dep-mullion-$commit-${sha:0:12}"
-    printf '%s\n' "$dir"
-    return 0
-  fi
-  txz=$(som_fetch_verified "$url" "$sha" "" "$legacy_root") || { som_cache_unlock "dep-mullion-$commit-${sha:0:12}"; return 1; }
-  part="$dir.part.$$"
-  rm -rf "$part" && mkdir -p "$part" || { som_cache_unlock "dep-mullion-$commit-${sha:0:12}"; return 1; }
-  tar -xJf "$txz" -C "$part" || { rm -rf "$part"; som_cache_unlock "dep-mullion-$commit-${sha:0:12}"; return 1; }
-  : >"$part/.ready"
-  rm -rf "$dir" && mv "$part" "$dir" || { rm -rf "$part"; som_cache_unlock "dep-mullion-$commit-${sha:0:12}"; return 1; }
-  som_cache_unlock "dep-mullion-$commit-${sha:0:12}"
   printf '%s\n' "$dir"
 }
 
@@ -320,29 +294,27 @@ som_ensure_appicon() {
 }
 
 som_ensure_helpers() {
-  local hold_src=$1 setsid_src=$2 macos_min=$3 sdk=$4
+  local hold_src=$1 macos_min=$2 sdk=$3
   local clang_ver key dir part
   clang_ver=$(clang --version 2>/dev/null | head -n 2)
   key=$({
     printf 'min=%s\nsdk=%s\nclang=%s\n' "$macos_min" "$sdk" "$clang_ver"
     printf 'hold=%s\n' "$(som_sha256_file "$hold_src")"
-    printf 'setsid=%s\n' "$(som_sha256_file "$setsid_src")"
   } | som_sha256_stdin | cut -c1-16)
   dir="$SWTOR_ON_MAC_CACHE_DIR/deps/helpers-$key"
-  if [ -x "$dir/hold-launcher" ] && [ -x "$dir/setsid-exec" ]; then
+  if [ -x "$dir/hold-launcher" ]; then
     printf '%s\n' "$dir"
     return 0
   fi
   som_cache_lock "dep-helpers-$key" || return 1
-  if [ -x "$dir/hold-launcher" ] && [ -x "$dir/setsid-exec" ]; then
+  if [ -x "$dir/hold-launcher" ]; then
     som_cache_unlock "dep-helpers-$key"
     printf '%s\n' "$dir"
     return 0
   fi
   part="$dir.part.$$"
   rm -rf "$part" && mkdir -p "$part" || { som_cache_unlock "dep-helpers-$key"; return 1; }
-  if ! clang -O2 -arch x86_64 -arch arm64 -mmacosx-version-min="$macos_min" -o "$part/hold-launcher" "$hold_src" ||
-     ! clang -O2 -arch x86_64 -arch arm64 -mmacosx-version-min="$macos_min" -o "$part/setsid-exec" "$setsid_src"; then
+  if ! clang -O2 -arch x86_64 -arch arm64 -mmacosx-version-min="$macos_min" -o "$part/hold-launcher" "$hold_src"; then
     rm -rf "$part"
     som_cache_unlock "dep-helpers-$key"
     return 1
@@ -384,196 +356,4 @@ som_ensure_swift_binary() {
   rm -rf "$dir" && mv "$part" "$dir" || { rm -rf "$part"; som_cache_unlock "dep-swift-$key"; return 1; }
   som_cache_unlock "dep-swift-$key"
   printf '%s\n' "$dir/SWTORonMac"
-}
-
-som_ensure_wine_src() {
-  local commit=$1 url=$2 sha=$3 local_copy=${4:-} legacy_root=${5:-${ROOT:-}}
-  local dir tgz part
-  dir="$SWTOR_ON_MAC_CACHE_DIR/deps/wine-src-$commit"
-  if grep -qx "Wine version 11.0" "$dir/VERSION" 2>/dev/null; then
-    printf '%s\n' "$dir"
-    return 0
-  fi
-  som_cache_lock "dep-wine-src-$commit" || return 1
-  if grep -qx "Wine version 11.0" "$dir/VERSION" 2>/dev/null; then
-    som_cache_unlock "dep-wine-src-$commit"
-    printf '%s\n' "$dir"
-    return 0
-  fi
-  tgz=$(som_fetch_verified "$url" "$sha" "$local_copy" "$legacy_root") || { som_cache_unlock "dep-wine-src-$commit"; return 1; }
-  part="$dir.part.$$"
-  rm -rf "$part" && mkdir -p "$part" || { som_cache_unlock "dep-wine-src-$commit"; return 1; }
-  echo "[cache] unpacking Wine sources ($commit)" >&2
-  tar -xzf "$tgz" -C "$part" || { rm -rf "$part"; som_cache_unlock "dep-wine-src-$commit"; return 1; }
-  rm -rf "$dir" && mv "$part/wine-$commit" "$dir" && rm -rf "$part" || { rm -rf "$part"; som_cache_unlock "dep-wine-src-$commit"; return 1; }
-  grep -qx "Wine version 11.0" "$dir/VERSION" || { rm -rf "$dir"; som_cache_unlock "dep-wine-src-$commit"; return 1; }
-  som_cache_unlock "dep-wine-src-$commit"
-  printf '%s\n' "$dir"
-}
-
-som_ensure_llvm_mingw() {
-  local os_tag=$1 url=$2 sha=$3 legacy_root=${4:-${ROOT:-}}
-  local dir txz part
-  dir="$SWTOR_ON_MAC_CACHE_DIR/deps/llvm-mingw-$os_tag-${sha:0:12}"
-  if [ -x "$dir/bin/x86_64-w64-mingw32-clang" ]; then
-    printf '%s\n' "$dir"
-    return 0
-  fi
-  som_cache_lock "dep-llvm-mingw-$os_tag-${sha:0:12}" || return 1
-  if [ -x "$dir/bin/x86_64-w64-mingw32-clang" ]; then
-    som_cache_unlock "dep-llvm-mingw-$os_tag-${sha:0:12}"
-    printf '%s\n' "$dir"
-    return 0
-  fi
-  txz=$(som_fetch_verified "$url" "$sha" "" "$legacy_root") || { som_cache_unlock "dep-llvm-mingw-$os_tag-${sha:0:12}"; return 1; }
-  part="$dir.part.$$"
-  rm -rf "$part" && mkdir -p "$part" || { som_cache_unlock "dep-llvm-mingw-$os_tag-${sha:0:12}"; return 1; }
-  echo "[cache] unpacking llvm-mingw ($os_tag)" >&2
-  tar -xJf "$txz" -C "$part" --strip-components 1 || { rm -rf "$part"; som_cache_unlock "dep-llvm-mingw-$os_tag-${sha:0:12}"; return 1; }
-  rm -rf "$dir" && mv "$part" "$dir" || { rm -rf "$part"; som_cache_unlock "dep-llvm-mingw-$os_tag-${sha:0:12}"; return 1; }
-  som_cache_unlock "dep-llvm-mingw-$os_tag-${sha:0:12}"
-  printf '%s\n' "$dir"
-}
-
-som_ensure_engine_extract() {
-  local url=$1 sha=$2 local_copy=$3 legacy_root=$4
-  shift 4
-  local dir member rel missing=() txz part
-  dir="$SWTOR_ON_MAC_CACHE_DIR/deps/engine-extract-${sha:0:12}"
-  for member in "$@"; do
-    rel="${member#wine/}"
-    [ -f "$dir/$rel" ] || missing+=("$member")
-  done
-  if [ "${#missing[@]}" -eq 0 ]; then
-    printf '%s\n' "$dir"
-    return 0
-  fi
-  som_cache_lock "dep-engine-extract-${sha:0:12}" || return 1
-  missing=()
-  for member in "$@"; do
-    rel="${member#wine/}"
-    [ -f "$dir/$rel" ] || missing+=("$member")
-  done
-  if [ "${#missing[@]}" -eq 0 ]; then
-    som_cache_unlock "dep-engine-extract-${sha:0:12}"
-    printf '%s\n' "$dir"
-    return 0
-  fi
-  txz=$(som_fetch_verified "$url" "$sha" "$local_copy" "$legacy_root") || { som_cache_unlock "dep-engine-extract-${sha:0:12}"; return 1; }
-  part="$dir.part.$$"
-  rm -rf "$part" && mkdir -p "$part" "$dir" || { som_cache_unlock "dep-engine-extract-${sha:0:12}"; return 1; }
-  echo "[cache] unpacking engine members (${sha:0:12})" >&2
-  tar -xJf "$txz" -C "$part" --strip-components 1 "${missing[@]}" || { rm -rf "$part"; som_cache_unlock "dep-engine-extract-${sha:0:12}"; return 1; }
-  for member in "${missing[@]}"; do
-    rel="${member#wine/}"
-    mkdir -p "$dir/$(dirname "$rel")"
-    mv -f "$part/$rel" "$dir/$rel" || { rm -rf "$part"; som_cache_unlock "dep-engine-extract-${sha:0:12}"; return 1; }
-  done
-  rm -rf "$part"
-  som_cache_unlock "dep-engine-extract-${sha:0:12}"
-  printf '%s\n' "$dir"
-}
-
-som_sync_patched_tree() {
-  local pristine=$1 patched=$2 stamp_id=$3
-  shift 3
-  local p tmp touched all_files rel
-  touched=$(
-    for p in "$@"; do
-      awk '/^(---|\+\+\+) [ab]\// { s = substr($0, 7); sub(/\t.*/, "", s); print s }' "$p"
-    done | LC_ALL=C sort -u
-  )
-  if [ ! -d "$patched" ] || [ "$(cat "$patched/.som-pristine-id" 2>/dev/null || true)" != "$stamp_id" ]; then
-    rm -rf "$patched"
-    som_copy_tree "$pristine" "$patched"
-    for p in "$@"; do
-      patch -d "$patched" -p1 --quiet --posix <"$p"
-    done
-    printf '%s\n' "$stamp_id" >"$patched/.som-pristine-id"
-    printf '%s\n' "$touched" >"$patched/.som-patched-files"
-    return 0
-  fi
-
-  all_files=$({
-    [ ! -f "$patched/.som-patched-files" ] || cat "$patched/.som-patched-files"
-    printf '%s\n' "$touched"
-  } | LC_ALL=C sort -u)
-
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/som-patch.XXXXXX")
-  while IFS= read -r rel; do
-    [ -n "$rel" ] || continue
-    if [ -f "$pristine/$rel" ]; then
-      mkdir -p "$tmp/$(dirname "$rel")"
-      cp "$pristine/$rel" "$tmp/$rel"
-    fi
-  done <<<"$all_files"
-
-  for p in "$@"; do
-    if ! patch -d "$tmp" -p1 --quiet --posix <"$p"; then
-      rm -rf "$tmp"
-      return 1
-    fi
-  done
-
-  while IFS= read -r rel; do
-    [ -n "$rel" ] || continue
-    if [ -f "$tmp/$rel" ]; then
-      mkdir -p "$patched/$(dirname "$rel")"
-      if [ ! -f "$patched/$rel" ] || ! cmp -s "$tmp/$rel" "$patched/$rel"; then
-        cp "$tmp/$rel" "$patched/$rel"
-      fi
-    elif [ -e "$patched/$rel" ]; then
-      rm -f "$patched/$rel"
-    fi
-  done <<<"$all_files"
-
-  rm -rf "$tmp"
-  printf '%s\n' "$touched" >"$patched/.som-patched-files"
-}
-
-som_setup_ccache() {
-  local basedir=${1:-}
-  SOM_CCACHE=""
-  if [ -z "${CCACHE_DISABLE+x}" ] && [ "${SWTOR_ON_MAC_NO_CCACHE:-0}" != 1 ] && command -v ccache >/dev/null 2>&1; then
-    export CCACHE_DIR="$SWTOR_ON_MAC_CACHE_DIR/ccache"
-    export CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-10G}"
-    if [ -n "$basedir" ]; then
-      export CCACHE_BASEDIR="$basedir"
-    else
-      unset CCACHE_BASEDIR
-    fi
-    export CCACHE_NOHASHDIR=true
-    export CCACHE_SLOPPINESS=time_macros
-    mkdir -p "$CCACHE_DIR"
-    SOM_CCACHE=ccache
-  fi
-  export SOM_CCACHE
-}
-
-som_ensure_git_mirror() {
-  local name=$1 remote=$2 commit=$3
-  local mirror="$SWTOR_ON_MAC_CACHE_DIR/mirrors/$name.git" part
-  if [ -d "$mirror" ] && git -C "$mirror" cat-file -e "$commit^{commit}" 2>/dev/null; then
-    printf '%s\n' "$mirror"
-    return 0
-  fi
-  som_cache_lock "mirror-$name" || return 1
-  mkdir -p "$SWTOR_ON_MAC_CACHE_DIR/mirrors" || { som_cache_unlock "mirror-$name"; return 1; }
-  if [ ! -d "$mirror" ]; then
-    part="$mirror.part.$$"
-    rm -rf "$part"
-    if git clone --bare -q "$remote" "$part" 2>/dev/null; then
-      mv "$part" "$mirror"
-    else
-      rm -rf "$part"
-      som_cache_unlock "mirror-$name"
-      return 1
-    fi
-  fi
-  if ! git -C "$mirror" cat-file -e "$commit^{commit}" 2>/dev/null; then
-    git -C "$mirror" fetch -q "$remote" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' 2>/dev/null ||
-      git -C "$mirror" fetch -q "$remote" "$commit" 2>/dev/null || true
-  fi
-  som_cache_unlock "mirror-$name"
-  printf '%s\n' "$mirror"
 }

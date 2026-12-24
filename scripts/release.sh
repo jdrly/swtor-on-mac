@@ -4,7 +4,7 @@
 #   release/<version>/SWTOR on Mac.app                   Developer ID, hardened runtime
 #   release/<version>/SWTOR-on-Mac-<version>.dmg         signed, notarized, stapled
 #   release/<version>/SWTOR-on-Mac-<version>-from-<old>.delta   delta updates from older versions
-#   release/<version>/appcast.xml                       the feed, with only this version
+#   release/<version>/appcast.xml                       the legacy and current updates
 #   release/<version>/RECEIPT                           the source tree and the files' hashes
 #                                                       (scripts/release-receipt.sh; not --no-notarize)
 #   release/updates/                                    DMGs of this and the 5 previous versions
@@ -23,7 +23,7 @@
 # unpacks the tools into .cache/sparkle-<version>/bin), gh logged in, and release notes in
 # Markdown at release-notes/<version>.md (they go into the appcast and the GitHub release).
 #
-#   scripts/release.sh               sign, notarize, package, feed, draft release
+#   scripts/release.sh               draft the candidate prepared with --no-release
 #   scripts/release.sh --sign-only   sign and verify only (for testing the signed app locally)
 #   scripts/release.sh --no-notarize sign, package and build the feed, without notarizing or a
 #                                    GitHub release (local dry runs and update tests)
@@ -57,6 +57,19 @@ esac
 if [ "$MODE" != --dev ] && [ -n "${SWTOR_ON_MAC_KIT_DIR:-}" ]; then
   echo "SWTOR_ON_MAC_KIT_DIR is for development builds only" >&2
   exit 1
+fi
+components="dist/SWTOR on Mac.app/Contents/Resources/components-arm64"
+if [ "$MODE" != --dev ] && [ -n "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ]; then
+  echo "SWTOR_ON_MAC_COMPONENTS_DIR is for development builds only" >&2
+  exit 1
+fi
+if [ -e "$components/STANDIN" ] || [ -L "$components/STANDIN" ] || [ "${SWTOR_ON_MAC_STANDIN:-0}" = 1 ]; then
+  echo "Cannot sign STANDIN components" >&2
+  exit 1
+fi
+if [ "$MODE" != --dev ]; then
+  scripts/stage-components.sh --verify-release "$components"
+  cmp prebuilt.lock "${components%/*}/prebuilt.lock"
 fi
 IDENTITY="${IDENTITY:-Developer ID Application: Jan Drly (3JT82CY6ZK)}"
 PROFILE="${NOTARY_PROFILE:-swgl-notary}"
@@ -152,19 +165,10 @@ package() {
   ditto "$SRC" "$APP"
   xattr -cr "$APP"
 
-  # Inside out: the helpers (they run inside the launcher's Wine start and must pass DYLD_*
-  # on to Wine: helpers.plist), d9mt's winemetal.so, Mullion's winemetal.so, the Mac driver
-  # winemac.so and ntdll.so (Wine unix libraries Wine loads itself; every Mach-O of a notarized
-  # app is signed), Sparkle in its documented order (Autoupdate, Updater.app, the framework, each
-  # with the hardened runtime and no --deep; build.sh removed its XPC services), then the app
-  # (app.plist: no exceptions).
   echo "[release] signing nested code"
   local h fw stage
   for h in "$APP/Contents/Resources/helpers/"*; do sign --entitlements "$ENT/helpers.plist" "$h"; done
-  sign "$APP/Contents/Resources/d9mt/winemetal.so"
-  sign "$APP/Contents/Resources/mullion/x86_64-unix/winemetal.so"
-  sign "$APP/Contents/Resources/wine/winemac.so"
-  sign "$APP/Contents/Resources/wine/ntdll.so"
+  while IFS= read -r -d '' h; do sign "$h"; done < <(find "$APP/Contents/Resources/components-arm64" -name '*.so' -print0)
   fw="$APP/$FW_REL"
   sign "$fw/Versions/B/Autoupdate"
   sign "$fw/Versions/B/Updater.app"
@@ -192,6 +196,24 @@ package() {
     spctl --assess --type execute --verbose=2 "$APP"
   fi
 }
+
+# Rebuilding here would discard both the tested DMG and its gate results.
+if [ -z "$MODE" ]; then
+  head=$(git rev-parse HEAD)
+  scripts/release-receipt.sh verify "$OUT" --commit "$head" --notes "$NOTES" \
+    --require-gate launcher-renders --require-gate d9mt-hash-debug --require-gate migration \
+    --require-gate rollback --require-gate game-identity
+  grep -Fxq "version $VERSION" "$OUT/RECEIPT"
+  scripts/stage-components.sh --verify-release "$APP/Contents/Resources/components-arm64"
+  swift scripts/check-appcast.swift "$OUT/appcast.xml" "$OUT" \
+    "$(plutil -extract SUPublicEDKey raw src/Info.plist)" --allow-remote-legacy "$VERSION"
+  git branch -r --contains "$head" | grep -q . || { echo "Push $head first" >&2; exit 1; }
+  assets=()
+  while read -r _ _ file; do assets+=("$OUT/$file"); done < <(grep '^file ' "$OUT/RECEIPT")
+  gh release create "v$VERSION" --repo "$REPO" --draft --target "$head" --title "SWTOR on Mac $VERSION" \
+    --notes-file "$NOTES" "${assets[@]}"
+  exit 0
+fi
 
 package
 
@@ -235,7 +257,7 @@ cp -c "$UPDATES"/SWTOR-on-Mac-*.dmg "$feed/"
   --download-url-prefix "$URL_PREFIX" "$feed"
 # Deltas are named "SWTOR on Mac<new>-<old>.delta"; GitHub replaces spaces in asset names, so
 # rename them and their URLs. (The appcast itself is not signed, so it may be edited.)
-cp "$feed/appcast.xml" "$OUT/appcast.xml"
+awk -f scripts/insert-legacy-item.awk release-notes/appcast-legacy-0.1.xml "$feed/appcast.xml" >"$OUT/appcast.xml"
 deltas=()
 for d in "$feed"/*.delta; do
   [ -e "$d" ] || continue
@@ -254,7 +276,7 @@ echo "  $OUT/appcast.xml, ${#deltas[@]} delta(s)"
 # Check the feed as Sparkle will: lengths and EdDSA signatures against the app's public key.
 echo "[release] checking the update feed"
 swift scripts/check-appcast.swift "$OUT/appcast.xml" "$OUT" \
-  "$(plutil -extract SUPublicEDKey raw "$APP/Contents/Info.plist")"
+  "$(plutil -extract SUPublicEDKey raw "$APP/Contents/Info.plist")" --allow-remote-legacy "$VERSION"
 # Apply every delta to the app of its old version, which must give this version's app with
 # a valid signature (BinaryDelta checks the result against the hash in the delta).
 for d in ${deltas[@]+"${deltas[@]}"}; do
@@ -272,18 +294,5 @@ for d in ${deltas[@]+"${deltas[@]}"}; do
 done
 
 # The receipt of a release build: its source tree and the files' hashes (scripts/release-receipt.sh)
-case "$MODE" in ""|--no-release) scripts/release-receipt.sh write "$OUT" "$NOTES" ;; esac
-
-case "$MODE" in
-  --no-notarize|--no-release)
-    echo "[release] $DMG ($(du -h "$DMG" | cut -f1)); no GitHub release ($MODE)" ;;
-  *)
-    # the draft's tag goes on the commit the app was built from, which must be pushed
-    head=$(git rev-parse HEAD)
-    git branch -r --contains "$head" | grep -q . || { echo "Push $head first" >&2; exit 1; }
-    scripts/release-receipt.sh verify "$OUT" --commit "$head" --notes "$NOTES"
-    echo "[release] creating the draft GitHub release v$VERSION"
-    gh release create "v$VERSION" --repo "$REPO" --draft --target "$head" --title "SWTOR on Mac $VERSION" \
-      --notes-file "$NOTES" "$DMG" ${deltas[@]+"${deltas[@]}"} "$OUT/appcast.xml"
-    echo "[release] $DMG ($(du -h "$DMG" | cut -f1)); publish the draft to make the update live" ;;
-esac
+if [ "$MODE" = --no-release ]; then scripts/release-receipt.sh write "$OUT" "$NOTES"; fi
+echo "[release] $DMG ($(du -h "$DMG" | cut -f1)); no GitHub release ($MODE)"
