@@ -59,10 +59,13 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   window resizes from inside AppKit's layout pass; its window opens on the main display, so it
   runs only on CI (the Checks workflow, on macOS 27 and 26).
 - `.github/workflows/checks.yml` lints the scripts, caches the shared host downloads
-  (`~/.cache/swtor-on-mac/downloads` for Sparkle, Mullion and the pinned Wine engine), and builds
+  (`~/.cache/swtor-on-mac/downloads` for Sparkle, Mullion and the pinned Wine engine) and what
+  `build.sh` made from them and from the window's, helpers' and icon's sources
+  (`~/.cache/swtor-on-mac/deps`, one cache for each set of inputs and Xcode build), and builds
   the app on GitHub's `xcode-27` image (macOS 27 with Xcode 27, a public preview; there is no
   `macos-27` label). Pure docs-only pull requests (`*.md`, `docs/**`) skip the `build` and
-  `update-window` jobs via a path filter in `lint` while keeping required check semantics clean.
+  `update-window` jobs via a path filter in the `changes` job while keeping required check semantics
+  clean; `build` waits for that job only, not for `lint`.
   Local diff-scoped verification runs through `scripts/verify.sh` (`--scope auto|<area>...|full`);
   fix review findings directly without adding unjustified regression tests, and do not re-run
   multi-round benchmarks on trivial non-performance follow-up deltas. No workflow signs, notarizes

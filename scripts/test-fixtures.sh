@@ -4,7 +4,11 @@
 # official app and no engine. The groups are in scripts/fixtures/<group>.sh; scripts/test-sandbox.sh
 # runs the same groups in its sections, with no copy of their checks.
 #
-#   scripts/test-fixtures.sh [path/to/SWTOR on Mac.app] [group...]
+#   scripts/test-fixtures.sh [--jobs N] [path/to/SWTOR on Mac.app] [group...]
+#
+# --jobs N (default 1: one after another in this shell) runs up to N groups at a time, each in a
+# shell, a folder, an empty home and an empty sandbox of its own; their output comes in the order
+# of the groups, and a group that stops before its end is a FAIL.
 #
 # Groups (default: all): session-report (the suite's section 6f: the packaged session-report.sh on
 # a sample log); session-report-dx12 (session-report.sh on a DirectX 12 session: a copy of my
@@ -68,9 +72,9 @@
 # fail; only here); content-sync (som.sh install on a planted Wine folder, then installed binaries
 # with other bytes under the same version: status says update_needed=yes, rehook and Reinstall put
 # the app's back, with a version-only control that misses it; only here); self (this
-# script's own promises, each on a run of its own: a wrong session report fails the checks, a
-# check that starts Wine or the app fails the run, the cleanup removes the root and nothing beside
-# it).
+# script's own promises, each on a run of its own: a wrong session report fails the checks, also
+# with --jobs, where a group that stops early fails the run too, a check that starts Wine or the
+# app fails the run, the cleanup removes the root and nothing beside it).
 # Env: FIXTURE_ROOT (default: a new folder in $TMPDIR; it must not exist yet; under a job runner
 #      it must be named, outside the temporary folders), KEEP=1 (leave the root for a look; it
 #      also stays when a check failed)
@@ -140,6 +144,12 @@ pass=0 fail=0
 . scripts/fixtures/pe-arch.sh
 # shellcheck source=scripts/fixtures/content-sync.sh
 . scripts/fixtures/content-sync.sh
+JOBS=1
+if [ "${1:-}" = --jobs ]; then
+  JOBS=${2:-}
+  case $JOBS in ''|0*|*[!0-9]*) echo "--jobs needs a number from 1, not \"$JOBS\"" >&2; exit 2 ;; esac
+  shift 2
+fi
 APP="dist/SWTOR on Mac.app"
 if [ $# -gt 0 ] && [ -d "$1" ]; then APP=$1; shift; fi
 APP="$(cd "$APP" 2>/dev/null && pwd)" || { echo "no app at $APP; run ./build.sh" >&2; exit 1; }
@@ -175,9 +185,10 @@ if ! command -v sw_vers >/dev/null 2>&1; then
 fi
 unset SWTOR_ON_MAC_DRY_RUN SWTOR_ON_MAC_FORCE
 
-for g in $FX_GROUPS; do
-  echo "== $g"
-  case $g in
+# run_group <group>: its checks, in $ROOT/<group>
+run_group() {
+  echo "== $1"
+  case $1 in
     session-report) fx_session_report "$APP/Contents/Resources/session-report.sh" "$ROOT/session-report" ;;
     session-report-dx12) fx_session_report_dx12 "$APP/Contents/Resources/session-report.sh" "$REPO/scripts/fixtures/mullion-session.log" "$ROOT/session-report-dx12" ;;
     field-kit) fx_field_kit "$APP" "$APP/Contents/Resources/wine-wrapper.sh" "$ROOT/field-kit" ;;
@@ -209,7 +220,46 @@ for g in $FX_GROUPS; do
     content-sync) fx_content_sync "$APP" "$ROOT/content-sync" ;;
     self) fx_self "$REPO/scripts/test-fixtures.sh" "$APP" "$ROOT/self" ;;
   esac
-done
+}
+# run_job <number> <group>: run_group with a root of its own, $ROOT/jobs/<number>; its counts go
+# to $ROOT/jobs/<number>.counts, which only a group that reached its end writes
+run_job() {
+  local counts="$ROOT/jobs/$1.counts"
+  ROOT="$ROOT/jobs/$1" pass=0 fail=0
+  mkdir -p "$ROOT/home" "$ROOT/root"
+  export HOME="$ROOT/home" SWTOR_ON_MAC_ROOT="$ROOT/root"
+  run_group "$2"
+  echo "$pass $fail" >"$counts"
+}
+
+if [ "$JOBS" = 1 ]; then
+  for g in $FX_GROUPS; do run_group "$g"; done
+else
+  mkdir "$ROOT/jobs"
+  trap 'kill $(jobs -p) 2>/dev/null; exit 143' INT TERM HUP
+  pids=() n=0
+  for g in $FX_GROUPS; do
+    # (bash 3.2 has no wait -n)
+    while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do sleep 0.1; done
+    run_job "$n" "$g" >"$ROOT/jobs/$n.log" 2>&1 &
+    pids[n]=$! n=$((n + 1))
+  done
+  n=0
+  for g in $FX_GROUPS; do
+    rc=0; wait "${pids[n]}" || rc=$?
+    cat "$ROOT/jobs/$n.log"
+    if [ "$rc" = 0 ] && read -r p f <"$ROOT/jobs/$n.counts"; then
+      pass=$((pass + p)) fail=$((fail + f))
+    else
+      # (without its counts: the checks it did get to, as its log has them)
+      pass=$((pass + $(grep -c '^  ok   ' "$ROOT/jobs/$n.log" || true)))
+      fail=$((fail + $(grep -c '^  FAIL ' "$ROOT/jobs/$n.log" || true)))
+      bad "$g: stopped before its end (exit status $rc)"
+    fi
+    n=$((n + 1))
+  done
+  trap - INT TERM HUP
+fi
 
 echo "== the end"
 [ ! -s "$ROOT/started.txt" ] || sed 's/^/  started: /' "$ROOT/started.txt"

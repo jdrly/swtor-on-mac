@@ -219,13 +219,13 @@ fx_dx12_mullion() {
   FX_DXM_CORE="$FX_DXM_SOM/prefix/drive_c/windows/system32/d3d12core.dll"
   mkdir -p "$e/lib/wine/x86_64-unix" "$FX_DXM_SOM/prefix/drive_c/windows/system32"
   fx_dxm_val ENGINE_SHA256 "$r/som.sh" >"$e/.som-source"
-  tar -xJf "$engine" -C "$d/orig" --strip-components 5 wine/lib/wine/dxgi/dxmt
-  # (and its D3DMetal's Info.plist, which env names on a D3DMetal driver, and its own Mac
+  # (with its D3DMetal's Info.plist, which env names on a D3DMetal driver, and its own Mac
   # driver, which Native fullscreen swaps for the app's)
   tar -xJf "$engine" -C "$e" --strip-components 1 wine/lib/wine/dxgi/dxmt \
     wine/lib/external/D3DMetal.framework/Versions/A/Resources/Info.plist \
     wine/lib/wine/x86_64-unix/winemac.so wine/lib/wine/x86_64-windows/winemac.drv wine/lib/wine/i386-windows/winemac.drv
   FX_DXM_ORIG="$d/orig"
+  cp -R -p "$FX_DXM_T/." "$FX_DXM_ORIG/"
   echo "d9mt's bridge (a stand-in)" >"$e/lib/wine/x86_64-unix/winemetal.so"
   cp "$e/lib/wine/x86_64-unix/winemetal.so" "$d/bridge"
   # (with a key, as an install writes it: plutil reads a bare {} as OpenStep, which it can't

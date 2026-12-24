@@ -402,6 +402,9 @@ fail the run if anything tries to launch Wine or the official app:
 # All fixture groups (macOS, after ./build.sh)
 scripts/test-fixtures.sh
 
+# The same, three groups at a time, as Checks runs them
+scripts/test-fixtures.sh --jobs 3
+
 # Specific groups (fast loop for DirectX 12, Mullion, settings sets, A/B switches)
 scripts/test-fixtures.sh "dist/SWTOR on Mac.app" dx12 dx12-mullion settings-sets session-report-dx12 d9mt-ab
 ```

@@ -70,8 +70,10 @@ after `hold-launcher` exit 3 (it doesn't hold up the Wine call, and nothing keep
 limit (alone, from the wrapper, and in Collect Logs behind a slow GPU query). `scripts/test-update.sh` tests app updates with two Developer ID builds and a
 local feed, as in SWGL on Mac.
 
-`scripts/test-fixtures.sh [app] [group...]` runs the checks that need neither the official app nor
-Wine, in a folder of their own (`FIXTURE_ROOT`) with an empty home and an empty sandbox: the
+`scripts/test-fixtures.sh [--jobs N] [app] [group...]` runs the checks that need neither the official app nor
+Wine, in a folder of their own (`FIXTURE_ROOT`) with an empty home and an empty sandbox (`--jobs N`
+runs up to N groups at a time, each with a folder, home and sandbox of its own, and prints them in
+the usual order; Checks uses 3): the
 session report on a sample log (the suite's section 6f, which `test-sandbox.sh` runs from the same
 file in `scripts/fixtures/`), the suite's end under a job runner on planted sandboxes, the d9mt
 pin check (`scripts/check-d9mt-pin.sh` with a stand-in `gh` and planted answers), the AIR
