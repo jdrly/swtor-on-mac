@@ -89,6 +89,7 @@ EOF
 # where HKCU is implicit and path separators are doubled.
 mac_driver_matches() {
   awk '
+    FNR == 1 { section = "" }
     /^\[/ {
       sub(/^\[HKEY_CURRENT_USER\\/, "[")
       sub(/\].*/, "]")
