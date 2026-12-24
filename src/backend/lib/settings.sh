@@ -67,18 +67,11 @@ settings_import_legacy() {
   fi
 }
 
-# Paths are relative to SOM or CACHE. The wrapper expands them without a shell parser.
 write_env() {
   cat >"$WORK/env" <<EOF
 FEX_HARDWARE_TSO=1
-D9MT_FPS_CAP=$fps_limit
-D9MT_AIR_CACHE=d9mt/air-cache.sqlite3
-D9MT_PSO_ARCHIVE_DIR=d9mt/pso
+SWTOR_FPS_LIMIT=$fps_limit
 MTL_HUD_ENABLED=$metal_hud
-WINE_MAC_APP_NAME=$NAME
-WINE_MAC_APP_BUNDLE=gamemode/$NAME.app
-WINE_MAC_APP_BUNDLE_ID=$BUNDLE_ID
-WINE_MAC_APP_ICON=gamemode/$NAME.app/Contents/Resources/app.icns
 SWTOR_RENDERER=$renderer
 SWTOR_METALFX=$metalfx
 SWTOR_RETINA=$retina

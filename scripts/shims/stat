@@ -4,7 +4,7 @@
 [ "${1:-}" != -c ] || exec /usr/bin/stat "$@"
 format=${2:-%}
 rest=$format
-for known in %Fm %Lp %m %z %i; do rest=${rest//$known/}; done
+for known in %Fm %Lp %m %z %i %N; do rest=${rest//$known/}; done
 if [ "${1:-}" != -f ] || [[ $rest = *%* ]]; then
   echo "scripts/shims/stat: no stand-in for: $*" >&2
   exit 64
@@ -14,4 +14,5 @@ gnu=${format//%Fm/%.9Y}
 gnu=${gnu//%Lp/%a}
 gnu=${gnu//%m/%Y}
 gnu=${gnu//%z/%s}
+gnu=${gnu//%N/%n}
 exec /usr/bin/stat -c "$gnu" "$@"

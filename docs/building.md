@@ -1,3 +1,28 @@
+# Building 0.3
+
+I run `scripts/verify.sh --scope full` to stage the launcher with fixture components
+and check it. For the same Xcode 27 build as CI I run `SWTOR_ON_MAC_STANDIN=1 ./build.sh`.
+I use `scripts/stage-components.sh --standin <new-directory>` for an offline fixture.
+Without that flag I download the pinned archives and verify their SHA-256 hashes
+before unpacking them. I keep the downloads under `$SWTOR_ON_MAC_CACHE_DIR/downloads`.
+
+I leave the three unpublished driver slots empty until I can pin their release
+archives. For local development I can point `SWTOR_ON_MAC_COMPONENTS_DIR` at a complete
+replacement tree with the same layout as the fixture and its own VERSION. I use
+`./build.sh --install` for a Developer ID build. I download Mach9 at Install.
+I use `scripts/test-sandbox.sh` with the official app installed and closed to check
+the hook, repair and uninstall on copies of the original preloaders.
+
+I run `scripts/release.sh --no-release` to prepare the signed candidate. I keep
+0.1.18.1 first in the update feed and set the macOS floor for 0.3 to 27.0.
+After I test the candidate I record each result with
+`scripts/release-receipt.sh gate release/<version> <name> pass|fail`. I require
+`launcher-renders`, `d9mt-hash-debug`, `migration`, `rollback` and `game-identity`.
+I run `scripts/release.sh` to verify the receipt and create the draft from those
+same files. I keep development builds out of the feed with `--dev --no-release`.
+
+## How I built 0.1.x
+
 # Building and releasing
 
 For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion trees, see

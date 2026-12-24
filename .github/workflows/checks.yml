@@ -1,10 +1,4 @@
-# Checks every pull request and every push to main: the scripts and workflows lint clean, the
-# d9mt pin is green on d9mt's main, the Mullion pin on my fork's swtor-on-mac, and the app
-# builds. No secrets and read-only access; no workflow signs, notarizes or builds a release
-# (docs/building.md, *Releasing*). (The installer's end-to-end test, scripts/test-sandbox.sh,
-# needs the official SWTOR Mac app installed, so it runs on a developer's Mac, not here; its
-# fixture groups, scripts/test-fixtures.sh, need neither that app nor Wine and run here: the
-# portable ones on Linux, on the app staged without Xcode, the others on macOS, on the built app.)
+# I build the launcher with stand-ins and test the staged scripts without starting Wine.
 name: Checks
 
 on:
@@ -88,44 +82,13 @@ jobs:
           fi
           echo "build=$build" >>"$GITHUB_OUTPUT"
 
-  # The d9mt pin (scripts/build-d9mt.sh's COMMIT, prebuilt/d9mt/VERSION) is a commit of d9mt's
-  # main that d9mt's own Checks workflow passed: scripts/check-d9mt-pin.sh. It reads the public
-  # jdrly/d9mt through the API with this run's read-only token. A d9mt run that is still going
-  # is waited for. Exit status 2 means GitHub didn't answer or the run didn't finish in time:
-  # that is no verdict on the pin, and the job says so.
-  d9mt-pin:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: The d9mt pin is green on d9mt's main
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/check-d9mt-pin.sh --wait 45
-
-  # The Mullion pin (MULLION_* in src/som.sh) is a commit of my fork's swtor-on-mac branch, its
-  # asset is the one pinned, and the fork's SWTOR workflow has a green push run of that commit:
-  # scripts/check-mullion-pin.sh, the same way as the d9mt pin, with the same exit statuses.
-  mullion-pin:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: The Mullion pin is green on the fork's swtor-on-mac
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/check-mullion-pin.sh --wait 45
-
   # The fixture groups that give the same results on Linux, with their negative controls, on the
   # files of the app that nothing compiles (build.sh --stage-only; the build job's stage group holds
   # them against the built app). No macOS runner, so no waiting for one.
   fixtures-linux:
+    env:
+      SWTOR_ON_MAC_STANDIN: "1"
+      SWTOR_ON_MAC_VERSION: "0.3.0-dev.1"
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
     runs-on: ubuntu-24.04
@@ -140,17 +103,13 @@ jobs:
         run: |
           {
             echo "sparkle=$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"
-            echo "mullion=$(sed -n 's/^MULLION_SHA256=//p' src/som.sh)"
             echo "kit=$(sed -n 's/^KIT_SHA256=//p' kit.lock)"
-            echo "engine=$(sed -n 's/^ENGINE_SHA256=//p' src/som.sh)"
           } >>"$GITHUB_OUTPUT"
 
-      # Sparkle (its license) and Mullion for the staged app, the pinned Wine engine for the
-      # dx12-mullion group. No restore-keys: a new pin downloads its file once.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/swtor-on-mac/downloads
-          key: downloads-linux-${{ steps.pins.outputs.kit }}-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.mullion }}-${{ steps.pins.outputs.engine }}
+          key: downloads-linux-${{ steps.pins.outputs.kit }}-${{ steps.pins.outputs.sparkle }}
 
       - name: Stage the app
         run: ./build.sh --stage-only "$RUNNER_TEMP/SWTOR on Mac.app"
@@ -159,6 +118,9 @@ jobs:
         run: FIXTURE_ROOT="$RUNNER_TEMP/fixtures" scripts/test-fixtures.sh --jobs 4 --portable "$RUNNER_TEMP/SWTOR on Mac.app"
 
   build:
+    env:
+      SWTOR_ON_MAC_STANDIN: "1"
+      SWTOR_ON_MAC_VERSION: "0.3.0-dev.1"
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
     # build.sh needs the macOS 27 SDK. GitHub has no macos-27 label; its macOS 27 image with
@@ -176,13 +138,12 @@ jobs:
       - name: Syntax (bash 3.2)
         run: git ls-files -z '*.sh' | xargs -0 -n 1 /bin/bash -n
 
-      # Shared host download cache (~/.cache/swtor-on-mac/downloads) for Sparkle, Mullion and Launcher Kit.
+      # Shared host download cache (~/.cache/swtor-on-mac/downloads) for Sparkle and Launcher Kit.
       - name: Pinned download hashes
         id: pins
         run: |
           {
             echo "sparkle=$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"
-            echo "mullion=$(sed -n 's/^MULLION_SHA256=//p' src/som.sh)"
             echo "kit=$(sed -n 's/^KIT_SHA256=//p' kit.lock)"
             echo "xcode=$(xcodebuild -version | awk '{ print $NF }' | paste -sd- -)"
           } >>"$GITHUB_OUTPUT"
@@ -190,7 +151,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/swtor-on-mac/downloads
-          key: downloads-macos-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.mullion }}-${{ steps.pins.outputs.kit }}
+          key: downloads-macos-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.kit }}
           restore-keys: |
             downloads-macos-
 
@@ -198,7 +159,6 @@ jobs:
         env:
           KEEP_KIT: ${{ steps.pins.outputs.kit }}
           KEEP_SPARKLE: ${{ steps.pins.outputs.sparkle }}
-          KEEP_MULLION: ${{ steps.pins.outputs.mullion }}
         run: |
           dir="$HOME/.cache/swtor-on-mac/downloads"
           [ -d "$dir" ] || exit 0
@@ -209,18 +169,18 @@ jobs:
           for d in "$dir"/*; do
             [ -d "$d" ] || continue
             b="${d##*/}"
-            case "$b" in "$KEEP_SPARKLE"|"$KEEP_MULLION") ;; *) rm -rf "$d" ;; esac
+            case "$b" in "$KEEP_SPARKLE") ;; *) rm -rf "$d" ;; esac
           done
 
       # What build.sh builds or unpacks once into ~/.cache/swtor-on-mac/deps (the window's binary,
-      # the helpers, the icon, Sparkle, Mullion; scripts/cache-env.sh), each in a folder named by
+      # the helpers, the icon, Sparkle; scripts/cache-env.sh), each in a folder named by
       # a hash of its inputs. The key covers those inputs and the Xcode build, and there are no
       # restore-keys: a change to any of them builds all of it again, and a cache never carries
       # an older build along.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/swtor-on-mac/deps
-          key: deps-${{ steps.pins.outputs.xcode }}-${{ steps.pins.outputs.kit }}-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.mullion }}-${{ hashFiles('build.sh', 'scripts/cache-env.sh', 'src/Info.plist', 'src/native/**', 'src/helpers/**', 'src/AppIcon.icon/**') }}
+          key: deps-${{ steps.pins.outputs.xcode }}-${{ steps.pins.outputs.kit }}-${{ steps.pins.outputs.sparkle }}-${{ hashFiles('build.sh', 'scripts/cache-env.sh', 'src/Info.plist', 'src/native/**', 'src/helpers/**', 'src/AppIcon.icon/**') }}
 
       - name: Build
         run: ./build.sh
@@ -245,18 +205,12 @@ jobs:
         run: |
           app="dist/SWTOR on Mac.app"
           find "$app" -name Info.plist -print0 | xargs -0 plutil -lint -s
-          for f in Contents/MacOS/SWTORonMac Contents/Resources/som.sh Contents/Resources/wine-wrapper.sh \
-                   Contents/Resources/helpers/hold-launcher Contents/Resources/helpers/setsid-exec \
-                   Contents/Resources/d9mt/d3d9.dll Contents/Resources/d9mt/winemetal.so \
-                   Contents/Resources/Art/swtor-background.jpg Contents/Resources/mullion/VERSION Contents/Resources/mullion/x86_64-unix/winemetal.so \
-                   Contents/Resources/mullion/x86_64-windows/d3d12.dll \
-                   Contents/Resources/wine/winemac.so Contents/Resources/wine/ntdll.so Contents/Resources/Licenses/winemac/COPYING.LIB \
-                   Contents/Resources/Licenses/ntdll/COPYING.LIB Contents/Resources/Licenses/LICENSE-onmac-kit.txt \
+          for f in Contents/MacOS/SWTORonMac Contents/Resources/som.sh Contents/Resources/backend/wrapper-arm64.sh \
+                   Contents/Resources/helpers/hold-launcher Contents/Resources/components-arm64/STANDIN \
+                   Contents/Resources/Art/swtor-background.jpg Contents/Resources/Licenses/LICENSE-onmac-kit.txt \
                    Contents/Resources/Licenses/BarlowCondensed-OFL.txt Contents/Resources/Fonts/BarlowCondensed-Bold.ttf \
-                   Contents/Resources/Licenses/mullion/LICENSE Contents/Resources/Licenses/mullion/LICENSE-LLVM.txt \
-                   Contents/Resources/Licenses/mullion/SOURCE \
                    Contents/Resources/collect-logs.sh Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle \
-                   Contents/Resources/Licenses/d9mt/bridge/COPYING.LIB Contents/Resources/Licenses/sparkle/LICENSE \
+                   Contents/Resources/Licenses/sparkle/LICENSE \
                    Contents/Resources/Licenses/SWTOR-on-Mac-LICENSE.txt Contents/Resources/Licenses/THIRD_PARTY_NOTICES.md; do
             [ -e "$app/$f" ] || { echo "missing: $f"; exit 1; }
           done
@@ -274,11 +228,6 @@ jobs:
 
       - name: Installer status in an empty sandbox
         run: |
-          out="$(SWTOR_ON_MAC_ROOT="$RUNNER_TEMP/sandbox" "dist/SWTOR on Mac.app/Contents/Resources/som.sh" status)"
-          echo "$out"
-          grep -qx 'official_app=no' <<<"$out"
-          # (refuses: no official install)
-          if SWTOR_ON_MAC_ROOT="$RUNNER_TEMP/sandbox" "dist/SWTOR on Mac.app/Contents/Resources/som.sh" install; then exit 1; fi
           SWTOR_ON_MAC_ROOT="$RUNNER_TEMP/sandbox" "dist/SWTOR on Mac.app/Contents/Resources/backend/main.sh" status | grep -qx '@kv official_app missing'
 
       # The fixture groups that need macOS or the compiled app (with their negative controls) on
@@ -290,7 +239,7 @@ jobs:
   # One result for all of the above: every job passed, or, on a docs-only pull request alone, was
   # skipped as the changes job said. It runs whatever the others did, so it is never missing.
   gate:
-    needs: [changes, lint, d9mt-pin, mullion-pin, fixtures-linux, build]
+    needs: [changes, lint, fixtures-linux, build]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -306,4 +255,4 @@ jobs:
                 ($docs and .value.result == "skipped" and
                   (.key | IN("fixtures-linux", "build")))) as $ok
             | "\(if $ok then "ok  " else "FAIL" end) \(.key): \(.value.result)"' <<<"$NEEDS" | tee "$RUNNER_TEMP/gate.txt"
-          [ "$(grep -c '^ok ' "$RUNNER_TEMP/gate.txt")" = 5 ] && ! grep -q '^FAIL' "$RUNNER_TEMP/gate.txt"
+          [ "$(grep -c '^ok ' "$RUNNER_TEMP/gate.txt")" = 3 ] && ! grep -q '^FAIL' "$RUNNER_TEMP/gate.txt"

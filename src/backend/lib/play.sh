@@ -10,8 +10,10 @@ prepare_play() {
   check_floor
   require_arm64
   proto_step verify active "Checking the installation"
-  components_match "$ENGINE" "$MANIFEST" || die "Repair the engine"
+  components_match || die "Repair the engine"
   verify_prefix
+  safe_path "$PREFIX/drive_c/windows/system32/d3d9.dll"
+  cmp -s "$ENGINE/d3d9.dll" "$PREFIX/drive_c/windows/system32/d3d9.dll" || die "Repair DirectX 9"
   settings_load
   verify_identity
   write_env

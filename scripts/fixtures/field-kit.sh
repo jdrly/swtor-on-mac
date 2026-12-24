@@ -4,8 +4,7 @@
 # reported as missing, the measurement (instrumented or ordinary play), the interval after the
 # mark (--mark), gaps and suppressed lines, a log without its start, 3 to 5 sessions side by
 # side and the A/B/A over the last three, the display limit from d9mt's SCREEN-INFO lines; the
-# wrapper's settings, conditions (memory too) and d9mt files lines on stand-ins, and its memory
-# read on this Mac's own sysctl; Collect Logs on planted logs: one zip with every kept game start side by side,
+# Collect Logs on planted logs: one zip with every kept game start side by side,
 # each start's first lines kept when its log is cut, and no account name, home folder or path in
 # what this adds; the game's graphics settings, only client_settings.ini's [Renderer] section,
 # and one line when there is no section or no file; the same of the DirectX 12 client's
@@ -13,7 +12,7 @@
 # when it is missing. Needs neither the official app nor Wine.
 # Sourced; check, piped and the counters come from lib.sh.
 #
-#   fx_field_kit <app> <wine-wrapper.sh> <folder>
+#   fx_field_kit <app> <folder>
 
 # fk_st <t> <fps> [<ms avg/p99/max> <slow33> <slow50>]: a STATS line; fk_vis <from> <to> [at]: a
 # visibility change; fk_hitch <ms>: a HITCH line; fk_head <version> <d9mt> <started> [settings]
@@ -47,7 +46,7 @@ fk_arm() {
 fk_in() { grep -qE -- "$2" "$1"; }
 
 fx_field_kit() {
-  local app=$1 wrapper=$2 R=$3 SR="$1/Contents/Resources/session-report.sh" t
+  local app=$1 R=$2 SR="$1/Contents/Resources/session-report.sh" t
   mkdir -p "$R"
 
   # 1. Frame times over 200 ms; what STATS can't give is "missing"; instrumented
@@ -232,17 +231,7 @@ warn:  STATS t=40 /' "$R/b.log" >"$R/b-hidden.log"
   "$SR" --compare "$R/a.log" "$R/limit30.log" >"$R/limit-compare.txt" 2>&1 || true
   check "field: compared with an unlimited session: the limit in its arm's block, each its own row of seconds" eval 'fk_in "$R/limit-compare.txt" "^    Display limit +30 fps \(macOS; energy mode low power\)$" && [ "$(grep -c "Display limit" "$R/limit-compare.txt")" = 1 ] && fk_in "$R/limit-compare.txt" "^  Seconds below 58 fps \(%\) +[0-9.]+ +n/a$" && fk_in "$R/limit-compare.txt" "^  Seconds below the display limit \(%\) +n/a +15\.0 \(below 28 fps\)$"'
 
-  # 6. The wrapper's lines, its functions on stand-ins: no path, no home folder
-  local fns="$R/wrapper-fns.sh" pm="$R/pmset" sc="$R/sysctl" pfx="$R/prefix" eng="$R/engine" line
-  sed -n '/^session_settings() {/,/^}/p; /^session_conditions() {/,/^}/p; /^file_hashes() {/,/^}/p; /^d9mt_files() {/p; /^session_diag() {/,/^}/p' "$wrapper" >"$fns"
-  cat >"$pm" <<'PM'
-#!/bin/bash
-case "$*" in
-  "-g ps") echo "Now drawing from 'Battery Power'" ;;
-  "-g therm") echo "Note: No thermal warning level has been recorded"; echo "CPU_Speed_Limit 	= 80" ;;
-  "-g") printf 'Currently in use:\n powermode            1\n' ;;
-esac
-PM
+  local sc="$R/sysctl"
   # (a sysctl stand-in that has every source, and one on a Mac without the pressure level and
   # free percentage: macOS's sysctl names an unknown one on stderr, goes on with the next and
   # exits 1; it prints swap with the locale's decimal separator)
@@ -260,92 +249,7 @@ for o in "$@"; do
 done
 exit $rc
 SC
-  chmod 755 "$pm" "$sc"
-  mkdir -p "$pfx/drive_c/windows/system32" "$eng/lib/wine/x86_64-unix"
-  printf 'd9mt' >"$pfx/drive_c/windows/system32/d3d9.dll"
-  line=$(env -i PATH=/usr/bin:/bin HOME="$HOME" D9MT_PROFILE=1 MTL_HUD_ENABLED=1 SWTOR_GAMEMODE_APP="$HOME/x/SWTOR.app" \
-    D9MT_AIR_CACHE="$HOME/Library/Caches/x" D9MT_DEBUG_FILE='C:\d9mt\flags.txt' DXVK_CONFIG='d3d9.presentInterval=0;d3d9.x=1' \
-    LANG=de_DE.UTF-8 SWTOR_PMSET="$pm" SWTOR_SYSCTL="$sc" SWTOR_PREFIX="$pfx" SWTOR_ENGINE="$eng" /bin/bash -c '. "$1"; session_settings; session_conditions; d9mt_files' - "$fns" 2>&1)
-  printf '%s\n' "$line" >"$R/wrapper-lines.txt"
-  check "wrapper: the settings line, paths left out" eval 'fk_in "$R/wrapper-lines.txt" "^debug-logging=on hud=on game-mode=on native-fullscreen=off D9MT_AIR_CACHE=\(a path\) D9MT_DEBUG_FILE=\(a path\) D9MT_PROFILE=1 DXVK_CONFIG=d3d9\.presentInterval=0;d3d9\.x=1 MTL_HUD_ENABLED=1$" && ! grep -qF "$HOME" "$R/wrapper-lines.txt"'
-  check "wrapper: the conditions line (swap read in the C locale under a German one)" fk_in "$R/wrapper-lines.txt" '^power Battery Power, energy mode low power, thermal warnings CPU_Speed_Limit = 80, memory pressure warning \(23 % free\), swap 1536 MB used of 3072 MB$'
-  line=$(env -i PATH=/usr/bin:/bin HOME="$HOME" FK_SYSCTL_MISSING=1 SWTOR_PMSET="$pm" SWTOR_SYSCTL="$sc" /bin/bash -c '. "$1"; session_conditions' - "$fns" 2>&1)
-  check "wrapper: a Mac without the pressure level: unknown, swap still read ($line)" eval '[ "$line" = "power Battery Power, energy mode low power, thermal warnings CPU_Speed_Limit = 80, memory pressure unknown, swap 1536 MB used of 3072 MB" ]'
-  line=$(env -i PATH=/usr/bin:/bin HOME="$HOME" SWTOR_PMSET="$pm" SWTOR_SYSCTL="$R/no-sysctl" /bin/bash -c '. "$1"; session_conditions' - "$fns" 2>&1)
-  check "wrapper: no sysctl: memory unknown, the rest of the line kept ($line)" eval '[ "$line" = "power Battery Power, energy mode low power, thermal warnings CPU_Speed_Limit = 80, memory pressure unknown, swap unknown" ]'
-  # this Mac's own sysctl, without sudo, as the wrapper calls it: every source read (on the
-  # Checks runner's macOS), an unknown name among them doesn't stop the ones after it, and the
-  # exit status is then 1
-  # (its status from the pipeline: pipefail gives sysctl's, tr's is 0)
-  local real rc=0
-  real=$(LC_ALL=C /usr/sbin/sysctl kern.memorystatus_vm_pressure_level som.no.such.oid kern.memorystatus_level vm.swapusage 2>/dev/null | tr '\n' ';') || rc=$?
-  check "wrapper: this Mac's sysctl gives the pressure level, free % and swap past an unknown name, status 1 ($real status $rc)" eval '[ "$rc" = 1 ] && printf "%s\n" "$real" | piped -E "^kern\.memorystatus_vm_pressure_level: [124];kern\.memorystatus_level: [0-9]+;vm\.swapusage: total = [0-9.]+[KMG] +used = [0-9.]+[KMG] "'
-  line=$(env -i PATH=/usr/bin:/bin HOME="$HOME" LANG=de_DE.UTF-8 SWTOR_PMSET="$pm" /bin/bash -c '. "$1"; session_conditions' - "$fns" 2>&1)
-  check "wrapper: the conditions line from this Mac's sysctl ($line)" eval 'printf "%s\n" "$line" | piped -E ", memory pressure (normal|warning|critical) \([0-9]+ % free\), swap [0-9]+ MB used of [0-9]+ MB$"'
-  check "wrapper: the d9mt files' hashes, a missing one named" fk_in "$R/wrapper-lines.txt" "^d3d9\.dll $(printf d9mt | /usr/bin/shasum -a 256 | cut -c1-12), winemetal\.so missing$"
-  check "wrapper: the lines go into wine.log after the language" eval 'grep -A4 "SWTOR on Mac game language:" "$wrapper" | piped "SWTOR on Mac settings: \$(session_settings)" && grep -A5 "SWTOR on Mac game language:" "$wrapper" | piped "SWTOR on Mac \${files%_files} files: \$diag_files"'
-  check "wrapper: the bounded probes run before wine.log takes stderr" eval 'grep -B3 "rotate_wine_log\$" "$wrapper" | piped "session_diag \"\$files\" 2>/dev/null"'
-  # a pmset that hangs, ignores TERM and has a child: the probes end at the deadline, as
-  # unknown, the d9mt files still hashed, nothing of the stand-in left
-  cat >"$R/slow-pmset" <<'PM'
-#!/bin/bash
-[ "$1" != --warm ] || exit 0
-trap '' TERM
-echo $$ >>"$(dirname "$0")/slow.pids"
-/bin/sleep 30 &
-echo $! >>"$(dirname "$0")/slow.pids"
-wait
-PM
-  # (run once first: macOS's first look at a new executable can take longer than the deadline,
-  # and the check would then not see the hang at all)
-  chmod 755 "$R/slow-pmset"; "$R/slow-pmset" --warm; rm -f "$R/slow.pids"
-  local t0 t1 left=""
-  t0=$(date +%s)
-  line=$(env -i PATH=/usr/bin:/bin HOME="$HOME" SWTOR_PMSET="$R/slow-pmset" SWTOR_SYSCTL="$sc" SWTOR_DIAG_TIMEOUT=1 SWTOR_PREFIX="$pfx" SWTOR_ENGINE="$eng" \
-    /bin/bash -c '. "$1"; session_diag d9mt_files 2>/dev/null; echo "$diag_conditions|$diag_files"' - "$fns" 2>&1)
-  t1=$(date +%s)
-  sleep 0.3
-  for p in $(cat "$R/slow.pids" 2>/dev/null); do kill -0 "$p" 2>/dev/null && left="$left $p"; done
-  [ -z "$left" ] || kill -KILL $left 2>/dev/null
-  printf '%s\n' "$line" >"$R/slow-diag.txt"
-  # (the deadline is 1 s of 50 ms polls plus the 0.2 s TERM grace; a loaded Mac, such as a CI
-  # runner, stretches the polls: 4 s seen there. The hang is 30 s, so 10 s still tells a bounded
-  # probe from one that was waited for, with room for the load; the deadline itself is checked
-  # below, by the waits it asks for)
-  check "wrapper: a hanging pmset: unknown within the deadline ($((t1 - t0)) s, limit 10 s; the hang is 30 s), the files still hashed" eval 'fk_in "$R/slow-diag.txt" "^unknown\|d3d9\.dll [0-9a-f]{12}, winemetal\.so missing$" && [ $((t1 - t0)) -le 10 ]'
-  check "wrapper: nothing of the hanging probe left${left:+ (left:$left)}" eval '[ -s "$R/slow.pids" ] && [ -z "$left" ]'
-  # the deadline it sets itself, independent of the Mac's load: the same run with a sleep that
-  # logs each wait it's asked for (then waits it); with SWTOR_DIAG_TIMEOUT=1 the waits add up to
-  # the 1 s deadline plus the 0.2 s TERM grace, however long they really took
-  mkdir -p "$R/sleep-log-bin"
-  cat >"$R/sleep-log-bin/sleep" <<'SL'
-#!/bin/bash
-echo "$1" >>"$FK_SLEEP_LOG"
-exec /bin/sleep "$@"
-SL
-  chmod 755 "$R/sleep-log-bin/sleep"; rm -f "$R/slow.pids" "$R/sleeps.txt"
-  local asked
-  env -i PATH="$R/sleep-log-bin:/usr/bin:/bin" FK_SLEEP_LOG="$R/sleeps.txt" HOME="$HOME" SWTOR_PMSET="$R/slow-pmset" SWTOR_SYSCTL="$sc" SWTOR_DIAG_TIMEOUT=1 SWTOR_PREFIX="$pfx" SWTOR_ENGINE="$eng" \
-    /bin/bash -c '. "$1"; session_diag d9mt_files 2>/dev/null' - "$fns" >/dev/null 2>&1
-  sleep 0.3
-  for p in $(cat "$R/slow.pids" 2>/dev/null); do kill -0 "$p" 2>/dev/null && kill -KILL "$p" 2>/dev/null; done
-  asked=$(awk '{ s += $1 } END { printf "%.2f", s }' "$R/sleeps.txt" 2>/dev/null)
-  local in_budget
-  # shellcheck disable=SC2034 # (used in the check's eval string)
-  in_budget=$(awk -v s="${asked:-0}" 'BEGIN { print (s >= 1.1 && s <= 1.3) ? "yes" : "no" }')
-  check "wrapper: a hanging pmset: the waits asked for add up to the deadline (${asked:-none} s for 1 s + 0.2 s)" eval '[ -s "$R/sleeps.txt" ] && [ "$in_budget" = yes ]'
-  line=$(env -i PATH=/usr/bin:/bin HOME="$HOME" SWTOR_PMSET="$pm" SWTOR_SYSCTL="$sc" SWTOR_PREFIX="$pfx" SWTOR_ENGINE="$eng" \
-    /bin/bash -c '. "$1"; session_diag d9mt_files 2>/dev/null; echo "$diag_conditions|$diag_files"' - "$fns" 2>&1)
-  check "wrapper: the probes within the deadline give their lines" eval '[ "$line" = "power Battery Power, energy mode low power, thermal warnings CPU_Speed_Limit = 80, memory pressure warning (23 % free), swap 1536 MB used of 3072 MB|d3d9.dll $(printf d9mt | /usr/bin/shasum -a 256 | cut -c1-12), winemetal.so missing" ]'
-  # a sysctl that hangs (the slow stand-in in its place): the same deadline
-  rm -f "$R/slow.pids"; t0=$(date +%s)
-  line=$(env -i PATH=/usr/bin:/bin HOME="$HOME" SWTOR_PMSET="$pm" SWTOR_SYSCTL="$R/slow-pmset" SWTOR_DIAG_TIMEOUT=1 SWTOR_PREFIX="$pfx" SWTOR_ENGINE="$eng" \
-    /bin/bash -c '. "$1"; session_diag d9mt_files 2>/dev/null; echo "$diag_conditions|$diag_files"' - "$fns" 2>&1)
-  t1=$(date +%s); sleep 0.3; left=""
-  for p in $(cat "$R/slow.pids" 2>/dev/null); do kill -0 "$p" 2>/dev/null && left="$left $p"; done
-  [ -z "$left" ] || kill -KILL $left 2>/dev/null
-  check "wrapper: a hanging sysctl: unknown within the deadline ($((t1 - t0)) s, limit 10 s), nothing of it left${left:+ (left:$left)}" eval 'printf "%s\n" "$line" | piped -E "^unknown\|d3d9\.dll [0-9a-f]{12}, winemetal\.so missing$" && [ $((t1 - t0)) -le 10 ] && [ -s "$R/slow.pids" ] && [ -z "$left" ]'
-
+  chmod 755 "$sc"
   # 7. Collect Logs: three arms and an older start in one zip; the old start cut, its first
   # lines kept; an account name in a log line replaced; no home folder
   local H="$SWTOR_ON_MAC_ROOT/home" L som acct=Fkaccountsentinel z zd

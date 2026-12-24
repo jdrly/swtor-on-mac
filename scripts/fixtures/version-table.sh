@@ -1,9 +1,8 @@
 # shellcheck shell=bash
-# I check the bundle versions Sparkle compares and the legacy wrapper's daily check.
 # oldest first; each sorts above the one before it
 VT_ORDER="0.0.5 0.0.6-dev.1 0.0.6-dev.2 0.0.6 0.1.0-dev.1 0.1.0 0.1.1-dev.1 0.1.1 0.1.5 0.1.5.1
 0.1.6-dev.1 0.1.6 0.1.7 0.1.7.1 0.1.8 0.1.9-dev.1 0.1.9-dev.908 0.1.9-dev.9080 0.1.9 0.1.10-dev.3
-0.1.10-dev.909 0.1.10 0.2.0-dev.1 0.2.0
+0.1.10-dev.909 0.1.10 0.1.18.1 0.2.0-dev.1 0.2.0 0.3.0-dev.1 0.3.0
 1.0.0-dev.1 1.0.0"
 # version and CFBundleVersion (build.sh's comment)
 VT_MAP="0.0.6-dev.1 0.0.5.1001
@@ -47,22 +46,8 @@ vt_bundle_table() {
     done )
 }
 
-# vt_pairs: "newer older expected" for every pair with a release as the first, newer side:
-# 1 when it sorts above the second, else 0 (equal included)
-vt_pairs() {
-  local i=0 j a b
-  for a in $VT_ORDER; do
-    i=$((i + 1)); j=0
-    case "$a" in *-*) continue ;; esac
-    for b in $VT_ORDER; do
-      j=$((j + 1))
-      if [ "$j" -lt "$i" ]; then echo "$a $b 1"; else echo "$a $b 0"; fi
-    done
-  done
-}
-
 fx_version_table() {
-  local buildsh=$1 wrapper=$2 dir=$3 out prog n
+  local buildsh=$1 dir=$2 out
   mkdir -p "$dir"
   out=$(vt_bundle_table "$buildsh")
   if [ -z "$out" ]; then ok "version-table: bundle_version maps, refuses and orders the table ($(echo $VT_ORDER | wc -w | tr -d ' ') versions)"
@@ -76,20 +61,4 @@ fx_version_table() {
     ok "version-table: a bundle_version without 1000 + N fails it (${out%%
 *})"
   fi
-  vt_pairs >"$dir/pairs.txt"
-  n=$(wc -l <"$dir/pairs.txt" | tr -d ' ')
-
-  # the wrapper's comparison, cut out of the packaged wine-wrapper.sh as it runs there
-  prog=$(sed -n "/awk -v a=\"\$latest\" -v b=\"\$SWTOR_ON_MAC_VERSION\" 'BEGIN {/,/exit !(pb && !pa) }'/p" "$wrapper" |
-    sed "1s/^[^']*'//; \$s/'.*\$//")
-  case "$prog" in
-    BEGIN*'exit !(pb && !pa) }')
-      out=$(while read -r a b want; do
-        if awk -v a="$a" -v b="$b" "$prog"; then got=1; else got=0; fi
-        [ "$got" = "$want" ] || echo "$a over $b: $got, not $want"
-      done <"$dir/pairs.txt")
-      if [ -z "$out" ]; then ok "version-table: the wrapper's update check agrees on $n pairs"
-      else bad "version-table: the wrapper's update check: $(printf '%s\n' "$out" | head -3 | tr '\n' ';')"; fi ;;
-    *) bad "version-table: the comparison isn't in $wrapper's update_check (cut: ${prog:0:60})" ;;
-  esac
 }

@@ -1,0 +1,17 @@
+mach9_version=v0.8.1
+mach9_url=https://github.com/athei/mach9/releases/download/v0.8.1/wine-v0.8.1-macos-arm64.tar.xz
+mach9_sha256=8919bf14223fe977c82be975122d651f3c5d4e9508d28d2f9ad1a7598b933a25
+ntdll_url=https://github.com/jdrly/wine/releases/download/arm64-builds/ntdll-arm64-dd05963f45101887fe20bce402a8c0b6c8f20c4f.tar.xz
+ntdll_sha256=13968291596b4a2dd9bf80c7bbd5362474a0099f3b9fcfaca70b9bd3bc3279b1
+macdrv_url=https://github.com/jdrly/wine/releases/download/arm64-builds/macdrv-arm64-dd05963f45101887fe20bce402a8c0b6c8f20c4f.tar.xz
+macdrv_sha256=16d116d24910cbb045ab154673d208da05e7b9a439a2ae38bb8efb9eb7ed1f8b
+mmdevapi_url=https://github.com/jdrly/wine/releases/download/arm64-builds/mmdevapi-arm64-dd05963f45101887fe20bce402a8c0b6c8f20c4f.tar.xz
+mmdevapi_sha256=24b75316dfd3179adee26db63702a7d9333940cc021e089dd1ae466cff24cb36
+fex_url=https://github.com/jdrly/FEX/releases/download/arm64-builds/fex-arm64-24838156f30f0dcdd23b719148eb2d4fdee2eeee.tar.xz
+fex_sha256=e40576e667ea37028e7a79e416b7ce8c24cf7156c4e91d8efbd629ede7302955
+d3dx9_url=
+d3dx9_sha256=
+d9mt_url=
+d9mt_sha256=
+mullion_url=
+mullion_sha256=

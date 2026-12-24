@@ -4,8 +4,12 @@
 [v0.1.18.1](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.18.1), the release described below.
 I ask before upgrading a 0.1.x install. Play checks the hook through `backend/main.sh prepare-play`.
 Show Game brings a running session forward. I lock renderer changes and defer update relaunches
-until the session ends. Closing the window leaves the game running. The ARM64 engine payload
-is still pending, so a fresh install cannot finish yet.
+until the session ends. Closing the window leaves the game running. I pin Mach9 v0.8.1 and the Wine and FEX
+replacements in [prebuilt.lock](prebuilt.lock). I still need the d3dx9, d9mt and
+Mullion pins before I can ship a playable build. I use stand-ins for PR checks.
+See [Building 0.3](docs/building.md) and [ADR 0010](docs/adr/0010-mach9-arm64.md).
+
+## Current release (0.1.18.1)
 
 SWTOR on Mac is a free macOS app for people who play Star Wars: The Old Republic with
 Broadsword's official Mac app on Apple Silicon. It installs a newer Wine engine and the

@@ -20,11 +20,11 @@ fx_030() {
 }
 
 fx_backend_030() {
-  local r=$1 d=$2 main=$1/backend/main.sh out=$2/out payload=$2/payload
+  local d=$2 main=$1/backend/main.sh out=$2/out payload=$2/payload
   local version=27.0 fault="" settle=0 name="Star Wars - The Old Republic" b key pair file hash
   local base="$d/home/Library/Application Support" cache="$d/home/Library/Caches/SWTOR on Mac/arm64"
   local som="$base/SWTOR on Mac" bs="$base/com.broadsword.swtor/$name" app="$d/Applications/$name.app"
-  local wine="$bs/swtor-precompiled/Libraries/Wine" tree=$payload/engine-arm64
+  local wine="$bs/swtor-precompiled/Libraries/Wine" tree=$payload/wine.app/Contents/SharedSupport/wine
   local conf="$som/settings-03.conf" prefix="$som/prefix-arm64" identity="$som/gamemode/$name.app"
   local user="drive_c/users/Test Player" localdata="AppData/Local/SWTOR" settings docs
   local pairs="renderer=dx12 metalfx=1 retina=0 native_fullscreen=0 fps_limit=40 fps_limit_battery=1
@@ -32,36 +32,41 @@ fx_backend_030() {
   local -a digest
   if [ "$(uname -s)" = Darwin ]; then digest=(shasum -a 256); else digest=(sha256sum); fi
   check "staged backend executable" test -x "$main"
-  mkdir -p "$tree"/{bin,d9mt,mullion,fex} "$app/Contents/Resources" "$wine/bin" "$bs/game"
+  mkdir -p "$d"
+  scripts/stage-components.sh --standin "$payload"
+  mkdir -p "$tree/bin" "$tree/lib/wine/"{,dxgi/dxmt/}aarch64-{windows,unix} "$app/Contents/Resources" "$wine/bin" "$bs/game"
   mkdir "$app/Contents/MacOS"
   echo '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>launcher</string></dict></plist>' >"$app/Contents/Info.plist"
-  install -m 755 "$r/wine/ntdll.so" "$app/Contents/MacOS/launcher"
+  # A Mach-O header is enough for file(1). I never execute the stock files.
+  printf '\317\372\355\376\014\000\000\001\000\000\000\000\002\000\000\000' >"$d/macho"
+  install -m 755 "$d/macho" "$app/Contents/MacOS/launcher"
   echo icon >"$app/Contents/Resources/app.icns"
   echo untouched >"$bs/game/asset"
   for b in wine64 wine-preloader wine64-preloader; do
-    install -m 755 "$r/wine/ntdll.so" "$wine/bin/$b"
+    install -m 755 "$d/macho" "$wine/bin/$b"
     echo "$b" >>"$wine/bin/$b"
   done
   cp -R "$bs" "$d/stock"
-  for file in bin/wine bin/wineserver d9mt/d3d9.dll fex/libFEXCore.dylib mullion/d3d12core.dll; do
-    echo "$file" >"$tree/$file"
-  done
+  echo server >"$tree/bin/wineserver"
+  fx_hold "$payload/hold-launcher"
   cat >"$tree/bin/wine" <<'STANDIN'
 #!/bin/bash
-printf '%s\n' "$WINEPREFIX" "$D9MT_AIR_CACHE" "$D9MT_FPS_CAP" "${WINE_MAC_APP_BUNDLE_ID:-helper}" "$@"
+printf '%s\n' "$WINEPREFIX" "${D9MT_AIR_CACHE:-}" "${D9MT_FPS_CAP:-}" "${WINE_MAC_APP_BUNDLE_ID:-helper}" "$@"
 STANDIN
   chmod +x "$tree"/bin/*
-  (cd "$tree" && find . -type f -exec "${digest[@]}" {} + | LC_ALL=C sort) >"$payload/manifest-arm64.sha256"
-
   fx_030 fail $'bad\r\n@ready bad\n@done\t\033'
   check "one error frame, all controls removed" grep -Fxq "@error Unknown command bad@ready bad@done" "$out"
-  mv "$tree/fex" "$d/fex"
+  mv "$payload/fex" "$d/fex"
   fx_030 fail install
   check "partial payload cannot modify the launcher" diff -r "$d/stock" "$bs"
-  mv "$d/fex" "$tree/fex"
+  mv "$d/fex" "$payload/fex"
   fx_030 ok install
   fx_030 ok status
   check "active generation" grep -Fxq "@kv generation arm64" "$out"
+  check "native d9mt installed" cmp "$prefix/drive_c/windows/system32/d3d9.dll" "$payload/d9mt/aarch64-windows/d3d9.dll"
+  file=wine.app/Contents/SharedSupport/wine/lib/wine
+  check "Wine uses the pinned FEX translator" cmp "$som/engine-arm64/$file/aarch64-windows/xtajit64.dll" "$payload/fex/aarch64-windows/libarm64ecfex.dll"
+  check "Mullion uses a private bridge" test ! -L "$som/engine-arm64/$file/dxgi/dxmt/aarch64-unix/winemetal.so"
   for b in d9mt mullion fex; do check "$b cache" test -d "$cache/$b"; done
   ln "$conf" "$d/defaults"
   for pair in $pairs; do fx_030 ok settings-set "${pair%%=*}" "${pair#*=}"; done
@@ -87,8 +92,12 @@ STANDIN
   settle=20
   fx_030 ok prepare-play
   check "launch route" grep -Fxq "@ready broadsword-mac $app" "$out"
-  check "new frame limit" grep -Fxq D9MT_FPS_CAP=40 "$som/env-arm64"
-  HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
+  check "new frame limit" grep -Fxq SWTOR_FPS_LIMIT=40 "$som/env-arm64"
+  printf '#!/bin/sh\necho "$POWER Power"\n' >"$d/pmset"
+  chmod +x "$d/pmset"
+  PATH="$d:$PATH" POWER=AC HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
+  check "battery-only limit off on AC" grep -Fxq 0 "$d/launch"
+  PATH="$d:$PATH" POWER=Battery HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
   printf '%s\n' "$prefix" "$cache/d9mt/air-cache.sqlite3" 40 cz.jandrly.swtoronmac.swtor swtor.exe >"$d/expected"
   check "the installed hook selects the new prefix and game identity" cmp "$d/launch" "$d/expected"
   HOME="$d/home" "$BASH" "$wine/bin/wine64-preloader" wine64 reg.exe >"$d/launch"
@@ -104,10 +113,10 @@ STANDIN
   mkdir -p "$prefix/$user/$localdata"
   echo data >"$prefix/$user/$localdata/keep"
   cp -R "$prefix" "$d/prefix"
-  echo damaged >>"$som/engine-arm64/bin/wine"
+  echo damaged >>"$som/engine-arm64/wine.app/Contents/SharedSupport/wine/bin/wine"
   fx_030 fail prepare-play
   fx_030 ok repair
-  check "component restored" cmp "$tree/bin/wine" "$som/engine-arm64/bin/wine"
+  check "component restored" cmp "$tree/bin/wine" "$som/engine-arm64/wine.app/Contents/SharedSupport/wine/bin/wine"
   check "repair leaves prefix alone" diff -r "$prefix" "$d/prefix"
   echo damaged >>"$identity/Contents/Info.plist"
   fx_030 fail prepare-play
@@ -183,7 +192,7 @@ STANDIN
   check "only 11 current settings" test "$(wc -l <"$conf" | tr -d ' ')" = 11
   cp -R "$som/prefix" "$d/migrated"
   rm "$d/migrated/$settings/ContextError.ini"
-  check "all settings and local files except ContextError.ini" diff -r "$d/migrated/drive_c" "$prefix/drive_c"
+  check "all settings and local files except ContextError.ini" diff -r "$d/migrated/drive_c/users" "$prefix/drive_c/users"
   fx_030 ok rollback
   check "back to legacy" grep -Fxq legacy "$som/generation"
   fx_030 fail prepare-play

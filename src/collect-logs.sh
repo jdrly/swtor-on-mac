@@ -60,8 +60,8 @@ out="$work/$name"
 mkdir -p "$out/logs" "$out/crash-reports"
 
 # Account names to hide: the game names its per-account settings <account>_Account.ini (in
-# both Wine prefixes; only the names are read).
-accounts="$(find "$BS_WINE/drive_c/users" "$SOM/prefix/drive_c/users" -path '*/AppData/Local/SWTOR/swtor/settings/*' \
+# all Wine prefixes; only the names are read).
+accounts="$(find "$BS_WINE/drive_c/users" "$SOM/prefix/drive_c/users" "$SOM/prefix-arm64/drive_c/users" -path '*/AppData/Local/SWTOR/swtor/settings/*' \
   -maxdepth 7 -name '*_Account*.ini' 2>/dev/null | sed 's|.*/||; s/_Account.*\.ini$//' | sort -u)"
 # ...and the ones the launcher logged: "-set username \<name>" on the game's command line (also
 # JSON-escaped, "\\<name>")
@@ -76,6 +76,9 @@ accounts="$(printf '%s\n%s\n' "$accounts" "$launcher_accounts" | sed '/^$/d' | s
 literals="$work/literals" literals_short="$work/literals-short"
 { scutil --get ComputerName; scutil --get LocalHostName; scutil --get HostName; hostname -s; hostname
   printf '%s\n' "$launcher_accounts"
+  for profile in "$SOM/prefix-arm64/drive_c/users/"*; do
+    [ "${profile##*/}" = Public ] || [ ! -d "$profile" ] || printf '%s\n' "${profile##*/}"
+  done
   LC_ALL=C grep -h -o -E 'Machine Name: .+$' "$LAUNCHER_LOGS"/*.log | sed 's/^Machine Name: //'
 } 2>/dev/null | tr -d '\r' | LC_ALL=C awk '
   { l = tolower($0); sub(/\.local$/, "", l); gsub(/-/, " ", l) }
@@ -225,12 +228,15 @@ add_log() {  # file max-bytes [folder in the zip [launcher]]: the end of a log (
   [ -f "$f" ] || return 0
   mkdir -p "$dir"
   size=$(stat -f %z "$f")
+  local name
+  name=$(printf '%s\n' "${f##*/}" | redact)
+  case "$name" in ''|.|..|*/*|*[[:cntrl:]]*) return ;; esac
   if [ "$size" -gt "$2" ]; then
     { case "${f##*/}" in wine.log|wine.log.[0-9]) head -n 12 "$f" | LC_ALL=C grep -a '^SWTOR on Mac ' ;; esac
       echo "[SWTOR on Mac: only the last $(($2 / 1000000)) MB of ${f##*/}]"
-      tail -c "$2" "$f" | awk 'NR > 1'; } | redact ${4:+"$4"} >"$dir/${f##*/}"
+      tail -c "$2" "$f" | awk 'NR > 1'; } | redact ${4:+"$4"} >"$dir/$name"
   else
-    redact ${4:+"$4"} <"$f" >"$dir/${f##*/}"
+    redact ${4:+"$4"} <"$f" >"$dir/$name"
   fi
 }
 
@@ -253,7 +259,7 @@ report_ours() {
     /^Path:/ { sub(/^Path:[ \t]*/, ""); sub(/[ \t\r]+$/, ""); print; exit }
     /^[ \t]*"procPath"[ \t]*:[ \t]*"/ { sub(/^[ \t]*"procPath"[ \t]*:[ \t]*"/, ""); sub(/",?[ \t\r]*$/, ""); gsub(/\\\//, "/"); print; exit }' "$1" 2>/dev/null)
   case "$p" in
-    "${RES%/Contents/Resources}/"*) return 0 ;;
+    "${RES%/Contents/Resources}/"* | *"/Library/Application Support/SWTOR on Mac/engine-arm64/wine.app/"*) return 0 ;;
     *"/Library/Application Support/SWTOR on Mac/"* | *"/Library/Application Support/com.broadsword.swtor/"*) ;;
     *"/Library/Application Support/"*) return 1 ;;
   esac
@@ -307,6 +313,15 @@ crash_reports() {
 #   renderer_settings <ini> <tag>  → $work/renderer<tag> ("Key = Value" lines), or a note on why
 #                                    there is none in $work/renderer<tag>-none
 GAME_SETTINGS_DIR="$SOM/prefix/drive_c/users/crossover/AppData/Local/SWTOR/swtor/settings"
+generation=none
+if [ -f "$SOM/generation" ] && [ ! -L "$SOM/generation" ]; then
+  case "$(cat "$SOM/generation")" in arm64) generation=arm64 ;; legacy) generation=legacy ;; esac
+fi
+if [ "$generation" != legacy ]; then
+  for gs in "$SOM/prefix-arm64/drive_c/users/"*/AppData/Local/SWTOR/swtor/settings; do
+    if [ -f "$gs/client_settings.ini" ] || [ -f "$gs/client_settings_DX12.ini" ]; then GAME_SETTINGS_DIR=$gs; break; fi
+  done
+fi
 renderer_settings() {
   local ini="$1" r="$work/renderer$2"
   if [ ! -f "$ini" ]; then
@@ -865,6 +880,14 @@ for f in "$LAUNCHER_LOGS"/*.log; do
   [ -f "$f" ] && add_log "$f" 5000000 launcher-logs launcher
 done
 for f in env settings.conf dxvk.conf install-manifest.json d9mt-ab.env; do add "$SOM/$f"; done
+# Only recognized settings with finite values belong in diagnostics.
+for f in env-arm64 settings-03.conf; do
+  [ -f "$SOM/$f" ] && [ ! -L "$SOM/$f" ] || continue
+  LC_ALL=C grep -E '^((SWTOR_)?[A-Z_]+|[a-z_]+)=(0|1|0\.5|1\.5|2|30|40|45|60|dx9|dx12)$' "$SOM/$f" |
+    grep -Ei '^(SWTOR_)?(renderer|metalfx|retina|native_fullscreen|fps_limit|fps_limit_battery|game_mode|metal_hud|physical_keyboard|mouse_look_speed|debug_logging|MTL_HUD_ENABLED|FEX_HARDWARE_TSO)=' |
+    redact >"$out/$f"
+done
+if [ "$generation" != none ]; then echo "$generation" | redact >"$out/generation"; fi
 add "$RES/VERSIONS"
 renderer_settings "$GAME_SETTINGS_DIR/client_settings.ini" ""
 [ ! -f "$work/renderer" ] || { echo "[Renderer]"; cat "$work/renderer"; } | redact >"$out/game-graphics-settings.txt"
@@ -943,31 +966,21 @@ case "$btm_late:$btm_st" in
   *) btm="not read (ran out of time)" ;;
 esac
 
-# the engine's d3dx9_43.dll by its content: this app's build (app), the engine's own (stock), another
-# build (other: an older or newer app's), or none. (A Reinstall with 0.1.10 or older keeps the app's
-# build without naming it in the manifest.)
-d3dx9_kind() {
-  local f="$SOM/engine/lib/wine/x86_64-windows/d3dx9_43.dll"
-  if [ ! -f "$f" ]; then echo none
-  elif cmp -s "$RES/wine/x86_64-windows/d3dx9_43.dll" "$f"; then echo app
-  elif [ "$(shasum -a 256 "$f" | cut -d' ' -f1)" = "$(sed -n 's/^ENGINE_D3DX9_SHA256=//p' "$RES/som.sh")" ]; then echo stock
-  else echo other; fi
-}
 {
   echo "SWTOR on Mac logs, collected $(date '+%F %T %z')"
   echo "Versions: $(tr -s '\n' ' ' <"$RES/VERSIONS" 2>/dev/null)"
-  echo "Installed: $(plutil -extract version raw -o - "$SOM/install-manifest.json" 2>/dev/null || echo no)," \
-    "d9mt $(plutil -extract d9mt raw -o - "$SOM/install-manifest.json" 2>/dev/null || echo -)," \
-    "engine $(plutil -extract engine_id raw -o - "$SOM/install-manifest.json" 2>/dev/null || echo cx24)" \
-    "$(plutil -extract engine raw -o - "$SOM/install-manifest.json" 2>/dev/null || echo -)," \
-    "Mac driver $(plutil -extract winemac raw -o - "$SOM/install-manifest.json" 2>/dev/null || echo -)," \
-    "ntdll.so $(plutil -extract ntdll raw -o - "$SOM/install-manifest.json" 2>/dev/null || echo stock)" \
-    "$(cut -c1-12 <<<"$(shasum -a 256 "$SOM/engine/lib/wine/x86_64-unix/ntdll.so" 2>/dev/null)")," \
-    "d3dx9_43.dll $(d3dx9_kind)" \
-    "$(cut -c1-12 <<<"$(shasum -a 256 "$SOM/engine/lib/wine/x86_64-windows/d3dx9_43.dll" 2>/dev/null)")"
-  echo "Wine engine in place: $(ls "$SOM/engine/bin/wine-preloader" >/dev/null 2>&1 && echo "CrossOver 24.0.7 (0.0.x)" ||
-    { [ -x "$SOM/engine/lib/wine/x86_64-unix/wine" ] && echo "CrossOver 26.3, $("$SOM/engine/bin/wine" --version 2>/dev/null || echo "version unknown")"; } || echo none)," \
-    "sha256 $(cut -c1-12 "$SOM/engine/.som-source" 2>/dev/null || echo -)$([ -d "$SOM/upgrade-backup" ] && echo ", an upgrade from 0.0.x did not finish")"
+  echo "Generation: $generation"
+  if [ -d "$SOM/prefix-arm64" ]; then
+    echo "ARM64 prefix present"
+    for c in d9mt mullion fex; do
+      dir="$H/Library/Caches/SWTOR on Mac/arm64/$c"
+      [ ! -d "$dir" ] || echo "ARM64 $c cache (KB): $(du -sk "$dir" 2>/dev/null | awk '{print $1}')"
+    done
+    grep -E '^renderer=dx(9|12)$' "$out/settings-03.conf" 2>/dev/null || true
+  fi
+  if [ -f "$SOM/install-manifest.json" ]; then
+    echo "Legacy install: $(plutil -extract version raw -o - "$SOM/install-manifest.json" 2>/dev/null || echo unknown)"
+  fi
   echo "Mac: $(sysctl -n hw.model), $(sysctl -n machdep.cpu.brand_string)" \
     "($(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null)+$(sysctl -n hw.perflevel1.physicalcpu 2>/dev/null) cores)," \
     "$(($(sysctl -n hw.memsize) / 1073741824)) GB, macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion))"
@@ -980,6 +993,7 @@ d3dx9_kind() {
     $1 == "vm.swapusage:" { for (i = 2; i + 2 <= NF; i++) if ($(i + 1) == "=" && $(i + 2) ~ /^[0-9.]+[KMG]?$/) s[$i] = mb($(i + 2)) }
     END { printf "pressure %s%s, swap %s\n", (p == "" ? "unknown" : p), (f == "" ? "" : " (" f " % free)"),
       (("used" in s) && ("total" in s) ? s["used"] " MB used of " s["total"] " MB" : "unknown") }')"
+  if [ "$generation" != arm64 ]; then
   # (SWTOR on Mac keeps a set of settings per renderer: settings.conf's dx12.* lines are
   # DirectX 12's, the others DirectX 9's; the one chosen now, for the next game start, and each
   # wine.log names the set its game start ran with, "SWTOR on Mac settings set:". Matches som.sh
@@ -989,6 +1003,7 @@ d3dx9_kind() {
   [ -n "$macos_ver" ] || macos_ver=$(sw_vers -productVersion 2>/dev/null || true)
   dx12_ok=$(awk -v v="$macos_ver" 'BEGIN { split(v, a, "."); print (a[1] ~ /^[0-9]+$/ && (a[1]+0 > 26 || (a[1]+0 == 26 && a[2] ~ /^[0-9]+$/ && a[2]+0 >= 4))) ? 1 : 0 }')
   echo "Settings set chosen now (the next game start; each wine.log names its own): $([ -f "$SOM/settings.conf" ] && awk -F= -v ok="$dx12_ok" '$1 == "dx12" { v = $2 } END { print (ok && v == "on" ? "DirectX 12'"'"'s" : "DirectX 9'"'"'s") }' "$SOM/settings.conf" 2>/dev/null || echo unknown)"
+  fi
   echo "Rosetta: $([ -e /Library/Apple/usr/libexec/oah/libRosettaRuntime ] && echo installed || echo "not installed")"
   echo "Power: $(pmset -g ps 2>/dev/null | sed -n "1s/.*'\(.*\)'.*/\1/p")$(pmset -g 2>/dev/null | awk '($1 == "lowpowermode" || $1 == "powermode") && $2 == 1 { print ", Low Power Mode" } $1 == "powermode" && $2 == 2 { print ", High Power Mode" }')"
   # (now; each game start's own is in its wine.log, "SWTOR on Mac conditions:")
@@ -1047,7 +1062,7 @@ d3dx9_kind() {
   for d in bin bin-real; do
     for f in "$BS_WINE/$d"/wine64-preloader "$BS_WINE/$d"/wine-preloader "$BS_WINE/$d"/hold-launcher "$BS_WINE/$d"/setsid-exec; do
       [ -e "$f" ] || continue
-      echo "  $d/${f##*/}: $(file -b "$f" | cut -c1-40), $(stat -f '%Sm %z bytes' "$f")$(grep -q SWTOR_ON_MAC_WRAPPER "$f" 2>/dev/null && echo ", SWTOR on Mac's wrapper")$(grep -qx 'CONF="@CONF@"' "$f" 2>/dev/null && echo " NOT FILLED IN (@CONF@: it runs Broadsword's Wine)")"
+      echo "  $d/${f##*/}: $(file -b "$f" | cut -c1-40), $(stat -f '%Sm %z bytes' "$f")$(grep -Eq 'SWTOR_ON_MAC_(ARM64_)?WRAPPER' "$f" 2>/dev/null && echo ", SWTOR on Mac's wrapper")$(grep -qx 'CONF="@CONF@"' "$f" 2>/dev/null && echo " NOT FILLED IN (@CONF@: it runs Broadsword's Wine)")"
     done
   done
   # (0.1.3 and older set up a launchd job for launcher updates; since 0.1.4 the app checks the
