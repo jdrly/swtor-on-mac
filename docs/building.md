@@ -249,7 +249,29 @@ request, the version PR's included. A pin older than d9mt's CI (before `45fcedb`
 passes with a note. Exit status 1 means the pin fails; 2 means GitHub didn't answer or d9mt's run
 hasn't finished, which is no verdict: run it again.
 
-`5e29745`, d9mt main after jdrly/d9mt#292, is the driver of 0.1.17.
+`aff5c3e`, d9mt main after jdrly/d9mt#298, is the driver of 0.1.18.
+Since `5e29745` it adds:
+
+- **A Metal shader cache for each game (#296, #298):** `<user cache>/d9mt/<exe>/com.apple.metal`
+  instead of the folder every CrossOver app shares, set when `d3d9.dll` loads, before anything in
+  the process can make Metal fix the shared one. At start d9mt removes Metal's usage index there
+  once it reaches 768 KB. `D9MT_USE_DEFAULT_METAL_CACHE=1` turns this off.
+- **Three changes of the `swtor` app profile (#298):** at most one submission a frame at
+  `SetRenderTarget` and none at `EndScene`, the MSAA depth-stencil resolve folded into the pass that
+  drew it (the colour resolve still fits there), and the depth discard at `Present` with MSAA too.
+- **Partial depth clears inside the render pass** on depth textures the game also samples (#293,
+  `inpassClear`, on in the `swtor` profile).
+- **MetalFX and switches (#295):** scaled sizes never round below half, which MetalFX refuses (50 %
+  with Retina Mode off), a fourth scaler slot, one warning when MSAA turns scene scaling off, and a
+  narrower `D9MT_CLEAR_VISIT_CARRY` (off by default).
+- An `swg` app profile with the generic defaults (#294), and build scripts that refuse unknown
+  arguments and a driver of the wrong architecture (#299).
+
+It does not change the AIR codegen: the bridge still reports `25fc2491…` with no lineage, as
+0.1.8's to 0.1.17's did, so players keep d9mt's converted shaders and pipeline archives. Metal's own
+cache starts empty in its new folder, so Metal compiles some shaders once more.
+
+`5e29745`, d9mt main after jdrly/d9mt#292, was the driver of 0.1.17.
 Since `2b73bb9` it adds:
 
 - **Direct MetalFX 3D scene scaling (`D9MT_SCENE_SCALE`, #290, #292):** renders only the 3D scene
@@ -423,7 +445,17 @@ fork's SWTOR workflow has a green push run of exactly that commit. The Checks wo
 every pull request. Its exit statuses are the d9mt pin's. Both `build.sh` and `som.sh` also refuse
 a pinned bundle whose `VERSION` names another commit than `MULLION_COMMIT`.
 
-Release 0.1.17 pins the fork's `dcaa47a` (jdrly/mullion#138: pass-level parallel MetalFX 3D scene
+Release 0.1.18 pins the fork's `376c6da` (jdrly/mullion#139 and #140). #139: the keys of converted
+shaders name the GPU by its model instead of an ID macOS gives anew at every restart, a pipeline the
+archives don't have compiles outside the archive lock, Metal's usage index is removed at startup from
+768 KB, a predicated command list run twice in one call waits for its predicate each time, and a
+resize to the same size keeps the MetalFX scaler. #140: the `swtor_RC2.exe` profile turns
+`d3d12.immediateMarkers` and the new `d3d12.reportUMA` off (`MULLION_CONFIG` turns either on again),
+and `TRANSFER` and `HITCH` name more causes and count GPU time that settles late. The shader converter
+is unchanged from `f52b91e` (`codegen 4e3ece09bd25`, `airconv 123`), but the new keys make the first
+start convert the game's shaders once more.
+
+Release 0.1.17 pinned the fork's `dcaa47a` (jdrly/mullion#138: pass-level parallel MetalFX 3D scene
 scaling `MULLION_SWTOR_SCENE_SCALE` with typeless RT/DS matching and lock-free candidate lookup,
 lossless depth/color compression fixes, `MULLION_D3D12_ASYNC_ARCHIVE` and
 `MULLION_D3D12_QUEUE_RESIDENCY` enabled by default in the `swtor_RC2.exe` profile, ColorSync and

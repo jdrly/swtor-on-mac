@@ -41,7 +41,7 @@ ROOT="$PWD"
 . scripts/cache-env.sh
 export D9MT_CACHE_DIR="${D9MT_CACHE_DIR:-$SWTOR_ON_MAC_CACHE_DIR/d9mt}"
 REPO="${D9MT_SRC:-https://github.com/jdrly/d9mt.git}"
-COMMIT=5e297451aa2a8116db0c4cf0a3ed8be2dd7c025d
+COMMIT=aff5c3eed1246fb24a3d52242f91fec5935e4073
 MACOS_MIN=26.0
 # The AIR codegen id the bridge must report (d9mt ADR-0006), the identity of the code that
 # compiles the game's shaders. 0.1.8 changed that code on purpose, so this id has no lineage:
