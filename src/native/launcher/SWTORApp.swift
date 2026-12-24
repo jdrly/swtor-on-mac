@@ -25,8 +25,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate {
           exit(1)
         }
       }
-      RunLoop.main.run()
-      exit(1)
+      while true { _ = RunLoop.main.run(mode: .default, before: .distantFuture) }
     case "--is-game" where args.count == 4:
       print(SWTORSessionMonitor.isGame(bundleID: args[1], executable: args[2], pid: Int32(args[3]) ?? 0)
             ? "game" : "not game")

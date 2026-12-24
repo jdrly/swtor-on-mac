@@ -49,11 +49,13 @@ final class SWTORSessionMonitor: NSObject {
 
   func show() -> Bool {
     refresh()
-    guard let app = target, alive(app) else { return false }
-    app.unhide()
-    NSApp.yieldActivation(to: app)
-    if app.activate() { return true }
-    return alive(app)
+    if let app = target, alive(app) {
+      app.unhide()
+      NSApp.yieldActivation(to: app)
+      if app.activate() || alive(app) { return true }
+    }
+    update(nil)
+    return false
   }
 
   func update(_ app: NSRunningApplication?) {

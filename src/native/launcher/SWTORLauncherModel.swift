@@ -70,8 +70,9 @@ final class SWTORLauncherModel: ObservableObject {
     let current = try await backend.run("status")
     guard ["none", "legacy", "arm64"].contains(current["generation"] ?? ""),
           current["official_app"] != nil else { throw SWTORFailure("Incomplete installation status.") }
+    let settings = try await backend.run("settings-get")
     status = current
-    values = try await backend.run("settings-get")
+    values = settings
   }
 
   func set(_ key: String, _ value: String) {
