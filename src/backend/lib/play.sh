@@ -18,5 +18,6 @@ prepare_play() {
   verify_identity
   write_env
   update_hook play
+  sync_mac_driver
   proto_step verify "done" "Ready to play"
 }

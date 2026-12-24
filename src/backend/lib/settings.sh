@@ -84,3 +84,63 @@ SWTOR_DEBUG_LOGGING=$debug_logging
 EOF
   replace "$ENV_FILE" "$WORK/env"
 }
+
+# Wine regedit can exit zero on error. Check the saved values in user.reg,
+# where HKCU is implicit and path separators are doubled.
+mac_driver_matches() {
+  awk '
+    /^\[/ {
+      sub(/^\[HKEY_CURRENT_USER\\/, "[")
+      sub(/\].*/, "]")
+      gsub(/\\\\/, "\\")
+      section = tolower($0)
+    }
+    /^"/ {
+      key = section tolower($0)
+      if (NR == FNR) needed[key] = 1
+      else delete needed[key]
+    }
+    END { for (key in needed) exit 1 }
+  ' "$WORK/mac-driver.reg" "$PREFIX/user.reg"
+}
+
+sync_mac_driver() {
+  local reg=$PREFIX/mac-driver.reg user=$PREFIX/user.reg rc=0
+  local retina_mode=n fullscreen=n keyboard=n
+  if [ "$retina" = 1 ]; then retina_mode=y; fi
+  if [ "$native_fullscreen" = 1 ]; then fullscreen=y; fi
+  if [ "$physical_keyboard" = 1 ]; then keyboard=y; fi
+  cat >"$WORK/mac-driver.reg" <<EOF
+REGEDIT4
+
+[HKEY_CURRENT_USER\Software\Wine\Mac Driver]
+"RetinaMode"="$retina_mode"
+"NativeFullscreen"="$fullscreen"
+"MonitorBelowHousing"="y"
+"PhysicalKeyboard"="$keyboard"
+
+[HKEY_CURRENT_USER\Software\Wine\AppDefaults\swtor.exe\Mac Driver]
+"RawMouseWhenCursorHidden"="y"
+"PhysicalKeyboard"="$keyboard"
+
+[HKEY_CURRENT_USER\Software\Wine\AppDefaults\swtor_RC2.exe\Mac Driver]
+"RawMouseWhenCursorHidden"="y"
+"PhysicalKeyboard"="$keyboard"
+EOF
+  safe_path "$reg"
+  [ ! -e "$reg" ] || [ -f "$reg" ] || die "Invalid Mac driver settings"
+  if [ -z "$ROOT" ] || [ -z "${SWTOR_ON_MAC_COMPONENT_SOURCE:-}" ]; then
+    safe_path "$user"
+    [ -s "$user" ] && [ -f "$user" ] || die "Incomplete prefix"
+    if ! mac_driver_matches; then
+      # Keep the original in the transaction. Wine can truncate a hard-linked hive in place.
+      cp -p "$user" "$WORK/user.reg"
+      replace "$user" "$WORK/user.reg"
+      WINEPREFIX="$PREFIX" WINEDEBUG=-all FEX_HARDWARE_TSO=1 \
+        "$RUNTIME/bin/wine" regedit /S - <"$WORK/mac-driver.reg" >/dev/null 2>&1 || rc=$?
+      WINEPREFIX="$PREFIX" "$RUNTIME/bin/wineserver" -w >/dev/null 2>&1 || die "Wine did not finish"
+      [ "$rc" = 0 ] && mac_driver_matches || die "Cannot apply Mac driver settings"
+    fi
+  fi
+  if ! cmp -s "$WORK/mac-driver.reg" "$reg"; then replace "$reg" "$WORK/mac-driver.reg"; fi
+}
