@@ -64,7 +64,7 @@ fx_gptk_eval() {
   echo license >"$1/License.rtf"
 }
 fx_gptk_dmg() { # <source folder> <volume name> <image>
-  hdiutil create -quiet -fs HFS+ -format UDZO -volname "$2" -srcfolder "$1" "$3"
+  hdiutil create -quiet -fs HFS+ -format UDRO -volname "$2" -srcfolder "$1" "$3"
 }
 
 # fx_gptk_state: what the engine's D3DMetal looks like now, one line a file (content or link)

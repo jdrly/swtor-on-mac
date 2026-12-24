@@ -23,16 +23,15 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    outputs:
-      build: ${{ steps.paths.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
+      # One script a process, four at a time. -x: a script's sourced files are read too, as they
+      # are when all scripts go to one process; without it the findings differ.
       - name: shellcheck
-        run: git ls-files -z '*.sh' | xargs -0 shellcheck -S warning
+        run: git ls-files -z '*.sh' | xargs -0 -P4 -n1 shellcheck -x -S warning
 
       - name: actionlint
         run: |
@@ -44,8 +43,21 @@ jobs:
           tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
 
-      # Skip the 14-minute macOS build and update-window jobs on pure docs-only pull requests
-      # (*.md, docs/**) without using paths-ignore so required status checks still resolve cleanly.
+  # Skips the macOS build and update-window jobs on pure docs-only pull requests (*.md, docs/**)
+  # without using paths-ignore, so required status checks still resolve cleanly. A job of its own,
+  # so the build doesn't wait for lint. It isn't a required check: the build is skipped only when
+  # this job said so, never because it failed.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.paths.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Check changed paths
         id: paths
         env:
@@ -111,8 +123,8 @@ jobs:
         run: scripts/check-mullion-pin.sh --wait 45
 
   build:
-    needs: [lint]
-    if: ${{ !cancelled() && needs.lint.result == 'success' && needs.lint.outputs.build == 'true' }}
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
     # build.sh needs the macOS 27 SDK. GitHub has no macos-27 label; its macOS 27 image with
     # Xcode 27 (the default /Applications/Xcode.app) is xcode-27, a public preview
     # (actions/runner-images#14404; .github/actionlint.yaml lists it). macos-26 has only
@@ -137,6 +149,7 @@ jobs:
             echo "sparkle=$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"
             echo "mullion=$(sed -n 's/^MULLION_SHA256=//p' src/som.sh)"
             echo "engine=$(sed -n 's/^ENGINE_SHA256=//p' src/som.sh)"
+            echo "xcode=$(xcodebuild -version | awk '{ print $NF }' | paste -sd- -)"
           } >>"$GITHUB_OUTPUT"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -159,6 +172,16 @@ jobs:
             b="${d##*/}"
             case "$b" in "$KEEP_SPARKLE"|"$KEEP_MULLION"|"$KEEP_ENGINE") ;; *) rm -rf "$d" ;; esac
           done
+
+      # What build.sh builds or unpacks once into ~/.cache/swtor-on-mac/deps (the window's binary,
+      # the helpers, the icon, Sparkle, Mullion; scripts/cache-env.sh), each in a folder named by
+      # a hash of its inputs. The key covers those inputs and the Xcode build, and there are no
+      # restore-keys: a change to any of them builds all of it again, and a cache never carries
+      # an older build along.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/swtor-on-mac/deps
+          key: deps-${{ steps.pins.outputs.xcode }}-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.mullion }}-${{ hashFiles('build.sh', 'scripts/cache-env.sh', 'src/Info.plist', 'src/native/**', 'src/helpers/**', 'src/AppIcon.icon/**') }}
 
       - name: Build
         run: ./build.sh
@@ -212,10 +235,11 @@ jobs:
           echo "$play"
           grep -q '^unavailable The official SWTOR app was not found' <<<"$play"
 
-      # The fixture groups (all of them, with their negative controls) on the packaged app, in a
-      # new root of their own; the script removes it after a pass and keeps it after a failure.
+      # The fixture groups (all of them, with their negative controls) on the packaged app, three
+      # at a time (the runner has three cores), in a new root of their own; the script removes it
+      # after a pass and keeps it after a failure.
       - name: fixtures
-        run: FIXTURE_ROOT="$RUNNER_TEMP/fixtures" scripts/test-fixtures.sh "dist/SWTOR on Mac.app"
+        run: FIXTURE_ROOT="$RUNNER_TEMP/fixtures" scripts/test-fixtures.sh --jobs 3 "dist/SWTOR on Mac.app"
 
       # The update window through a whole update (ui-snapshot updateflow, scripts/ui-snapshot.sh):
       # here on macOS 27, and built here for the update-window job on macOS 26, where a window
@@ -247,6 +271,8 @@ jobs:
   # ended the app with an uncaught NSException.
   update-window:
     needs: build
+    # (without an if, a changes job that failed would skip this one, though the build ran and passed)
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: macos-26
     timeout-minutes: 10
     steps:
