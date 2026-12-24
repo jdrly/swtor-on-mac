@@ -255,7 +255,25 @@ request, the version PR's included. A pin older than d9mt's CI (before `45fcedb`
 passes with a note. Exit status 1 means the pin fails; 2 means GitHub didn't answer or d9mt's run
 hasn't finished, which is no verdict: run it again.
 
-`aff5c3e`, d9mt main after jdrly/d9mt#298, is the driver of 0.1.18.
+`bb1072f`, d9mt main after jdrly/d9mt#304, is the driver of 0.1.18.1.
+Since `aff5c3e` it adds:
+
+- **MSAA resolves (#304):** a depth-stencil resolve folded into the pass that drew it stores both
+  depth and stencil when either is stored. Mixed store actions, which Metal doesn't allow, corrupted
+  whole blocks with Anti-Aliasing on High or Very High in 0.1.18. A resolve in a pass of its own
+  keeps the samples, except at `Present`, and a colour resolve no longer folds into a pass whose
+  shaders read its destination.
+- **Present path (#300):** a drawable request that ended without a drawable for a frame is posted
+  again at once while the window is visible, and `D9MT_PROFILE` or `D9MT_PRESENT_TRACE` logs a
+  `DELIVERY` line.
+- **Staging window (#301):** a submission signals only the bytes whose copies it contains, so a
+  staging block isn't reused before the GPU has copied it. `D9MT_PROFILE` logs a `STAGING` line.
+
+It does not change the AIR codegen: the bridge still reports `25fc2491…` with no lineage, as
+0.1.8's to 0.1.18's did, so players keep d9mt's converted shaders and pipeline archives. Nothing
+under `bridge/` or the AIR code changed, so `winemetal.so` and `winemetal.dll` are 0.1.18's files.
+
+`aff5c3e`, d9mt main after jdrly/d9mt#298, was the driver of 0.1.18.
 Since `5e29745` it adds:
 
 - **A Metal shader cache for each game (#296, #298):** `<user cache>/d9mt/<exe>/com.apple.metal`
@@ -451,11 +469,11 @@ fork's SWTOR workflow has a green push run of exactly that commit. The Checks wo
 every pull request. Its exit statuses are the d9mt pin's. Both `build.sh` and `som.sh` also refuse
 a pinned bundle whose `VERSION` names another commit than `MULLION_COMMIT`.
 
-Release 0.1.18 pins the fork's `376c6da` (jdrly/mullion#139 and #140). #139: the keys of converted
-shaders name the GPU by its model instead of an ID macOS gives anew at every restart, a pipeline the
-archives don't have compiles outside the archive lock, Metal's usage index is removed at startup from
-768 KB, a predicated command list run twice in one call waits for its predicate each time, and a
-resize to the same size keeps the MetalFX scaler. #140: the `swtor_RC2.exe` profile turns
+Releases 0.1.18 and 0.1.18.1 pin the fork's `376c6da` (jdrly/mullion#139 and #140). #139: the keys
+of converted shaders name the GPU by its model instead of an ID macOS gives anew at every restart, a
+pipeline the archives don't have compiles outside the archive lock, Metal's usage index is removed
+at startup from 768 KB, a predicated command list run twice in one call waits for its predicate each
+time, and a resize to the same size keeps the MetalFX scaler. #140: the `swtor_RC2.exe` profile turns
 `d3d12.immediateMarkers` and the new `d3d12.reportUMA` off (`MULLION_CONFIG` turns either on again),
 and `TRANSFER` and `HITCH` name more causes and count GPU time that settles late. The shader converter
 is unchanged from `f52b91e` (`codegen 4e3ece09bd25`, `airconv 123`), but the new keys make the first
