@@ -52,6 +52,7 @@ install_backend() {
   stage_identity
   proto_step hook active "Checking the launcher hook"
   update_hook "$mode"
+  sync_mac_driver
   activate arm64
   proto_step hook "done" "Launcher hook installed"
 }

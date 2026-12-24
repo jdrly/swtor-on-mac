@@ -39,7 +39,7 @@ for kind in $kinds; do
   [[ $seen = *" $url "* && $seen = *" $sha "* && $seen = *" mach9_version "* ]] || die "missing lock key"
   if [ -z "${!url}" ] || [ -z "${!sha}" ]; then
     case "$kind:${!url}${!sha}" in
-      d3dx9:|d9mt:|mullion:)
+      d3dx9:|mullion:)
         if [ "$mode" = full ] && [ -z "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ]; then
           missing="$missing$kind "
           continue
@@ -53,6 +53,10 @@ done
 files="wine/ntdll/ntdll.so wine/macdrv/winemac.so wine/mmdevapi/mmdevapi.dll wine/d3dx9/d3dx9_43.dll
 fex/aarch64-windows/libarm64ecfex.dll fex/aarch64-unix/libarm64ecfex.so
 d9mt/aarch64-windows/d3d9.dll d9mt/aarch64-windows/d9mtmetal.dll d9mt/aarch64-unix/d9mtmetal.so
+d9mt/VERSION d9mt/LICENSE d9mt/THIRD_PARTY_NOTICES.md d9mt/bridge/COPYING.LIB d9mt/bridge/LICENSE
+d9mt/LICENSES/DXVK-LICENSE.txt d9mt/LICENSES/LLVM-ConvertUTF-Unicode.txt d9mt/LICENSES/LLVM-LICENSE.txt
+d9mt/LICENSES/LLVM-regex-COPYRIGHT.txt d9mt/LICENSES/dxbc-spirv-LICENSE.txt
+d9mt/LICENSES/mingw-w64-COPYING.txt d9mt/LICENSES/mingw-w64-winpthreads-COPYING.txt
 mullion/aarch64-windows/d3d12.dll mullion/aarch64-windows/d3d12core.dll mullion/aarch64-windows/d3d11.dll
 mullion/aarch64-windows/d3d10core.dll mullion/aarch64-windows/dxgi.dll mullion/aarch64-windows/winemetal.dll
 mullion/aarch64-unix/winemetal.so"

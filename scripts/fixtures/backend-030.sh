@@ -19,8 +19,46 @@ fx_030() {
   fi
 }
 
+fx_mac_driver() {
+  cat <<EOF
+REGEDIT4
+
+[HKEY_CURRENT_USER\Software\Wine\Mac Driver]
+"RetinaMode"="$1"
+"NativeFullscreen"="$2"
+"MonitorBelowHousing"="y"
+"PhysicalKeyboard"="$3"
+
+[HKEY_CURRENT_USER\Software\Wine\AppDefaults\swtor.exe\Mac Driver]
+"RawMouseWhenCursorHidden"="y"
+"PhysicalKeyboard"="$3"
+
+[HKEY_CURRENT_USER\Software\Wine\AppDefaults\swtor_RC2.exe\Mac Driver]
+"RawMouseWhenCursorHidden"="y"
+"PhysicalKeyboard"="$3"
+EOF
+}
+
+fx_030_import() {
+  # With the packaged layout and no component override, Play runs the import and waits for Wine.
+  cp -R "$1/backend" "$d/"
+  mkdir "$d/helpers"
+  cp "$payload/hold-launcher" "$d/helpers/"
+  local main=$d/backend/main.sh payload="" fault=regedit
+  echo system >"$prefix/system.reg"
+  echo stale >"$prefix/user.reg"
+  fx_030 fail prepare-play
+  check "silent import failure restores the registry" grep -Fxq stale "$prefix/user.reg"
+  fault=""
+  fx_030 ok prepare-play
+  check "Play repairs drift with an unchanged mac-driver.reg" grep -Fxq '"RetinaMode"="n"' "$prefix/user.reg"
+  fault=regedit
+  fx_030 ok prepare-play
+  rm "$prefix/system.reg" "$prefix/user.reg"
+}
+
 fx_backend_030() {
-  local d=$2 main=$1/backend/main.sh out=$2/out payload=$2/payload
+  local d=$2 main=$1/backend/main.sh out=$2/out payload=$2/components-arm64
   local version=27.0 fault="" settle=0 name="Star Wars - The Old Republic" b key pair file hash
   local base="$d/home/Library/Application Support" cache="$d/home/Library/Caches/SWTOR on Mac/arm64"
   local som="$base/SWTOR on Mac" bs="$base/com.broadsword.swtor/$name" app="$d/Applications/$name.app"
@@ -47,10 +85,18 @@ fx_backend_030() {
     echo "$b" >>"$wine/bin/$b"
   done
   cp -R "$bs" "$d/stock"
-  echo server >"$tree/bin/wineserver"
+  cat >"$tree/bin/wineserver" <<'STANDIN'
+#!/bin/bash
+[ "$1" = -w ] && mv "$WINEPREFIX/pending" "$WINEPREFIX/user.reg"
+STANDIN
   fx_hold "$payload/hold-launcher"
   cat >"$tree/bin/wine" <<'STANDIN'
 #!/bin/bash
+if [ "$*" = "regedit /S -" ]; then
+  if [ "$SWTOR_ON_MAC_TEST_FAULT" = regedit ]; then echo partial >"$WINEPREFIX/pending"
+  else sed 's/^\[HKEY_CURRENT_USER\\/[/; s/\\/\\\\/g; s/\]$/] 1700000000/' >"$WINEPREFIX/pending"; fi
+  exit 0
+fi
 printf '%s\n' "$WINEPREFIX" "${D9MT_AIR_CACHE:-}" "${D9MT_FPS_CAP:-}" "${WINE_MAC_APP_BUNDLE_ID:-helper}" "$@"
 STANDIN
   chmod +x "$tree"/bin/*
@@ -61,6 +107,9 @@ STANDIN
   check "partial payload cannot modify the launcher" diff -r "$d/stock" "$bs"
   mv "$d/fex" "$payload/fex"
   fx_030 ok install
+  fx_mac_driver y y y >"$d/default.reg"
+  check "installed Mac driver defaults" cmp "$d/default.reg" "$prefix/mac-driver.reg"
+  ln "$prefix/mac-driver.reg" "$d/original.reg"
   fx_030 ok status
   check "active generation" grep -Fxq "@kv generation arm64" "$out"
   check "native d9mt installed" cmp "$prefix/drive_c/windows/system32/d3d9.dll" "$payload/d9mt/aarch64-windows/d3d9.dll"
@@ -93,6 +142,19 @@ STANDIN
   fx_030 ok prepare-play
   check "launch route" grep -Fxq "@ready broadsword-mac $app" "$out"
   check "new frame limit" grep -Fxq SWTOR_FPS_LIMIT=40 "$som/env-arm64"
+  fx_mac_driver n n n >"$d/custom.reg"
+  check "Play applies display and keyboard changes" cmp "$d/custom.reg" "$prefix/mac-driver.reg"
+  check "Mac driver settings replaced atomically" cmp "$d/default.reg" "$d/original.reg"
+  rm "$prefix/mac-driver.reg"
+  ln -s "$d/default.reg" "$prefix/mac-driver.reg"
+  fx_030 fail prepare-play
+  rm "$prefix/mac-driver.reg"
+  fx_030 ok prepare-play
+  check "Play restores missing settings" cmp "$d/custom.reg" "$prefix/mac-driver.reg"
+  ln "$prefix/mac-driver.reg" "$d/unchanged.reg"
+  fx_030 ok prepare-play
+  check "Play keeps matching settings" test "$prefix/mac-driver.reg" -ef "$d/unchanged.reg"
+  fx_030_import "$1"
   printf '#!/bin/sh\necho "$POWER Power"\n' >"$d/pmset"
   chmod +x "$d/pmset"
   PATH="$d:$PATH" POWER=AC HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
@@ -163,7 +225,7 @@ STANDIN
   touch "$wine/bin-real/hold-launcher" "$wine/bin-real/setsid-exec"
   echo previous >"$som/engine/bin/wine"
   chmod +x "$som/engine/bin/wine"
-  printf '%s\n' dx12=on metalfx=quality dx12fps=45 physkeys=off hud=off dx12.hud=on debug=on \
+  printf '%s\n' dx12=on metalfx=quality dx12fps=45 physkeys=off nativefs=off hud=off dx12.hud=on debug=on \
     memory=high overlay=on vsync=off "retina=\$(touch '$d/pwned')" >"$som/settings.conf"
   for b in wine-preloader wine64-preloader; do
     mv "$wine/bin/$b" "$wine/bin-real/$b"
@@ -184,6 +246,8 @@ STANDIN
   check "no staged caches" test ! -e "$cache"
   fault=""
   fx_030 ok migrate
+  fx_mac_driver y n n >"$d/migrated.reg"
+  check "migration applies the previous keyboard setting" cmp "$d/migrated.reg" "$prefix/mac-driver.reg"
   fx_030 ok prepare-play
   check "legacy import never executes settings" test ! -e "$d/pwned"
   for pair in renderer=dx12 metalfx=1 fps_limit=45 physical_keyboard=0 metal_hud=1 debug_logging=1; do

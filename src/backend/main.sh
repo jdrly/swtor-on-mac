@@ -66,7 +66,10 @@ case "$command" in
         require_arm64
         verify_prefix
         components_match || die "Repair the engine"
-        new_prefix reset; install_d3d9 ;;
+        settings_load
+        new_prefix reset
+        install_d3d9
+        sync_mac_driver ;;
       rollback) rollback ;;
       uninstall) uninstall ;;
     esac ;;

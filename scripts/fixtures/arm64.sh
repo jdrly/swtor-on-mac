@@ -12,7 +12,7 @@ STUB
 }
 
 fx_wrapper_arm64() {
-  local d=$2 exe wrapper=$1/backend/wrapper-arm64.sh
+  local d=$2 exe speed wrapper=$1/backend/wrapper-arm64.sh
   local som="$d/Library/Application Support/SWTOR on Mac" logs="$d/Library/Logs/SWTOR on Mac"
   local engine="$som/engine-arm64" cache="$d/Library/Caches/SWTOR on Mac/arm64"
   local bin="$engine/wine.app/Contents/SharedSupport/wine/bin"
@@ -22,6 +22,7 @@ fx_wrapper_arm64() {
 #!/bin/bash
 if [ "$1" = start.exe ] && [ "$2" = /exec ]; then echo started; shift 2; fi
 [ "$2" = "--session=SecretCanary" ] || exit 1
+echo "${WINE_MACDRV_MOUSE_SCALE:-}:${DXVK_LOG_LEVEL:-}:${D9MT_PROFILE:-}" >"$HOME/driver"
 printf '%s\n' "$1" "$FEX_HARDWARE_TSO" "$FEX_APP_DATA_LOCATION" "${HELD:-no}" \
   "${WINE_MAC_APP_NAME:-}" "${WINE_MAC_APP_BUNDLE:-}" "${WINE_MAC_APP_BUNDLE_ID:-}" \
   "${WINEDLLOVERRIDES:-}" "${D9MT_AIR_CACHE:-}" "${DXMT_CACHE_DIR:-}"
@@ -30,7 +31,9 @@ STUB
   echo arm64 >"$som/generation"
   echo SWTOR_RENDERER=dx9 >"$som/env-arm64"
   for exe in swtor.exe swtor_RC2.exe reg.exe; do
-    HOME=$d WINEDLLOVERRIDES=old WINE_MAC_APP_NAME=old "$wrapper" wine64 "C:\\$exe" --session=SecretCanary swtor.exe >"$d/out"
+    HOME=$d WINEDLLOVERRIDES=old WINE_MAC_APP_NAME=old DXVK_LOG_LEVEL=old D9MT_PROFILE=1 \
+      "$wrapper" wine64 "C:\\$exe" --session=SecretCanary swtor.exe >"$d/out"
+    check "$exe clears inherited debug controls" grep -q '::$' "$d/driver"
     {
       printf '%s\n' "C:\\$exe" 1 "$cache/fex"
       if [ "$exe" = reg.exe ]; then
@@ -42,6 +45,17 @@ STUB
       fi
     } >"$d/expected"
     check "$exe overrides, identity and caches" cmp "$d/expected" "$d/out"
+  done
+  for speed in 0.5 1 1.5 2; do
+    printf '%s\n' "SWTOR_MOUSE_LOOK_SPEED=$speed" SWTOR_DEBUG_LOGGING=1 >"$som/env-arm64"
+    for exe in swtor.exe swtor_RC2.exe reg.exe; do
+      HOME=$d WINE_MACDRV_MOUSE_SCALE=old "$wrapper" wine64 "$exe" --session=SecretCanary >/dev/null
+      case "$exe" in
+        swtor.exe) check "DX9 scale $speed and profiling" grep -Fxq "$speed:info:1" "$d/driver" ;;
+        swtor_RC2.exe) check "DX12 scale $speed without profiling" grep -Fxq "$speed::" "$d/driver" ;;
+        reg.exe) check "helper ignores scale $speed and debug" grep -Fxq "::" "$d/driver" ;;
+      esac
+    done
   done
   echo SWTOR_RENDERER=dx12 >"$som/env-arm64"
   touch "$d/swtor_RC2.exe"
@@ -63,6 +77,8 @@ fx_prebuilt_lock() {
   mkdir -p "$d/scripts" "$components"
   cp scripts/{stage-components,release,cache-env}.sh "$d/scripts/"
   cp prebuilt.lock "$d/"
+  check "d9mt ARM64 release by commit" grep -Exq 'd9mt_url=https://github\.com/jdrly/d9mt/releases/download/arm64-builds/d9mt-arm64-[0-9a-f]{40}\.tar\.xz' prebuilt.lock
+  check "d9mt archive checksum" grep -Exq 'd9mt_sha256=[0-9a-f]{64}' prebuilt.lock
   "$d/scripts/stage-components.sh" --standin "$src"
   check "marked offline payload" test -s "$src/STANDIN"
   check "independent Metal bridges" test ! "$src/d9mt/aarch64-unix/d9mtmetal.so" -ef "$src/mullion/aarch64-unix/winemetal.so"
@@ -73,6 +89,10 @@ fx_prebuilt_lock() {
   rc=0
   SWTOR_ON_MAC_STANDIN=0 "$d/scripts/release.sh" --no-release >"$d/error" 2>&1 || rc=$?
   check "release refuses a staged stand-in" eval '[ "$rc" = 1 ] && grep -q STANDIN "$d/error"'
+  sed '/^d3dx9_/s/=.*/=/' prebuilt.lock >"$d/prebuilt.lock"
+  if "$d/scripts/stage-components.sh" --verify-release "$src" 2>"$d/error"; then
+    bad "release accepted incomplete pins"
+  else check "release requires all driver pins" grep -q "missing d3dx9 URL or SHA-256" "$d/error"; fi
   echo "x[\$(touch '$d/injected')]=1" >>"$d/prebuilt.lock"
   rc=0
   "$d/scripts/stage-components.sh" --standin "$d/bad" 2>"$d/error" || rc=$?
@@ -87,8 +107,12 @@ fx_prebuilt_lock() {
       *) path=$src/wine/$kind ;;
     esac
     archive=$kind.tar.xz
-    if [ "$kind" = mach9 ]; then tar -cJf "$d/$archive" -C "$path" wine/wine.app
-    else tar -cJf "$d/$archive" -C "$path" .; fi
+    case "$kind" in
+      mach9) tar -cJf "$d/$archive" -C "$path" wine/wine.app ;;
+      d9mt) tar -cJf "$d/$archive" -C "$path" aarch64-windows/d3d9.dll aarch64-windows/d9mtmetal.dll \
+        aarch64-unix/d9mtmetal.so VERSION LICENSE LICENSES THIRD_PARTY_NOTICES.md bridge/LICENSE bridge/COPYING.LIB ;;
+      *) tar -cJf "$d/$archive" -C "$path" . ;;
+    esac
     hash=$(som_sha256_file "$d/$archive")
     mkdir -p "$d/cache/downloads/$hash"
     mv "$d/$archive" "$d/cache/downloads/$hash/"
@@ -96,10 +120,16 @@ fx_prebuilt_lock() {
   done
   SWTOR_ON_MAC_CACHE_DIR="$d/cache" "$d/scripts/stage-components.sh" "$d/verified"
   check "verified archives unpacked together" test -s "$d/verified/wine/wine.app/loader"
+  check "d9mt binaries, version, licenses and notices preserved" diff -r "$src/d9mt" "$d/verified/d9mt"
   echo damage >>"$d/cache/downloads/$hash/$archive"
   rc=0
   SWTOR_ON_MAC_CACHE_DIR="$d/cache" "$d/scripts/stage-components.sh" "$d/bad" 2>"$d/error" || rc=$?
   check "damaged cache never committed" eval '[ "$rc" = 1 ] && grep -q "SHA-256 mismatch" "$d/error" && [ ! -e "$d/bad" ]'
+  rm "$src/mullion/aarch64-unix/winemetal.so"
+  ln "$src/d9mt/aarch64-unix/d9mtmetal.so" "$src/mullion/aarch64-unix/winemetal.so"
+  if SWTOR_ON_MAC_COMPONENTS_DIR="$src" "$d/scripts/stage-components.sh" "$d/bad" 2>"$d/error"; then
+    bad "shared bridge accepted"
+  else check "hard-linked bridge refused" grep -q "shared bridge" "$d/error"; fi
   rm "$src/mullion/aarch64-unix/winemetal.so"
   ln -s "$src/d9mt/aarch64-unix/d9mtmetal.so" "$src/mullion/aarch64-unix/winemetal.so"
   rc=0
@@ -129,6 +159,7 @@ fx_collect_logs_030() {
   touch "$gs/AccountCanary_Account.ini"
   printf '%s\n' '[Renderer]' 'Width = 2560' '[Game]' 'secret = IniCanary' >"$gs/client_settings.ini"
   echo arm64 >"$som/generation"
+  echo RegistryCanary >"$som/prefix-arm64/mac-driver.reg"
   printf '%s\n' renderer=dx9 token=SettingsCanary >"$som/settings-03.conf"
   printf '%s\n' FEX_HARDWARE_TSO=1 'command=swtor.exe --session=EnvCanary' >"$som/env-arm64"
   echo 'AccountCanary UserCanary --session=CliCanary name@example.com' >"$logs/wine.log"
