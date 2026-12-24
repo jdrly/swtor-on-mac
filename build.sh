@@ -35,6 +35,10 @@
 #   ./build.sh --sign          sign with Developer ID + hardened runtime (fails if identity missing)
 #   ./build.sh --adhoc         force ad-hoc signing (explicit opt-in)
 #   ./build.sh --install       copy to /Applications (Developer ID signed unless --adhoc)
+#   ./build.sh --stage-only <dir.app>
+#                              only the parts nothing compiles or signs (stage_bundle), into a new
+#                              folder: for the fixture groups on Linux, without Xcode. Fixture
+#                              group stage holds it against the built app
 #
 # Flags are combinable (e.g. ./build.sh --fast --install).
 #
@@ -55,17 +59,22 @@ OPT_FAST=0
 OPT_SIGN=0
 OPT_ADHOC=0
 OPT_INSTALL=0
+STAGE_ONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --fast) OPT_FAST=1 ;;
     --sign) OPT_SIGN=1 ;;
     --adhoc) OPT_ADHOC=1 ;;
     --install) OPT_INSTALL=1 ;;
+    --stage-only)
+      STAGE_ONLY=${2:-}
+      case "$STAGE_ONLY" in *.app) ;; *) echo "--stage-only needs a folder named <name>.app" >&2; exit 2 ;; esac
+      shift ;;
     -h|--help)
-      echo "usage: $0 [--fast] [--sign|--adhoc] [--install]"
+      echo "usage: $0 [--fast] [--sign|--adhoc] [--install] | --stage-only <dir.app>"
       exit 0 ;;
     *)
-      echo "Unknown option: $1 (supported: --fast, --sign, --adhoc, --install)" >&2
+      echo "Unknown option: $1 (supported: --fast, --sign, --adhoc, --install, --stage-only)" >&2
       exit 2 ;;
   esac
   shift
@@ -73,6 +82,18 @@ done
 if [ "$OPT_SIGN" = 1 ] && [ "$OPT_ADHOC" = 1 ]; then
   echo "--sign and --adhoc cannot be used together" >&2
   exit 2
+fi
+if [ -n "$STAGE_ONLY" ]; then
+  if [ "$OPT_FAST$OPT_SIGN$OPT_ADHOC$OPT_INSTALL" != 0000 ]; then
+    echo "--stage-only can't be combined with other options" >&2
+    exit 2
+  fi
+  # (it is made anew: never over a built app, or over anything else)
+  if [ -e "$STAGE_ONLY" ] && { [ ! -f "$STAGE_ONLY/Contents/Resources/som.sh" ] || [ -e "$STAGE_ONLY/Contents/MacOS" ]; }; then
+    echo "$STAGE_ONLY exists and isn't a staged tree" >&2
+    exit 2
+  fi
+  [ "$(uname -s)" = Darwin ] || PATH="$ROOT/scripts/shims:$PATH"
 fi
 
 # SWTOR_ON_MAC_VERSION overrides the version for test builds.
@@ -119,8 +140,12 @@ SPARKLE_VERSION=2.10.0
 SPARKLE_URL=https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz
 SPARKLE_SHA256=c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c
 
-sdk="$(xcrun --sdk macosx --show-sdk-version)"
-case "$sdk" in 2[7-9]*|[3-9]*) ;; *) echo "Needs the macOS 27 SDK (Xcode 27); found $sdk" >&2; exit 1 ;; esac
+if [ -n "$STAGE_ONLY" ]; then
+  sdk=none
+else
+  sdk="$(xcrun --sdk macosx --show-sdk-version)"
+  case "$sdk" in 2[7-9]*|[3-9]*) ;; *) echo "Needs the macOS 27 SDK (Xcode 27); found $sdk" >&2; exit 1 ;; esac
+fi
 
 D9=prebuilt/d9mt
 for f in d3d9.dll winemetal.dll winemetal.so VERSION LICENSE THIRD_PARTY_NOTICES.md bridge/COPYING.LIB; do
@@ -432,6 +457,71 @@ stage_metadata() {
   write_file_if_changed "$R/VERSIONS" "$tmp_vers"
 }
 
+# stage_bundle <app folder>: everything of the app that nothing compiles or signs: Info.plist,
+# the scripts, fonts, drivers and licenses. The full build and --stage-only both take it from here.
+stage_bundle() {
+  local app=$1 R="$1/Contents/Resources" f a mode
+  mkdir -p "$R"
+  sed -e "s/@VERSION@/$APP_VERSION/g" -e "s/@BUILD@/$BUNDLE_VERSION/g" -e "s/@CHANNEL@/$CHANNEL/g" \
+    src/Info.plist >"$app/Contents/Info.plist"
+  # Development builds: no automatic update checks (Sparkle's, and the wrapper's via som.sh);
+  # SWTOR on Mac > Check for Updates… still works and offers only newer versions (see above).
+  [ "$CHANNEL" = release ] || plutil -replace SUEnableAutomaticChecks -bool NO "$app/Contents/Info.plist"
+  plutil -lint -s "$app/Contents/Info.plist"
+  printf 'APPL????' >"$app/Contents/PkgInfo"
+
+  install -m 755 src/som.sh "$R/som.sh"
+  install -m 755 src/collect-logs.sh "$R/collect-logs.sh"
+  install -m 755 scripts/session-report.sh "$R/session-report.sh"
+  # Development builds: d9mt's A/B switches for test sessions (only their env reads its file)
+  [ "$CHANNEL" = release ] || install -m 755 scripts/d9mt-ab.sh "$R/d9mt-ab.sh"
+  install -m 644 src/wine-wrapper.sh "$R/wine-wrapper.sh"
+  # The site's typefaces (Brand.swift; Info.plist's ATSApplicationFontsPath registers them)
+  mkdir -p "$R/Fonts"
+  install -m 644 src/fonts/Unbounded-Variable.ttf src/fonts/JetBrainsMono-Variable.ttf "$R/Fonts/"
+  install -m 644 src/dxvk.conf "$R/dxvk.conf"
+
+  # d9mt: d3d9.dll for the app's prefix, the winemetal bridge for the app's engine copy
+  mkdir -p "$R/d9mt"
+  install -m 644 "$D9/d3d9.dll" "$R/d9mt/d3d9.dll"
+  install -m 644 "$D9/winemetal.dll" "$R/d9mt/winemetal.dll"
+  install -m 755 "$D9/winemetal.so" "$R/d9mt/winemetal.so"
+  install -m 644 "$D9/VERSION" "$R/d9mt/VERSION"
+
+  # Mullion (DirectX 12 driver, macOS 26.4+): installed into the engine's dxgi/dxmt tree when
+  # DirectX 12 is on with a Mullion driver (som.sh install_mullion)
+  mkdir -p "$R/mullion/x86_64-windows" "$R/mullion/x86_64-unix"
+  for f in $MULLION_FILES; do
+    case "$f" in *.so) mode=755 ;; *) mode=644 ;; esac
+    install -m "$mode" "$MULLION/$f" "$R/mullion/$f"
+  done
+  install -m 644 "$MULLION/VERSION" "$R/mullion/VERSION"
+  if [ -n "$MULLION_LOCAL" ]; then
+    # shellcheck disable=SC2086 # (MULLION_FILES holds paths)
+    ( cd "$MULLION" && shasum -a 256 VERSION $MULLION_FILES | shasum -a 256 | cut -d' ' -f1 ) >"$R/mullion/LOCAL"
+  fi
+
+  # Wine's Mac driver, ntdll.so, and d3dx9_43.dll
+  mkdir -p "$R/wine/x86_64-windows" "$R/wine/i386-windows"
+  install -m 755 "$WM/winemac.so" "$R/wine/winemac.so"
+  for a in x86_64 i386; do
+    install -m 644 "$WM/$a-windows/winemac.drv" "$R/wine/$a-windows/winemac.drv"
+  done
+  install -m 755 "$NT/ntdll.so" "$R/wine/ntdll.so"
+  install -m 644 "$DX/d3dx9_43.dll" "$R/wine/x86_64-windows/d3dx9_43.dll"
+
+  stage_licenses "$R/Licenses"
+  stage_metadata "$R"
+}
+
+if [ -n "$STAGE_ONLY" ]; then
+  rm -rf "$STAGE_ONLY"
+  stage_bundle "$STAGE_ONLY"
+  scripts/check-pe-arch.sh --app "$STAGE_ONLY"
+  echo "Staged $STAGE_ONLY (nothing compiled or signed)"
+  exit 0
+fi
+
 # Launcher stamp stored outside the .app bundle so binary-diff stays clean.
 STAMPS_DIR="$SWTOR_ON_MAC_CACHE_DIR/stamps"
 WORKTREE_ID="$(printf '%s' "$APP" | som_sha256_stdin | cut -c1-16)"
@@ -575,13 +665,7 @@ else
   rm -rf "$APP"
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
   R="$APP/Contents/Resources"
-  sed -e "s/@VERSION@/$APP_VERSION/g" -e "s/@BUILD@/$BUNDLE_VERSION/g" -e "s/@CHANNEL@/$CHANNEL/g" \
-    src/Info.plist >"$APP/Contents/Info.plist"
-  # Development builds: no automatic update checks (Sparkle's, and the wrapper's via som.sh);
-  # SWTOR on Mac > Check for Updates… still works and offers only newer versions (see above).
-  [ "$CHANNEL" = release ] || plutil -replace SUEnableAutomaticChecks -bool NO "$APP/Contents/Info.plist"
-  plutil -lint -s "$APP/Contents/Info.plist"
-  printf 'APPL????' >"$APP/Contents/PkgInfo"
+  stage_bundle "$APP"
 
   install -m 755 "$swift_bin" "$APP/Contents/MacOS/SWTORonMac"
   # Sparkle without its XPC services (they are only for sandboxed apps); its license ships with it.
@@ -590,53 +674,10 @@ else
   rm -rf "$APP/Contents/Frameworks/Sparkle.framework/XPCServices" \
     "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices"
 
-  install -m 755 src/som.sh "$R/som.sh"
-  install -m 755 src/collect-logs.sh "$R/collect-logs.sh"
-  install -m 755 scripts/session-report.sh "$R/session-report.sh"
-  # Development builds: d9mt's A/B switches for test sessions (only their env reads its file)
-  [ "$CHANNEL" = release ] || install -m 755 scripts/d9mt-ab.sh "$R/d9mt-ab.sh"
-  install -m 644 src/wine-wrapper.sh "$R/wine-wrapper.sh"
-  # The site's typefaces (Brand.swift; Info.plist's ATSApplicationFontsPath registers them)
-  mkdir -p "$R/Fonts"
-  install -m 644 src/fonts/Unbounded-Variable.ttf src/fonts/JetBrainsMono-Variable.ttf "$R/Fonts/"
-  install -m 644 src/dxvk.conf "$R/dxvk.conf"
-
   # Helpers the wrapper runs from Broadsword's Wine/bin-real (cached universal binaries).
   mkdir -p "$R/helpers"
   install -m 755 "$helpers_dir/hold-launcher" "$R/helpers/hold-launcher"
   install -m 755 "$helpers_dir/setsid-exec" "$R/helpers/setsid-exec"
-
-  # d9mt: d3d9.dll for the app's prefix, the winemetal bridge for the app's engine copy
-  mkdir -p "$R/d9mt"
-  install -m 644 "$D9/d3d9.dll" "$R/d9mt/d3d9.dll"
-  install -m 644 "$D9/winemetal.dll" "$R/d9mt/winemetal.dll"
-  install -m 755 "$D9/winemetal.so" "$R/d9mt/winemetal.so"
-  install -m 644 "$D9/VERSION" "$R/d9mt/VERSION"
-
-  # Mullion (DirectX 12 driver, macOS 26.4+): installed into the engine's dxgi/dxmt tree when
-  # DirectX 12 is on with a Mullion driver (som.sh install_mullion)
-  mkdir -p "$R/mullion/x86_64-windows" "$R/mullion/x86_64-unix"
-  for f in $MULLION_FILES; do
-    case "$f" in *.so) mode=755 ;; *) mode=644 ;; esac
-    install -m "$mode" "$MULLION/$f" "$R/mullion/$f"
-  done
-  install -m 644 "$MULLION/VERSION" "$R/mullion/VERSION"
-  if [ -n "$MULLION_LOCAL" ]; then
-    # shellcheck disable=SC2086 # (MULLION_FILES holds paths)
-    ( cd "$MULLION" && shasum -a 256 VERSION $MULLION_FILES | shasum -a 256 | cut -d' ' -f1 ) >"$R/mullion/LOCAL"
-  fi
-
-  # Wine's Mac driver, ntdll.so, and d3dx9_43.dll
-  mkdir -p "$R/wine/x86_64-windows" "$R/wine/i386-windows"
-  install -m 755 "$WM/winemac.so" "$R/wine/winemac.so"
-  for a in x86_64 i386; do
-    install -m 644 "$WM/$a-windows/winemac.drv" "$R/wine/$a-windows/winemac.drv"
-  done
-  install -m 755 "$NT/ntdll.so" "$R/wine/ntdll.so"
-  install -m 644 "$DX/d3dx9_43.dll" "$R/wine/x86_64-windows/d3dx9_43.dll"
-
-  stage_licenses "$R/Licenses"
-  stage_metadata "$R"
 
   # The Liquid Glass icon from Icon Composer's document (cached actool output).
   cp "$icon_dir/Assets.car" "$icon_dir/AppIcon.icns" "$R/"

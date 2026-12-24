@@ -1,0 +1,104 @@
+#!/usr/bin/python3 -I
+"""macOS's plutil for the fixture groups on Linux (README.md), on property lists and JSON files."""
+import json
+import plistlib
+import sys
+
+
+def unsupported():
+    print("scripts/shims/plutil: no stand-in for: " + " ".join(sys.argv[1:]), file=sys.stderr)
+    sys.exit(64)
+
+
+def fail(message):
+    print(message, file=sys.stderr)
+    sys.exit(1)
+
+
+def load(path):
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        fail(f"{path}: file does not exist or is not readable or is not a regular file")
+    try:
+        if data.startswith(b"bplist"):
+            return plistlib.loads(data), "binary"
+        if data.lstrip().startswith(b"<"):
+            return plistlib.loads(data), "xml"
+        return json.loads(data), "json"
+    except Exception as e:
+        fail(f"{path}: {e}")
+
+
+def child(node, key):
+    if isinstance(node, dict) and key in node:
+        return node[key]
+    if isinstance(node, list) and key.isdigit() and int(key) < len(node):
+        return node[int(key)]
+    raise KeyError(key)
+
+
+def raw(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (str, int)):
+        return str(value)
+    if isinstance(value, list):
+        return str(len(value))
+    if isinstance(value, dict):
+        return "\n".join(sorted(value))
+    unsupported()
+
+
+def extract(keypath, path):
+    node, _ = load(path)
+    try:
+        for key in keypath.split("."):
+            node = child(node, key)
+    except KeyError:
+        fail(f"{path}: Could not extract value, error: No value at that key path or invalid key path: {keypath}")
+    print(raw(node))
+
+
+def replace(keypath, kind, text, path):
+    if kind == "-string":
+        value = text
+    elif kind == "-bool" and text in ("YES", "true", "NO", "false"):
+        value = text in ("YES", "true")
+    else:
+        unsupported()
+    root, form = load(path)
+    if form == "binary":
+        unsupported()
+    # (macOS reads a bare {} as an OpenStep plist, which it can't write)
+    if form == "json" and not root:
+        fail(f"{path}: invalid object in plist for destination format")
+    *parents, last = keypath.split(".")
+    node = root
+    try:
+        for key in parents:
+            node = child(node, key)
+    except KeyError:
+        node = None
+    if not isinstance(node, dict):
+        fail(f"{path}: Could not modify plist, error: No value at that key path or invalid key path: {keypath}")
+    node[last] = value
+    if form == "json":
+        # (as macOS writes it: on one line, with / escaped)
+        out = json.dumps(root, separators=(",", ":"), ensure_ascii=False).replace("/", "\\/").encode()
+    else:
+        out = plistlib.dumps(root)
+    with open(path, "wb") as f:
+        f.write(out)
+
+
+match sys.argv[1:]:
+    case ["-lint", "-s", path]:
+        load(path)
+    case ["-extract", keypath, "raw", path] | ["-extract", keypath, "raw", "-o", "-", path]:
+        extract(keypath, path)
+    case ["-replace", keypath, kind, text, path]:
+        replace(keypath, kind, text, path)
+    case _:
+        unsupported()

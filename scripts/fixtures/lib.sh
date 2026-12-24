@@ -43,7 +43,7 @@ owned_path() {
   [ -d "$d" ] || { echo "$name=$p: $d does not exist" >&2; return 1; }
   real="$(cd "$d" && pwd -P)/$(basename "$p")"
   [ ! -d "$p" ] || real=$(cd "$p" && pwd -P)
-  for t in /private/tmp /private/var/folders "$(cd "${TMPDIR:-/tmp}" 2>/dev/null && pwd -P)"; do
+  for t in /tmp /private/tmp /private/var/folders "$(cd "${TMPDIR:-/tmp}" 2>/dev/null && pwd -P)"; do
     case $t in ''|/) continue ;; esac
     case "$real/" in "$t"/*)
       echo "$name=$p is in a temporary folder ($t): under a job runner, name a folder in the job's run directory" >&2

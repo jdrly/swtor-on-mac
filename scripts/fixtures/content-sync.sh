@@ -24,7 +24,12 @@ fx_content_sync() {
   local d=$2 r="$2/app" som w bs f l sha missed
   FX_CS_D=$d FX_CS_R=$r FX_CS_BIN=""
   mkdir -p "$r"
-  for f in som.sh wine-wrapper.sh dxvk.conf AppIcon.icns d9mt wine mullion helpers; do cp -R "$1/Contents/Resources/$f" "$r/"; done
+  for f in som.sh wine-wrapper.sh dxvk.conf d9mt wine mullion; do cp -R "$1/Contents/Resources/$f" "$r/"; done
+  # (what a staged tree doesn't have, as nothing compiled it: som.sh only copies these)
+  mkdir "$r/helpers"
+  for f in AppIcon.icns helpers/hold-launcher helpers/setsid-exec; do
+    if [ -e "$1/Contents/Resources/$f" ]; then cp "$1/Contents/Resources/$f" "$r/$f"; else echo "stand-in" >"$r/$f"; fi
+  done
   printf 'version=0.0.0-fx.1\nchannel=release\n' >"$r/app.properties"
   echo "the engine's own" >"$d/own"
   sha=$(shasum -a 256 "$d/own" | cut -d' ' -f1)

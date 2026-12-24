@@ -33,7 +33,8 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   and re-signs only changed Mach-Os plus the outer bundle; `--sign` signs inside-out with Developer
   ID + hardened runtime (failing loudly if the identity is absent); `--adhoc` opts into ad-hoc
   signing; `--install` copies to `/Applications` with Developer ID signing unless `--adhoc` (or
-  `SWTOR_ON_MAC_ADHOC=1`) is set. `scripts/restage-mac.sh` restages updated scripts and driver
+  `SWTOR_ON_MAC_ADHOC=1`) is set. `--stage-only <dir.app>` makes only what nothing compiles or signs,
+  without Xcode, for the fixture groups on Linux. `scripts/restage-mac.sh` restages updated scripts and driver
   binaries directly into `/Applications/SWTOR on Mac.app` (or a target `.app`) with Developer ID
   signing and `codesign --verify --deep --strict`. Before signing, `build.sh` stops unless every
   bundled Windows binary has its folder's architecture (`scripts/check-pe-arch.sh`: x86_64, and
@@ -58,14 +59,16 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   update as Sparkle drives it, with its size and a screenshot in each state, and fails when the
   window resizes from inside AppKit's layout pass; its window opens on the main display, so it
   runs only on CI (the Checks workflow, on macOS 27 and 26).
-- `.github/workflows/checks.yml` lints the scripts, caches the shared host downloads
-  (`~/.cache/swtor-on-mac/downloads` for Sparkle, Mullion and the pinned Wine engine) and what
+- `.github/workflows/checks.yml` lints the scripts, runs the portable fixture groups on Linux
+  (`fixtures-linux`), caches the shared host downloads (`~/.cache/swtor-on-mac/downloads` for
+  Sparkle, Mullion and, on Linux, the pinned Wine engine) and what
   `build.sh` made from them and from the window's, helpers' and icon's sources
   (`~/.cache/swtor-on-mac/deps`, one cache for each set of inputs and Xcode build), and builds
   the app on GitHub's `xcode-27` image (macOS 27 with Xcode 27, a public preview; there is no
-  `macos-27` label). Pure docs-only pull requests (`*.md`, `docs/**`) skip the `build` and
-  `update-window` jobs via a path filter in the `changes` job while keeping required check semantics
-  clean; `build` waits for that job only, not for `lint`.
+  `macos-27` label). Pure docs-only pull requests (`*.md`, `docs/**`) skip the
+  `fixtures-linux`, `build` and `update-window` jobs via a path filter in the `changes` job while keeping required check semantics
+  clean; `build` waits for that job only, not for `lint`. The last job, `gate`, passes only when
+  every other one passed, or was skipped because the pull request is docs-only.
   Local diff-scoped verification runs through `scripts/verify.sh` (`--scope auto|<area>...|full`);
   fix review findings directly without adding unjustified regression tests, and do not re-run
   multi-round benchmarks on trivial non-performance follow-up deltas. No workflow signs, notarizes

@@ -3,6 +3,8 @@
 # Classifies changed files relative to --base (default: origin/main) plus working-tree changes
 # into only the gates those files can affect, with safe fallback to full checks on core/unknown
 # changes. Strictly macOS /bin/bash 3.2 compatible.
+# On Linux it stages the app without Xcode (build.sh --stage-only) and runs the portable fixture
+# groups on it; what needs macOS is named, NOT RUN (macOS only).
 #
 #   scripts/verify.sh [--scope auto|<area>...|full] [--base <ref>] [--dry-run]
 #
@@ -158,6 +160,7 @@ classify_file() {
       AREA_NATIVE=1
       NEED_FULL_BUILD=1
       add_fixture_group version-table
+      add_fixture_group dx12-app
       case "$f" in
         src/helpers/*) add_fixture_group exception-ports; NEED_BTM=1 ;;
       esac ;;
@@ -194,7 +197,7 @@ classify_file() {
       AREA_SCRIPTS=1
       NEED_FULL_BUILD=1
       FIXTURE_ALL=1 ;;
-    src/som.sh|src/wine-wrapper.sh|scripts/fixtures/lib.sh|scripts/test-fixtures.sh)
+    src/som.sh|src/wine-wrapper.sh|scripts/fixtures/lib.sh|scripts/test-fixtures.sh|scripts/shims/*)
       AREA_SCRIPTS=1
       NEED_FAST_BUILD=1
       FIXTURE_ALL=1
@@ -233,7 +236,9 @@ classify_file() {
     scripts/cache-env.sh|scripts/restage-mac.sh|scripts/verify.sh|scripts/release.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group dx12-mullion ;;
     scripts/fixtures/dx12.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group dx12 ;;
+      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group dx12; add_fixture_group dx12-app ;;
+    scripts/fixtures/stage.sh)
+      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group stage ;;
     scripts/fixtures/dx12-mullion.sh)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group dx12-mullion ;;
     scripts/fixtures/dx12-gptk.sh)
@@ -306,6 +311,7 @@ else
     if [ "$AREA_NATIVE" = 1 ]; then
       NEED_FULL_BUILD=1
       add_fixture_group version-table
+      add_fixture_group dx12-app
     fi
     if [ "$AREA_DRIVERS" = 1 ]; then
       NEED_FAST_BUILD=1
@@ -410,15 +416,15 @@ for p in sorted(glob.glob(".github/workflows/*.yml")):
 
 run_shell_lint() {
   if [ "$DRY_RUN" = 1 ]; then
-    echo "[dry-run] shellcheck: git ls-files -z --cached --others --exclude-standard '*.sh' | xargs -0 shellcheck -S warning"
+    echo "[dry-run] shellcheck: git ls-files -z --cached --others --exclude-standard '*.sh' scripts/shims/cp scripts/shims/stat | xargs -0 shellcheck -S warning"
     echo "[dry-run] bash -n: git ls-files -z --cached --others --exclude-standard '*.sh' | xargs -0 -n 1 /bin/bash -n"
     return 0
   fi
   echo "[verify] shellcheck -S warning"
   if command -v shellcheck >/dev/null 2>&1 && shellcheck --version >/dev/null 2>&1; then
-    git ls-files -z --cached --others --exclude-standard '*.sh' | xargs -0 shellcheck -S warning
+    git ls-files -z --cached --others --exclude-standard '*.sh' scripts/shims/cp scripts/shims/stat | xargs -0 shellcheck -S warning
   elif command -v mise >/dev/null 2>&1; then
-    git ls-files -z --cached --others --exclude-standard '*.sh' | xargs -0 mise x shellcheck@0.11.0 -- shellcheck -S warning
+    git ls-files -z --cached --others --exclude-standard '*.sh' scripts/shims/cp scripts/shims/stat | xargs -0 mise x shellcheck@0.11.0 -- shellcheck -S warning
   else
     echo "shellcheck is not installed" >&2
     return 1
@@ -492,10 +498,30 @@ if [ "$NEED_MULLION_PIN" = 1 ]; then
   run_pin_check scripts/check-mullion-pin.sh "mullion pin check"
 fi
 
-# 5. macOS build, dev compile check, fixtures, ui-snapshot, btm
+# 5. Build, dev compile check, fixtures, ui-snapshot, btm
+NOT_RUN=0
+not_run() { NOT_RUN=1; echo "[verify] NOT RUN (macOS only): $1"; }
+
+# the staged app and the portable groups on it; test-fixtures.sh names the groups that need macOS.
+# (Its root isn't in a temporary folder: there group self can't check a job runner's own root.)
+run_linux_fixtures() {
+  local app=".cache/stage/SWTOR on Mac.app"
+  run_cmd "staged app, nothing compiled" ./build.sh --stage-only "$app"
+  run_cmd "portable fixture groups${*:+ of: $*}" env FIXTURE_ROOT="$PWD/.cache/fixtures.$$" \
+    scripts/test-fixtures.sh --jobs 4 "$app" "$@"
+}
+
 if [ "$NEED_FULL_BUILD" = 1 ] || [ "$NEED_FAST_BUILD" = 1 ] || [ "$FIXTURE_ALL" = 1 ] || [ "${#FIXTURE_GROUPS[@]}" -gt 0 ] || [ "$AREA_NATIVE" = 1 ] || [ "$NEED_BTM" = 1 ]; then
-  if [ "$IS_DARWIN" = 0 ] && [ "$DRY_RUN" = 0 ]; then
-    echo "[verify] note: macOS-only build/fixture steps skipped on $(uname -s)"
+  if [ "$IS_DARWIN" = 0 ]; then
+    if [ "$FIXTURE_ALL" = 1 ]; then
+      run_linux_fixtures
+    elif [ "${#FIXTURE_GROUPS[@]}" -gt 0 ]; then
+      run_linux_fixtures "${FIXTURE_GROUPS[@]}"
+    fi
+    [ "$NEED_FULL_BUILD$NEED_FAST_BUILD" = 00 ] || not_run "./build.sh"
+    [ "$AREA_NATIVE$WANT_FULL" = 00 ] || not_run "dev compile check"
+    [ "$AREA_NATIVE" = 0 ] || not_run "scripts/ui-snapshot.sh build"
+    [ "$NEED_BTM" = 0 ] || not_run "scripts/test-btm.sh"
   else
     if [ "$NEED_FULL_BUILD" = 1 ]; then
       run_cmd "full build" ./build.sh
@@ -529,4 +555,8 @@ if [ "$NEED_FULL_BUILD" = 1 ] || [ "$NEED_FAST_BUILD" = 1 ] || [ "$FIXTURE_ALL" 
   fi
 fi
 
-echo "[verify] ok"
+if [ "$NOT_RUN" = 1 ]; then
+  echo "[verify] ok, for what runs on $(uname -s): see NOT RUN above"
+else
+  echo "[verify] ok"
+fi

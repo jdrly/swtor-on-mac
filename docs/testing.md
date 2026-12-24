@@ -14,7 +14,9 @@ scripts/verify.sh --scope full            # full lint, syntax, build, fixtures a
 ```
 
 Core script changes (`src/som.sh`, `src/wine-wrapper.sh`, `build.sh`, `scripts/fixtures/lib.sh`)
-and unmapped files automatically fall back to the full fixture suite. Keep verification lean: fix
+and unmapped files automatically fall back to the full fixture suite. On Linux it stages the app
+without Xcode (`./build.sh --stage-only`), runs the portable fixture groups on it as Checks does, and
+prints a `NOT RUN (macOS only)` line for each step and group that needs a Mac. Keep verification lean: fix
 real review findings directly without adding bloated or unjustified regression tests, and do not
 re-run multi-round benchmarks on trivial non-performance follow-up deltas.
 
@@ -70,10 +72,22 @@ after `hold-launcher` exit 3 (it doesn't hold up the Wine call, and nothing keep
 limit (alone, from the wrapper, and in Collect Logs behind a slow GPU query). `scripts/test-update.sh` tests app updates with two Developer ID builds and a
 local feed, as in SWGL on Mac.
 
-`scripts/test-fixtures.sh [--jobs N] [app] [group...]` runs the checks that need neither the official app nor
+`scripts/test-fixtures.sh [--jobs N] [--portable|--macos] [app] [group...]` runs the checks that need neither the official app nor
 Wine, in a folder of their own (`FIXTURE_ROOT`) with an empty home and an empty sandbox (`--jobs N`
 runs up to N groups at a time, each with a folder, home and sandbox of its own, and prints them in
-the usual order; Checks uses 3): the
+the usual order).
+
+Each group is in one of two lists in that script: `--portable` runs the groups that give the same
+results on Linux, `--macos` those that read macOS itself (`hdiutil`, `swiftc`, Rosetta, `sysctl`,
+`plutil` on its reports) or the compiled app, and `self` is in both. A group in no list, or in two,
+stops every run. Checks runs the first on Linux (job `fixtures-linux`, four at a time) and the others
+on the built app on macOS (job `build`, three at a time). On Linux the app is `./build.sh --stage-only
+<dir.app>`: everything of it that nothing compiles or signs, from the same function as the full build,
+and group `stage` holds that tree against the built app on macOS. The small stand-ins for macOS's
+`plutil`, `stat -f` and `cp -c` in `scripts/shims/` are used there only, never on macOS or in the app.
+The Linux job runs bash 5 and GNU tools; only the macOS groups run under macOS's bash 3.2.
+
+The groups: the
 session report on a sample log (the suite's section 6f, which `test-sandbox.sh` runs from the same
 file in `scripts/fixtures/`), the suite's end under a job runner on planted sandboxes, the d9mt
 pin check (`scripts/check-d9mt-pin.sh` with a stand-in `gh` and planted answers), the AIR
@@ -112,7 +126,8 @@ set; macOS 26.3 staying on `dx9`; the set in the session report. Settings greyin
 the Mac, by hand), DirectX 12 settings, the macOS 26.4 floor and engine-update `dxmt`/`gptk`
 preservation (group `dx12`: release and development builds on macOS 26.4+ and 27.0, default
 `mullion-mtl3` driver, release refusal of `set dx12driver` and forcing `mullion-mtl3` over
-carried-over dev drivers, pre-Update Play blocking when `env` still names a development driver,
+carried-over dev drivers, a release's hook check leaving a development driver's `env` alone (the app
+blocking Play until Update, and its screen measurements, are group `dx12-app`, on the built app),
 refusal and DirectX 9 fallback on macOS 26.3, window fitting, and engine
 unpack/reinstall keeping `dxgi/dxmt` and `dxgi/gptk` intact without touching d9mt's bridge), bundled
 Mullion for DirectX 12 (group `dx12-mullion`: `som.sh set` on a planted install with the engine's
