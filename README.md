@@ -1,5 +1,12 @@
 # SWTOR on Mac
 
+**0.3 development branch.** I’m building a new launcher for macOS 27. On macOS 26 I link to
+[v0.1.18.1](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.18.1), the release described below.
+I ask before upgrading a 0.1.x install. Play checks the hook through `backend/main.sh prepare-play`.
+Show Game brings a running session forward. I lock renderer changes and defer update relaunches
+until the session ends. Closing the window leaves the game running. The ARM64 engine payload
+is still pending, so a fresh install cannot finish yet.
+
 SWTOR on Mac is a free macOS app for people who play Star Wars: The Old Republic with
 Broadsword's official Mac app on Apple Silicon. It installs a newer Wine engine and the
 [d9mt](https://github.com/jdrly/d9mt) graphics driver underneath the official app. The game's
@@ -444,8 +451,8 @@ Every pull request and every push to `main` runs
 shellcheck and the workflows with actionlint, checks the scripts' syntax under macOS's
 `/bin/bash` 3.2, builds the app on macOS 27 with Xcode 27, checks that every binary in it runs on
 macOS 26, runs the installer in an empty sandbox and runs the fixture checks on the packaged
-app. It also takes the update window through a whole update on macOS 27 and on macOS 26
-(`ui-snapshot updateflow`, [docs/building.md](docs/building.md)).
+app. I also run the launcher model and render nine previews from the built app
+([docs/building.md](docs/building.md)).
 
 The installer's end-to-end test needs the official app, so it runs on a developer's Mac, never
 against the real install:
@@ -531,10 +538,7 @@ Release 0.1.18.1 was built from `main` with d9mt `bb1072f` and Mullion `376c6da`
   `Resources/Licenses/winemac` and `Resources/Licenses/ntdll`.
 - [Sparkle](https://sparkle-project.org) handles app updates. It is under the MIT license, with
   bsdiff and other notices in the app under `Resources/Licenses/sparkle`.
-- The window uses the typefaces of [swonmac.com](https://swonmac.com),
-  [Unbounded](https://github.com/googlefonts/unbounded) and
-  [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), both under the SIL Open Font
-  License 1.1, unmodified in `src/fonts`.
+- I use Launcher Kit (MIT) and Barlow Condensed (SIL Open Font License 1.1) in the 0.3 window.
 - SWTOR on Mac follows the example of [SWGL on Mac](https://github.com/jdrly/swgl-on-mac).
 
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists what the app bundles and what it downloads

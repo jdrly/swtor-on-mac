@@ -12,8 +12,6 @@
 	<string>AppIcon</string>
 	<key>CFBundleIconName</key>
 	<string>AppIcon</string>
-	<key>ATSApplicationFontsPath</key>
-	<string>Fonts</string>
 	<key>CFBundleIdentifier</key>
 	<string>cz.jandrly.swtoronmac</string>
 	<key>CFBundleInfoDictionaryVersion</key>
@@ -43,7 +41,7 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Unofficial. Not made, endorsed or supported by Broadsword Games, EA, Lucasfilm or Disney.</string>
-	<!-- Sparkle (src/native/Updates.swift), as in SWGL on Mac and with the same EdDSA key
+	<!-- Sparkle (src/native/launcher/SWTORUpdater.swift), as in SWGL on Mac and with the same EdDSA key
 	     (Sparkle's generate_keys, in Jan's login keychain). SUEnableAutomaticChecks here turns
 	     automatic checks on for everyone without Sparkle's permission prompt (Settings window
 	     toggle); installing always takes a click. The Wine wrapper's daily check reads the

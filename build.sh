@@ -42,10 +42,7 @@
 #
 # Flags are combinable (e.g. ./build.sh --fast --install).
 #
-# SWTOR_ON_MAC_COMPILE_ONLY=1 compiles the window (src/native) for the channel of
-# SWTOR_ON_MAC_VERSION into .cache/compile-check and stops, without optimizing and with dist/ left
-# as it is. Checks uses it to compile a development build's #if SWTOR_DEV code next to the
-# release build.
+# SWTOR_ON_MAC_COMPILE_ONLY=1 checks the Swift sources without touching dist/.
 #
 # Signing for distribution (Developer ID, hardened runtime, notarization, DMG) is
 # scripts/release.sh, which re-signs a copy of dist/ inside out.
@@ -97,7 +94,7 @@ if [ -n "$STAGE_ONLY" ]; then
 fi
 
 # SWTOR_ON_MAC_VERSION overrides the version for test builds.
-APP_VERSION=${SWTOR_ON_MAC_VERSION:-0.1.18.1}
+APP_VERSION=${SWTOR_ON_MAC_VERSION:-0.3.0-dev.1}
 
 # Development builds: a version with a prerelease suffix, X.Y.Z-dev.N. They are published only
 # as GitHub pre-releases, never in the appcast. CFBundleShortVersionString is the version as is;
@@ -187,14 +184,18 @@ done
 # Sparkle (app updates, as in SWGL on Mac): unpacked once into the shared host cache.
 SPARKLE="$(som_ensure_sparkle "$SPARKLE_VERSION" "$SPARKLE_URL" "$SPARKLE_SHA256" "$ROOT")"
 
-# The window's compiler flags. Development builds compile their dev-only UI (badge, About line,
-# Settings texts and settings) in with SWTOR_DEV; a release binary has none of it.
-dev_flags=(); [ "$CHANNEL" = release ] || dev_flags=(-D SWTOR_DEV)
-swift_flags=(-parse-as-library ${dev_flags[@]+"${dev_flags[@]}"} -target "arm64-apple-macos$MACOS_MIN" -F "$SPARKLE" -framework Sparkle
-  -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
+KIT="$(som_ensure_kit)"
+swift_flags=(-j 4 -parse-as-library -target arm64-apple-macos15.0
+  -strict-concurrency=complete -swift-version 6 -warnings-as-errors
+  -F "$SPARKLE" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
+for list in standalone-base-sources.list launcher-sources.list; do
+  while IFS= read -r file || [ -n "$file" ]; do
+    swift_flags+=("$KIT/Sources/$file")
+  done <"$KIT/$list"
+done
 if [ -n "${SWTOR_ON_MAC_COMPILE_ONLY:-}" ]; then
   rm -rf "$ROOT/.cache/compile-check" && mkdir -p "$ROOT/.cache/compile-check"
-  swiftc "${swift_flags[@]}" -o "$ROOT/.cache/compile-check/SWTORonMac" src/native/*.swift
+  swiftc "${swift_flags[@]}" -o "$ROOT/.cache/compile-check/SWTORonMac" src/native/launcher/*.swift
   echo "The window compiles ($CHANNEL channel, $APP_VERSION)"
   exit 0
 fi
@@ -329,7 +330,7 @@ sync_dir_if_changed() {
 
 stage_licenses() {
   local L="$1" tmp_readme f p
-  mkdir -p "$L/d9mt/bridge" "$L/sparkle" "$L/winemac" "$L/fonts" "$L/ntdll" "$L/d3dx9" "$L/mullion"
+  mkdir -p "$L/d9mt/bridge" "$L/sparkle" "$L/winemac" "$L/ntdll" "$L/d3dx9" "$L/mullion"
   install_if_changed 644 LICENSE "$L/SWTOR-on-Mac-LICENSE.txt"
   install_if_changed 644 THIRD_PARTY_NOTICES.md "$L/THIRD_PARTY_NOTICES.md"
   install_if_changed 644 "$D9/LICENSE" "$L/d9mt/LICENSE"
@@ -344,8 +345,8 @@ stage_licenses() {
   for p in $WINEMAC_PATCHES; do
     install_if_changed 644 "patches/$p.patch" "$L/winemac/$p.patch"
   done
-  install_if_changed 644 src/fonts/Unbounded-OFL.txt "$L/fonts/Unbounded-OFL.txt"
-  install_if_changed 644 src/fonts/JetBrainsMono-OFL.txt "$L/fonts/JetBrainsMono-OFL.txt"
+  install_if_changed 644 "$KIT/LICENSE" "$L/LICENSE-onmac-kit.txt"
+  install_if_changed 644 "$KIT/Resources/Fonts/BarlowCondensed-OFL.txt" "$L/BarlowCondensed-OFL.txt"
   install_if_changed 644 "$NT/COPYING.LIB" "$L/ntdll/COPYING.LIB"
   install_if_changed 644 "$NT/LICENSE" "$L/ntdll/LICENSE"
   install_if_changed 644 "$NT/VERSION" "$L/ntdll/VERSION"
@@ -395,9 +396,8 @@ and mullion/SOURCE.
 Sparkle $SPARKLE_VERSION (app updates), https://sparkle-project.org: MIT-style license, see
 sparkle/LICENSE.
 
-Fonts/: Unbounded (https://github.com/googlefonts/unbounded) and JetBrains Mono
-(https://github.com/JetBrains/JetBrainsMono), unmodified: SIL Open Font License 1.1, see
-fonts/Unbounded-OFL.txt and fonts/JetBrainsMono-OFL.txt.
+Launcher Kit: MIT, see LICENSE-onmac-kit.txt.
+Barlow Condensed: SIL Open Font License 1.1, see BarlowCondensed-OFL.txt.
 
 wine/: Wine's Mac driver (dlls/winemac.drv: winemac.so, the x86_64 unix side, and its PE sides
 x86_64-windows/ and i386-windows/winemac.drv) from the sources of the app's Wine engine
@@ -477,9 +477,9 @@ stage_bundle() {
   # Development builds: d9mt's A/B switches for test sessions (only their env reads its file)
   [ "$CHANNEL" = release ] || install -m 755 scripts/d9mt-ab.sh "$R/d9mt-ab.sh"
   install -m 644 src/wine-wrapper.sh "$R/wine-wrapper.sh"
-  # The site's typefaces (Brand.swift; Info.plist's ATSApplicationFontsPath registers them)
-  mkdir -p "$R/Fonts"
-  install -m 644 src/fonts/Unbounded-Variable.ttf src/fonts/JetBrainsMono-Variable.ttf "$R/Fonts/"
+  mkdir -p "$R/Fonts" "$R/Art"
+  install -m 644 "$KIT/Resources/Fonts/BarlowCondensed-Bold.ttf" "$R/Fonts/"
+  install -m 644 src/assets/launcher/Art/swtor-background.jpg "$R/Art/"
   install -m 644 src/dxvk.conf "$R/dxvk.conf"
 
   # d9mt: d3d9.dll for the app's prefix, the winemetal bridge for the app's engine copy
@@ -539,7 +539,8 @@ LAUNCHER_STAMP=$({
   som_hash_tree src/native
   som_hash_tree src/AppIcon.icon
   som_hash_tree src/helpers
-  som_hash_tree src/fonts
+  som_hash_tree src/assets/launcher
+  som_hash_tree "$KIT"
   som_hash_tree src/entitlements
 } | som_sha256_stdin)
 
@@ -663,7 +664,7 @@ if [ "$DO_FAST" = 1 ]; then
   fi
 else
   echo "Assembling $APP"
-  swift_bin="$(som_ensure_swift_binary "$ROOT/src/native" "$SPARKLE_VERSION" "$SPARKLE_SHA256" "$sdk" "${swift_flags[@]}")"
+  swift_bin="$(som_ensure_swift_binary "$ROOT/src/native/launcher" "$SPARKLE_VERSION" "$SPARKLE_SHA256" "$sdk" "${swift_flags[@]}")"
   helpers_dir="$(som_ensure_helpers "$ROOT/src/helpers/hold-launcher/hold_launcher.c" "$ROOT/src/helpers/setsid-exec/setsid_exec.c" "$MACOS_MIN" "$sdk")"
   icon_dir="$(som_ensure_appicon "$ROOT/src/AppIcon.icon" "$(plutil -extract LSMinimumSystemVersion raw src/Info.plist)" "$sdk")"
 

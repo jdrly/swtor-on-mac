@@ -156,7 +156,7 @@ classify_file() {
       AREA_DOCS=1 ;;
     .github/*)
       AREA_CI=1 ;;
-    src/native/*|src/Info.plist|src/AppIcon.icon/*|src/fonts/*|src/helpers/*|src/entitlements/*)
+    src/native/*|src/Info.plist|src/AppIcon.icon/*|src/assets/launcher/*|src/helpers/*|src/entitlements/*)
       AREA_NATIVE=1
       NEED_FULL_BUILD=1
       add_fixture_group version-table
@@ -164,12 +164,8 @@ classify_file() {
       case "$f" in
         src/helpers/*) add_fixture_group exception-ports; NEED_BTM=1 ;;
       esac ;;
-    scripts/ui-snapshot.sh)
+    scripts/render-launcher-kit.sh)
       AREA_SCRIPTS=1
-      AREA_NATIVE=1
-      NEED_FULL_BUILD=1
-      add_fixture_group version-table ;;
-    scripts/ui-snapshot*)
       AREA_NATIVE=1
       NEED_FULL_BUILD=1
       add_fixture_group version-table ;;
@@ -498,7 +494,7 @@ if [ "$NEED_MULLION_PIN" = 1 ]; then
   run_pin_check scripts/check-mullion-pin.sh "mullion pin check"
 fi
 
-# 5. Build, dev compile check, fixtures, ui-snapshot, btm
+# 5. Build, dev compile check, fixtures, previews, btm
 NOT_RUN=0
 not_run() { NOT_RUN=1; echo "[verify] NOT RUN (macOS only): $1"; }
 
@@ -520,7 +516,7 @@ if [ "$NEED_FULL_BUILD" = 1 ] || [ "$NEED_FAST_BUILD" = 1 ] || [ "$FIXTURE_ALL" 
     fi
     [ "$NEED_FULL_BUILD$NEED_FAST_BUILD" = 00 ] || not_run "./build.sh"
     [ "$AREA_NATIVE$WANT_FULL" = 00 ] || not_run "dev compile check"
-    [ "$AREA_NATIVE" = 0 ] || not_run "scripts/ui-snapshot.sh build"
+    [ "$AREA_NATIVE" = 0 ] || not_run "scripts/render-launcher-kit.sh"
     [ "$NEED_BTM" = 0 ] || not_run "scripts/test-btm.sh"
   else
     if [ "$NEED_FULL_BUILD" = 1 ]; then
@@ -546,7 +542,7 @@ if [ "$NEED_FULL_BUILD" = 1 ] || [ "$NEED_FAST_BUILD" = 1 ] || [ "$FIXTURE_ALL" 
     fi
 
     if [ "$AREA_NATIVE" = 1 ]; then
-      run_cmd "ui-snapshot build" scripts/ui-snapshot.sh build
+      run_cmd "launcher previews" scripts/render-launcher-kit.sh
     fi
 
     if [ "$NEED_BTM" = 1 ]; then

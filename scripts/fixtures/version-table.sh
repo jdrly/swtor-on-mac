@@ -1,13 +1,5 @@
 # shellcheck shell=bash
-# The version table (#47): the supported release and development versions in order, run through
-# the production code of all three places that compare them. build.sh's bundle_version gives the
-# CFBundleVersion Sparkle compares (dotted numbers, compared here as Sparkle's standard comparator
-# compares numeric versions); the Wine wrapper's daily check (the awk in update_check) and the
-# app's Installer.isNewer decide whether a feed's release is newer than the installed version. The
-# feed carries releases only, so those two are checked with a release as the newer side. Sparkle
-# stays authoritative; this checks that the three agree with it. A control: a bundle_version that
-# drops dev.N's 1000 + N must fail the table.
-
+# I check the bundle versions Sparkle compares and the legacy wrapper's daily check.
 # oldest first; each sorts above the one before it
 VT_ORDER="0.0.5 0.0.6-dev.1 0.0.6-dev.2 0.0.6 0.1.0-dev.1 0.1.0 0.1.1-dev.1 0.1.1 0.1.5 0.1.5.1
 0.1.6-dev.1 0.1.6 0.1.7 0.1.7.1 0.1.8 0.1.9-dev.1 0.1.9-dev.908 0.1.9-dev.9080 0.1.9 0.1.10-dev.3
@@ -70,7 +62,7 @@ vt_pairs() {
 }
 
 fx_version_table() {
-  local buildsh=$1 wrapper=$2 appswift=$3 dir=$4 out prog n
+  local buildsh=$1 wrapper=$2 dir=$3 out prog n
   mkdir -p "$dir"
   out=$(vt_bundle_table "$buildsh")
   if [ -z "$out" ]; then ok "version-table: bundle_version maps, refuses and orders the table ($(echo $VT_ORDER | wc -w | tr -d ' ') versions)"
@@ -100,23 +92,4 @@ fx_version_table() {
       else bad "version-table: the wrapper's update check: $(printf '%s\n' "$out" | head -3 | tr '\n' ';')"; fi ;;
     *) bad "version-table: the comparison isn't in $wrapper's update_check (cut: ${prog:0:60})" ;;
   esac
-
-  # the app's Installer.isNewer, cut out of App.swift and compiled with swiftc
-  sed -n '/^  static func isNewer(_ a: String, than b: String) -> Bool {$/,/^  }$/p' "$appswift" >"$dir/isNewer.swift.part"
-  if ! grep -q 'static func isNewer' "$dir/isNewer.swift.part"; then
-    bad "version-table: no Installer.isNewer in $appswift"
-  elif ! command -v swiftc >/dev/null; then
-    bad "version-table: isNewer not checked: no swiftc"
-  else
-    { echo "enum Installer {"; cat "$dir/isNewer.swift.part"; echo "}"
-      echo 'while let l = readLine() { let f = l.split(separator: " ").map(String.init); print("\(f[0]) \(f[1]) \(Installer.isNewer(f[0], than: f[1]) ? 1 : 0) \(f[2])") }'
-    } >"$dir/isNewer.swift"
-    if swiftc -o "$dir/isNewer" "$dir/isNewer.swift" >"$dir/swiftc.txt" 2>&1; then
-      out=$("$dir/isNewer" <"$dir/pairs.txt" | awk '$3 != $4 { print $1 " over " $2 ": " $3 ", not " $4 }')
-      if [ -z "$out" ]; then ok "version-table: Installer.isNewer agrees on $n pairs"
-      else bad "version-table: Installer.isNewer: $(printf '%s\n' "$out" | head -3 | tr '\n' ';')"; fi
-    else
-      bad "version-table: isNewer didn't compile: $(head -3 "$dir/swiftc.txt" | tr '\n' ' ')"
-    fi
-  fi
 }

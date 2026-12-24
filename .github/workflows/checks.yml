@@ -43,7 +43,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
 
-  # Skips the fixtures-linux, build and update-window jobs on pure docs-only pull requests (*.md, docs/**)
+  # Skips the fixtures-linux and build jobs on pure docs-only pull requests (*.md, docs/**)
   # without using paths-ignore, so required status checks still resolve cleanly. A job of its own,
   # so the build doesn't wait for lint. It isn't a required check: the build is skipped only when
   # this job said so, never because it failed.
@@ -80,7 +80,7 @@ jobs:
               fi
             done <"$RUNNER_TEMP/changed.nul"
             if [[ $build == false ]]; then
-              echo "docs-only change since $mb; skipping fixtures-linux, build and update-window" | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "docs-only change since $mb; skipping fixtures-linux and build" | tee -a "$GITHUB_STEP_SUMMARY"
             fi
           else
             echo "could not determine changed files since $BASE; running them all"
@@ -141,6 +141,7 @@ jobs:
           {
             echo "sparkle=$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"
             echo "mullion=$(sed -n 's/^MULLION_SHA256=//p' src/som.sh)"
+            echo "kit=$(sed -n 's/^KIT_SHA256=//p' kit.lock)"
             echo "engine=$(sed -n 's/^ENGINE_SHA256=//p' src/som.sh)"
           } >>"$GITHUB_OUTPUT"
 
@@ -149,7 +150,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/swtor-on-mac/downloads
-          key: downloads-linux-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.mullion }}-${{ steps.pins.outputs.engine }}
+          key: downloads-linux-${{ steps.pins.outputs.kit }}-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.mullion }}-${{ steps.pins.outputs.engine }}
 
       - name: Stage the app
         run: ./build.sh --stage-only "$RUNNER_TEMP/SWTOR on Mac.app"
@@ -219,16 +220,16 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/swtor-on-mac/deps
-          key: deps-${{ steps.pins.outputs.xcode }}-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.mullion }}-${{ hashFiles('build.sh', 'scripts/cache-env.sh', 'src/Info.plist', 'src/native/**', 'src/helpers/**', 'src/AppIcon.icon/**') }}
+          key: deps-${{ steps.pins.outputs.xcode }}-${{ steps.pins.outputs.kit }}-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.mullion }}-${{ hashFiles('build.sh', 'scripts/cache-env.sh', 'src/Info.plist', 'src/native/**', 'src/helpers/**', 'src/AppIcon.icon/**') }}
 
       - name: Build
         run: ./build.sh
 
-      # Verify a development build's window compiles too: the release build above leaves out
-      # #if SWTOR_DEV code (dev badge, About line, dev-only Settings hints). Only the compile
-      # (unoptimized, with the Sparkle the build above fetched); dist/ stays the release app.
-      - name: Development build compiles
-        run: SWTOR_ON_MAC_COMPILE_ONLY=1 SWTOR_ON_MAC_VERSION=0.0.1-dev.1 ./build.sh
+      - name: Compile without staging
+        run: SWTOR_ON_MAC_COMPILE_ONLY=1 SWTOR_ON_MAC_VERSION=0.3.0 ./build.sh
+
+      - name: Test launcher model
+        run: '"dist/SWTOR on Mac.app/Contents/MacOS/SWTORonMac" --test-model'
 
       - name: Render launcher previews
         run: scripts/render-launcher-kit.sh "$RUNNER_TEMP/launcher-kit-previews"
@@ -247,11 +248,11 @@ jobs:
           for f in Contents/MacOS/SWTORonMac Contents/Resources/som.sh Contents/Resources/wine-wrapper.sh \
                    Contents/Resources/helpers/hold-launcher Contents/Resources/helpers/setsid-exec \
                    Contents/Resources/d9mt/d3d9.dll Contents/Resources/d9mt/winemetal.so \
-                   Contents/Resources/mullion/VERSION Contents/Resources/mullion/x86_64-unix/winemetal.so \
+                   Contents/Resources/Art/swtor-background.jpg Contents/Resources/mullion/VERSION Contents/Resources/mullion/x86_64-unix/winemetal.so \
                    Contents/Resources/mullion/x86_64-windows/d3d12.dll \
                    Contents/Resources/wine/winemac.so Contents/Resources/wine/ntdll.so Contents/Resources/Licenses/winemac/COPYING.LIB \
-                   Contents/Resources/Licenses/ntdll/COPYING.LIB Contents/Resources/Licenses/fonts/Unbounded-OFL.txt \
-                   Contents/Resources/Licenses/fonts/JetBrainsMono-OFL.txt \
+                   Contents/Resources/Licenses/ntdll/COPYING.LIB Contents/Resources/Licenses/LICENSE-onmac-kit.txt \
+                   Contents/Resources/Licenses/BarlowCondensed-OFL.txt Contents/Resources/Fonts/BarlowCondensed-Bold.ttf \
                    Contents/Resources/Licenses/mullion/LICENSE Contents/Resources/Licenses/mullion/LICENSE-LLVM.txt \
                    Contents/Resources/Licenses/mullion/SOURCE \
                    Contents/Resources/collect-logs.sh Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle \
@@ -278,10 +279,7 @@ jobs:
           grep -qx 'official_app=no' <<<"$out"
           # (refuses: no official install)
           if SWTOR_ON_MAC_ROOT="$RUNNER_TEMP/sandbox" "dist/SWTOR on Mac.app/Contents/Resources/som.sh" install; then exit 1; fi
-          # the Play button: never the real app, in a sandbox without an official app
-          play="$(SWTOR_ON_MAC_ROOT="$RUNNER_TEMP/sandbox" "dist/SWTOR on Mac.app/Contents/MacOS/SWTORonMac" --play-target)"
-          echo "$play"
-          grep -q '^unavailable The official SWTOR app was not found' <<<"$play"
+          SWTOR_ON_MAC_ROOT="$RUNNER_TEMP/sandbox" "dist/SWTOR on Mac.app/Contents/Resources/backend/main.sh" status | grep -qx '@kv official_app missing'
 
       # The fixture groups that need macOS or the compiled app (with their negative controls) on
       # the packaged app, three at a time (the runner has three cores), in a new root of their own;
@@ -289,64 +287,10 @@ jobs:
       - name: fixtures
         run: FIXTURE_ROOT="$RUNNER_TEMP/fixtures" scripts/test-fixtures.sh --jobs 3 --macos "dist/SWTOR on Mac.app"
 
-      # The update window through a whole update (ui-snapshot updateflow, scripts/ui-snapshot.sh):
-      # here on macOS 27, and built here for the update-window job on macOS 26, where a window
-      # resizing in AppKit's layout pass aborted the app.
-      - name: Build the update window check
-        run: |
-          scripts/ui-snapshot.sh build
-          tar -C .cache/ui-snapshot -czf "$RUNNER_TEMP/ui-snapshot.tgz" UISnapshot.app
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ui-snapshot
-          path: ${{ runner.temp }}/ui-snapshot.tgz
-          retention-days: 3
-
-      - name: Update window (macOS 27)
-        run: .cache/ui-snapshot/UISnapshot.app/Contents/MacOS/ui-snapshot updateflow "$RUNNER_TEMP/update-window/macos-27"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: update-window-macos-27
-          path: ${{ runner.temp }}/update-window/macos-27
-          retention-days: 7
-          if-no-files-found: ignore
-
-  # The update window on macOS 26 (the app's minimum), with the harness the build job compiled
-  # against the macOS 27 SDK, as the app is: there a window resizing in AppKit's layout pass
-  # ended the app with an uncaught NSException.
-  update-window:
-    needs: build
-    # (without an if, a changes job that failed would skip this one, though the build ran and passed)
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
-    runs-on: macos-26
-    timeout-minutes: 10
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ui-snapshot
-          path: ${{ runner.temp }}
-
-      - name: Update window (macOS 26)
-        run: |
-          sw_vers
-          tar -xzf "$RUNNER_TEMP/ui-snapshot.tgz" -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/UISnapshot.app/Contents/MacOS/ui-snapshot" updateflow "$RUNNER_TEMP/update-window/macos-26"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: update-window-macos-26
-          path: ${{ runner.temp }}/update-window/macos-26
-          retention-days: 7
-          if-no-files-found: ignore
-
   # One result for all of the above: every job passed, or, on a docs-only pull request alone, was
   # skipped as the changes job said. It runs whatever the others did, so it is never missing.
   gate:
-    needs: [changes, lint, d9mt-pin, mullion-pin, fixtures-linux, build, update-window]
+    needs: [changes, lint, d9mt-pin, mullion-pin, fixtures-linux, build]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -360,6 +304,6 @@ jobs:
             | del(.changes) | to_entries[]
             | (.value.result == "success" or
                 ($docs and .value.result == "skipped" and
-                  (.key | IN("fixtures-linux", "build", "update-window")))) as $ok
+                  (.key | IN("fixtures-linux", "build")))) as $ok
             | "\(if $ok then "ok  " else "FAIL" end) \(.key): \(.value.result)"' <<<"$NEEDS" | tee "$RUNNER_TEMP/gate.txt"
-          [ "$(grep -c '^ok ' "$RUNNER_TEMP/gate.txt")" = 6 ] && ! grep -q '^FAIL' "$RUNNER_TEMP/gate.txt"
+          [ "$(grep -c '^ok ' "$RUNNER_TEMP/gate.txt")" = 5 ] && ! grep -q '^FAIL' "$RUNNER_TEMP/gate.txt"

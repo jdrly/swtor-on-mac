@@ -67,7 +67,7 @@ zeros). A `-dev.N` version maps `CFBundleVersion` below `X.Y.Z` and above the pr
 (`bundle_version` in `build.sh`), so Sparkle never downgrades a development build to the previous
 release and offers `X.Y.Z` once published.
 
-### Release vs development builds
+### 0.1.x release vs development builds
 
 Both release and development builds include the experimental DirectX 12 toggle (macOS 26.4+),
 keep both renderer settings sets in `settings.conf`, and bundle Mullion in
@@ -86,16 +86,9 @@ differ only in genuinely development-only behaviour:
 
 ### Fast UI compile check
 
-To compile `src/native/*.swift` without assembling `dist/SWTOR on Mac.app` (writes an unoptimized
-binary to `.cache/compile-check/SWTORonMac` and leaves `dist/` untouched):
-
-```sh
-SWTOR_ON_MAC_COMPILE_ONLY=1 ./build.sh
-SWTOR_ON_MAC_COMPILE_ONLY=1 SWTOR_ON_MAC_VERSION=0.1.11-dev.1 ./build.sh
-```
-
-Run both when touching SwiftUI views or Settings so neither release code nor `#if SWTOR_DEV` code
-breaks.
+I run `SWTOR_ON_MAC_COMPILE_ONLY=1 ./build.sh` to compile the kit and `src/native/launcher/*.swift`
+into `.cache/compile-check/SWTORonMac` without changing `dist/`. The 0.3 launcher reads its channel
+from the built app’s Info.plist.
 
 ## 2. Developing with a local d9mt tree (DirectX 9)
 

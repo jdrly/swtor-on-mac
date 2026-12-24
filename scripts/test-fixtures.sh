@@ -41,9 +41,8 @@
 # its own, kept from start to start, and Mullion's switches their variables; only here,
 # the suite's section 4d checks the other switches); dx12 (DirectX 12, development builds: what som.sh writes into env and the prefix's
 # user.reg as a development and as a release build, and the wrapper's swtor_RC2.exe start on a
-# planted install with a stand-in engine; also the suite's section 17); dx12-app (what the compiled
-# app's Play does with a development build's DirectX 12 install before Update, and Play.swift's
-# windowFit (needs swiftc); also the suite's section 17); dx12-mullion
+# planted install with a stand-in engine; also the suite's section 17); dx12-app (the launcher model,
+# including renderer changes and guarded Play); dx12-mullion
 # (development builds' Mullion for DirectX 12, som.sh set on a planted
 # install with the engine's real dxmt tree, downloaded once into .cache, and stand-ins of my
 # fork's archives: installed, named in env from its VERSION, the engine's files kept and put
@@ -56,8 +55,7 @@
 # the app's Mac driver even with the other driver settings off, with a control that fails; the
 # wrapper's nativefs channel and lines; the session report's block on made-up logs; the Mac
 # driver's decision with scripts/test-nativefs-decide.sh and the ntdll and mouse patches' waits with
-# scripts/test-wine-waits.sh (both need clang); Settings' Game pane shows
-# the toggle in every build, a source check with a control; only here, the suite's
+# scripts/test-wine-waits.sh (both need clang); only here, the suite's
 # sections 4b and 6b check the real install and wrapper); flushcap (Settings' Fewer GPU Batches is
 # gone: on a planted install whose settings.conf has flushcap=on, som.sh settings doesn't list it,
 # set flushcap is refused, another setting's change drops it from settings.conf and the env, and
@@ -69,7 +67,7 @@
 # app-icon (the Game Mode bundle's icon and name, the hook check's repair of a bundle without them,
 # SWTOR_APP_ICON and SWTOR_APP_NAME at a game start only, the Mac driver's part with scripts/test-app-icon.sh;
 # only here); version-table (the release and development versions in order through build.sh's bundle_version,
-# the packaged wrapper's update check and the app's Installer.isNewer (needs swiftc), with a wrong
+# the packaged wrapper's update check, with a wrong
 # mapping that must fail; only here); exception-ports (the packaged hold-launcher starts its
 # programs without the exception ports it inherited, so Rosetta can't forward a hardware exception
 # to a dead one; an x86_64 probe faults behind a dead port, with a control that fails; needs clang,
@@ -260,11 +258,11 @@ run_group() {
     nativefs)
       check "MetalFX host and DX9 wrapper" "$REPO/scripts/test-metalfx-host.sh" "$APP/Contents/Resources/wine-wrapper.sh"
       check "msync wakes and raw mouse-look waits" "$REPO/scripts/test-wine-waits.sh"
-      fx_nativefs "$APP" "$APP/Contents/Resources/wine-wrapper.sh" "$ROOT/nativefs" "$REPO/scripts/test-nativefs-decide.sh" "$REPO/src/native/Settings.swift" ;;
+      fx_nativefs "$APP" "$APP/Contents/Resources/wine-wrapper.sh" "$ROOT/nativefs" "$REPO/scripts/test-nativefs-decide.sh" ;;
     app-icon) fx_app_icon "$APP" "$ROOT/app-icon" "$REPO/scripts/test-app-icon.sh" ;;
     flushcap) fx_flushcap "$APP" "$APP/Contents/Resources/wine-wrapper.sh" "$ROOT/flushcap" ;;
     release-receipt) fx_release_receipt "$REPO/scripts/release-receipt.sh" "$REPO/build.sh" "$APP" "$ROOT/release-receipt" ;;
-    version-table) fx_version_table "$REPO/build.sh" "$APP/Contents/Resources/wine-wrapper.sh" "$REPO/src/native/App.swift" "$ROOT/version-table" ;;
+    version-table) fx_version_table "$REPO/build.sh" "$APP/Contents/Resources/wine-wrapper.sh" "$ROOT/version-table" ;;
     exception-ports) fx_exception_ports "$APP" "$ROOT/exception-ports" ;;
     pe-arch) fx_pe_arch "$REPO/scripts/check-pe-arch.sh" "$APP" "$ROOT/pe-arch" ;;
     content-sync) fx_content_sync "$APP" "$ROOT/content-sync" ;;

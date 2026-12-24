@@ -133,10 +133,6 @@ unset SWTOR_ON_MAC_DRY_RUN SWTOR_ON_MAC_FORCE
 
 som() { "$SOMSH" "$@"; }
 st() { som status | sed -n "s/^$1=//p"; }
-# what the window's Play button would do (the app's own resolution; nothing is opened)
-play_target() { "$APP/Contents/MacOS/SWTORonMac" --play-target 2>/dev/null; }
-# what a press would do: the hook check first (som.sh rehook), then the fresh status
-play_check() { "$APP/Contents/MacOS/SWTORonMac" --play-check 2>/dev/null; }
 is_macho() { file -b "$1" | piped '^Mach-O'; }
 # reg_has <key as in user.reg, with \\> <value line>: the value is set under that key
 reg_has() {
@@ -271,7 +267,6 @@ like_stock() {
 check "fake official install is stock" test "$(st wrapper)" = stock
 check "status: official app found" test "$(st official_app)" = yes
 check "status: not installed" test "$(st installed)" = no
-check "play: unavailable before install ($(play_target))" test "$(play_target)" = "unavailable Install SWTOR on Mac first."
 
 echo "== 1. dry run changes nothing"
 SWTOR_ON_MAC_DRY_RUN=1 som install >"$SANDBOX/dry-run.txt" 2>&1 || { cat "$SANDBOX/dry-run.txt"; bad "dry run exit"; }
@@ -703,12 +698,6 @@ check "install: no launchd job of the sandbox loaded" eval '! launchctl print "g
 check "install: status says nothing of a launchd job" eval '! som status | piped -e "^watch_agent=" -e "^launch_agent="'
 check "install: manifest names no launchd job" eval '! grep -q launch_agent "$SOM/install-manifest.json"'
 check "install: manifest settings user" test -n "$(plutil -extract settings_user raw -o - "$SOM/install-manifest.json")"
-check "play: opens the sandbox's official app ($(play_target))" test "$(play_target)" = "launch $BS_APP"
-# without it the button is off: never the real app in /Applications (Launch Services' lookup
-# by bundle id is only for the real system)
-mv "$BS_APP" "$SANDBOX/official-app-away"
-check "play: sandbox app gone, not the real one ($(play_target))" eval 'play_target | piped "^unavailable The official SWTOR app was not found"'
-mv "$SANDBOX/official-app-away" "$BS_APP"
 
 echo "== 4b. settings"
 check "settings: listed" test "$(som settings | sed -n 's/^vsync=//p')" = on
@@ -754,7 +743,6 @@ check "set retina off: EmulateModeset=y kept" reg_has 'Software\\Wine\\X11 Drive
 check "set retina: no Wine left running" test -z "$(sandbox_wine)"
 "$BS_APP/Contents/MacOS/test-sleep2" & sleeper=$!; sleep 0.5
 check "set retina: refused while the launcher runs" eval '! som set retina on >/dev/null 2>&1'
-check "play: shows the launcher while it runs ($(play_target))" test "$(play_target)" = "show launcher"
 check "set hud: allowed while the launcher runs" eval 'som set hud off >/dev/null'
 check "set hudpos: allowed while the launcher runs" eval 'som set hudpos bottomleft >/dev/null'
 check "set hud off: no HUD lines in env, the position kept in settings.conf" eval '! grep -q "^MTL_HUD_" "$SOM/env" && grep -qx hudpos=bottomleft "$SOM/settings.conf"'
@@ -1404,12 +1392,6 @@ launcher_update() {
 }
 launcher_update
 check "update: status replaced" test "$(st wrapper)" = replaced
-check "play: off until the hook is repaired" eval 'play_target | piped "^unavailable A launcher update removed the hook"'
-# a press checks the hook first, whatever the window last saw: while the launcher still writes
-# it waits, after that it hooks back in and opens the official app
-check "press while the launcher still writes: wait, the hook left alone" eval '[ "$(SWTOR_ON_MAC_SETTLE=60 play_check)" = "unavailable The SWTOR launcher is updating. Wait a moment and try again." ] && [ "$(st wrapper)" = replaced ]'
-check "press after the update: hooked back in, then the official app" eval '[ "$(SWTOR_ON_MAC_SETTLE=0 play_check)" = "launch $BS_APP" ] && [ "$(st wrapper)" = ours ]'
-launcher_update
 som install >"$SANDBOX/reinstall2.txt" 2>&1 || bad "reinstall after update"
 check "update: wrapper back" test "$(st wrapper)" = ours
 echo "== 7b. ...and the app's check when it opens puts it back (no background helper)"
@@ -1450,7 +1432,6 @@ raw_wrapper() { # [<env path>]: the template, or the template filled in for anot
 }
 raw_wrapper
 check "raw wrapper: status replaced, not ours" test "$(st wrapper)" = replaced
-check "raw wrapper: play off until the hook is repaired" eval 'play_target | piped "^unavailable "'
 zip=$("$APP/Contents/Resources/collect-logs.sh" 2>/dev/null || true)
 check "raw wrapper: Collect Logs says it is not filled in" eval 'unzip -p "$zip" "*/system-info.txt" | piped "wine64-preloader: .*NOT FILLED IN"'
 rm -f "$zip"
@@ -1702,7 +1683,6 @@ check "uninstall: the leftover is gone" all_gone "$l8"
 check "uninstall: @done" grep -q '^@done' "$SANDBOX/uninstall.txt"
 check "uninstall: official install identical to stock" like_stock uninstall
 check "uninstall: status stock" test "$(st wrapper)" = stock
-check "play: unavailable after uninstall" test "$(play_target)" = "unavailable Install SWTOR on Mac first."
 for c in engine frameworks prefix gamemode env dxvk.conf install-manifest.json d9mt-ab.env; do
   check "uninstall: $c removed" test ! -e "$SOM/$c"
 done
@@ -2242,11 +2222,9 @@ if [ "$CHANNEL" = release ] && [ -x "$DEV_APP/Contents/Resources/som.sh" ] && [ 
   if [ "$(st dx12_supported)" = yes ]; then
     sed -i '' 's/^dx12=.*/dx12=on/; s/^dx12driver=.*/dx12driver=gptk/' "$SOM/settings.conf"
     printf 'SWTOR_DX12=1\nSWTOR_DX12_DRIVER=gptk\n' >>"$SOM/env"
-    check "over $DEVV: release Play refuses before Update/Reinstall while env has dev driver gptk ($(play_target))" \
-      eval 'play_target | piped "^unavailable DirectX 12 is on with gptk" && play_check | piped "^unavailable DirectX 12 is on with gptk"'
     som install >"$SANDBOX/dev-dx12-upgrade.txt" 2>&1 || { tail -20 "$SANDBOX/dev-dx12-upgrade.txt"; bad "release install over dev dx12driver=gptk exit"; }
     check "over $DEVV: release with carried-over dx12=on and dx12driver=gptk installs Mullion and forces mullion-mtl3 + dxgi=dxmt" \
-      eval '[ -f "$SOM/engine/lib/wine/dxgi/dxmt/.mullion" ] && cmp -s "$APP/Contents/Resources/mullion/x86_64-windows/d3d12core.dll" "$sys/d3d12core.dll" && [ "$(envv SWTOR_DX12)/$(envv SWTOR_DX12_DRIVER)" = 1/mullion-mtl3 ] && envv WINE_COMPATDB | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt" && som settings | piped -x dx12driver=mullion-mtl3 && ! grep -q "^dx12\.dx12driver=" "$SOM/settings.conf" && [ "$(play_target)" = "launch $BS_APP" ]'
+      eval '[ -f "$SOM/engine/lib/wine/dxgi/dxmt/.mullion" ] && cmp -s "$APP/Contents/Resources/mullion/x86_64-windows/d3d12core.dll" "$sys/d3d12core.dll" && [ "$(envv SWTOR_DX12)/$(envv SWTOR_DX12_DRIVER)" = 1/mullion-mtl3 ] && envv WINE_COMPATDB | piped -x "name=swtor-dx12;exe=swtor_RC2.exe;dxgi=dxmt" && som settings | piped -x dx12driver=mullion-mtl3 && ! grep -q "^dx12\.dx12driver=" "$SOM/settings.conf"'
     check "over $DEVV: release refuses set dx12driver" \
       eval '! som set dx12driver gptk >"$SANDBOX/dev-dx12-drv.txt" 2>&1 && grep -q "^@error DirectX 12 Driver selection is in development builds only; releases use Mullion (Metal 3)" "$SANDBOX/dev-dx12-drv.txt"'
     sed -i '' 's/^dx12driver=.*/dx12driver=mullion/' "$SOM/settings.conf"
