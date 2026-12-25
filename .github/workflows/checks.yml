@@ -2,9 +2,8 @@
 name: Checks
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  # I run automatic checks in .depot/workflows/checks.yml and keep this as a manual fallback.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -35,7 +34,7 @@ jobs:
             "https://github.com/rhysd/actionlint/releases/download/v$v/actionlint_${v}_linux_amd64.tar.gz"
           echo "$sha  $RUNNER_TEMP/actionlint.tgz" | sha256sum -c --quiet
           tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint" -color
+          "$RUNNER_TEMP/actionlint" -color .depot/workflows/checks.yml .github/workflows/*.yml
 
   # Skips the fixtures-linux and build jobs on pure docs-only pull requests (*.md, docs/**)
   # without using paths-ignore, so required status checks still resolve cleanly. A job of its own,
