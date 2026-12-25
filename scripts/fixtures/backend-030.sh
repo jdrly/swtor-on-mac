@@ -230,6 +230,12 @@ fx_backend_030() {
   if [ "$(uname -s)" = Darwin ]; then digest=(shasum -a 256); else digest=(sha256sum); fi
   check "staged backend executable" test -x "$main"
   mkdir -p "$d"
+  if env -i "$BASH" "$main" status >"$out" 2>"$d/stderr"; then
+    bad "status succeeded without HOME"
+  else
+    check "status reports missing HOME" test "$(cat "$out")" = $'@protocol 1\n@error HOME is not set'
+    check "no shell diagnostics without HOME" test ! -s "$d/stderr"
+  fi
   fx_030_cache "$d/cache-lock"
   scripts/stage-components.sh --standin "$payload"
   mkdir -p "$tree/bin" "$tree/lib/wine/"{,dxgi/dxmt/}aarch64-{windows,unix} "$app/Contents/Resources" "$wine/bin" "$bs/game"
