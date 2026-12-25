@@ -33,7 +33,7 @@ if [ "$game" = swtor.exe ]; then
   [ "${WINEDLLOVERRIDES:-}" = d3d9=n,b ] || reject WINEDLLOVERRIDES
   [ "${D9MT_FPS_CAP:-}" = "$fps" ] || reject D9MT_FPS_CAP
   case "${SWTOR_VSYNC:-}:${DXVK_CONFIG:-}" in
-    1:d3d9.presentInterval=1|0:d3d9.presentInterval=-1) echo "DXVK_CONFIG=$DXVK_CONFIG" >>"$tmp" ;;
+    1:d3d9.presentInterval=1|0:d3d9.presentInterval=0) echo "DXVK_CONFIG=$DXVK_CONFIG" >>"$tmp" ;;
     *) reject DXVK_CONFIG ;;
   esac
   scale=""

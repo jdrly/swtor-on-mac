@@ -9,16 +9,16 @@ deciders: Maintainer
 ## Context
 
 With Vertical Sync off in the game, DirectX 9 can tear and render frames the
-display cannot show. I want a safe default and a way to leave the choice to
-the game. Both renderers already support a limit of 120 FPS.
+display cannot show. I want the launcher switch to work even when the game
+has the opposite setting. Both renderers already support a limit of 120 FPS.
 
 ## Decision
 
-I turn **Force VSync** on by default for DirectX 9. I set
-`d3d9.presentInterval=1` to wait for the next refresh. When the player turns
-it off, I set `d3d9.presentInterval=-1` to follow the game's Vertical Sync
-setting. I clear inherited `DXVK_*` settings and apply this override only
-when DirectX 9 actually starts, including fallback from DirectX 12.
+I turn **VSync** on by default for DirectX 9. I override the game's Vertical
+Sync setting in both positions. I set `d3d9.presentInterval=1` for On and
+`d3d9.presentInterval=0` for Off. I clear inherited `DXVK_*` settings and
+set `DXVK_CONFIG` only when DirectX 9 actually starts, including fallback
+from DirectX 12.
 
 I hide the switch for DirectX 12 and keep the preference for the next
 DirectX 9 session. I use Mullion's upstream `d3d12.preferredMaxFrameRate`
