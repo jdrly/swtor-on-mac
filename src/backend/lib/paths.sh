@@ -25,6 +25,7 @@ SETTINGS=$SOM/settings-03.conf
 ENV_FILE=$SOM/env-arm64
 MANIFEST=$SOM/manifest-arm64.sha256
 GENERATION=$SOM/generation
+STATE_IMPORT=$SOM/state-import-03
 IDENTITY="$SOM/gamemode/$NAME.app"
 LEGACY=$SOM/rollback-03
 LOCK=$SOM/.op.lock

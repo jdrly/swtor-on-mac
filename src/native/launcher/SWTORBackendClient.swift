@@ -92,7 +92,7 @@ struct SWTORBackendClient: Sendable {
     let result = try await BackendRunner.run(
       executableURL: URL(fileURLWithPath: "/bin/bash"),
       arguments: [resources.appendingPathComponent(script).path] + arguments,
-      environment: environment ?? ProcessInfo.processInfo.environment,
+      environment: environment,
       timeout: timeout, onLine: { lines.yield($0) }
     )
     return result.outcome

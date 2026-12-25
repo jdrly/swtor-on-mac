@@ -78,6 +78,8 @@ settings_import_legacy() {
 }
 
 write_env() {
+  local app
+  app=$(sed -n 's/^app \([0-9A-Za-z.+-]\{1,40\}\)$/\1/p' "$BACKEND/../VERSIONS" || true)
   cat >"$WORK/env" <<EOF
 FEX_HARDWARE_TSO=1
 SWTOR_FPS_LIMIT=$fps_limit
@@ -92,6 +94,7 @@ SWTOR_GAME_MODE=$game_mode
 SWTOR_PHYSICAL_KEYBOARD=$physical_keyboard
 SWTOR_MOUSE_LOOK_SPEED=$mouse_look_speed
 SWTOR_DEBUG_LOGGING=$debug_logging
+SWTOR_APP_VERSION=${app:-unknown}
 EOF
   replace "$ENV_FILE" "$WORK/env"
 }

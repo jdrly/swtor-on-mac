@@ -60,6 +60,7 @@ fx_030_import() {
 fx_030_launch() {
   PATH="$d:$PATH" POWER=$1 HOME="$d/home" SWTOR_ON_MAC_TEST_FAULT="$fault" \
     WINE_HEAT_WAKE=skip WINE_HEAT_EXE=old FEX_DISKCACHE=1 D9MT_SCENE_SCALE=old D9MT_PROFILE=old \
+    MULLION_SHADER_CACHE_PATH=old MULLION_USE_DEFAULT_METAL_CACHE=old DXMT_CACHE_DIR=old D9MT_STATE_CACHE=old \
     DXVK_CONFIG=old DXVK_CONFIG_FILE=old DXVK_TEST=old SWTOR_VSYNC=0 \
     MULLION_CONFIG_FILE=old MULLION_CONFIG=old MULLION_LOG_LEVEL=old DXMT_TEST=old \
     "$BASH" "$wine/bin/wine-preloader" wine64 "$2" --session=SecretCanary >"$d/launch"
@@ -85,6 +86,9 @@ fx_030_receipt() {
   printf '%s\n' 'exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe' \
     'exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe' >"$d/rules"
   fx_030_launch Battery "$game"
+  check "no launch arguments on stdout" test ! -s "$d/launch"
+  check "DX9 state cache verified" grep -Fxq state_cache=isolated "$receipt"
+  check "DX9 log" test -s "${receipt%/*}/wine.log"
   check "DX9 fallback forces VSync" grep -Fxq DXVK_CONFIG=d3d9.presentInterval=1 "$receipt"
   sed '/^SWTOR_VSYNC=/d; s/^SWTOR_FPS_LIMIT=40$/SWTOR_FPS_LIMIT=45/' "$som/env-arm64" >"$d/old-env"
   mv "$d/old-env" "$som/env-arm64"
@@ -109,6 +113,7 @@ fx_030_receipt() {
   check "DX9 scale off on fallback, cap off on AC" grep -Fxq ':0::' "$d/home/options"
   touch "$bs/game/swtor_RC2.exe"
   fx_030_launch Battery "$game"
+  check "DX12 isolated shader folder" test -d "$cache/mullion/swtor_RC2.exe"
   check "DX12 literal rules" cmp "$d/rules" "$d/home/rules"
   check "DX12 config and debug level, no d9mt" grep -Fxq "::Z:$config:debug" "$d/home/options"
   echo 'd3d12.preferredMaxFrameRate = 120' >"$d/cap"
@@ -154,7 +159,109 @@ mkdir "$prefix/dosdevices"
   fx_030_reject "$game" WINE_COMPATDB
   fault=d9mt
   fx_030_reject "$game" d9mt
+  for fault in MULLION_SHADER_CACHE_PATH MULLION_USE_DEFAULT_METAL_CACHE; do
+    fx_030_reject "$game" "$fault"
+  done
+  fault=""
+  fx_030_logs
   rm "$bs/game/swtor_RC2.exe"
+  fault=D9MT_STATE_CACHE
+  fx_030_reject "$game" "$fault"
+}
+
+fx_030_logs() {
+  local logs="$d/home/Library/Logs/SWTOR on Mac" i id
+  rm -f "$logs"/wine.log*
+  for i in 1 2 3 4 5 6; do fx_030_launch AC "$game"; cp "$logs/wine.log" "$d/start.$i"; done
+  check "wine.log is the last start" cmp "$logs/wine.log" "$d/start.6"
+  for i in 1 2 3 4; do check "wine.log.$i" cmp "$logs/wine.log.$i" "$d/start.$((6 - i))"; done
+  check "five starts kept" test ! -e "$logs/wine.log.5"
+  check "private log" test "$(stat -f %Lp "$logs/wine.log")" = 600
+  check "stdout and stderr captured" test "$(tail -2 "$logs/wine.log")" = $'output\nerror'
+  check "header" grep -Eq '^SWTOR on Mac [^ :]+: engine arm64 mach9-v[0-9.]+, d9mt [0-9a-f]{7}, started [0-9-]{10} [0-9:]{8}$' <(head -1 "$logs/wine.log")
+  check "DX12 header" grep -Eq '^SWTOR on Mac DirectX 12: swtor_RC2.exe, driver mullion, Mullion [0-9a-f]{7}$' "$logs/wine.log"
+  check "hashes in header" grep -Eq '^SWTOR on Mac driver files: d3d12.dll [0-9a-f]{12}, winemetal.so [0-9a-f]{12}$' "$logs/wine.log"
+  id=$(sed -n 's/^attempt=//p' "$receipt")
+  "$resources/session-report.sh" "$logs/wine.log" >"$d/session"
+  check "session report identifies the build" grep -Eq ' [0-9][^ ]* mach9-v[0-9.]+ d9mt [0-9a-f]{7}' "$d/session"
+  check "session report identifies the attempt" grep -Fq "$id" "$d/session"
+  check "attempt in log and receipt" grep -Fxq "SWTOR on Mac attempt: $id" "$logs/wine.log"
+  check "no arguments logged" eval '! grep -rqF SecretCanary "$logs"'
+  check "Windows user" grep -Fxq "$USER" "$d/home/user"
+  fault=heat
+  fx_030_reject "$game" WINE_COMPATDB
+  fault=""
+  check "a refused start keeps the logs" cmp "$logs/wine.log" "$d/start.6"
+  mv "$logs/wine.log" "$d/last"
+  echo target >"$d/target"
+  ln -s "$d/target" "$logs/wine.log"
+  rm -f "$d/home/pid"
+  fx_030_launch AC "$game"
+  check "a linked log never stops the game" test -s "$d/home/pid"
+  check "link target untouched" grep -Fxq target "$d/target"
+  check "link not rotated" test -L "$logs/wine.log"
+  rm "$logs/wine.log"
+  chmod 500 "$logs"
+  rm -f "$d/home/pid"
+  fx_030_launch AC "$game"
+  chmod 700 "$logs"
+  check "an unwritable log folder never stops the game" test -s "$d/home/pid"
+}
+
+fx_030_state_file() {  # <file> <entries> <byte>
+  python3 -I -c 'import struct, sys
+n = int(sys.argv[2])
+open(sys.argv[1], "wb").write(b"D9MTSTC\0" + struct.pack("<4I", 1, 64, 384, n) + bytes(40) + sys.argv[3].encode() * (384 * n))' "$@"
+}
+
+fx_030_carry() {
+  local old="$d/darwin-cache/d9mt/state" dev="$d/home/Library/Caches/d9mt/state" new="$cache/d9mt/state" n=swtor.exe.d9mtstate
+  mkdir -p "$old" "$dev"
+  fx_030_state_file "$old/$n" 1024 a
+  echo journal >"$old/$n.journal"
+  echo trips >"$old/$n.trips"
+  echo marker >"$old/$n.prewarm"
+  echo skip >"$old/$n.seedskip"
+  fx_030_state_file "$dev/$n" 242 b
+  cp -R "$old" "$d/old-state"
+  rm -rf "$new" "$som/state-import-03"
+  fx_030 ok prepare-play
+  check "Play imports the 0.1.x pipelines, not the dev build's" cmp "$old/$n" "$new/$n"
+  check "with their journal" cmp "$old/$n.journal" "$new/$n.journal"
+  check "without the crash guard" test -z "$(find "$new" -name '*.trips' -o -name '*.prewarm' -o -name '*.seedskip')"
+  check "source untouched" diff -r "$old" "$d/old-state"
+  echo newer >"$new/$n"
+  fx_030 ok prepare-play
+  fx_030 ok repair
+  check "newer pipelines never replaced" grep -Fxq newer "$new/$n"
+  rm "$new/$n"
+  fx_030 ok repair
+  check "a journal alone blocks the import" test ! -e "$new/$n"
+  rm "$new/$n.journal"
+  fx_030 ok prepare-play
+  check "Play never imports twice" test ! -e "$new/$n"
+  fx_030 ok repair
+  check "Repair imports again when the cache is gone" cmp "$old/$n" "$new/$n"
+  rm -r "$new"
+  echo x >>"$old/$n"
+  fx_030 ok repair
+  check "a damaged file falls back to the dev build's" cmp "$dev/$n" "$new/$n"
+  rm -r "$new"
+  rm "$dev/$n"
+  ln -s "$d/old-state/$n" "$dev/$n"
+  fx_030 ok repair
+  check "a linked source is never imported" test ! -e "$new/$n"
+  rm "$dev/$n"
+  cp "$d/old-state/$n" "$dev/$n"
+  printf x | dd of="$dev/$n" bs=1 seek=7 conv=notrunc 2>/dev/null
+  fx_030 ok repair
+  check "the eighth magic byte must be NUL" test ! -e "$new/$n"
+  mkdir -p "$new"
+  ln -s "$d/old-state/$n" "$new/$n"
+  fx_030 fail repair
+  check "linked target refused" test -L "$new/$n"
+  rm "$new/$n"
+  rm -r "$old" "$dev"
 }
 
 fx_030_cache() {
@@ -227,7 +334,9 @@ CACHE
 }
 
 fx_backend_030() {
-  local d=$2 main=$1/backend/main.sh out=$2/out payload=$2/components-arm64
+  local USER=NativePlayer
+  export USER
+  local resources=$1 d=$2 main=$1/backend/main.sh out=$2/out payload=$2/components-arm64
   local version=27.0 fault="" settle=0 name="Star Wars - The Old Republic" b key pair file hash
   local base="$d/home/Library/Application Support" cache="$d/home/Library/Caches/SWTOR on Mac/arm64"
   local som="$base/SWTOR on Mac" bs="$base/com.broadsword.swtor/$name" app="$d/Applications/$name.app"
@@ -280,7 +389,9 @@ case "$1" in *swtor.exe) ;; *) [ -z "${DXVK_CONFIG+x}" ] || exit 1 ;; esac
 echo "$$" >"$HOME/pid"
 printf '%s\n' "${WINE_COMPATDB:-}" >"$HOME/rules"
 printf '%s:%s:%s:%s\n' "${D9MT_SCENE_SCALE:-}" "${D9MT_FPS_CAP:-}" "${MULLION_CONFIG_FILE:-}" "${MULLION_LOG_LEVEL:-}" >"$HOME/options"
-printf '%s\n' "$WINEPREFIX" "${D9MT_AIR_CACHE:-}" "${D9MT_FPS_CAP:-}" "${WINE_MAC_APP_BUNDLE_ID:-helper}" "$@"
+printf '%s\n' "$WINEPREFIX" "${D9MT_AIR_CACHE:-}" "${D9MT_FPS_CAP:-}" "${WINE_MAC_APP_BUNDLE_ID:-helper}" "$@" >"$HOME/launch"
+echo "${USER:-}" >"$HOME/user"
+if [ -n "${WINE_MAC_APP_BUNDLE_ID:-}" ]; then echo output; echo error >&2; fi
 STANDIN
   chmod +x "$tree"/bin/*
   fx_030 fail $'bad\r\n@ready bad\n@done\t\033'
@@ -356,14 +467,15 @@ STANDIN
   printf '#!/bin/sh\necho "$POWER Power"\n' >"$d/pmset"
   chmod +x "$d/pmset"
   PATH="$d:$PATH" POWER=AC HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
-  check "battery-only limit off on AC" grep -Fxq 0 "$d/launch"
+  check "battery-only limit off on AC" grep -Fxq 0 "$d/home/launch"
   PATH="$d:$PATH" POWER=Battery HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
   printf '%s\n' "$prefix" "$cache/d9mt/air-cache.sqlite3" 40 cz.jandrly.swtoronmac.swtor swtor.exe >"$d/expected"
-  check "the installed hook selects the new prefix and game identity" cmp "$d/launch" "$d/expected"
+  check "the installed hook selects the new prefix and game identity" cmp "$d/home/launch" "$d/expected"
   HOME="$d/home" "$BASH" "$wine/bin/wine64-preloader" wine64 reg.exe >"$d/launch"
-  check "helpers get no game identity" grep -Fxq helper "$d/launch"
+  check "helpers get no game identity" grep -Fxq helper "$d/home/launch"
   check "only current runtime controls" test -z "$(grep -E '^(D9MT_|MULLION_)' "$som/env-arm64" | grep -Ev '^D9MT_(AIR_CACHE|PSO_ARCHIVE_DIR|FPS_CAP)=' || true)"
   fx_030_receipt
+  fx_030_carry
   printf 'retina=$(touch "%s/pwned")\n' "$d" >"$conf"
   fx_030 fail prepare-play
   check "settings never executed" test ! -e "$d/pwned"
@@ -410,6 +522,7 @@ STANDIN
   mv "$prefix" "$d/retained"
   mv "$cache" "$d/retained-cache"
 
+  user=drive_c/users/crossover
   settings="$user/$localdata/swtor/settings"
   docs="$user/Documents/$name"
   mkdir -p "$som/engine/bin" "$som/prefix/$settings/GUIProfiles" "$som/prefix/$docs"/{Screenshots,CombatLogs} "$identity" "$wine/bin-real"
@@ -455,15 +568,25 @@ STANDIN
   check "only 12 current settings" test "$(wc -l <"$conf" | tr -d ' ')" = 12
   cp -R "$som/prefix" "$d/migrated"
   rm "$d/migrated/$settings/ContextError.ini"
+  mv "$d/migrated/$user" "$d/migrated/drive_c/users/$USER"
   check "all settings and local files except ContextError.ini" diff -r "$d/migrated/drive_c/users" "$prefix/drive_c/users"
+  echo keep >"$prefix/drive_c/users/$USER/backup.zip"
+  cp -R "$prefix/drive_c/users" "$d/native"
+  fx_030 ok prepare-play
+  fx_030 ok repair
+  check "Play and Repair keep native settings and backups" diff -r "$d/native" "$prefix/drive_c/users"
   fx_030 ok rollback
   check "back to legacy" grep -Fxq legacy "$som/generation"
   fx_030 fail prepare-play
   check "legacy wrappers restored exactly" diff -r "$bs" "$d/previous"
   check "legacy Game Mode bundle" diff -r "$som/gamemode" "$d/legacy/gamemode"
+  mv "$prefix" "$d/first-prefix"
+  mv "$som/prefix/$user" "$som/prefix/drive_c/users/Test Player"
   rm "$conf"
   printf '%s\n' vsync=on fpslimit=45 >"$som/settings.conf"
   fx_030 ok migrate
+  check "one custom profile becomes native" diff -r "$d/migrated/drive_c/users" "$prefix/drive_c/users"
+  mv "$som/prefix/drive_c/users/Test Player" "$som/prefix/$user"
   check "imported VSync on" grep -Fxq vsync=1 "$conf"
   check "imported DX9 cap" grep -Fxq fps_limit=40 "$conf"
   cp "$d/legacy/settings.conf" "$som/settings.conf"
@@ -476,7 +599,15 @@ STANDIN
   rm "$som/wine64-preloader.arm64.sha256"
   echo legacy >"$som/generation"
   fx_030 ok rollback
+  mv "$prefix" "$d/custom-prefix"
+  mv "$som/prefix/$user" "$som/prefix/drive_c/users/First"
+  cp -R "$som/prefix/drive_c/users/First" "$som/prefix/drive_c/users/Second"
   fx_030 ok migrate
+  check "ambiguous profiles keep their names" eval '[ ! -e "$prefix/drive_c/users/$USER" ] &&
+    [ -s "$prefix/drive_c/users/First/$localdata/swtor/settings/KeyBindings.ini" ] &&
+    [ -s "$prefix/drive_c/users/Second/$localdata/swtor/settings/KeyBindings.ini" ]'
+  mv "$som/prefix/drive_c/users/First" "$som/prefix/$user"
+  mv "$som/prefix/drive_c/users/Second" "$d/second-profile"
   fx_030 ok uninstall
   for file in engine prefix env settings.conf install-manifest.json gamemode; do
     check "legacy $file untouched" diff -r "$som/$file" "$d/legacy/$file"

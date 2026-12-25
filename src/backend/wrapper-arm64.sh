@@ -18,7 +18,7 @@ shift
 unset WINELOADER WINELOADERNOEXEC WINEPRELOADRESERVE WINEPRELOADERDUMMYVAR WINESERVERSOCKET WINEDLLPATH
 unset WINEDLLOVERRIDES WINE_COMPATDB WINE_COMPATDB_FILE WINE_MAC_APP_NAME WINE_MAC_APP_BUNDLE WINE_MAC_APP_BUNDLE_ID WINE_MAC_APP_ICON
 unset SWTOR_ATTEMPT_ID WINE_MACDRV_MOUSE_SCALE WINE_PROF_SERVICE WINE_COMPATDB_APP_PID
-unset SWTOR_METALFX SWTOR_FPS_LIMIT_BATTERY
+unset SWTOR_APP_VERSION SWTOR_METALFX SWTOR_FPS_LIMIT_BATTERY
 for key in "${!WINE_HEAT_@}" "${!FEX_@}" "${!D9MT_@}" "${!MULLION_@}" "${!DXMT_@}" "${!DXVK_@}"; do
   unset "$key"
 done
@@ -35,15 +35,21 @@ while IFS= read -r line || [ -n "$line" ]; do
     SWTOR_VSYNC=[01]) SWTOR_VSYNC=${line#*=} ;;
     SWTOR_MOUSE_LOOK_SPEED=0.5|SWTOR_MOUSE_LOOK_SPEED=1|SWTOR_MOUSE_LOOK_SPEED=1.5|SWTOR_MOUSE_LOOK_SPEED=2) mouse_speed=${line#*=} ;;
     SWTOR_DEBUG_LOGGING=[01]) debug_logging=${line#*=} ;;
+    SWTOR_APP_VERSION=*[!0-9A-Za-z.+-]*) exit 1 ;;
+    SWTOR_APP_VERSION=?*) export "${line?}" ;;
     MTL_HUD_ENABLED=[01]|SWTOR_METALFX=[01]|SWTOR_RETINA=[01]|SWTOR_NATIVE_FULLSCREEN=[01]|\
     SWTOR_FPS_LIMIT_BATTERY=[01]|SWTOR_GAME_MODE=[01]|SWTOR_PHYSICAL_KEYBOARD=[01]) export "${line?}" ;;
     *) exit 1 ;;
   esac
 done <"$som/env-arm64"
 
-mkdir -p "$logs"
+holdlog=/dev/null serverlog=/dev/null
+if [ ! -L "$logs" ] && mkdir -p "$logs" 2>/dev/null && [ -w "$logs" ]; then
+  if [ ! -L "$logs/hold.log" ] && { : >>"$logs/hold.log"; } 2>/dev/null; then holdlog=$logs/hold.log; fi
+  if [ ! -L "$logs/wineserver.log" ]; then serverlog=$logs/wineserver.log; fi
+fi
 status=0
-"$hold" --start-session "$logs/wineserver.log" </dev/null >/dev/null 2>>"$logs/hold.log" || status=$?
+"$hold" --start-session "$serverlog" </dev/null >/dev/null 2>>"$holdlog" || status=$?
 case $status in 0|3) ;; *) exit 1 ;; esac
 
 # Only the executable selects the renderer. Later arguments can contain account data.
@@ -83,16 +89,21 @@ case "$game" in
     export DXVK_CONFIG="d3d9.presentInterval=$SWTOR_VSYNC"
     if [ "${SWTOR_METALFX:-0}" = 1 ]; then export D9MT_SCENE_SCALE=0.6666667; fi
     if [ "$debug_logging" = 1 ]; then export DXVK_LOG_LEVEL=info D9MT_PROFILE=1; fi
-    export D9MT_AIR_CACHE="$cache/d9mt/air-cache.sqlite3" D9MT_PSO_ARCHIVE_DIR="$cache/d9mt/pso" ;;
+    export D9MT_AIR_CACHE="$cache/d9mt/air-cache.sqlite3" D9MT_PSO_ARCHIVE_DIR="$cache/d9mt/pso"
+    export D9MT_STATE_CACHE="$cache/d9mt/state" D9MT_STATE_CACHE_MAX=2048 ;;
   swtor_RC2.exe)
-    export WINEDLLOVERRIDES="d3d9=b;d3d12,d3d12core,dxgi,winemetal=b" DXMT_CACHE_DIR="$cache/mullion"
+    export WINEDLLOVERRIDES="d3d9=b;d3d12,d3d12core,dxgi,winemetal=b"
+    # I isolate these shards because Mullion removes older versions from its cache.
+    shaders=$cache/mullion/swtor_RC2.exe
+    for p in "$HOME/Library/Caches" "${cache%/*}" "$cache" "$cache/mullion" "$shaders"; do [ ! -L "$p" ] || exit 1; done
+    mkdir -p "$shaders"
+    export MULLION_SHADER_CACHE_PATH="$shaders" MULLION_USE_DEFAULT_METAL_CACHE=1
     if [ "$debug_logging" = 1 ]; then export MULLION_LOG_LEVEL=debug; fi
     config=$cache/mullion/session.conf
-    [ ! -L "${cache%/*}" ] && [ ! -L "$cache" ] && [ ! -L "$cache/mullion" ] && [ ! -d "$config" ] || exit 1
+    [ ! -d "$config" ] || exit 1
     if [ "$fps" = 0 ]; then
       rm -f "$config"
     else
-      mkdir -p "$cache/mullion"
       tmp=$(mktemp "$config.XXXXXX")
       trap 'rm -f "$tmp"' EXIT
       printf 'd3d12.preferredMaxFrameRate = %s\n' "$fps" >"$tmp"
@@ -109,4 +120,7 @@ if [ -f "$WINE_MAC_APP_BUNDLE/Contents/Resources/app.icns" ]; then
 fi
 dir=${path%/*}
 if [ "$dir" = "$path" ]; then dir=.; fi
-exec "$hold" --run-game "$logs/hold.log" "$game" "$engine/launch-game.sh" "$game" "$dir" "$fps" "$@"
+# I also pass the ID as an argument because hold-launcher clears it from the environment.
+attempt=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+export SWTOR_ATTEMPT_ID="$attempt"
+exec "$hold" --run-game "$holdlog" "$game" "$engine/launch-game.sh" "$game" "$dir" "$fps" "$attempt" "$@"

@@ -16,6 +16,7 @@ prepare_play() {
   cmp -s "$ENGINE/d3d9.dll" "$PREFIX/drive_c/windows/system32/d3d9.dll" || die "Repair DirectX 9"
   settings_load
   verify_identity
+  import_state play
   write_env
   update_hook play
   sync_mac_driver

@@ -6,7 +6,7 @@ I use `scripts/stage-components.sh --standin <new-directory>` for an offline fix
 Without that flag I download the pinned archives and verify their SHA-256 hashes
 before unpacking them. I keep the downloads under `$SWTOR_ON_MAC_CACHE_DIR/downloads`.
 
-I pin Wine `973ac71` (including d3dx9), FEX `361851d`, d9mt `5019268` and Mullion
+I pin Wine `973ac71` (including d3dx9), FEX `361851d`, d9mt `f92d2a0` and Mullion
 `21cb435` in [prebuilt.lock](../prebuilt.lock). I keep d9mt's licenses, notices
 and private `d9mtmetal` bridge together under `components-arm64/d9mt/`.
 I run `scripts/stage-components.sh --bundle <new-directory>` to stage the replacements

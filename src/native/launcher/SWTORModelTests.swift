@@ -174,6 +174,21 @@ enum SWTORModelTests {
     try check(model.snapshot.modal?.body == .message("Target exited"), "Show Game rechecks prepare-play")
     try check(!model.updater.shouldPostponeRelaunch && resumed == 1, "idle resumes once")
 
+    func logPhase() -> LauncherRowActionPhase? {
+      let rows = model.snapshot.settings.tabs.flatMap { $0.sections }.flatMap { $0.rows }
+      guard let row = rows.first(where: { $0.id == "Collect Logs" }),
+            case .action(_, let phase, _) = row.kind else { return nil }
+      return phase
+    }
+    try "echo called >>\"${0%/*}/backend/calls\"; exit 1"
+      .write(to: directory.appendingPathComponent("collect-logs.sh"), atomically: true, encoding: .utf8)
+    model.collectLogs()
+    model.collectLogs()
+    try check(logPhase() == .busy, "log collection starts in the drawer")
+    await model.job?.value
+    try check(logPhase() == .idle && (try calls()).filter { $0 == "called" }.count == 1,
+              "log collection runs once and resets after failure")
+
     for selector in ["standardUserDriverShouldHandleShowingScheduledUpdate:andInImmediateFocus:",
                      "standardUserDriverWillHandleShowingUpdate:forUpdate:state:",
                      "updater:shouldPostponeRelaunchForUpdate:untilInvokingBlock:"] {

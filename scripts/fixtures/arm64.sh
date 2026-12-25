@@ -6,9 +6,13 @@ case "$1" in
   --start-session) [ -z "${WINE_MAC_APP_NAME:-}${WINEDLLOVERRIDES:-}" ] ;;
   --run-game)
     shift 3
+    [ "$SWTOR_ATTEMPT_ID" = "$5" ] || exit 1
+    unset SWTOR_ATTEMPT_ID
     case "${SWTOR_ON_MAC_TEST_FAULT:-}" in
       heat) export WINE_COMPATDB="${WINE_COMPATDB%;env=*}" ;;
       d9mt) export D9MT_PROFILE=1 ;;
+      D9MT_STATE_CACHE) export D9MT_STATE_CACHE=/other ;;
+      MULLION_SHADER_CACHE_PATH|MULLION_USE_DEFAULT_METAL_CACHE) unset "$SWTOR_ON_MAC_TEST_FAULT" ;;
     esac
     export HELD=1
     exec "$@" ;;
@@ -25,23 +29,26 @@ fx_wrapper_arm64() {
   local bin="$engine/wine.app/Contents/SharedSupport/wine/bin"
   mkdir -p "$bin" "$som/prefix-arm64/drive_c" "$som/gamemode/Star Wars - The Old Republic.app"
   fx_hold "$engine/hold-launcher"
-  printf '%s\n' '#!/bin/bash' 'shift 3; exec "$SWTOR_ENGINE/bin/wine" "$@"' >"$engine/launch-game.sh"
+  printf '%s\n' '#!/bin/bash' 'shift 4; exec "$SWTOR_ENGINE/bin/wine" "$@"' >"$engine/launch-game.sh"
   chmod +x "$engine/launch-game.sh"
   cat >"$bin/wine" <<'STUB'
 #!/bin/bash
+exec >"$HOME/out"
+[ -z "${DXMT_CACHE_DIR+x}" ] || exit 1
 if [ "$1" = start.exe ] && [ "$2" = /exec ]; then echo started; shift 2; fi
 [ "$2" = "--session=SecretCanary" ] || exit 1
 echo "${WINE_MACDRV_MOUSE_SCALE:-}:${DXVK_LOG_LEVEL:-}:${D9MT_PROFILE:-}" >"$HOME/driver"
 printf '%s\n' "$1" "$FEX_HARDWARE_TSO" "$FEX_APP_DATA_LOCATION" "${HELD:-no}" \
   "${WINE_MAC_APP_NAME:-}" "${WINE_MAC_APP_BUNDLE:-}" "${WINE_MAC_APP_BUNDLE_ID:-}" \
-  "${WINEDLLOVERRIDES:-}" "${D9MT_AIR_CACHE:-}" "${DXMT_CACHE_DIR:-}"
+  "${WINEDLLOVERRIDES:-}" "${D9MT_AIR_CACHE:-}" "${MULLION_SHADER_CACHE_PATH:-}"
 STUB
   chmod +x "$bin/wine"
   echo arm64 >"$som/generation"
   echo SWTOR_RENDERER=dx9 >"$som/env-arm64"
   for exe in swtor.exe swtor_RC2.exe reg.exe; do
     HOME=$d WINEDLLOVERRIDES=old WINE_MAC_APP_NAME=old DXVK_LOG_LEVEL=old D9MT_PROFILE=1 \
-      "$wrapper" wine64 "C:\\$exe" --session=SecretCanary swtor.exe >"$d/out"
+      "$wrapper" wine64 "C:\\$exe" --session=SecretCanary swtor.exe >"$d/stdout"
+    check "private trace" test ! -s "$d/stdout"
     check "$exe clears inherited debug controls" grep -q '::$' "$d/driver"
     {
       printf '%s\n' "C:\\$exe" 1 "$cache/fex"
@@ -50,7 +57,7 @@ STUB
       else
         printf '%s\n' 1 "Star Wars - The Old Republic" "$som/gamemode/Star Wars - The Old Republic.app" cz.jandrly.swtoronmac.swtor
         if [ "$exe" = swtor.exe ]; then printf '%s\n' d3d9=n,b "$cache/d9mt/air-cache.sqlite3" ""
-        else printf '%s\n' 'd3d9=b;d3d12,d3d12core,dxgi,winemetal=b' "" "$cache/mullion"; fi
+        else printf '%s\n' 'd3d9=b;d3d12,d3d12core,dxgi,winemetal=b' "" "$cache/mullion/swtor_RC2.exe"; fi
       fi
     } >"$d/expected"
     check "$exe overrides, identity and caches" cmp "$d/expected" "$d/out"
@@ -68,16 +75,21 @@ STUB
   done
   echo SWTOR_RENDERER=dx12 >"$som/env-arm64"
   touch "$d/swtor_RC2.exe"
-  HOME=$d "$wrapper" wine64 "$d/swtor.exe" --session=SecretCanary >"$d/out"
+  HOME=$d "$wrapper" wine64 "$d/swtor.exe" --session=SecretCanary
   check "the sibling client starts with dx12 selected" grep -Fxq "$d/swtor_RC2.exe" "$d/out"
   { echo started; cat "$d/out"; } >"$d/expected"
-  HOME=$d "$wrapper" wine64 start.exe /exec "$d/swtor.exe" --session=SecretCanary >"$d/out" || true
+  HOME=$d "$wrapper" wine64 start.exe /exec "$d/swtor.exe" --session=SecretCanary || true
   check "start.exe preserves /exec and the same DX12 launch" cmp "$d/expected" "$d/out"
+  rmdir "$cache/mullion/swtor_RC2.exe"
+  ln -s "$d" "$cache/mullion/swtor_RC2.exe"
+  if HOME=$d "$wrapper" wine64 swtor_RC2.exe --session=SecretCanary; then bad "linked shader cache accepted"
+  else ok "linked shader cache refused"; fi
   echo "MTL_HUD_ENABLED=\$(touch '$d/executed')" >>"$som/env-arm64"
+  rm "$cache/mullion/swtor_RC2.exe"
   if HOME=$d "$wrapper" wine64 swtor.exe --session=SecretCanary >"$logs/rejected" 2>&1 || [ -e "$d/executed" ]; then
     bad "env data executed or accepted"
   else ok "invalid env refused as data"; fi
-  if grep -rF SecretCanary "$logs"; then bad "account argument logged"; else ok "no account argument logged"; fi
+  if grep -rqF SecretCanary "$logs"; then bad "account argument logged"; else ok "no account argument logged"; fi
 }
 
 fx_prebuilt_lock() {
@@ -167,20 +179,24 @@ fx_collect_logs_030() {
   echo 'Star Wars - The Old Republic' >>"$diag/wine-arm64.ips"
   touch "$gs/AccountCanary_Account.ini"
   printf '%s\n' '[Renderer]' 'Width = 2560' '[Game]' 'secret = IniCanary' >"$gs/client_settings.ini"
+  local other="$som/prefix-arm64/drive_c/users/Another/AppData/Local/SWTOR/swtor/settings"
+  mkdir -p "$other"
+  printf '%s\n' '[Renderer]' 'Width = 1280' >"$other/client_settings.ini"
   echo arm64 >"$som/generation"
   echo RegistryCanary >"$som/prefix-arm64/mac-driver.reg"
   printf '%s\n' renderer=dx9 vsync=0 fps_limit=120 token=SettingsCanary >"$som/settings-03.conf"
   printf '%s\n' FEX_HARDWARE_TSO=1 SWTOR_VSYNC=1 SWTOR_FPS_LIMIT=120 'command=swtor.exe --session=EnvCanary' >"$som/env-arm64"
   echo 'AccountCanary UserCanary --session=CliCanary name@example.com' >"$logs/wine.log"
-  echo wine_pid=12345 >"$logs/launch-receipt.txt"
+  printf '%s\n' wine_pid=12345 "verification=failed: components" >"$logs/launch-receipt.txt"
   echo 'eyJLeakCanary' >"$logs/test.log"
   printf '#!/bin/sh\necho 2147483648\n' >"$d/bin/sysctl"
   chmod +x "$d/bin/sysctl"
-  zip=$(PATH="$d/bin:$PATH" SWTOR_ON_MAC_ROOT=$d "$r/collect-logs.sh" "$d" 2>"$d/errors")
+  zip=$(USER=UserCanary PATH="$d/bin:$PATH" SWTOR_ON_MAC_ROOT=$d "$r/collect-logs.sh" "$d" 2>"$d/errors")
   unzip -p "$zip" >"$d/all"
   check "ARM64 account, profile, email, settings and arguments excluded" eval '! grep -Ei "Canary|name@example" "$d/all"'
   check "leak check drops an incomplete token" grep -q 'logs/test.log' "$d/all"
   check "Mach9 crash report preserves the title" grep -Fxq 'Star Wars - The Old Republic' "$d/all"
+  check "failure before stale session" eval 'unzip -p "$zip" "*/session-report.txt" | sed -n 1p | piped "failed"'
   check "ARM64 graphics" grep -Fxq 'Width = 2560' "$d/all"
   check "ARM64 cache sizes" grep -q 'ARM64 d9mt cache' "$d/all"
   check "launch receipt in logs" grep -Fxq wine_pid=12345 "$d/all"

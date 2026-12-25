@@ -5,7 +5,7 @@ import SwiftUI
 enum SWTORPreview: String, CaseIterable {
   case readyDX9 = "ready-dx9"
   case readyDX12 = "ready-dx12"
-  case install, running
+  case ready, install, running, collecting
   case graphics = "settings-graphics"
   case input = "settings-input"
   case maintenance = "settings-maintenance"
@@ -21,7 +21,7 @@ enum SWTORPreview: String, CaseIterable {
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
     for preview in SWTORPreview.allCases {
       let width = preview == .minimum ? 760 : 1100
-      let height = preview == .minimum ? 540 : 700
+      let height = preview == .minimum ? 540 : (preview == .collecting ? 800 : 700)
       let file = output.appendingPathComponent(preview.rawValue + ".png")
       let model = SWTORLauncherModel.preview(preview)
       KitPicture.write(

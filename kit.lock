@@ -1,4 +1,4 @@
-KIT_TAG=kit-v1.0.0
-KIT_VERSION=1.0.0
-KIT_URL=https://github.com/jdrly/onmac-io/releases/download/kit-v1.0.0/onmac-kit-1.0.0.tar.xz
-KIT_SHA256=800f58d9565160eea0538fcc5544c7485c6fa44df7e00ae2b1fce6a39027c73b
+KIT_TAG=kit-v1.0.1
+KIT_VERSION=1.0.1
+KIT_URL=https://github.com/jdrly/onmac-io/releases/download/kit-v1.0.1/onmac-kit-1.0.1.tar.xz
+KIT_SHA256=82315156f4c6f38ebd1532b915bfae02edfe6a55ad35b5d8f93712b30daa13ec

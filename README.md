@@ -5,7 +5,7 @@
 I ask before upgrading a 0.1.x install. Play checks the hook through `backend/main.sh prepare-play`.
 Show Game brings a running session forward. I lock renderer changes and defer update relaunches
 until the session ends. Closing the window leaves the game running. I pin Mach9 v0.8.1,
-the Wine and FEX replacements, d9mt and Mullion in [prebuilt.lock](prebuilt.lock).
+the Wine and FEX replacements, d9mt `f92d2a0` and Mullion in [prebuilt.lock](prebuilt.lock).
 I use stand-ins for PR checks.
 See [Building 0.3](docs/building.md) and [ADR 0010](docs/adr/0010-mach9-arm64.md).
 
@@ -18,6 +18,15 @@ I include the latest [launch receipt](CONTEXT.md#settings-and-diagnostics) in Co
 as `logs/launch-receipt.txt`. If a component changed, a native `d3dx9_43.dll` is in the
 game folder or prefix, or the renderer settings disagree, I stop before starting the
 game and record the reason under `verification`.
+
+I copy the old player settings into the Mac user's profile on upgrade. On the first
+Play I look for a compatible DirectX 9 pipeline state cache. I keep DirectX 12
+shaders separate so I can roll back safely. I keep the last five verified starts
+in [the session logs](docs/adr/0012-arm64-cache-profile-and-log-capture.md).
+
+I use **Ignore Keyboard Layout for Keybinds** in Game & Input to bind keys by
+position. In Maintenance I can **Check Now** independently of Automatic Updates.
+**Collect Logs** shows **Collecting…** until it finishes.
 
 ## Current release (0.1.18.1)
 
