@@ -60,6 +60,7 @@ fx_030_import() {
 fx_030_launch() {
   PATH="$d:$PATH" POWER=$1 HOME="$d/home" SWTOR_ON_MAC_TEST_FAULT="$fault" \
     WINE_HEAT_WAKE=skip WINE_HEAT_EXE=old FEX_DISKCACHE=1 D9MT_SCENE_SCALE=old D9MT_PROFILE=old \
+    DXVK_CONFIG=old DXVK_CONFIG_FILE=old DXVK_TEST=old SWTOR_VSYNC=0 \
     MULLION_CONFIG_FILE=old MULLION_CONFIG=old MULLION_LOG_LEVEL=old DXMT_TEST=old \
     "$BASH" "$wine/bin/wine-preloader" wine64 "$2" --session=SecretCanary >"$d/launch"
 }
@@ -84,6 +85,11 @@ fx_030_receipt() {
   printf '%s\n' 'exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe' \
     'exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe' >"$d/rules"
   fx_030_launch Battery "$game"
+  check "DX9 fallback forces VSync" grep -Fxq DXVK_CONFIG=d3d9.presentInterval=1 "$receipt"
+  sed '/^SWTOR_VSYNC=/d; s/^SWTOR_FPS_LIMIT=40$/SWTOR_FPS_LIMIT=45/' "$som/env-arm64" >"$d/old-env"
+  mv "$d/old-env" "$som/env-arm64"
+  fx_030_launch Battery "$game"
+  check "older env defaults to forced VSync" grep -Fxq DXVK_CONFIG=d3d9.presentInterval=1 "$receipt"
   check "DX9 literal rules" cmp "$d/rules" "$d/home/rules"
   check "DX9 scale and cap, no inherited options" grep -Fxq '0.6666667:40::' "$d/home/options"
   check "receipt identifies the Wine process" grep -Fxq "wine_pid=$(cat "$d/home/pid")" "$receipt"
@@ -93,15 +99,19 @@ fx_030_receipt() {
   hash=$("${digest[@]}" <"$bridge")
   check "receipt identifies the staged bridge" grep -Fxq "${hash%% *}  $file/dxgi/dxmt/aarch64-unix/winemetal.so" "$receipt"
   fx_030 ok settings-set metalfx 0
-  fx_030 ok settings-set fps_limit 60
+  fx_030 ok settings-set fps_limit 120
+  fx_030 ok settings-set vsync 0
   fx_030 ok prepare-play
+  fx_030_launch Battery "$game"
+  check "DX9 follows in-game VSync" grep -Fxq DXVK_CONFIG=d3d9.presentInterval=-1 "$receipt"
+  check "DX9 cap at 120" grep -Fxq D9MT_FPS_CAP=120 "$receipt"
   fx_030_launch AC "$game"
   check "DX9 scale off on fallback, cap off on AC" grep -Fxq ':0::' "$d/home/options"
   touch "$bs/game/swtor_RC2.exe"
   fx_030_launch Battery "$game"
   check "DX12 literal rules" cmp "$d/rules" "$d/home/rules"
   check "DX12 config and debug level, no d9mt" grep -Fxq "::Z:$config:debug" "$d/home/options"
-  echo 'd3d12.preferredMaxFrameRate = 60' >"$d/cap"
+  echo 'd3d12.preferredMaxFrameRate = 120' >"$d/cap"
   check "DX12 exact cap" cmp "$d/cap" "$config"
   check "private config" test "$(stat -f %Lp "$config")" = 600
   check "receipt names selected executable" grep -Fxq exe=swtor_RC2.exe "$receipt"
@@ -265,6 +275,8 @@ if [ "$*" = "regedit /S -" ]; then
   exit 0
 fi
 [ -z "${WINE_HEAT_WAKE+x}${WINE_HEAT_EXE+x}${FEX_DISKCACHE+x}${DXMT_TEST+x}${MULLION_CONFIG+x}" ] || exit 1
+[ -z "${DXVK_TEST+x}${DXVK_CONFIG_FILE+x}" ] || exit 1
+case "$1" in *swtor.exe) ;; *) [ -z "${DXVK_CONFIG+x}" ] || exit 1 ;; esac
 echo "$$" >"$HOME/pid"
 printf '%s\n' "${WINE_COMPATDB:-}" >"$HOME/rules"
 printf '%s:%s:%s:%s\n' "${D9MT_SCENE_SCALE:-}" "${D9MT_FPS_CAP:-}" "${MULLION_CONFIG_FILE:-}" "${MULLION_LOG_LEVEL:-}" >"$HOME/options"
@@ -288,13 +300,28 @@ STANDIN
   check "Wine uses the pinned FEX translator" cmp "$som/engine-arm64/$file/aarch64-windows/xtajit64.dll" "$payload/fex/aarch64-windows/libarm64ecfex.dll"
   check "Mullion uses a private bridge" test ! -L "$som/engine-arm64/$file/dxgi/dxmt/aarch64-unix/winemetal.so"
   for b in d9mt mullion fex; do check "$b cache" test -d "$cache/$b"; done
+  grep -v '^retina=' "$conf" >"$d/incomplete"
+  mv "$d/incomplete" "$conf"
+  fx_030 fail settings-get
+  sed '/^vsync=/d; s/^fps_limit=.*/fps_limit=45/' "$conf" >"$d/old"
+  echo retina=1 >>"$d/old"
+  mv "$d/old" "$conf"
+  fx_030 ok settings-get
+  check "old settings default VSync on" grep -Fxq '@kv vsync 1' "$out"
+  check "old settings map 45 to 40" grep -Fxq '@kv fps_limit 40' "$out"
   ln "$conf" "$d/defaults"
+  fx_030 ok settings-set renderer dx12
+  check "save upgrades to 12 settings" test "$(wc -l <"$conf")" -eq 12
+  check "save persists default VSync" grep -Fxq vsync=1 "$conf"
+  check "save persists normalized cap" grep -Fxq fps_limit=40 "$conf"
   for pair in $pairs; do fx_030 ok settings-set "${pair%%=*}" "${pair#*=}"; done
   check "atomic replacement keeps old inode intact" grep -Fxq renderer=dx9 "$d/defaults"
   fx_030 ok settings-get
   for pair in $pairs; do check "read $pair" grep -Fxq "@kv ${pair%%=*} ${pair#*=}" "$out"; done
   cp "$conf" "$d/valid"
-  for key in memory vsync dx12driver dx12fit overlay overlaylines dx12.foo; do fx_030 fail settings-set "$key" 1; done
+  for key in memory dx12driver dx12fit overlay overlaylines dx12.foo; do fx_030 fail settings-set "$key" 1; done
+  fx_030 fail settings-set vsync 2
+  fx_030 fail settings-set fps_limit 45
   fx_030 fail settings-set fps_limit 31
   fx_030 fail settings-set retina "\$(touch '$d/pwned')"
   check "rejections preserved settings" cmp "$conf" "$d/valid"
@@ -422,10 +449,10 @@ STANDIN
   check "migration applies the previous keyboard setting" cmp "$d/migrated.reg" "$prefix/mac-driver.reg"
   fx_030 ok prepare-play
   check "legacy import never executes settings" test ! -e "$d/pwned"
-  for pair in renderer=dx12 metalfx=1 fps_limit=45 physical_keyboard=0 metal_hud=1 debug_logging=1; do
+  for pair in renderer=dx12 metalfx=1 fps_limit=40 vsync=0 physical_keyboard=0 metal_hud=1 debug_logging=1; do
     check "imported $pair" grep -Fxq "$pair" "$conf"
   done
-  check "only 11 current settings" test "$(wc -l <"$conf" | tr -d ' ')" = 11
+  check "only 12 current settings" test "$(wc -l <"$conf" | tr -d ' ')" = 12
   cp -R "$som/prefix" "$d/migrated"
   rm "$d/migrated/$settings/ContextError.ini"
   check "all settings and local files except ContextError.ini" diff -r "$d/migrated/drive_c/users" "$prefix/drive_c/users"
@@ -434,7 +461,12 @@ STANDIN
   fx_030 fail prepare-play
   check "legacy wrappers restored exactly" diff -r "$bs" "$d/previous"
   check "legacy Game Mode bundle" diff -r "$som/gamemode" "$d/legacy/gamemode"
+  rm "$conf"
+  printf '%s\n' vsync=on fpslimit=45 >"$som/settings.conf"
   fx_030 ok migrate
+  check "imported VSync on" grep -Fxq vsync=1 "$conf"
+  check "imported DX9 cap" grep -Fxq fps_limit=40 "$conf"
+  cp "$d/legacy/settings.conf" "$som/settings.conf"
   file=swtor-precompiled/Libraries/Wine/bin/wine-preloader
   echo update >>"$d/stock/$file"
   cp -p "$d/stock/$file" "$bs/$file"

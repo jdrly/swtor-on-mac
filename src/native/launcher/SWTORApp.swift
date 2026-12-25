@@ -93,7 +93,13 @@ final class SWTORApp: NSObject, NSApplicationDelegate {
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    model.job == nil ? .terminateNow : .terminateCancel
+    guard model.job == nil else { return .terminateCancel }
+    guard model.saveTask != nil else { return .terminateNow }
+    Task {
+      while let save = model.saveTask { _ = await save.value }
+      NSApp.reply(toApplicationShouldTerminate: model.job == nil)
+    }
+    return .terminateLater
   }
 
   @objc private func settings() {

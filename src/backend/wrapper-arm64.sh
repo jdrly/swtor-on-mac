@@ -17,19 +17,22 @@ fi
 shift
 unset WINELOADER WINELOADERNOEXEC WINEPRELOADRESERVE WINEPRELOADERDUMMYVAR WINESERVERSOCKET WINEDLLPATH
 unset WINEDLLOVERRIDES WINE_COMPATDB WINE_COMPATDB_FILE WINE_MAC_APP_NAME WINE_MAC_APP_BUNDLE WINE_MAC_APP_BUNDLE_ID WINE_MAC_APP_ICON
-unset SWTOR_ATTEMPT_ID WINE_MACDRV_MOUSE_SCALE DXVK_LOG_LEVEL WINE_PROF_SERVICE WINE_COMPATDB_APP_PID
+unset SWTOR_ATTEMPT_ID WINE_MACDRV_MOUSE_SCALE WINE_PROF_SERVICE WINE_COMPATDB_APP_PID
 unset SWTOR_METALFX SWTOR_FPS_LIMIT_BATTERY
-for key in "${!WINE_HEAT_@}" "${!FEX_@}" "${!D9MT_@}" "${!MULLION_@}" "${!DXMT_@}"; do
+for key in "${!WINE_HEAT_@}" "${!FEX_@}" "${!D9MT_@}" "${!MULLION_@}" "${!DXMT_@}" "${!DXVK_@}"; do
   unset "$key"
 done
 export SWTOR_WRAPPED=1 WINEPREFIX="$som/prefix-arm64" SWTOR_ENGINE="$runtime"
 export FEX_HARDWARE_TSO=1 FEX_APP_DATA_LOCATION="$cache/fex" WINEDEBUG=-all
+export SWTOR_VSYNC=1
 renderer=dx9 fps=0 mouse_speed=1 debug_logging=0
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in
     FEX_HARDWARE_TSO=1) ;;
     SWTOR_RENDERER=dx9|SWTOR_RENDERER=dx12) renderer=${line#*=} ;;
-    SWTOR_FPS_LIMIT=0|SWTOR_FPS_LIMIT=30|SWTOR_FPS_LIMIT=40|SWTOR_FPS_LIMIT=45|SWTOR_FPS_LIMIT=60) fps=${line#*=} ;;
+    SWTOR_FPS_LIMIT=0|SWTOR_FPS_LIMIT=30|SWTOR_FPS_LIMIT=40|SWTOR_FPS_LIMIT=60|SWTOR_FPS_LIMIT=120) fps=${line#*=} ;;
+    SWTOR_FPS_LIMIT=45) fps=40 ;;
+    SWTOR_VSYNC=[01]) SWTOR_VSYNC=${line#*=} ;;
     SWTOR_MOUSE_LOOK_SPEED=0.5|SWTOR_MOUSE_LOOK_SPEED=1|SWTOR_MOUSE_LOOK_SPEED=1.5|SWTOR_MOUSE_LOOK_SPEED=2) mouse_speed=${line#*=} ;;
     SWTOR_DEBUG_LOGGING=[01]) debug_logging=${line#*=} ;;
     MTL_HUD_ENABLED=[01]|SWTOR_METALFX=[01]|SWTOR_RETINA=[01]|SWTOR_NATIVE_FULLSCREEN=[01]|\
@@ -77,6 +80,8 @@ exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_ov
 case "$game" in
   swtor.exe)
     export WINEDLLOVERRIDES="d3d9=n,b" D9MT_FPS_CAP="$fps"
+    if [ "$SWTOR_VSYNC" = 1 ]; then export DXVK_CONFIG=d3d9.presentInterval=1
+    else export DXVK_CONFIG=d3d9.presentInterval=-1; fi
     if [ "${SWTOR_METALFX:-0}" = 1 ]; then export D9MT_SCENE_SCALE=0.6666667; fi
     if [ "$debug_logging" = 1 ]; then export DXVK_LOG_LEVEL=info D9MT_PROFILE=1; fi
     export D9MT_AIR_CACHE="$cache/d9mt/air-cache.sqlite3" D9MT_PSO_ARCHIVE_DIR="$cache/d9mt/pso" ;;

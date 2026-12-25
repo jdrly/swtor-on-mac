@@ -71,27 +71,98 @@ enum SWTORModelTests {
       echo '@protocol 1'
       case "$1" in
         status) echo '@kv generation \(generation)'; echo '@kv official_app \(app)' ;;
-        settings-get) echo '@kv renderer dx9' ;;
-        settings-set) [ "$2 $3" = "renderer dx12" ] || exit 1 ;;
-        prepare-play) echo '@error Target exited' ;;
+        settings-get) echo '@kv renderer dx9'; echo '@kv vsync 1'; echo '@kv fps_limit 0' ;;
         *) exit 1 ;;
       esac
       echo '@done'
       """.write(to: script, atomically: true, encoding: .utf8)
       model.refresh()
       await model.job?.value
+      await model.refreshTask?.value
       try check(title(model) == button && model.snapshot.modal == nil, generation + " stage")
     }
     try check(model.snapshot.stage.pinnedContent != nil && model.canConfigure && model.values["renderer"] == "dx9",
               "renderer ready")
     try check(model.snapshot.settings.tabs[0].sections[0].rows.contains { $0.id == "native_fullscreen" },
               "native fullscreen in Graphics")
+    let log = directory.appendingPathComponent("backend/calls")
+    func calls() throws -> [String] {
+      try String(contentsOf: log, encoding: .utf8).components(separatedBy: .newlines).filter { !$0.isEmpty }
+    }
+    try """
+    cd "${0%/*}" || exit 1
+    echo '@protocol 1'
+    echo "$*" >>calls
+    case "$1" in
+      status) echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app' ;;
+      settings-get)
+        [ ! -f unreadable ] || exit 1
+        echo '@kv renderer dx9'
+        echo '@kv vsync 0'
+        echo '@kv fps_limit 0' ;;
+      settings-set)
+        case "$2 $3" in
+          'fps_limit 120') echo '@error Write failed' ;;
+          'fps_limit 60') touch unreadable; echo '@error Save failed' ;;
+        esac ;;
+      prepare-play) echo '@error Target exited' ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+
+    func hasVSync() -> Bool {
+      model.snapshot.settings.tabs[0].sections[0].rows.contains { $0.id == "vsync" }
+    }
+    try check(hasVSync(), "DX9 Force VSync")
     model.set("renderer", "dx12")
-    try check(model.updater.shouldPostponeRelaunch && !model.canConfigure, "busy hold")
+    try check(!hasVSync() && model.values["vsync"] == "1", "DX12 hides and preserves VSync")
+    model.set("renderer", "dx9")
+    model.set("vsync", "0")
+    model.refresh()
+    try check(model.canConfigure && model.job == nil && model.refreshTask == nil && hasVSync() &&
+              model.values["vsync"] == "0" && title(model) == "Play", "optimistic edits stay interactive")
     var resumed = 0
     try check(model.updater.postpone { resumed += 1 }, "Sparkle deferred")
-    model.sessionChanged(.init(elapsedText: "00:00:01"))
+    model.play()
     await model.job?.value
+    try check(try calls() == ["settings-set renderer dx12", "settings-set renderer dx9",
+                              "settings-set vsync 0", "prepare-play"], "Play follows ordered saves")
+    try check(model.values["renderer"] == "dx9" && model.values["vsync"] == "0" && resumed == 1 &&
+              !model.shouldPostponeRelaunch, "latest edits and one idle resume")
+    model.snapshot.modal?.onDismiss()
+
+    model.set("fps_limit", "120")
+    model.set("retina", "1")
+    model.play()
+    await model.job?.value
+    try check(try calls().suffix(3) == ["settings-set fps_limit 120", "settings-get", "settings-set retina 1"],
+              "failed save rereads once, drains remaining edits and cancels Play")
+    try check(model.snapshot.modal?.body == .message("Write failed") && model.values["fps_limit"] == "0" &&
+              model.values["retina"] == "1" && model.values["vsync"] == "0", "save recovery")
+    model.snapshot.modal?.onDismiss()
+
+    model.set("vsync", "1")
+    model.set("fps_limit", "60")
+    model.change("reset-prefix", label: "Reset", confirmation: "Reset?")
+    model.snapshot.modal?.primaryAction.action()
+    await model.job?.value
+    try check(try calls().suffix(3) == ["settings-set vsync 1", "settings-set fps_limit 60", "settings-get"],
+              "failed save cancels confirmed change")
+    try check(model.values["vsync"] == "1" && model.values["fps_limit"] == "0" &&
+              model.snapshot.modal?.body == .message("Save failed"), "failed reread keeps acknowledged edit")
+    model.snapshot.modal?.onDismiss()
+    try FileManager.default.removeItem(at: directory.appendingPathComponent("backend/unreadable"))
+
+    model.refresh()
+    try check(model.refreshTask != nil && model.job == nil && model.canConfigure && title(model) == "Play",
+              "quiet reactivation")
+    model.set("renderer", "dx12")
+    resumed = 0
+    try check(model.updater.postpone { resumed += 1 }, "session handoff deferred")
+    model.sessionChanged(.init(elapsedText: "00:00:01"))
+    _ = await model.saveTask?.value
+    await model.refreshTask?.value
     model.set("renderer", "dx9")
     try check(model.job == nil && model.values["renderer"] == "dx12" && !model.canConfigure &&
               model.snapshot.stage.session?.active == true && title(model) == "Show Game" &&

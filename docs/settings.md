@@ -2,7 +2,20 @@
 
 The main window, the Play SWTOR button and the Settings window in detail. The [README](../README.md) covers install and everyday use.
 
-## The window
+## Graphics in 0.3
+
+In **Graphics > Display**, I turn **Force VSync** on by default for DirectX 9.
+Turn it off to use the game's Vertical Sync setting. I hide the switch for DirectX 12
+and keep the preference in case DirectX 9 starts again.
+
+In **Graphics > Performance**, I offer **Off**, **30**, **40**, **60** and **120**
+for **Frame Rate Limit** on both renderers. I read an older 45 FPS limit as 40.
+The display can still limit the actual frame rate.
+
+I save changes in click order. Play waits for them to finish. If a save fails,
+I show the error and cancel that launch.
+
+## The window in 0.1
 
 - **SWTOR on Mac menu:** *About SWTOR on Mac*, *Check for Updates…*, *Settings…* (⌘,) and
   *Collect Logs…* (see [Getting help](../README.md#getting-help)).
@@ -27,7 +40,7 @@ The main window, the Play SWTOR button and the Settings window in detail. The [R
 - SWTOR on Mac does not need to be open to play: the official app starts the game on SWTOR on
   Mac's engine by itself.
 
-## Settings
+## Settings in 0.1
 
 SWTOR on Mac > **Settings…** (⌘,), while SWTOR on Mac is installed. A sidebar of panes
 (Graphics, Game, Keyboard, Mouse, Play Button, Updates, Troubleshooting; the window opens on

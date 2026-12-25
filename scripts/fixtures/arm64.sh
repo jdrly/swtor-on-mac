@@ -157,7 +157,7 @@ fx_som_shim() {
 }
 
 fx_collect_logs_030() {
-  local r=$1 d=$2 som="$2/home/Library/Application Support/SWTOR on Mac" zip
+  local r=$1 d=$2 som="$2/home/Library/Application Support/SWTOR on Mac" zip pair
   local gs="$som/prefix-arm64/drive_c/users/UserCanary/AppData/Local/SWTOR/swtor/settings"
   local logs="$d/home/Library/Logs/SWTOR on Mac"
   mkdir -p "$gs" "$logs" "$d/home/Library/Caches/SWTOR on Mac/arm64/d9mt" "$d/bin"
@@ -169,8 +169,8 @@ fx_collect_logs_030() {
   printf '%s\n' '[Renderer]' 'Width = 2560' '[Game]' 'secret = IniCanary' >"$gs/client_settings.ini"
   echo arm64 >"$som/generation"
   echo RegistryCanary >"$som/prefix-arm64/mac-driver.reg"
-  printf '%s\n' renderer=dx9 token=SettingsCanary >"$som/settings-03.conf"
-  printf '%s\n' FEX_HARDWARE_TSO=1 'command=swtor.exe --session=EnvCanary' >"$som/env-arm64"
+  printf '%s\n' renderer=dx9 vsync=0 fps_limit=120 token=SettingsCanary >"$som/settings-03.conf"
+  printf '%s\n' FEX_HARDWARE_TSO=1 SWTOR_VSYNC=1 SWTOR_FPS_LIMIT=120 'command=swtor.exe --session=EnvCanary' >"$som/env-arm64"
   echo 'AccountCanary UserCanary --session=CliCanary name@example.com' >"$logs/wine.log"
   echo wine_pid=12345 >"$logs/launch-receipt.txt"
   echo 'eyJLeakCanary' >"$logs/test.log"
@@ -184,8 +184,9 @@ fx_collect_logs_030() {
   check "ARM64 graphics" grep -Fxq 'Width = 2560' "$d/all"
   check "ARM64 cache sizes" grep -q 'ARM64 d9mt cache' "$d/all"
   check "launch receipt in logs" grep -Fxq wine_pid=12345 "$d/all"
-  check "safe env" grep -Fxq FEX_HARDWARE_TSO=1 "$d/all"
-  check "safe settings" grep -Fxq renderer=dx9 "$d/all"
+  for pair in FEX_HARDWARE_TSO=1 SWTOR_VSYNC=1 SWTOR_FPS_LIMIT=120 renderer=dx9 vsync=0 fps_limit=120; do
+    check "safe diagnostic setting $pair" grep -Fxq "$pair" "$d/all"
+  done
 }
 
 fx_appcast_030() {

@@ -76,9 +76,9 @@ extension SWTORLauncherModel {
           toggle("metalfx", "MetalFX Upscaling", subtitle: "For DirectX 9, set in-game Anti-Aliasing to Off or Medium."),
           toggle("retina", "Retina Mode"),
           toggle("native_fullscreen", "Native Fullscreen"),
-        ]),
+        ] + ((values["renderer"] ?? "dx9") != "dx12" ? [toggle("vsync", "Force VSync")] : [])),
         .init(id: "performance", title: "Performance", rows: [
-          segments("fps_limit", "Frame Rate Limit", ["0", "30", "40", "45", "60"]),
+          segments("fps_limit", "Frame Rate Limit", ["0", "30", "40", "60", "120"]),
           toggle("fps_limit_battery", "Only on battery"),
         ]),
       ]),
