@@ -72,7 +72,6 @@ enum SWTORModelTests {
       case "$1" in
         status) echo '@kv generation \(generation)'; echo '@kv official_app \(app)' ;;
         settings-get) echo '@kv renderer dx9'; echo '@kv vsync 1'; echo '@kv fps_limit 0' ;;
-        prepare-play) echo '@error Target exited' ;;
         *) exit 1 ;;
       esac
       echo '@done'

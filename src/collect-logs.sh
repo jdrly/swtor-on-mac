@@ -883,8 +883,8 @@ for f in env settings.conf dxvk.conf install-manifest.json d9mt-ab.env; do add "
 # Only recognized settings with finite values belong in diagnostics.
 for f in env-arm64 settings-03.conf; do
   [ -f "$SOM/$f" ] && [ ! -L "$SOM/$f" ] || continue
-  LC_ALL=C grep -E '^((SWTOR_)?[A-Z_]+|[a-z_]+)=(0|1|0\.5|1\.5|2|30|40|45|60|dx9|dx12)$' "$SOM/$f" |
-    grep -Ei '^(SWTOR_)?(renderer|metalfx|retina|native_fullscreen|fps_limit|fps_limit_battery|game_mode|metal_hud|physical_keyboard|mouse_look_speed|debug_logging|MTL_HUD_ENABLED|FEX_HARDWARE_TSO)=' |
+  LC_ALL=C grep -E '^((SWTOR_)?[A-Z_]+|[a-z_]+)=(0|1|0\.5|1\.5|2|30|40|45|60|120|dx9|dx12)$' "$SOM/$f" |
+    grep -Ei '^(SWTOR_)?(renderer|vsync|metalfx|retina|native_fullscreen|fps_limit|fps_limit_battery|game_mode|metal_hud|physical_keyboard|mouse_look_speed|debug_logging|MTL_HUD_ENABLED|FEX_HARDWARE_TSO)=' |
     redact >"$out/$f"
 done
 if [ "$generation" != none ]; then echo "$generation" | redact >"$out/generation"; fi
