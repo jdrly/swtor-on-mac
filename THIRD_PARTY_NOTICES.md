@@ -7,12 +7,13 @@ at install time. The official launcher and game come from Broadsword.
 
 I keep the notices from the replacement archives in `Resources/components-arm64`
 alongside their binaries. I build the Wine replacements from
-[jdrly/wine](https://github.com/jdrly/wine/tree/dd05963f45101887fe20bce402a8c0b6c8f20c4f)
+[jdrly/wine](https://github.com/jdrly/wine/tree/973ac7160542973b8cdda951fbc2bb6fa4fd892b)
 (LGPL-2.1-or-later) and the ARM64 translator from
-[jdrly/FEX](https://github.com/jdrly/FEX/tree/24838156f30f0dcdd23b719148eb2d4fdee2eeee)
+[jdrly/FEX](https://github.com/jdrly/FEX/tree/361851d84d3dbb2c2cd31388f220672332353168)
 (MIT, with additional notices in `fex/NOTICES`). I use
-[jdrly/d9mt](https://github.com/jdrly/d9mt) and
-[jdrly/mullion](https://github.com/jdrly/mullion) for Direct3D 9 and 12.
+[jdrly/d9mt](https://github.com/jdrly/d9mt/tree/50192685503c4b935d367d5141ec764c4c52b2fb) and
+[jdrly/mullion](https://github.com/jdrly/mullion/tree/21cb435eb398e516c493df9f74bbef663b85dac7)
+for Direct3D 9 and 12.
 
 I include Sparkle 2.10.0 and Launcher Kit under their MIT licenses and Barlow
 Condensed under the SIL Open Font License 1.1. I include those licenses in

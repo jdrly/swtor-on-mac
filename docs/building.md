@@ -6,9 +6,12 @@ I use `scripts/stage-components.sh --standin <new-directory>` for an offline fix
 Without that flag I download the pinned archives and verify their SHA-256 hashes
 before unpacking them. I keep the downloads under `$SWTOR_ON_MAC_CACHE_DIR/downloads`.
 
-I pin ARM64 d9mt `baae850` in [prebuilt.lock](../prebuilt.lock). I keep its licenses,
-notices and private `d9mtmetal` bridge together under `components-arm64/d9mt/`.
-I leave the d3dx9 and Mullion slots empty until I can pin their release archives.
+I pin Wine `973ac71` (including d3dx9), FEX `361851d`, d9mt `5019268` and Mullion
+`21cb435` in [prebuilt.lock](../prebuilt.lock). I keep d9mt's licenses, notices
+and private `d9mtmetal` bridge together under `components-arm64/d9mt/`.
+I run `scripts/stage-components.sh --bundle <new-directory>` to stage the replacements
+and `scripts/stage-components.sh --verify-release <new-directory>` to check them.
+
 For local development I can point `SWTOR_ON_MAC_COMPONENTS_DIR` at a complete
 replacement tree with the same layout as the fixture and its own VERSION. I use
 `./build.sh --install` for a Developer ID build. I download Mach9 at Install.
@@ -20,8 +23,7 @@ Before Play I check the prefix against `settings-03.conf` and import any changes
 with Wine. I set Retina, native fullscreen and keyboard position for the prefix,
 keep the screen below the camera housing and enable raw mouse-look for both clients.
 I pass the mouse speed to both games and enable d9mt profiling only for DirectX 9
-with Debug Logging on. I still need a Wine build newer than `dd05963` to read
-`PhysicalKeyboard` and `RawMouseWhenCursorHidden`.
+with Debug Logging on.
 
 I run `scripts/release.sh --no-release` to prepare the signed candidate. I keep
 0.1.18.1 first in the update feed and set the macOS floor for 0.3 to 27.0.
