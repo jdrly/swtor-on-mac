@@ -2,7 +2,9 @@
 # shellcheck disable=SC2034 # Paths shared across backend modules.
 ROOT=${SWTOR_ON_MAC_ROOT:-}
 case "$ROOT" in
-  '') H=$HOME ;;
+  '')
+    H=${HOME:-}
+    [ -n "$H" ] || die "HOME is not set" ;;
   /*) H=$ROOT/home ;;
   *) die "SWTOR_ON_MAC_ROOT must be an absolute path" ;;
 esac

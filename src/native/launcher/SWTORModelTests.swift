@@ -12,6 +12,16 @@ enum SWTORModelTests {
     defer { try? FileManager.default.removeItem(at: directory) }
     let backend = SWTORBackendClient(resources: directory)
 
+    try """
+    set -eu
+    echo '@protocol 1'
+    [ -n "$HOME" ]
+    echo "@kv home $HOME"
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+    let status = try await backend.run("status")
+    try check(status["home"] == ProcessInfo.processInfo.environment["HOME"], "status inherits HOME")
+
     var frames = SWTORFrames()
     for line in ["diagnostic", "@protocol 1", "@kv broken", "@kv name The Old Republic", "@step incomplete",
                  "@step engine active Checking components", "@step engine done Components verified",
