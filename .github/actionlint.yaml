@@ -3,3 +3,5 @@
 self-hosted-runner:
   labels:
     - xcode-27
+    - depot-ubuntu-24.04
+    - depot-macos-27
