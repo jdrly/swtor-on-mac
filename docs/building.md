@@ -62,7 +62,8 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
 - `build.sh` assembles `dist/SWTOR on Mac.app` with Sparkle and Mullion from the shared host cache
   (`SWTOR_ON_MAC_CACHE_DIR`, default `${XDG_CACHE_HOME:-$HOME/.cache}/swtor-on-mac`, managed by
   `scripts/cache-env.sh` with atomic locking, verified downloads, content-stamped deps and
-  automatic `ccache` wiring for Wine/C builds). Plain `./build.sh` is ad-hoc signed for CI and
+  automatic `ccache` wiring for Wine/C builds). If I interrupt staging with Ctrl-C or TERM,
+  I discard the partial output and release the locks held by that build. Plain `./build.sh` is ad-hoc signed for CI and
   fixture tests; flags are combinable: `--fast` restages only changed scripts and driver binaries
   when the launcher stamp (stored outside `.app` under `$SWTOR_ON_MAC_CACHE_DIR/stamps/`) matches
   and re-signs only changed Mach-Os plus the outer bundle; `--sign` signs inside-out with Developer

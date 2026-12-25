@@ -147,6 +147,75 @@ mkdir "$prefix/dosdevices"
   rm "$bs/game/swtor_RC2.exe"
 }
 
+fx_030_cache() {
+  local root=$1 name sig rc
+  name=onmac-kit-$(sed -n 's/^KIT_VERSION=//p' kit.lock)
+  mkdir -p "$root/scripts" "$root/$name/Resources/Fonts"
+  cp scripts/cache-env.sh "$root/scripts/"
+  touch "$root/$name"/{standalone-base-sources.list,launcher-sources.list,LICENSE,Resources/Fonts/BarlowCondensed-Bold.ttf}
+  (cd "$root/$name" && shasum -a 256 LICENSE >MANIFEST.sha256)
+  tar -cJf "$root/$name.tar.xz" -C "$root" "$name"
+  sed "s/^KIT_SHA256=.*/KIT_SHA256=$(som_sha256_file "$root/$name.tar.xz")/" kit.lock >"$root/kit.lock"
+
+  for sig in empty INT TERM success; do
+    rc=0
+    # The parallel fixture runner backgrounds each group, so I reset its inherited SIGINT ignore.
+    python3 -I -c 'import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+os.execv(sys.argv[1], sys.argv[1:])' "$BASH" -eu -s "$root" "$name" "$sig" <<'CACHE' || rc=$?
+root=$1 name=$2 sig=$3
+export SWTOR_ON_MAC_CACHE_DIR="$root/$sig" SWTOR_ON_MAC_LOCK_TIMEOUT=0 SWTOR_ON_MAC_KIT_DIR=""
+cache=$SWTOR_ON_MAC_CACHE_DIR
+kit_lock="$cache/locks/$name.lock"
+. "$root/scripts/cache-env.sh"
+if [ "$sig" = empty ]; then
+  som_cache_lock "$name"
+  som_cache_unlock "$name"
+  mkdir "$kit_lock"
+  som_cache_unlock "$name"
+  [ -d "$kit_lock" ]
+  exit
+fi
+trap 'echo caller >>"$cache/traps"' EXIT
+trap 'exit 77' INT TERM
+trap -p EXIT INT TERM >"$root/before"
+curl() { cp "$root/$name.tar.xz" "$4"; }
+if [ "$sig" = success ]; then
+  som_ensure_kit >"$root/path"
+  [ "$(cat "$root/path")" = "$cache/kit/$name" ]
+  som_ensure_kit >/dev/null
+else
+  rm() {
+    case "$2" in *.part.*) echo part >>"$cache/removed" ;; "$kit_lock") echo lock >>"$cache/removed" ;; esac
+    command rm "$@"
+  }
+  tar() {
+    [ -d "$4" ] && [ -f "$kit_lock/pid" ] || exit 78
+    (som_cache_unlock "$name")
+    [ -f "$kit_lock/pid" ] || exit 79
+    /bin/sh -c 'test "$(cat "$1/pid")" = "$PPID" && kill -"$2" "$PPID"' sh "$kit_lock" "$sig"
+    return 1
+  }
+  rc=0
+  som_ensure_kit >/dev/null || rc=$?
+  case "$sig:$rc" in INT:130|TERM:143) ;; *) exit 80 ;; esac
+  [ "$(cat "$cache/removed")" = $'part\nlock' ]
+  [ ! -e "$kit_lock" ]
+  som_cache_lock "$name"
+  som_cache_unlock "$name"
+fi
+trap -p EXIT INT TERM >"$root/after"
+cmp "$root/before" "$root/after"
+[ -z "$(find "$cache" -name '*.lock' -o -name '*.part.*')" ]
+CACHE
+    if [ "$rc" = 0 ] && { [ "$sig" = empty ] || [ "$(cat "$root/$sig/traps")" = caller ]; }; then
+      ok "cache lock: $sig"
+    else
+      bad "cache lock: $sig (exit $rc)"
+    fi
+  done
+}
+
 fx_backend_030() {
   local d=$2 main=$1/backend/main.sh out=$2/out payload=$2/components-arm64
   local version=27.0 fault="" settle=0 name="Star Wars - The Old Republic" b key pair file hash
@@ -161,6 +230,7 @@ fx_backend_030() {
   if [ "$(uname -s)" = Darwin ]; then digest=(shasum -a 256); else digest=(sha256sum); fi
   check "staged backend executable" test -x "$main"
   mkdir -p "$d"
+  fx_030_cache "$d/cache-lock"
   scripts/stage-components.sh --standin "$payload"
   mkdir -p "$tree/bin" "$tree/lib/wine/"{,dxgi/dxmt/}aarch64-{windows,unix} "$app/Contents/Resources" "$wine/bin" "$bs/game"
   mkdir "$app/Contents/MacOS"

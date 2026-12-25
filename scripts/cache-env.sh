@@ -40,7 +40,10 @@ som_cache_lock() {
   reapdir="$locks_dir/$safe.reap"
   mkdir -p "$locks_dir" || return 1
   deadline=$((SECONDS + timeout))
-  while ! mkdir "$lockdir" 2>/dev/null; do
+  # I use the child shell's parent PID because Bash 3.2 keeps $$ across subshells.
+  som_holder=$(exec /bin/sh -c 'echo "$PPID"') || return 1
+  while ! (trap '' INT TERM; exec mkdir "$lockdir") 2>/dev/null; do
+    [ "${som_interrupted:-0}" = 0 ] || return 1
     pid=""
     if [ -d "$reapdir" ]; then
       reap_ticks=$((reap_ticks + 1))
@@ -97,24 +100,52 @@ som_cache_lock() {
     fi
     sleep 0.2
   done
-  printf '%s\n' "$$" >"$lockdir/pid.$$" && mv -f "$lockdir/pid.$$" "$lockdir/pid"
+  if ! printf '%s\n' "$som_holder" >"$lockdir/pid.$som_holder" ||
+     ! (trap '' INT TERM; exec mv -f "$lockdir/pid.$som_holder" "$lockdir/pid"); then
+    rm -f "$lockdir/pid.$som_holder"
+    rmdir "$lockdir" 2>/dev/null || true
+    return 1
+  fi
 }
 
 som_cache_unlock() {
   local name=$1 safe lockdir owner
   safe=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')
   lockdir="$SWTOR_ON_MAC_CACHE_DIR/locks/$safe.lock"
-  if [ -d "$lockdir" ]; then
-    owner=$(cat "$lockdir/pid" 2>/dev/null || true)
-    if [ "$owner" = "$$" ] || [ -z "$owner" ]; then
-      rm -rf "$lockdir" 2>/dev/null || true
-    fi
+  if [ -f "$lockdir/pid" ] && IFS= read -r owner <"$lockdir/pid" &&
+     [ -n "$owner" ] && [ "$owner" = "${som_holder:-}" ] &&
+     [ "$owner" = "$(exec /bin/sh -c 'echo "$PPID"')" ]; then
+    rm -rf "$lockdir" 2>/dev/null || true
   fi
 }
 
-som_fetch_verified() {
+# I call this in a script or a dedicated subshell. Bash 3.2 can unwind function
+# locals before EXIT, so I keep the cleanup state in that shell.
+som_begin_staging() {
+  som_part="" som_lock_name="" som_interrupted=0
+  trap 'trap "" INT TERM
+        [ -z "$som_part" ] || rm -rf "$som_part" || true
+        [ -z "$som_lock_name" ] || som_cache_unlock "$som_lock_name"' EXIT
+  if [ -n "${1:-}" ]; then
+    # I defer interruption until mkdir and PID publication agree on ownership.
+    trap 'som_interrupted=130' INT
+    trap 'som_interrupted=143' TERM
+    if som_cache_lock "$1"; then som_lock_name=$1; fi
+  fi
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  [ "$som_interrupted" = 0 ] || exit "$som_interrupted"
+  [ -z "${1:-}" ] || [ -n "$som_lock_name" ]
+}
+
+som_mktemp() {
+  # I let mktemp report the path even when Ctrl-C reaches the whole process group.
+  som_part=$(trap '' INT TERM; exec mktemp "$@")
+}
+
+som_fetch_verified() (
   local url=$1 sha=$2 local_copy=${3:-} legacy_root=${4:-${ROOT:-}}
-  local base dir file legacy got part
+  local base dir file legacy got
   base=$(basename "$url")
   dir=${5:-$SWTOR_ON_MAC_CACHE_DIR/downloads/$sha}
   file="$dir/$base"
@@ -125,47 +156,43 @@ som_fetch_verified() {
     return 0
   fi
 
-  som_cache_lock "dl-$sha" || return 1
+  som_begin_staging "dl-$sha" || return 1
   if [ -f "$file" ]; then
-    got=$(som_sha256_file "$file") || { som_cache_unlock "dl-$sha"; return 1; }
+    got=$(som_sha256_file "$file") || return 1
     if [ "$got" != "$sha" ]; then
       echo "SHA-256 mismatch for $file (expected $sha, got ${got:-none})" >&2
-      som_cache_unlock "dl-$sha"
       return 1
     fi
-    som_cache_unlock "dl-$sha"
     printf '%s\n' "$file"
     return 0
   fi
 
-  mkdir -p "$dir" || { som_cache_unlock "dl-$sha"; return 1; }
-  part="$file.part.$$"
+  mkdir -p "$dir" || return 1
+  som_part="$file.part.$som_holder"
   legacy=""
   if [ -n "$legacy_root" ] && [ -f "$legacy_root/.cache/$sha/$base" ]; then
     legacy="$legacy_root/.cache/$sha/$base"
   fi
 
   if [ -n "$legacy" ] && [ "$(som_sha256_file "$legacy" 2>/dev/null || true)" = "$sha" ]; then
-    som_copy_file "$legacy" "$part" || { rm -f "$part"; som_cache_unlock "dl-$sha"; return 1; }
+    som_copy_file "$legacy" "$som_part" || return 1
   elif [ -n "$local_copy" ] && [ -f "$local_copy" ] && [ "$(som_sha256_file "$local_copy" 2>/dev/null || true)" = "$sha" ]; then
     echo "Using $local_copy" >&2
-    som_copy_file "$local_copy" "$part" || { rm -f "$part"; som_cache_unlock "dl-$sha"; return 1; }
+    som_copy_file "$local_copy" "$som_part" || return 1
   else
     echo "Downloading $url" >&2
-    curl -fL --progress-bar -o "$part" "$url" || { rm -f "$part"; som_cache_unlock "dl-$sha"; return 1; }
+    curl -fL --progress-bar -o "$som_part" "$url" || return 1
   fi
 
-  got=$(som_sha256_file "$part") || { rm -f "$part"; som_cache_unlock "dl-$sha"; return 1; }
+  got=$(som_sha256_file "$som_part") || return 1
   if [ "$got" != "$sha" ]; then
     echo "SHA-256 mismatch for $url (expected $sha, got ${got:-none})" >&2
-    rm -f "$part"
-    som_cache_unlock "dl-$sha"
     return 1
   fi
-  mv "$part" "$file" || { rm -f "$part"; som_cache_unlock "dl-$sha"; return 1; }
-  som_cache_unlock "dl-$sha"
+  mv "$som_part" "$file" || return 1
+  som_part=""
   printf '%s\n' "$file"
-}
+)
 
 som_verify_kit() (
   local dir=$1 file
@@ -188,7 +215,7 @@ som_verify_kit() (
 )
 
 som_ensure_kit() (
-  local dir name archive part=""
+  local dir name archive
   if [ -n "${SWTOR_ON_MAC_KIT_DIR:-}" ]; then
     som_verify_kit "$SWTOR_ON_MAC_KIT_DIR" || exit 1
     cd "$SWTOR_ON_MAC_KIT_DIR" && pwd -P
@@ -204,17 +231,16 @@ som_ensure_kit() (
     [ "$KIT_URL" = "https://github.com/jdrly/onmac-io/releases/download/kit-v$KIT_VERSION/onmac-kit-$KIT_VERSION.tar.xz" ] || exit 1
   name="onmac-kit-$KIT_VERSION"
   dir="$SWTOR_ON_MAC_CACHE_DIR/kit/$name"
-  archive=$(som_fetch_verified "$KIT_URL" "$KIT_SHA256" "" "" "$SWTOR_ON_MAC_CACHE_DIR/downloads") || exit 1
-  som_cache_lock "$name" || exit 1
-  trap '[ -z "$part" ] || rm -rf "$part"; som_cache_unlock "$name"' EXIT
+  archive=$(som_fetch_verified "$KIT_URL" "$KIT_SHA256" "" "" "$SWTOR_ON_MAC_CACHE_DIR/downloads") || exit $?
+  som_begin_staging "$name" || exit 1
   if [ -d "$dir" ]; then
     som_verify_kit "$dir" "$archive" || exit 1
   else
     mkdir -p "$SWTOR_ON_MAC_CACHE_DIR/kit" || exit 1
-    part=$(mktemp -d "$dir.part.XXXXXX") || exit 1
-    tar -xJf "$archive" -C "$part" || exit 1
-    som_verify_kit "$part/$name" "$archive" || exit 1
-    mv "$part/$name" "$dir" || exit 1
+    som_mktemp -d "$dir.part.XXXXXX" || exit 1
+    tar -xJf "$archive" -C "$som_part" || exit 1
+    som_verify_kit "$som_part/$name" "$archive" || exit 1
+    mv "$som_part/$name" "$dir" || exit 1
   fi
   printf '%s\n' "$dir"
 )
@@ -224,28 +250,27 @@ som_sparkle_dir() {
   printf '%s/deps/sparkle-%s-%s\n' "$SWTOR_ON_MAC_CACHE_DIR" "$ver" "${sha:0:12}"
 }
 
-som_ensure_sparkle() {
+som_ensure_sparkle() (
   local ver=$1 url=$2 sha=$3 legacy_root=${4:-${ROOT:-}}
-  local dir txz part
+  local dir txz
   dir=$(som_sparkle_dir "$ver" "$sha")
   if [ -d "$dir/Sparkle.framework" ] && [ -x "$dir/bin/generate_appcast" ]; then
     printf '%s\n' "$dir"
     return 0
   fi
-  som_cache_lock "dep-sparkle-$ver-${sha:0:12}" || return 1
+  som_begin_staging "dep-sparkle-$ver-${sha:0:12}" || return 1
   if [ -d "$dir/Sparkle.framework" ] && [ -x "$dir/bin/generate_appcast" ]; then
-    som_cache_unlock "dep-sparkle-$ver-${sha:0:12}"
     printf '%s\n' "$dir"
     return 0
   fi
-  txz=$(som_fetch_verified "$url" "$sha" "" "$legacy_root") || { som_cache_unlock "dep-sparkle-$ver-${sha:0:12}"; return 1; }
-  part="$dir.part.$$"
-  rm -rf "$part" && mkdir -p "$part" || { som_cache_unlock "dep-sparkle-$ver-${sha:0:12}"; return 1; }
-  tar -xJf "$txz" -C "$part" || { rm -rf "$part"; som_cache_unlock "dep-sparkle-$ver-${sha:0:12}"; return 1; }
-  rm -rf "$dir" && mv "$part" "$dir" || { rm -rf "$part"; som_cache_unlock "dep-sparkle-$ver-${sha:0:12}"; return 1; }
-  som_cache_unlock "dep-sparkle-$ver-${sha:0:12}"
+  txz=$(som_fetch_verified "$url" "$sha" "" "$legacy_root") || return $?
+  mkdir -p "$SWTOR_ON_MAC_CACHE_DIR/deps" || return 1
+  som_mktemp -d "$dir.part.XXXXXX" || return 1
+  tar -xJf "$txz" -C "$som_part" || return 1
+  rm -rf "$dir" && mv "$som_part" "$dir" || return 1
+  som_part=""
   printf '%s\n' "$dir"
-}
+)
 
 som_hash_tree() {
   local base=$1 f
@@ -254,9 +279,9 @@ som_hash_tree() {
     done )
 }
 
-som_ensure_appicon() {
+som_ensure_appicon() (
   local icon_src=$1 min_ver=$2 sdk=$3
-  local key dir part
+  local key dir
   key=$({
     printf 'min=%s\nsdk=%s\n' "$min_ver" "$sdk"
     som_hash_tree "$icon_src"
@@ -266,36 +291,31 @@ som_ensure_appicon() {
     printf '%s\n' "$dir"
     return 0
   fi
-  som_cache_lock "dep-appicon-$key" || return 1
+  som_begin_staging "dep-appicon-$key" || return 1
   if [ -f "$dir/Assets.car" ] && [ -f "$dir/AppIcon.icns" ]; then
-    som_cache_unlock "dep-appicon-$key"
     printf '%s\n' "$dir"
     return 0
   fi
-  part="$dir.part.$$"
-  rm -rf "$part" && mkdir -p "$part" || { som_cache_unlock "dep-appicon-$key"; return 1; }
-  if ! xcrun actool "$icon_src" --compile "$part" --platform macosx \
+  mkdir -p "$SWTOR_ON_MAC_CACHE_DIR/deps" || return 1
+  som_mktemp -d "$dir.part.XXXXXX" || return 1
+  if ! xcrun actool "$icon_src" --compile "$som_part" --platform macosx \
       --minimum-deployment-target "$min_ver" \
-      --app-icon AppIcon --output-partial-info-plist "$part/partial.plist" >"$part/actool.txt" 2>&1; then
-    cat "$part/actool.txt" >&2
-    rm -rf "$part"
-    som_cache_unlock "dep-appicon-$key"
+      --app-icon AppIcon --output-partial-info-plist "$som_part/partial.plist" >"$som_part/actool.txt" 2>&1; then
+    cat "$som_part/actool.txt" >&2
     return 1
   fi
-  if [ ! -f "$part/Assets.car" ] || [ ! -f "$part/AppIcon.icns" ]; then
-    cat "$part/actool.txt" >&2
-    rm -rf "$part"
-    som_cache_unlock "dep-appicon-$key"
+  if [ ! -f "$som_part/Assets.car" ] || [ ! -f "$som_part/AppIcon.icns" ]; then
+    cat "$som_part/actool.txt" >&2
     return 1
   fi
-  rm -rf "$dir" && mv "$part" "$dir" || { rm -rf "$part"; som_cache_unlock "dep-appicon-$key"; return 1; }
-  som_cache_unlock "dep-appicon-$key"
+  rm -rf "$dir" && mv "$som_part" "$dir" || return 1
+  som_part=""
   printf '%s\n' "$dir"
-}
+)
 
-som_ensure_helpers() {
+som_ensure_helpers() (
   local hold_src=$1 macos_min=$2 sdk=$3
-  local clang_ver key dir part
+  local clang_ver key dir
   clang_ver=$(clang --version 2>/dev/null | head -n 2)
   key=$({
     printf 'min=%s\nsdk=%s\nclang=%s\n' "$macos_min" "$sdk" "$clang_ver"
@@ -306,28 +326,23 @@ som_ensure_helpers() {
     printf '%s\n' "$dir"
     return 0
   fi
-  som_cache_lock "dep-helpers-$key" || return 1
+  som_begin_staging "dep-helpers-$key" || return 1
   if [ -x "$dir/hold-launcher" ]; then
-    som_cache_unlock "dep-helpers-$key"
     printf '%s\n' "$dir"
     return 0
   fi
-  part="$dir.part.$$"
-  rm -rf "$part" && mkdir -p "$part" || { som_cache_unlock "dep-helpers-$key"; return 1; }
-  if ! clang -O2 -arch x86_64 -arch arm64 -mmacosx-version-min="$macos_min" -o "$part/hold-launcher" "$hold_src"; then
-    rm -rf "$part"
-    som_cache_unlock "dep-helpers-$key"
-    return 1
-  fi
-  rm -rf "$dir" && mv "$part" "$dir" || { rm -rf "$part"; som_cache_unlock "dep-helpers-$key"; return 1; }
-  som_cache_unlock "dep-helpers-$key"
+  mkdir -p "$SWTOR_ON_MAC_CACHE_DIR/deps" || return 1
+  som_mktemp -d "$dir.part.XXXXXX" || return 1
+  clang -O2 -arch x86_64 -arch arm64 -mmacosx-version-min="$macos_min" -o "$som_part/hold-launcher" "$hold_src" || return 1
+  rm -rf "$dir" && mv "$som_part" "$dir" || return 1
+  som_part=""
   printf '%s\n' "$dir"
-}
+)
 
-som_ensure_swift_binary() {
+som_ensure_swift_binary() (
   local native_dir=$1 sparkle_ver=$2 sparkle_sha=$3 sdk=$4
   shift 4
-  local swift_ver key dir part
+  local swift_ver key dir
   swift_ver=$(swiftc --version 2>/dev/null | head -n 2)
   key=$({
     printf 'sparkle=%s:%s\nsdk=%s\nswift=%s\n' "$sparkle_ver" "$sparkle_sha" "$sdk" "$swift_ver"
@@ -340,20 +355,15 @@ som_ensure_swift_binary() {
     printf '%s\n' "$dir/SWTORonMac"
     return 0
   fi
-  som_cache_lock "dep-swift-$key" || return 1
+  som_begin_staging "dep-swift-$key" || return 1
   if [ -x "$dir/SWTORonMac" ]; then
-    som_cache_unlock "dep-swift-$key"
     printf '%s\n' "$dir/SWTORonMac"
     return 0
   fi
-  part="$dir.part.$$"
-  rm -rf "$part" && mkdir -p "$part" || { som_cache_unlock "dep-swift-$key"; return 1; }
-  if ! swiftc -O "$@" -o "$part/SWTORonMac" "$native_dir"/*.swift; then
-    rm -rf "$part"
-    som_cache_unlock "dep-swift-$key"
-    return 1
-  fi
-  rm -rf "$dir" && mv "$part" "$dir" || { rm -rf "$part"; som_cache_unlock "dep-swift-$key"; return 1; }
-  som_cache_unlock "dep-swift-$key"
+  mkdir -p "$SWTOR_ON_MAC_CACHE_DIR/deps" || return 1
+  som_mktemp -d "$dir.part.XXXXXX" || return 1
+  swiftc -O "$@" -o "$som_part/SWTORonMac" "$native_dir"/*.swift || return 1
+  rm -rf "$dir" && mv "$som_part" "$dir" || return 1
+  som_part=""
   printf '%s\n' "$dir/SWTORonMac"
-}
+)
