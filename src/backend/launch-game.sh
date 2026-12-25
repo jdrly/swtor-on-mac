@@ -164,7 +164,7 @@ header() {
       printf "SWTOR on Mac %s: engine arm64 mach9-%s, d9mt %s, started %s\n", app, mach9, pin["d9mt"], started
       print "SWTOR on Mac attempt: " attempt
       if (game == "swtor_RC2.exe") {
-        print "SWTOR on Mac DirectX 12: swtor_RC2.exe, driver mullion, Mullion " pin["mullion"]
+        print "SWTOR on Mac DirectX 12: swtor_RC2.exe, driver mullion (dxgi=dxmt), Mullion " pin["mullion"]
         print "SWTOR on Mac driver files: d3d12.dll " d12 ", winemetal.so " metal
       } else print "SWTOR on Mac d9mt files: d3d9.dll " d9 ", d9mtmetal.so " bridge
     }

@@ -19,6 +19,7 @@ enum SWTORPreview: String, CaseIterable {
     let profile = LauncherProfile.swtor
     precondition(Kit.art(profile.artwork.backgroundResource) != nil, "Missing SWTOR artwork")
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    var pictures = [(URL, Int, Int)]()
     for preview in SWTORPreview.allCases {
       let width = preview == .minimum ? 760 : 1100
       let height = preview == .minimum ? 540 : (preview == .collecting ? 800 : 700)
@@ -29,8 +30,12 @@ enum SWTORPreview: String, CaseIterable {
           .frame(width: CGFloat(width), height: CGFloat(height)),
         background: profile.palette.base, to: file
       )
+      pictures.append((file, width, height))
+    }
 
-      // KitPicture writes at 2x. Keep the requested window size in pixels.
+    // I let the kit encode the 2x images in parallel before I read them back.
+    KitPicture.finish()
+    for (file, width, height) in pictures {
       let options: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceThumbnailMaxPixelSize: width,

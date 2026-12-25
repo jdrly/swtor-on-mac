@@ -179,11 +179,12 @@ fx_030_logs() {
   check "private log" test "$(stat -f %Lp "$logs/wine.log")" = 600
   check "stdout and stderr captured" test "$(tail -2 "$logs/wine.log")" = $'output\nerror'
   check "header" grep -Eq '^SWTOR on Mac [^ :]+: engine arm64 mach9-v[0-9.]+, d9mt [0-9a-f]{7}, started [0-9-]{10} [0-9:]{8}$' <(head -1 "$logs/wine.log")
-  check "DX12 header" grep -Eq '^SWTOR on Mac DirectX 12: swtor_RC2.exe, driver mullion, Mullion [0-9a-f]{7}$' "$logs/wine.log"
+  check "DX12 header" grep -Eq '^SWTOR on Mac DirectX 12: swtor_RC2.exe, driver mullion \(dxgi=dxmt\), Mullion [0-9a-f]{7}$' "$logs/wine.log"
   check "hashes in header" grep -Eq '^SWTOR on Mac driver files: d3d12.dll [0-9a-f]{12}, winemetal.so [0-9a-f]{12}$' "$logs/wine.log"
   id=$(sed -n 's/^attempt=//p' "$receipt")
   "$resources/session-report.sh" "$logs/wine.log" >"$d/session"
   check "session report identifies the build" grep -Eq ' [0-9][^ ]* mach9-v[0-9.]+ d9mt [0-9a-f]{7}' "$d/session"
+  check "DX12 driver without debug logging" grep -Fq '(driver mullion; no session header' "$d/session"
   check "session report identifies the attempt" grep -Fq "$id" "$d/session"
   check "attempt in log and receipt" grep -Fxq "SWTOR on Mac attempt: $id" "$logs/wine.log"
   check "no arguments logged" eval '! grep -rqF SecretCanary "$logs"'
