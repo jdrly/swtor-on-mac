@@ -92,7 +92,7 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   archive hash and its manifest on both platforms because Linux stages the same Barlow Condensed
   font and licenses. I can set `SWTOR_ON_MAC_KIT_DIR` for local work. The release script refuses it.
 - I run `scripts/render-launcher-kit.sh [output-directory]` against the built app. It builds the app
-  if missing and checks nine PNGs for size and content. I use `.cache/launcher-kit-previews/` by
+  if missing and checks eleven PNGs for size and content. I use `.cache/launcher-kit-previews/` by
   default. Checks keeps the `launcher-kit-previews` artifact for seven days.
 - `.github/workflows/checks.yml` lints the scripts, runs the portable fixture groups on Linux
   (`fixtures-linux`), caches the shared host downloads (`~/.cache/swtor-on-mac/downloads` for
