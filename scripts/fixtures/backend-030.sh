@@ -57,6 +57,96 @@ fx_030_import() {
   rm "$prefix/system.reg" "$prefix/user.reg"
 }
 
+fx_030_launch() {
+  PATH="$d:$PATH" POWER=$1 HOME="$d/home" SWTOR_ON_MAC_TEST_FAULT="$fault" \
+    WINE_HEAT_WAKE=skip WINE_HEAT_EXE=old FEX_DISKCACHE=1 D9MT_SCENE_SCALE=old D9MT_PROFILE=old \
+    MULLION_CONFIG_FILE=old MULLION_CONFIG=old MULLION_LOG_LEVEL=old DXMT_TEST=old \
+    "$BASH" "$wine/bin/wine-preloader" wine64 "$2" --session=SecretCanary >"$d/launch"
+}
+
+fx_030_reject() {
+  rm -f "$receipt" "$d/home/pid"
+  if fx_030_launch Battery "$1" || [ -e "$d/home/pid" ]; then
+    bad "launched with $2"
+  else
+    check "receipt refused $2" grep -Fxq "verification=failed: $2" "$receipt"
+  fi
+}
+
+fx_030_receipt() {
+  local receipt="$d/home/Library/Logs/SWTOR on Mac/launch-receipt.txt" config=$cache/mullion/session.conf
+  local settings="$prefix/$user/$localdata/swtor/settings" system=$prefix/drive_c/windows/system32
+  local lib=$som/engine-arm64/$file bridge=$som/engine-arm64/$file/dxgi/dxmt/aarch64-unix/winemetal.so
+  local game="$bs/game/swtor.exe" hash fault=""
+  mkdir -p "$settings"
+  echo untouched >"$settings/client_settings_DX12.ini"
+  ln "$settings/client_settings_DX12.ini" "$d/ini"
+  printf '%s\n' 'exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe' \
+    'exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe' >"$d/rules"
+  fx_030_launch Battery "$game"
+  check "DX9 literal rules" cmp "$d/rules" "$d/home/rules"
+  check "DX9 scale and cap, no inherited options" grep -Fxq '0.6666667:40::' "$d/home/options"
+  check "receipt identifies the Wine process" grep -Fxq "wine_pid=$(cat "$d/home/pid")" "$receipt"
+  check "receipt includes scene scale" grep -Fxq D9MT_SCENE_SCALE=0.6666667 "$receipt"
+  hash=$("${digest[@]}" <prebuilt.lock)
+  check "receipt identifies the staged lock" grep -Fxq "${hash%% *}  VERSION" "$receipt"
+  hash=$("${digest[@]}" <"$bridge")
+  check "receipt identifies the staged bridge" grep -Fxq "${hash%% *}  $file/dxgi/dxmt/aarch64-unix/winemetal.so" "$receipt"
+  fx_030 ok settings-set metalfx 0
+  fx_030 ok settings-set fps_limit 60
+  fx_030 ok prepare-play
+  fx_030_launch AC "$game"
+  check "DX9 scale off on fallback, cap off on AC" grep -Fxq ':0::' "$d/home/options"
+  touch "$bs/game/swtor_RC2.exe"
+  fx_030_launch Battery "$game"
+  check "DX12 literal rules" cmp "$d/rules" "$d/home/rules"
+  check "DX12 config and debug level, no d9mt" grep -Fxq "::Z:$config:debug" "$d/home/options"
+  echo 'd3d12.preferredMaxFrameRate = 60' >"$d/cap"
+  check "DX12 exact cap" cmp "$d/cap" "$config"
+  check "private config" test "$(stat -f %Lp "$config")" = 600
+  check "receipt names selected executable" grep -Fxq exe=swtor_RC2.exe "$receipt"
+  check "receipt records config contents" grep -Fxq "MULLION_CONFIG_FILE=$(cat "$d/cap")" "$receipt"
+  check "receipt excludes arguments and paths" eval '! grep -F -e SecretCanary -e "$d" "$receipt"'
+  ln "$config" "$d/previous-cap"
+  echo stale >"$config"
+  fx_030_launch Battery "$game"
+  check "config replaced atomically" grep -Fxq stale "$d/previous-cap"
+  check "no stale config lines" cmp "$d/cap" "$config"
+  fx_030_launch AC "$game"
+  check "DX12 battery-only off on AC" test ! -e "$config"
+  check "no config export on AC" grep -Fxq ':::debug' "$d/home/options"
+  fx_030 ok settings-set fps_limit 0
+  fx_030 ok settings-set debug_logging 0
+  fx_030 ok prepare-play
+  fx_030_launch Battery "$game"
+  check "uncapped without debug" grep -Fxq ':::' "$d/home/options"
+  check "no uncapped config" test ! -e "$config"
+  check "DX12 settings untouched" test "$settings/client_settings_DX12.ini" -ef "$d/ini"
+  check "DX12 settings content" grep -Fxq untouched "$d/ini"
+  rm "$settings/client_settings_DX12.ini"
+  rmdir "$settings" "${settings%/*}"
+
+  echo native >"$system/d3dx9_43.dll"
+  fx_030_reject "$game" 'native d3dx9_43.dll in system32'
+  printf 'MZ%062dWine placeholder DLL\0' 0 >"$system/d3dx9_43.dll"
+mkdir "$prefix/dosdevices"
+  ln -s "$bs/game" "$prefix/dosdevices/d:"
+  echo native >"$bs/game/D3DX9_43.DLL"
+  fx_030_reject 'D:\swtor.exe' 'native d3dx9_43.dll in game'
+  rm "$bs/game/D3DX9_43.DLL" "$system/d3dx9_43.dll" "$prefix/dosdevices/d:"
+  rmdir "$prefix/dosdevices"
+  mv "$bridge" "$d/bridge"
+  cp "$lib/aarch64-unix/d9mtmetal.so" "$bridge"
+  fx_030_reject "$game" components
+  check "wrong bridge named" grep -Fq 'mismatch: ' "$receipt"
+  mv "$d/bridge" "$bridge"
+  fault=heat
+  fx_030_reject "$game" WINE_COMPATDB
+  fault=d9mt
+  fx_030_reject "$game" d9mt
+  rm "$bs/game/swtor_RC2.exe"
+}
+
 fx_backend_030() {
   local d=$2 main=$1/backend/main.sh out=$2/out payload=$2/components-arm64
   local version=27.0 fault="" settle=0 name="Star Wars - The Old Republic" b key pair file hash
@@ -89,6 +179,7 @@ fx_backend_030() {
 #!/bin/bash
 [ "$1" = -w ] && mv "$WINEPREFIX/pending" "$WINEPREFIX/user.reg"
 STANDIN
+  echo compatdb >"$tree/lib/wine/aarch64-unix/compatdb.so"
   fx_hold "$payload/hold-launcher"
   cat >"$tree/bin/wine" <<'STANDIN'
 #!/bin/bash
@@ -97,6 +188,10 @@ if [ "$*" = "regedit /S -" ]; then
   else sed 's/^\[HKEY_CURRENT_USER\\/[/; s/\\/\\\\/g; s/\]$/] 1700000000/' >"$WINEPREFIX/pending"; fi
   exit 0
 fi
+[ -z "${WINE_HEAT_WAKE+x}${WINE_HEAT_EXE+x}${FEX_DISKCACHE+x}${DXMT_TEST+x}${MULLION_CONFIG+x}" ] || exit 1
+echo "$$" >"$HOME/pid"
+printf '%s\n' "${WINE_COMPATDB:-}" >"$HOME/rules"
+printf '%s:%s:%s:%s\n' "${D9MT_SCENE_SCALE:-}" "${D9MT_FPS_CAP:-}" "${MULLION_CONFIG_FILE:-}" "${MULLION_LOG_LEVEL:-}" >"$HOME/options"
 printf '%s\n' "$WINEPREFIX" "${D9MT_AIR_CACHE:-}" "${D9MT_FPS_CAP:-}" "${WINE_MAC_APP_BUNDLE_ID:-helper}" "$@"
 STANDIN
   chmod +x "$tree"/bin/*
@@ -165,6 +260,7 @@ STANDIN
   HOME="$d/home" "$BASH" "$wine/bin/wine64-preloader" wine64 reg.exe >"$d/launch"
   check "helpers get no game identity" grep -Fxq helper "$d/launch"
   check "only current runtime controls" test -z "$(grep -E '^(D9MT_|MULLION_)' "$som/env-arm64" | grep -Ev '^D9MT_(AIR_CACHE|PSO_ARCHIVE_DIR|FPS_CAP)=' || true)"
+  fx_030_receipt
   printf 'retina=$(touch "%s/pwned")\n' "$d" >"$conf"
   fx_030 fail prepare-play
   check "settings never executed" test ! -e "$d/pwned"

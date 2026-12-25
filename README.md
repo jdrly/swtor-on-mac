@@ -10,6 +10,16 @@ in [prebuilt.lock](prebuilt.lock). I still need the d3dx9 and Mullion pins befor
 a playable build. I use stand-ins for PR checks.
 See [Building 0.3](docs/building.md) and [ADR 0010](docs/adr/0010-mach9-arm64.md).
 
+I check *Only on battery* when the game starts. I apply the Frame Rate Limit through
+d9mt on DirectX 9 and a session config for Mullion on DirectX 12. I leave the game's
+settings files alone. For DirectX 9 MetalFX Upscaling I render the scene at two thirds
+of each dimension. Set Anti-Aliasing in the game to Off or Medium.
+
+I include the latest [launch receipt](CONTEXT.md#settings-and-diagnostics) in Collect Logs
+as `logs/launch-receipt.txt`. If a component changed, a native `d3dx9_43.dll` is in the
+game folder or prefix, or the renderer settings disagree, I stop before starting the
+game and record the reason under `verification`.
+
 ## Current release (0.1.18.1)
 
 SWTOR on Mac is a free macOS app for people who play Star Wars: The Old Republic with

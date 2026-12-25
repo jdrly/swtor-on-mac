@@ -17,8 +17,11 @@ fi
 shift
 unset WINELOADER WINELOADERNOEXEC WINEPRELOADRESERVE WINEPRELOADERDUMMYVAR WINESERVERSOCKET WINEDLLPATH
 unset WINEDLLOVERRIDES WINE_COMPATDB WINE_COMPATDB_FILE WINE_MAC_APP_NAME WINE_MAC_APP_BUNDLE WINE_MAC_APP_BUNDLE_ID WINE_MAC_APP_ICON
-unset SWTOR_ATTEMPT_ID WINE_MACDRV_MOUSE_SCALE DXVK_LOG_LEVEL D9MT_PROFILE
-unset D9MT_AIR_CACHE D9MT_PSO_ARCHIVE_DIR D9MT_FPS_CAP DXMT_CACHE_DIR
+unset SWTOR_ATTEMPT_ID WINE_MACDRV_MOUSE_SCALE DXVK_LOG_LEVEL WINE_PROF_SERVICE WINE_COMPATDB_APP_PID
+unset SWTOR_METALFX SWTOR_FPS_LIMIT_BATTERY
+for key in "${!WINE_HEAT_@}" "${!FEX_@}" "${!D9MT_@}" "${!MULLION_@}" "${!DXMT_@}"; do
+  unset "$key"
+done
 export SWTOR_WRAPPED=1 WINEPREFIX="$som/prefix-arm64" SWTOR_ENGINE="$runtime"
 export FEX_HARDWARE_TSO=1 FEX_APP_DATA_LOCATION="$cache/fex" WINEDEBUG=-all
 renderer=dx9 fps=0 mouse_speed=1 debug_logging=0
@@ -49,32 +52,50 @@ case "${program##*[/\\]}" in
       *) index=1; program=${2:-} ;;
     esac ;;
 esac
-if [ "${program##*[/\\]}" = swtor.exe ] && [ "$renderer" = dx12 ]; then
-  candidate=${program%swtor.exe}swtor_RC2.exe
-  path=$candidate
-  case "$path" in
-    [A-Za-z]:*) path="$WINEPREFIX/dosdevices/$(printf '%s' "${path%%:*}" | tr 'A-Z' 'a-z'):${path#?:}" ;;
-  esac
-  if [ -f "${path//\\//}" ]; then
-    program=$candidate
-    args=("$@")
-    args[index]=$program
-    set -- "${args[@]}"
-  fi
-fi
 game=${program##*[/\\]}
+if [ "$game" != swtor.exe ] && [ "$game" != swtor_RC2.exe ]; then
+  export WINEDLLOVERRIDES=d3d9=b
+  exec "$runtime/bin/wine" "$@"
+fi
+path=${program//\\//}
+case "$path" in
+  [A-Za-z]:*) path="$WINEPREFIX/dosdevices/$(printf '%s' "${path%%:*}" | tr 'A-Z' 'a-z'):${path#?:}" ;;
+esac
+if [ "$game" = swtor.exe ] && [ "$renderer" = dx12 ] && [ -f "${path%swtor.exe}swtor_RC2.exe" ]; then
+  game=swtor_RC2.exe
+  args=("$@")
+  args[index]=${program%swtor.exe}$game
+  set -- "${args[@]}"
+fi
+
+if [ "$fps" != 0 ] && [ "${SWTOR_FPS_LIMIT_BATTERY:-0}" = 1 ]; then
+  case "$(pmset -g ps 2>/dev/null)" in *"Battery Power"*) ;; *) fps=0 ;; esac
+fi
+# Mach9 v0.8.1 folds these lines after its native-first D3DX rule.
+export WINE_COMPATDB='exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe
+exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe'
 case "$game" in
   swtor.exe)
-    if [ "$fps" != 0 ] && [ "${SWTOR_FPS_LIMIT_BATTERY:-0}" = 1 ]; then
-      case "$(pmset -g ps 2>/dev/null)" in *"Battery Power"*) ;; *) fps=0 ;; esac
-    fi
     export WINEDLLOVERRIDES="d3d9=n,b" D9MT_FPS_CAP="$fps"
+    if [ "${SWTOR_METALFX:-0}" = 1 ]; then export D9MT_SCENE_SCALE=0.6666667; fi
     if [ "$debug_logging" = 1 ]; then export DXVK_LOG_LEVEL=info D9MT_PROFILE=1; fi
     export D9MT_AIR_CACHE="$cache/d9mt/air-cache.sqlite3" D9MT_PSO_ARCHIVE_DIR="$cache/d9mt/pso" ;;
   swtor_RC2.exe)
-    export WINE_COMPATDB="exe=swtor_RC2.exe;dxgi=dxmt"
-    export WINEDLLOVERRIDES="d3d9=b;d3d12,d3d12core,dxgi,winemetal=b" DXMT_CACHE_DIR="$cache/mullion" ;;
-  *) export WINEDLLOVERRIDES=d3d9=b; exec "$runtime/bin/wine" "$@" ;;
+    export WINEDLLOVERRIDES="d3d9=b;d3d12,d3d12core,dxgi,winemetal=b" DXMT_CACHE_DIR="$cache/mullion"
+    if [ "$debug_logging" = 1 ]; then export MULLION_LOG_LEVEL=debug; fi
+    config=$cache/mullion/session.conf
+    [ ! -L "${cache%/*}" ] && [ ! -L "$cache" ] && [ ! -L "$cache/mullion" ] && [ ! -d "$config" ] || exit 1
+    if [ "$fps" = 0 ]; then
+      rm -f "$config"
+    else
+      mkdir -p "$cache/mullion"
+      tmp=$(mktemp "$config.XXXXXX")
+      trap 'rm -f "$tmp"' EXIT
+      printf 'd3d12.preferredMaxFrameRate = %s\n' "$fps" >"$tmp"
+      mv -f "$tmp" "$config"
+      trap - EXIT
+      export MULLION_CONFIG_FILE="Z:$config"
+    fi ;;
 esac
 export WINE_MACDRV_MOUSE_SCALE="$mouse_speed"
 export WINE_MAC_APP_NAME="Star Wars - The Old Republic"
@@ -82,4 +103,6 @@ export WINE_MAC_APP_BUNDLE="$som/gamemode/$WINE_MAC_APP_NAME.app" WINE_MAC_APP_B
 if [ -f "$WINE_MAC_APP_BUNDLE/Contents/Resources/app.icns" ]; then
   export WINE_MAC_APP_ICON="$WINE_MAC_APP_BUNDLE/Contents/Resources/app.icns"
 fi
-exec "$hold" --run-game "$logs/hold.log" "$game" "$runtime/bin/wine" "$@"
+dir=${path%/*}
+if [ "$dir" = "$path" ]; then dir=.; fi
+exec "$hold" --run-game "$logs/hold.log" "$game" "$engine/launch-game.sh" "$game" "$dir" "$fps" "$@"

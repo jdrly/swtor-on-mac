@@ -155,6 +155,12 @@ caches (README, *What to expect*; docs/how-it-works.md, *What it changes*).
 
 ## Settings and diagnostics
 
+**Launch receipt**
+`launch-receipt.txt` in the logs for 0.3. I record the Wine launch PID, selected game,
+generation, compatibility rules, frame limit, scene scale and staged component hashes
+before Wine starts. I check the files on disk at launch. A later process started by
+`start.exe` can have a different PID ([README](README.md)).
+
 **MetalFX Upscaling**
 One preset shared by DirectX 9 and DirectX 12. It scales only the 3D scene, keeping the interface
 at full resolution. Off by default (docs/settings.md).

@@ -4,7 +4,14 @@ fx_hold() {
 #!/bin/bash
 case "$1" in
   --start-session) [ -z "${WINE_MAC_APP_NAME:-}${WINEDLLOVERRIDES:-}" ] ;;
-  --run-game) shift 3; export HELD=1; exec "$@" ;;
+  --run-game)
+    shift 3
+    case "${SWTOR_ON_MAC_TEST_FAULT:-}" in
+      heat) export WINE_COMPATDB="${WINE_COMPATDB%;env=*}" ;;
+      d9mt) export D9MT_PROFILE=1 ;;
+    esac
+    export HELD=1
+    exec "$@" ;;
   *) exit 1 ;;
 esac
 STUB
@@ -18,6 +25,8 @@ fx_wrapper_arm64() {
   local bin="$engine/wine.app/Contents/SharedSupport/wine/bin"
   mkdir -p "$bin" "$som/prefix-arm64/drive_c" "$som/gamemode/Star Wars - The Old Republic.app"
   fx_hold "$engine/hold-launcher"
+  printf '%s\n' '#!/bin/bash' 'shift 3; exec "$SWTOR_ENGINE/bin/wine" "$@"' >"$engine/launch-game.sh"
+  chmod +x "$engine/launch-game.sh"
   cat >"$bin/wine" <<'STUB'
 #!/bin/bash
 if [ "$1" = start.exe ] && [ "$2" = /exec ]; then echo started; shift 2; fi
@@ -163,6 +172,7 @@ fx_collect_logs_030() {
   printf '%s\n' renderer=dx9 token=SettingsCanary >"$som/settings-03.conf"
   printf '%s\n' FEX_HARDWARE_TSO=1 'command=swtor.exe --session=EnvCanary' >"$som/env-arm64"
   echo 'AccountCanary UserCanary --session=CliCanary name@example.com' >"$logs/wine.log"
+  echo wine_pid=12345 >"$logs/launch-receipt.txt"
   echo 'eyJLeakCanary' >"$logs/test.log"
   printf '#!/bin/sh\necho 2147483648\n' >"$d/bin/sysctl"
   chmod +x "$d/bin/sysctl"
@@ -173,6 +183,7 @@ fx_collect_logs_030() {
   check "Mach9 crash report preserves the title" grep -Fxq 'Star Wars - The Old Republic' "$d/all"
   check "ARM64 graphics" grep -Fxq 'Width = 2560' "$d/all"
   check "ARM64 cache sizes" grep -q 'ARM64 d9mt cache' "$d/all"
+  check "launch receipt in logs" grep -Fxq wine_pid=12345 "$d/all"
   check "safe env" grep -Fxq FEX_HARDWARE_TSO=1 "$d/all"
   check "safe settings" grep -Fxq renderer=dx9 "$d/all"
 }
