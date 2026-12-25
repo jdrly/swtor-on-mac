@@ -75,7 +75,7 @@ accounts="$(printf '%s\n%s\n' "$accounts" "$launcher_accounts" | sed '/^$/d' | s
 # common word (as for the user name in redact); the longest first.
 literals="$work/literals" literals_short="$work/literals-short"
 { scutil --get ComputerName; scutil --get LocalHostName; scutil --get HostName; hostname -s; hostname
-  printf '%s\n' "$launcher_accounts"
+  printf '%s\n' "$launcher_accounts" "${USER:-}"
   for profile in "$SOM/prefix-arm64/drive_c/users/"*; do
     [ "${profile##*/}" = Public ] || [ ! -d "$profile" ] || printf '%s\n' "${profile##*/}"
   done
@@ -303,7 +303,7 @@ crash_reports() {
 }
 
 # The game's graphics settings (a visual bug depends on them): the [Renderer] section of
-# client_settings.ini in the app's prefix (its user is crossover, as in som.sh). Nothing else of
+# client_settings.ini in the active prefix. Nothing else of
 # the settings folder: [Game] holds paths, the other files and their names have the account and
 # character names. Only "key = value" lines, a key of letters, digits and _, a value of
 # letters, digits, spaces and . _ : + - (numbers, true/false, a vendor's name); a line of
@@ -312,13 +312,19 @@ crash_reports() {
 # read by the same rules.
 #   renderer_settings <ini> <tag>  → $work/renderer<tag> ("Key = Value" lines), or a note on why
 #                                    there is none in $work/renderer<tag>-none
-GAME_SETTINGS_DIR="$SOM/prefix/drive_c/users/crossover/AppData/Local/SWTOR/swtor/settings"
+settings_path=AppData/Local/SWTOR/swtor/settings
+GAME_SETTINGS_DIR="$SOM/prefix/drive_c/users/crossover/$settings_path"
 generation=none
 if [ -f "$SOM/generation" ] && [ ! -L "$SOM/generation" ]; then
   case "$(cat "$SOM/generation")" in arm64) generation=arm64 ;; legacy) generation=legacy ;; esac
 fi
 if [ "$generation" != legacy ]; then
-  for gs in "$SOM/prefix-arm64/drive_c/users/"*/AppData/Local/SWTOR/swtor/settings; do
+  users=$SOM/prefix-arm64/drive_c/users
+  win_user=${USER:-$(id -un)}
+  case "$win_user" in ""|*/*|.|..|Public) win_user=crossover ;; esac
+  for profile in "$users/$win_user" "$users/crossover" "$users"/*; do
+    [ ! -L "$profile" ] && [ "${profile##*/}" != Public ] || continue
+    gs=$profile/$settings_path
     if [ -f "$gs/client_settings.ini" ] || [ -f "$gs/client_settings_DX12.ini" ]; then GAME_SETTINGS_DIR=$gs; break; fi
   done
 fi
@@ -868,6 +874,7 @@ system_reports() {  # → $work/sys/<name in the zip>, $work/sys-index, $work/sy
 
 
 for f in "$LOGS"/*; do
+  [ ! -L "$f" ] || continue
   case "$f" in
     *.zip) continue ;;
     # (the game starts before the last: what matters is how they ended)
@@ -905,8 +912,12 @@ while IFS= read -r line; do
 done <"$work/crash-list" >"$work/crash-index"
 # the last game session in short (Resources/session-report.sh: frame rate, hitches, compile
 # waits, memory, d9mt's render-pass statistics, DirectX 12 late fences and hang/crash diagnosis)
-if [ -f "$LOGS/wine.log" ] && [ -x "$RES/session-report.sh" ]; then
-  "$RES/session-report.sh" --crash-dir "$out/crash-reports" --hold-log "$LOGS/hold.log" "$LOGS/wine.log" 2>&1 | redact >"$out/session-report.txt"
+if [ "$generation" = arm64 ] && [ -f "$LOGS/launch-receipt.txt" ] && [ ! -L "$LOGS/launch-receipt.txt" ] &&
+   grep -q '^verification=failed:' "$LOGS/launch-receipt.txt"; then
+  echo "The latest launch failed verification. I show the previous session below if available." >"$out/session-report.txt"
+fi
+if [ -f "$LOGS/wine.log" ] && [ ! -L "$LOGS/wine.log" ] && [ -x "$RES/session-report.sh" ]; then
+  "$RES/session-report.sh" --crash-dir "$out/crash-reports" --hold-log "$LOGS/hold.log" "$LOGS/wine.log" 2>&1 | redact >>"$out/session-report.txt"
 fi
 # The game starts the wrapper kept, the oldest first, side by side (session-report.sh --mark 60
 # --compare; a before/after test's sessions, its A/B/A arms the last three), from the whole
@@ -914,7 +925,7 @@ fi
 # logs: it runs beside the queries below, and the zip waits for it (cmp_pid).
 kept=() cmp_pid=""
 for f in "$LOGS/wine.log.4" "$LOGS/wine.log.3" "$LOGS/wine.log.2" "$LOGS/wine.log.1" "$LOGS/wine.log"; do
-  [ -f "$f" ] && kept[${#kept[@]}]=$f
+  [ -f "$f" ] && [ ! -L "$f" ] && kept[${#kept[@]}]=$f
 done
 if [ ${#kept[@]} -ge 2 ] && [ -x "$RES/session-report.sh" ]; then
   { "$RES/session-report.sh" --mark 60 --compare "${kept[@]}" 2>&1

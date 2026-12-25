@@ -42,3 +42,4 @@ This table is the status source of truth. Update both it and the ADR's frontmatt
 | [0009](0009-dx12-in-releases-and-bundled-mullion.md) | Releases carry the experimental DirectX 12 toggle (macOS 26.4+), both settings sets in `settings.conf`, and bundled, signed Mullion in `Resources/mullion/` | `accepted` |
 | [0010](0010-mach9-arm64.md) | I run the 0.3 game on Mach9 and keep the 0.1 update available | `accepted` |
 | [0011](0011-arm64-vsync-and-frame-rate-limit.md) | I force VSync only on DirectX 9 and offer a 120 FPS limit | `accepted` |
+| [0012](0012-arm64-cache-profile-and-log-capture.md) | I keep player settings and isolate the 0.3 caches and logs | `accepted` |

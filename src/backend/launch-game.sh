@@ -2,26 +2,33 @@
 # hold-launcher forks before this check. exec keeps this PID for Wine.
 set -euo pipefail
 umask 077
-game=$1 dir=$2 fps=$3
-shift 3
+game=$1 dir=$2 fps=$3 attempt=$4
+shift 4
 case "$game" in swtor.exe|swtor_RC2.exe) ;; *) exit 1 ;; esac
 case "$fps" in 0|30|40|60|120) ;; *) exit 1 ;; esac
+case "$attempt" in *[!0-9a-f]*) exit 1 ;; esac
+[ "${#attempt}" = 32 ] || exit 1
 som="$HOME/Library/Application Support/SWTOR on Mac"
 engine=$som/engine-arm64
 system=$WINEPREFIX/drive_c/windows/system32
-config="$HOME/Library/Caches/SWTOR on Mac/arm64/mullion/session.conf"
+cache="$HOME/Library/Caches/SWTOR on Mac/arm64"
+config=$cache/mullion/session.conf
 logs="$HOME/Library/Logs/SWTOR on Mac"
-tmp=$(mktemp "$logs/.receipt.XXXXXX")
-trap 'rm -f "$tmp"' EXIT
+if [ ! -L "$logs" ] && tmp=$(mktemp "$logs/.receipt.XXXXXX" 2>/dev/null); then
+  trap 'rm -f "$tmp"' EXIT
+else
+  tmp=/dev/null
+fi
 
 publish() {
+  [ "$tmp" != /dev/null ] || return 0
   printf 'verification=%s\n' "$1" >>"$tmp"
   mv -f "$tmp" "$logs/launch-receipt.txt"
   trap - EXIT
 }
 reject() { publish "failed: $1"; exit 1; }
 
-printf 'wine_pid=%s\nexe=%s\n' "$$" "$game" >"$tmp"
+printf 'wine_pid=%s\nexe=%s\nattempt=%s\n' "$$" "$game" "$attempt" >"$tmp"
 [ "$(cat "$som/generation")" = arm64 ] || reject generation
 echo generation=arm64 >>"$tmp"
 [ "${FEX_HARDWARE_TSO:-}" = 1 ] || reject FEX_HARDWARE_TSO
@@ -40,10 +47,25 @@ if [ "$game" = swtor.exe ]; then
   if [ "${SWTOR_METALFX:-0}" = 1 ]; then scale=0.6666667; fi
   [ "${D9MT_SCENE_SCALE:-}" = "$scale" ] || reject D9MT_SCENE_SCALE
   [ -z "${!MULLION_*}" ] || reject Mullion
+  state=$cache/d9mt/state
+  [ "${D9MT_STATE_CACHE:-}" = "$state" ] && [ "${D9MT_STATE_CACHE_MAX:-}" = 2048 ] &&
+    [ -z "${D9MT_STATE_CACHE_SEED+x}" ] || reject D9MT_STATE_CACHE
+  for p in "$HOME/Library/Caches" "${cache%/*}" "$cache" "$cache/d9mt" "$state" "$state"/swtor.exe.d9mtstate{,.journal}; do
+    [ ! -L "$p" ] || reject D9MT_STATE_CACHE
+  done
+  echo state_cache=isolated >>"$tmp"
 else
   [ "${WINEDLLOVERRIDES:-}" = 'd3d9=b;d3d12,d3d12core,dxgi,winemetal=b' ] || reject WINEDLLOVERRIDES
   [ -z "${DXVK_CONFIG+x}" ] || reject DXVK_CONFIG
   [ -z "${!D9MT_*}" ] || reject d9mt
+  shaders=$cache/mullion/swtor_RC2.exe
+  [ "${MULLION_SHADER_CACHE_PATH:-}" = "$shaders" ] && [ -z "${MULLION_SHADER_CACHE+x}${DXMT_CACHE_DIR+x}" ] &&
+    [ -d "$shaders" ] && [ -w "$shaders" ] || reject MULLION_SHADER_CACHE_PATH
+  for p in "$HOME/Library/Caches" "${cache%/*}" "$cache" "$cache/mullion" "$shaders"; do
+    [ ! -L "$p" ] || reject MULLION_SHADER_CACHE_PATH
+  done
+  [ "${MULLION_USE_DEFAULT_METAL_CACHE:-}" = 1 ] || reject MULLION_USE_DEFAULT_METAL_CACHE
+  echo mullion_cache=isolated >>"$tmp"
   [ -z "${MULLION_CONFIG+x}" ] || reject MULLION_CONFIG
   if [ "$fps" = 0 ]; then
     [ -z "${MULLION_CONFIG_FILE+x}" ] && [ ! -e "$config" ] || reject MULLION_CONFIG_FILE
@@ -100,5 +122,60 @@ check_files() (
   ' "$som/manifest-arm64.sha256" -
 )
 check_files >>"$tmp" || reject components
+
+open_log() {
+  local i f fresh
+  [ "$tmp" != /dev/null ] && [ ! -L "$logs" ] || return 1
+  for f in "$logs/wine.log" "$logs"/wine.log.{1,2,3,4}; do
+    [ ! -L "$f" ] && { [ ! -e "$f" ] || [ -f "$f" ]; } || return 1
+  done
+  if [ -f "$logs/wine.log" ]; then
+    for i in 3 2 1; do
+      [ ! -f "$logs/wine.log.$i" ] || mv -f "$logs/wine.log.$i" "$logs/wine.log.$((i + 1))" || return 1
+    done
+    mv -f "$logs/wine.log" "$logs/wine.log.1" || return 1
+  fi
+  # I open the private file before publishing it so I never reopen wine.log through a link.
+  fresh=$(mktemp "$logs/.wine.XXXXXX") || return 1
+  if exec 3>>"$fresh" && mv -f "$fresh" "$logs/wine.log"; then
+    exec </dev/null >&3 2>&1 3>&-
+  else
+    rm -f "$fresh"
+    exec 3>&-
+    return 1
+  fi
+}
+
+# I reuse the verified hashes and lock for the session report.
+header() {
+  awk -v app="${SWTOR_APP_VERSION:-unknown}" -v game="$game" -v attempt="$attempt" \
+      -v started="$(date '+%Y-%m-%d %H:%M:%S')" '
+    /^mach9_version=/ { sub(/^mach9_version=/, ""); mach9 = $0 }
+    /^(d9mt|mullion)_url=/ {
+      split($0, key, "_")
+      sub(/^.*-/, "")
+      pin[key[1]] = substr($0, 1, 7)
+    }
+    $2 ~ /\/d3d9\.dll$/ { d9 = substr($1, 1, 12) }
+    $2 ~ /\/d9mtmetal\.so$/ { bridge = substr($1, 1, 12) }
+    $2 ~ /\/d3d12\.dll$/ { d12 = substr($1, 1, 12) }
+    $2 ~ /\/winemetal\.so$/ { metal = substr($1, 1, 12) }
+    END {
+      printf "SWTOR on Mac %s: engine arm64 mach9-%s, d9mt %s, started %s\n", app, mach9, pin["d9mt"], started
+      print "SWTOR on Mac attempt: " attempt
+      if (game == "swtor_RC2.exe") {
+        print "SWTOR on Mac DirectX 12: swtor_RC2.exe, driver mullion (dxgi=dxmt), Mullion " pin["mullion"]
+        print "SWTOR on Mac driver files: d3d12.dll " d12 ", winemetal.so " metal
+      } else print "SWTOR on Mac d9mt files: d3d9.dll " d9 ", d9mtmetal.so " bridge
+    }
+  ' "$engine/VERSION" "$tmp"
+}
+header=$(header || true)
+unset SWTOR_APP_VERSION
 publish passed
+if open_log; then
+  printf '%s\n' "$header" || true
+else
+  exec </dev/null >/dev/null 2>&1
+fi
 exec "$SWTOR_ENGINE/bin/wine" "$@"

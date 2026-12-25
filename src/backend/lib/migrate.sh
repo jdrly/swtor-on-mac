@@ -5,14 +5,32 @@ legacy_present() {
 
 copy_users() {
   local users=$1/drive_c/users src dst rel match="*/AppData/Local/SWTOR/swtor/settings"
+  local win_user="" source="" profile first="" multiple=0
   safe_path "$users"
   [ "$2" != reset ] || match="*/AppData/Local/SWTOR"
   # Stay within the prefix. Wine can link Documents to the real home folder.
   find "$users" -type d \( -path "$match" -o -name Screenshots -o -name CombatLogs \) \
     -prune -print0 >"$WORK/dirs"
+  if [ "$2" = migrate ]; then
+    win_user=${USER:-$(id -un)}
+    case "$win_user" in ""|*/*|.|..|Public) die "Invalid profile name" ;; esac
+    # I keep the original paths if the native profile already has data or the choice is ambiguous.
+    while IFS= read -r -d '' src; do
+      rel=${src#"$users/"}
+      profile=${rel%%/*}
+      [ "$profile" != Public ] || continue
+      if [ "$users/$profile" -ef "$users/$win_user" ]; then source=""; multiple=1; break; fi
+      if [ -z "$first" ]; then first=$profile; fi
+      if [ "$profile" != "$first" ]; then multiple=1; fi
+      if [ "$rel" = crossover/AppData/Local/SWTOR/swtor/settings ]; then source=crossover; fi
+    done <"$WORK/dirs"
+    if [ "$multiple" = 0 ]; then source=$first; fi
+  fi
   while IFS= read -r -d '' src; do
     rel=${src#"$users/"}
+    if [ "${rel%%/*}" = "$source" ]; then rel=$win_user/${rel#*/}; fi
     dst=$WORK/prefix/drive_c/users/$rel
+    [ ! -e "$dst" ] || die "Conflicting player data"
     inventory "$src" "$2" >"$WORK/before" || die "Cannot read player data"
     mkdir -p "${dst%/*}"
     cp -RP "$src" "$dst"
@@ -84,4 +102,45 @@ rollback() {
   update_hook rollback
   restore_identity
   activate legacy
+}
+
+valid_state() {
+  local dir=${1%/*} header size
+  [ ! -L "${dir%/*}" ] && [ ! -L "$dir" ] && [ ! -L "$1" ] && [ -f "$1" ] || return 1
+  # I include the trailing NUL in the D9MTSTC magic.
+  [ "$(od -An -N8 -tx1 "$1" | tr -d '[:space:]')" = 44394d5453544300 ] || return 1
+  header=$(od -An -j8 -N16 -tu4 "$1") && size=$(wc -c <"$1") || return 1
+  # shellcheck disable=SC2086 # I split od's version, header size, record size and count.
+  set -- $header
+  [ "$#" = 4 ] && [ "$1:$2:$3" = 1:64:384 ] && [ "$4" -gt 0 ] && [ "$size" -eq $((64 + 384 * $4)) ]
+}
+
+import_state() {
+  local dir=$CACHE/d9mt/state name=swtor.exe.d9mtstate darwin src
+  safe_path "$STATE_IMPORT"
+  if [ "$1" = play ] && [ -e "$STATE_IMPORT" ]; then return; fi
+  safe_path "$dir/$name"
+  safe_path "$dir/$name.journal"
+  if [ ! -e "$dir/$name" ] && [ ! -e "$dir/$name.journal" ]; then
+    if [ -n "$ROOT" ]; then darwin=${SWTOR_ON_MAC_TEST_DARWIN_CACHE:-$ROOT/darwin-cache}
+    else darwin=$(getconf DARWIN_USER_CACHE_DIR) || darwin=""; fi
+    for src in "$darwin" "$H/Library/Caches"; do
+      [ -n "$src" ] || continue
+      src=${src%/}/d9mt/state/$name
+      valid_state "$src" || continue
+      cp "$src" "$WORK/state" && valid_state "$WORK/state" && cmp -s "$src" "$WORK/state" ||
+        die "Cannot copy pipeline state"
+      mkdir -p "$dir"
+      if [ ! -L "$src.journal" ] && [ -f "$src.journal" ]; then
+        cp "$src.journal" "$WORK/journal" && cmp -s "$src.journal" "$WORK/journal" || die "Cannot copy pipeline journal"
+        replace "$dir/$name.journal" "$WORK/journal"
+      fi
+      replace "$dir/$name" "$WORK/state"
+      break
+    done
+  fi
+  if [ ! -e "$STATE_IMPORT" ]; then
+    echo 1 >"$WORK/state-import"
+    replace "$STATE_IMPORT" "$WORK/state-import"
+  fi
 }

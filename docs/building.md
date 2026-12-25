@@ -6,7 +6,7 @@ I use `scripts/stage-components.sh --standin <new-directory>` for an offline fix
 Without that flag I download the pinned archives and verify their SHA-256 hashes
 before unpacking them. I keep the downloads under `$SWTOR_ON_MAC_CACHE_DIR/downloads`.
 
-I pin Wine `973ac71` (including d3dx9), FEX `361851d`, d9mt `5019268` and Mullion
+I pin Wine `973ac71` (including d3dx9), FEX `361851d`, d9mt `f92d2a0` and Mullion
 `21cb435` in [prebuilt.lock](../prebuilt.lock). I keep d9mt's licenses, notices
 and private `d9mtmetal` bridge together under `components-arm64/d9mt/`.
 I run `scripts/stage-components.sh --bundle <new-directory>` to stage the replacements
@@ -92,7 +92,7 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   archive hash and its manifest on both platforms because Linux stages the same Barlow Condensed
   font and licenses. I can set `SWTOR_ON_MAC_KIT_DIR` for local work. The release script refuses it.
 - I run `scripts/render-launcher-kit.sh [output-directory]` against the built app. It builds the app
-  if missing and checks nine PNGs for size and content. I use `.cache/launcher-kit-previews/` by
+  if missing and checks eleven PNGs for size and content. I use `.cache/launcher-kit-previews/` by
   default. Checks keeps the `launcher-kit-previews` artifact for seven days.
 - `.github/workflows/checks.yml` lints the scripts, runs the portable fixture groups on Linux
   (`fixtures-linux`), caches the shared host downloads (`~/.cache/swtor-on-mac/downloads` for

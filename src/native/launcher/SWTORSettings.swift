@@ -31,17 +31,19 @@ extension SWTORLauncherModel {
   }
 
   private var updates: LauncherSettingsRow {
-    let automatic = Binding(get: { self.updater.automatic }, set: {
-      self.objectWillChange.send()
-      self.updater.automatic = $0
+    .init(id: "updates", title: "Automatic Updates",
+          kind: .toggle(isOn: updater.automatic, enabled: !updater.development) { automatic in
+            self.objectWillChange.send()
+            self.updater.automatic = automatic
+          })
+  }
+
+  private var diagnostics: LauncherSettingsRow {
+    let labels = LauncherActionLabels(idle: "Collect Logs", busy: "Collecting…")
+    let phase: LauncherRowActionPhase = collectingLogs ? .busy : (job == nil ? .idle : .disabled)
+    return .init(id: labels.idle, title: "Diagnostics", kind: .action(labels: labels, phase: phase) {
+      self.collectLogs()
     })
-    return .init(id: "updates", title: "Automatic Updates", kind: .custom(AnyView(
-      HStack(spacing: 16) {
-        Button("Check Now") { self.updater.check() }.buttonStyle(LauncherDrawerPillButtonStyle())
-        Toggle("Automatic Updates", isOn: automatic)
-          .toggleStyle(LauncherSwitchToggleStyle()).labelsHidden().disabled(updater.development)
-      }
-    )))
   }
 
   private func openFolder() {
@@ -53,8 +55,10 @@ extension SWTORLauncherModel {
 
   func settings(legacy: Bool) -> LauncherSettingsModel {
     var tools = [
-      updates, toggle("debug_logging", "Debug Logging"),
-      action("Diagnostics", "Collect Logs", enabled: job == nil) { self.collectLogs() },
+      updates,
+      action("Software Updates", "Check Now", enabled: true) { self.updater.check() },
+      toggle("debug_logging", "Debug Logging"),
+      diagnostics,
       action("Game Files", "Open Game Folder", enabled: true) { self.openFolder() },
       action("Engine", "Repair Engine", enabled: canConfigure) { self.change("repair", label: "Repairing") },
       action("Prefix", "Reset Prefix", enabled: canConfigure) {
@@ -87,7 +91,7 @@ extension SWTORLauncherModel {
       .init(id: "settings-input", title: "Game & Input", symbolName: "keyboard", sections: [
         .init(id: "game", title: "Game", rows: [toggle("game_mode", "Game Mode"), toggle("metal_hud", "Metal HUD")]),
         .init(id: "controls", title: "Controls", rows: [
-          toggle("physical_keyboard", "Keyboard by Position"),
+          toggle("physical_keyboard", "Ignore Keyboard Layout for Keybinds"),
           segments("mouse_look_speed", "Mouse-Look Speed", ["0.5", "1", "1.5", "2"]),
         ]),
       ]),

@@ -177,8 +177,11 @@ final class SWTORLauncherModel: ObservableObject {
     }
   }
 
+  private static let collecting = "Collecting logs"
+  var collectingLogs: Bool { busy == Self.collecting }
+
   func collectLogs() {
-    perform("Collecting logs") {
+    perform(Self.collecting) {
       let limit = NSScreen.screens.first.map {
         "\($0.maximumFramesPerSecond) " + String(format: "%.1f %.1f", $0.minimumRefreshInterval * 1000,
                                                  $0.maximumRefreshInterval * 1000)
@@ -244,6 +247,11 @@ extension SWTORLauncherModel {
                     "physical_keyboard": "1", "mouse_look_speed": "1"]
     switch preview {
     case .graphics, .input, .maintenance: model.navigation.openSettings(tabID: preview.rawValue)
+    case .ready: model.offeredVersion = "0.3.0"
+    case .collecting:
+      model.status["legacy"] = "1"
+      model.busy = Self.collecting
+      model.navigation.openSettings(tabID: SWTORPreview.maintenance.rawValue)
     case .running: model.session = .init(elapsedText: "01:24:36")
     case .install:
       model.busy = "Installing"

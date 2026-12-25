@@ -11,7 +11,7 @@ alongside their binaries. I build the Wine replacements from
 (LGPL-2.1-or-later) and the ARM64 translator from
 [jdrly/FEX](https://github.com/jdrly/FEX/tree/361851d84d3dbb2c2cd31388f220672332353168)
 (MIT, with additional notices in `fex/NOTICES`). I use
-[jdrly/d9mt](https://github.com/jdrly/d9mt/tree/50192685503c4b935d367d5141ec764c4c52b2fb) and
+[jdrly/d9mt](https://github.com/jdrly/d9mt/tree/f92d2a0e4d140d4ede56ae59081a0934dfec175c) and
 [jdrly/mullion](https://github.com/jdrly/mullion/tree/21cb435eb398e516c493df9f74bbef663b85dac7)
 for Direct3D 9 and 12.
 

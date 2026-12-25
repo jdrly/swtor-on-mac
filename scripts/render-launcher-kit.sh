@@ -11,7 +11,7 @@ work=$(mktemp -d "${TMPDIR:-/var/tmp}/som-render.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 "$app" --render "$work/previews"
 
-for name in ready-dx9 ready-dx12 install running settings-graphics settings-input settings-maintenance unsupported-macos min-ready; do
+for name in ready collecting ready-dx9 ready-dx12 install running settings-graphics settings-input settings-maintenance unsupported-macos min-ready; do
   [ -s "$work/previews/$name.png" ] || { echo "Missing $name.png" >&2; exit 1; }
 done
 cp "$work/previews/"*.png "$out/"
