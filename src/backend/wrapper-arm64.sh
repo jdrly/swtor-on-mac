@@ -80,8 +80,7 @@ exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_ov
 case "$game" in
   swtor.exe)
     export WINEDLLOVERRIDES="d3d9=n,b" D9MT_FPS_CAP="$fps"
-    if [ "$SWTOR_VSYNC" = 1 ]; then export DXVK_CONFIG=d3d9.presentInterval=1
-    else export DXVK_CONFIG=d3d9.presentInterval=-1; fi
+    export DXVK_CONFIG="d3d9.presentInterval=$SWTOR_VSYNC"
     if [ "${SWTOR_METALFX:-0}" = 1 ]; then export D9MT_SCENE_SCALE=0.6666667; fi
     if [ "$debug_logging" = 1 ]; then export DXVK_LOG_LEVEL=info D9MT_PROFILE=1; fi
     export D9MT_AIR_CACHE="$cache/d9mt/air-cache.sqlite3" D9MT_PSO_ARCHIVE_DIR="$cache/d9mt/pso" ;;

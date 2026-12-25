@@ -4,9 +4,10 @@ The main window, the Play SWTOR button and the Settings window in detail. The [R
 
 ## Graphics in 0.3
 
-In **Graphics > Display**, I turn **Force VSync** on by default for DirectX 9.
-Turn it off to use the game's Vertical Sync setting. I hide the switch for DirectX 12
-and keep the preference in case DirectX 9 starts again.
+In **Graphics > Display**, I turn **VSync** on by default for DirectX 9 to reduce
+screen tearing. I override the game's Vertical Sync setting whether VSync is on
+or off. I hide the switch for DirectX 12 and keep the preference for the next
+DirectX 9 session.
 
 In **Graphics > Performance**, I offer **Off**, **30**, **40**, **60** and **120**
 for **Frame Rate Limit** on both renderers. I read an older 45 FPS limit as 40.

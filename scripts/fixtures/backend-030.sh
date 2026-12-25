@@ -103,7 +103,7 @@ fx_030_receipt() {
   fx_030 ok settings-set vsync 0
   fx_030 ok prepare-play
   fx_030_launch Battery "$game"
-  check "DX9 follows in-game VSync" grep -Fxq DXVK_CONFIG=d3d9.presentInterval=-1 "$receipt"
+  check "DX9 forces VSync off" grep -Fxq DXVK_CONFIG=d3d9.presentInterval=0 "$receipt"
   check "DX9 cap at 120" grep -Fxq D9MT_FPS_CAP=120 "$receipt"
   fx_030_launch AC "$game"
   check "DX9 scale off on fallback, cap off on AC" grep -Fxq ':0::' "$d/home/options"
