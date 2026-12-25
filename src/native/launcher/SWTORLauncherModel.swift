@@ -8,6 +8,10 @@ final class SWTORLauncherModel: ObservableObject {
   private let backend: SWTORBackendClient
   private let supported: Bool
   private(set) var job: Task<Void, Never>?
+  private(set) var refreshTask: Task<Void, Never>?
+  private(set) var saveTask: Task<Bool, Never>?
+  private var confirmed = [String: String]()
+  private var edits = [(String, String)]()
   @Published private var busy: String?
   @Published private var progress = LauncherProgressBlock()
   @Published private var session: LauncherSessionBlock?
@@ -16,8 +20,8 @@ final class SWTORLauncherModel: ObservableObject {
   @Published private var modal: LauncherModal?
   @Published private var offeredVersion: String?
 
-  var shouldPostponeRelaunch: Bool { busy != nil || session != nil }
-  var canConfigure: Bool { supported && status["generation"] == "arm64" && !shouldPostponeRelaunch }
+  var shouldPostponeRelaunch: Bool { busy != nil || session != nil || saveTask != nil }
+  var canConfigure: Bool { supported && status["generation"] == "arm64" && busy == nil && session == nil }
 
   init(resources: URL = Bundle.main.resourceURL!,
        version: String? = ProcessInfo.processInfo.environment["SWTOR_ON_MAC_TEST_MACOS_VERSION"]) {
@@ -35,21 +39,24 @@ final class SWTORLauncherModel: ObservableObject {
   }
 
   func sessionChanged(_ block: LauncherSessionBlock?) {
+    if block != nil { refreshTask?.cancel() }
     session = block
     updater.shouldPostponeRelaunch = shouldPostponeRelaunch
   }
 
   private func perform(_ label: String, _ operation: @escaping @MainActor () async throws -> Void) {
     guard busy == nil else { return }
+    refreshTask?.cancel()
     busy = label
-    updater.shouldPostponeRelaunch = true
+    updater.shouldPostponeRelaunch = shouldPostponeRelaunch
     progress = .init()
-    job = Task {
+    job = Task { [saveTask] in
       defer {
         job = nil
         busy = nil
         updater.shouldPostponeRelaunch = shouldPostponeRelaunch
       }
+      if let saveTask, !(await saveTask.value) { return }
       do { try await operation() }
       catch { showError(error.localizedDescription) }
     }
@@ -62,29 +69,71 @@ final class SWTORLauncherModel: ObservableObject {
   }
 
   func refresh() {
-    guard supported else { return }
-    perform("Checking") { try await self.reload() }
+    guard supported, busy == nil, saveTask == nil else { return }
+    if status.isEmpty {
+      perform("Checking") { try await self.reload() }
+      return
+    }
+    guard session == nil, refreshTask == nil else { return }
+    refreshTask = Task {
+      defer { refreshTask = nil }
+      do { try await reload() }
+      catch { if !Task.isCancelled { showError(error.localizedDescription) } }
+    }
   }
 
   private func reload() async throws {
     let current = try await backend.run("status")
     guard ["none", "legacy", "arm64"].contains(current["generation"] ?? ""),
           current["official_app"] != nil else { throw SWTORFailure("Incomplete installation status.") }
-    let settings = try await backend.run("settings-get")
+    let settings = try await readSettings()
+    try Task.checkCancellation()
+    confirmed = settings
     status = current
     values = settings
   }
 
+  private func readSettings() async throws -> [String: String] {
+    let settings = try await backend.run("settings-get")
+    guard ["dx9", "dx12"].contains(settings["renderer"] ?? "") else {
+      throw SWTORFailure("Incomplete settings.")
+    }
+    return settings
+  }
+
   func set(_ key: String, _ value: String) {
     guard canConfigure, values[key] != value else { return }
-    perform("Saving") {
-      _ = try await self.backend.run("settings-set", [key, value])
-      self.values[key] = value
+    refreshTask?.cancel()
+    values[key] = value
+    edits.append((key, value))
+    guard saveTask == nil else { return }
+    saveTask = Task { await drainEdits() }
+    updater.shouldPostponeRelaunch = shouldPostponeRelaunch
+  }
+
+  private func drainEdits() async -> Bool {
+    var failure: String?
+    while !edits.isEmpty {
+      let (key, value) = edits.removeFirst()
+      do {
+        _ = try await backend.run("settings-set", [key, value])
+        confirmed[key] = value
+      } catch {
+        if failure == nil { failure = error.localizedDescription }
+        if let current = try? await readSettings() { confirmed = current }
+        var pending = confirmed
+        for (key, value) in edits { pending[key] = value }
+        values = pending
+      }
     }
+    if let failure { showError(failure) }
+    saveTask = nil
+    updater.shouldPostponeRelaunch = shouldPostponeRelaunch
+    return failure == nil
   }
 
   func change(_ command: String, label: String, confirmation: String? = nil) {
-    guard supported, !shouldPostponeRelaunch else { return }
+    guard supported, busy == nil, session == nil else { return }
     if let confirmation {
       let dismiss: @MainActor () -> Void = { [weak self] in self?.modal = nil }
       modal = .init(id: command, title: label + "?", body: .message(confirmation),
@@ -97,6 +146,7 @@ final class SWTORLauncherModel: ObservableObject {
     }
     navigation.closeDrawer()
     perform(label) {
+      guard self.session == nil else { return }
       _ = try await self.backend.run(command) { self.progress = $0 }
       self.status = [:]
       try await self.reload()
@@ -152,7 +202,7 @@ final class SWTORLauncherModel: ObservableObject {
     } else if let session {
       stage = .init(status: .init(label: "Running", tone: .good), header: .logo, session: session, inlinePill: pill)
       primary = .button("Show Game", enabled: busy == nil) { self.play() }
-    } else if let busy, busy != "Saving" {
+    } else if let busy {
       stage = .init(status: .init(indicator: .spinner, label: busy), header: .heading("SWTOR on Mac"),
                     progress: progress)
       primary = .busy(busy)
@@ -189,7 +239,7 @@ extension SWTORLauncherModel {
   static func preview(_ preview: SWTORPreview) -> SWTORLauncherModel {
     let model = SWTORLauncherModel(version: preview == .unsupported ? "26" : "27")
     model.status = ["generation": "arm64"]
-    model.values = ["renderer": preview == .readyDX12 ? "dx12" : "dx9", "native_fullscreen": "1",
+    model.values = ["renderer": preview == .readyDX12 ? "dx12" : "dx9", "vsync": "1", "native_fullscreen": "1",
                     "fps_limit": "60", "fps_limit_battery": "1", "retina": "1", "game_mode": "1",
                     "physical_keyboard": "1", "mouse_look_speed": "1"]
     switch preview {

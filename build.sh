@@ -270,7 +270,7 @@ stage_bundle() {
   scripts/stage-components.sh "$component_mode" "$R/components-arm64"
   mkdir -p "$R/Fonts" "$R/Art"
   install -m 644 "$KIT/Resources/Fonts/BarlowCondensed-Bold.ttf" "$R/Fonts/"
-  install -m 644 src/assets/launcher/Art/swtor-background.jpg "$R/Art/"
+  install -m 644 src/assets/launcher/Art/swtor-background.jpg src/assets/launcher/Art/swtor-logo.png "$R/Art/"
   stage_licenses "$R/Licenses"
   stage_metadata "$R"
 }

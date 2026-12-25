@@ -1,16 +1,21 @@
 # shellcheck shell=bash
-keys="renderer metalfx retina native_fullscreen fps_limit fps_limit_battery game_mode metal_hud physical_keyboard mouse_look_speed debug_logging"
-renderer=dx9 metalfx=0 retina=1 native_fullscreen=1 fps_limit=0 fps_limit_battery=0
+keys="renderer vsync metalfx retina native_fullscreen fps_limit fps_limit_battery game_mode metal_hud physical_keyboard mouse_look_speed debug_logging"
+renderer=dx9 vsync=1 metalfx=0 retina=1 native_fullscreen=1 fps_limit=0 fps_limit_battery=0
 game_mode=1 metal_hud=0 physical_keyboard=1 mouse_look_speed=1 debug_logging=0
 
 set_value() {
   case "$1:$2" in
-    renderer:dx9|renderer:dx12|fps_limit:0|fps_limit:30|fps_limit:40|fps_limit:45|fps_limit:60|\
+    renderer:dx9|renderer:dx12|fps_limit:0|fps_limit:30|fps_limit:40|fps_limit:60|fps_limit:120|\
     mouse_look_speed:0.5|mouse_look_speed:1|mouse_look_speed:1.5|mouse_look_speed:2|\
-    metalfx:[01]|retina:[01]|native_fullscreen:[01]|fps_limit_battery:[01]|game_mode:[01]|\
+    vsync:[01]|metalfx:[01]|retina:[01]|native_fullscreen:[01]|fps_limit_battery:[01]|game_mode:[01]|\
     metal_hud:[01]|physical_keyboard:[01]|debug_logging:[01]) printf -v "$1" '%s' "$2" ;;
     *) return 1 ;;
   esac
+}
+
+load_value() {
+  if [ "$1" = fps_limit ] && [ "$2" = 45 ]; then fps_limit=40
+  else set_value "$1" "$2"; fi
 }
 
 settings_load() {
@@ -19,14 +24,19 @@ settings_load() {
   [ -f "$SETTINGS" ] && [ -r "$SETTINGS" ] || die "Cannot read settings"
   while IFS= read -r line; do
     key=${line%%=*}
-    set_value "$key" "${line#*=}" || die "Invalid settings"
+    load_value "$key" "${line#*=}" || die "Invalid settings"
     case "$seen" in *" $key "*) die "Duplicate setting" ;; esac
     seen="$seen$key "
     count=$((count + 1))
     size=$((size + ${#line} + 1))
   done <"$SETTINGS"
+  if [ "$count" = 11 ] && [[ "$seen" != *" vsync "* ]]; then
+    vsync=1
+  elif [ "$count" != 12 ]; then
+    die "Incomplete settings"
+  fi
   # Bash read can silently skip NULs or stop at a short read.
-  [ "$count" = 11 ] && [ "$size" -eq "$(wc -c <"$SETTINGS")" ] || die "Incomplete settings"
+  [ "$size" -eq "$(wc -c <"$SETTINGS")" ] || die "Incomplete settings"
 }
 
 settings_write() {
@@ -48,7 +58,7 @@ settings_import_legacy() {
       dx12fps) dx12fps=$value; continue ;;
       dx12.hud) dx12hud=$value; continue ;;
       metalfx) key=metalfx; case "$value" in quality|balanced|performance) value=1 ;; esac ;;
-      retina) key=retina ;;
+      vsync|retina) key=${line%%=*} ;;
       nativefs) key=native_fullscreen ;;
       fpslimit) key=fps_limit ;;
       fpsbattery) key=fps_limit_battery ;;
@@ -59,10 +69,10 @@ settings_import_legacy() {
       debug) key=debug_logging ;;
       *) continue ;;
     esac
-    set_value "$key" "$value" || continue
+    load_value "$key" "$value" || continue
   done <"$file"
   if [ "$renderer" = dx12 ]; then
-    set_value fps_limit "$dx12fps" || true
+    load_value fps_limit "$dx12fps" || true
     set_value metal_hud "$dx12hud" || true
   fi
 }
@@ -73,6 +83,7 @@ FEX_HARDWARE_TSO=1
 SWTOR_FPS_LIMIT=$fps_limit
 MTL_HUD_ENABLED=$metal_hud
 SWTOR_RENDERER=$renderer
+SWTOR_VSYNC=$vsync
 SWTOR_METALFX=$metalfx
 SWTOR_RETINA=$retina
 SWTOR_NATIVE_FULLSCREEN=$native_fullscreen

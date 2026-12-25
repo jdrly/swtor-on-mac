@@ -42,7 +42,7 @@ extension LauncherProfile {
     artwork: LauncherArtwork(
       backgroundResource: "swtor-background.jpg", logoResource: "swtor-logo.png",
       backgroundRect: CGRect(x: -20, y: 0, width: 1120, height: 700),
-      logoBox: CGSize(width: 364, height: 56), logoCropRect: nil
+      logoBox: CGSize(width: 364, height: 104), logoCropRect: nil
     ),
     palette: .swtor,
     discordLinks: [

@@ -5,7 +5,7 @@ umask 077
 game=$1 dir=$2 fps=$3
 shift 3
 case "$game" in swtor.exe|swtor_RC2.exe) ;; *) exit 1 ;; esac
-case "$fps" in 0|30|40|45|60) ;; *) exit 1 ;; esac
+case "$fps" in 0|30|40|60|120) ;; *) exit 1 ;; esac
 som="$HOME/Library/Application Support/SWTOR on Mac"
 engine=$som/engine-arm64
 system=$WINEPREFIX/drive_c/windows/system32
@@ -27,16 +27,22 @@ echo generation=arm64 >>"$tmp"
 [ "${FEX_HARDWARE_TSO:-}" = 1 ] || reject FEX_HARDWARE_TSO
 [ "${WINE_COMPATDB:-}" = 'exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe
 exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe' ] || reject WINE_COMPATDB
+[ -z "${DXVK_CONFIG_FILE+x}" ] || reject DXVK_CONFIG_FILE
 cap='unset'
 if [ "$game" = swtor.exe ]; then
   [ "${WINEDLLOVERRIDES:-}" = d3d9=n,b ] || reject WINEDLLOVERRIDES
   [ "${D9MT_FPS_CAP:-}" = "$fps" ] || reject D9MT_FPS_CAP
+  case "${SWTOR_VSYNC:-}:${DXVK_CONFIG:-}" in
+    1:d3d9.presentInterval=1|0:d3d9.presentInterval=-1) echo "DXVK_CONFIG=$DXVK_CONFIG" >>"$tmp" ;;
+    *) reject DXVK_CONFIG ;;
+  esac
   scale=""
   if [ "${SWTOR_METALFX:-0}" = 1 ]; then scale=0.6666667; fi
   [ "${D9MT_SCENE_SCALE:-}" = "$scale" ] || reject D9MT_SCENE_SCALE
   [ -z "${!MULLION_*}" ] || reject Mullion
 else
   [ "${WINEDLLOVERRIDES:-}" = 'd3d9=b;d3d12,d3d12core,dxgi,winemetal=b' ] || reject WINEDLLOVERRIDES
+  [ -z "${DXVK_CONFIG+x}" ] || reject DXVK_CONFIG
   [ -z "${!D9MT_*}" ] || reject d9mt
   [ -z "${MULLION_CONFIG+x}" ] || reject MULLION_CONFIG
   if [ "$fps" = 0 ]; then
