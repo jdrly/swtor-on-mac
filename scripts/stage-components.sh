@@ -81,8 +81,9 @@ if [ "$mode" = --verify-release ]; then
 fi
 [ ! -e "$dest" ] && [ ! -L "$dest" ] || die "destination exists"
 mkdir -p "$(dirname "$dest")"
-tmp=$(mktemp -d "$dest.part.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+som_begin_staging
+som_mktemp -d "$dest.part.XXXXXX"
+tmp=$som_part
 fetch() {
   local url=${1}_url sha=${1}_sha256
   som_fetch_verified "${!url}" "${!sha}"
@@ -117,3 +118,4 @@ if [ "$mode" = --mach9 ] || { [ "$mode" = full ] && [ -z "${SWTOR_ON_MAC_COMPONE
   tar -xJf "$archive" -C "$tmp" wine/wine.app
 fi
 mv "$tmp" "$dest"
+som_part=""

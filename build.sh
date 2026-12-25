@@ -21,6 +21,7 @@ cd "$(dirname "$0")"
 ROOT="$PWD"
 # shellcheck source=scripts/cache-env.sh
 . scripts/cache-env.sh
+som_begin_staging
 
 OPT_FAST=0
 OPT_SIGN=0
@@ -227,21 +228,23 @@ stage_licenses() {
 }
 
 stage_metadata() {
-  local R="$1" tmp_props tmp_vers tree SOURCE
-  tmp_props=$(mktemp "${TMPDIR:-/tmp}/som-props.XXXXXX")
+  local R="$1" tree SOURCE
+  som_mktemp "${TMPDIR:-/tmp}/som-props.XXXXXX"
   printf 'version=%s\nbuild=%s\nchannel=%s\nauthor=%s\ngithub=%s\nrepo=%s\nfeed=%s\n' "$APP_VERSION" "$BUNDLE_VERSION" \
-    "$CHANNEL" "$APP_AUTHOR" "$GITHUB_URL" "$REPO_URL" "$(plutil -extract SUFeedURL raw src/Info.plist)" >"$tmp_props"
-  write_file_if_changed "$R/app.properties" "$tmp_props"
+    "$CHANNEL" "$APP_AUTHOR" "$GITHUB_URL" "$REPO_URL" "$(plutil -extract SUFeedURL raw src/Info.plist)" >"$som_part"
+  write_file_if_changed "$R/app.properties" "$som_part"
+  som_part=""
 
   if tree=$(git -C "$ROOT" rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null); then
     if [ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then SOURCE="$tree clean"; else SOURCE="$tree changed"; fi
   else
     SOURCE=unknown
   fi
-  tmp_vers=$(mktemp "${TMPDIR:-/tmp}/som-vers.XXXXXX")
+  som_mktemp "${TMPDIR:-/tmp}/som-vers.XXXXXX"
   printf 'app %s\ncomponents %s\nsparkle %s\nsdk %s\nsource %s\n' "$APP_VERSION" \
-    "$(som_sha256_file prebuilt.lock)" "$SPARKLE_VERSION" "$sdk" "$SOURCE" >"$tmp_vers"
-  write_file_if_changed "$R/VERSIONS" "$tmp_vers"
+    "$(som_sha256_file prebuilt.lock)" "$SPARKLE_VERSION" "$sdk" "$SOURCE" >"$som_part"
+  write_file_if_changed "$R/VERSIONS" "$som_part"
+  som_part=""
 }
 
 # stage_bundle <app folder>: everything of the app that nothing compiles or signs: Info.plist,
