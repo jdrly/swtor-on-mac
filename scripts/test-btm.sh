@@ -99,10 +99,10 @@ check "a query that ignores TERM: KILLed at the limit (status $rc)" eval '[ "$rc
 rm -f "$T/resist.pid"
 PATH="$T/shim:$PATH" SWTOR_ON_MAC_ROOT="$T" SWTOR_ON_MAC_BTM_LOG="$T/resist" SWTOR_ON_MAC_BTM_TIMEOUT=30 \
   /bin/bash "$SOMSH" btm-check 1h >/dev/null 2>&1 & sp=$!
-wait_for 5 test -s "$T/resist.pid"
+wait_for 5 test -s "$T/resist.pid" || bad "the query did not start in 5 s"
 qp=$(cat "$T/resist.pid" 2>/dev/null || echo 0)
 query_gone() { ! kill -0 "$qp" 2>/dev/null; }
-kill -TERM "$sp"; rc=0; wait "$sp" || rc=$?
+kill -TERM "$sp" 2>/dev/null || true; rc=0; wait "$sp" || rc=$?
 check "som.sh ended (TERM) while its query ignores TERM: exits 2 (status $rc), the query is gone" \
   eval '[ "$rc" = 2 ] && [ "$qp" != 0 ] && wait_for 3 query_gone'
 btm "$T/missing.log"

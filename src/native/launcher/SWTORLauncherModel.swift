@@ -24,9 +24,11 @@ final class SWTORLauncherModel: ObservableObject {
   var canConfigure: Bool { supported && status["generation"] == "arm64" && busy == nil && session == nil }
 
   init(resources: URL = Bundle.main.resourceURL!,
-       version: String? = ProcessInfo.processInfo.environment["SWTOR_ON_MAC_TEST_MACOS_VERSION"]) {
+       version: String? = nil) {
     backend = .init(resources: resources)
-    let major = version.map { Int($0.prefix(while: { $0.isNumber })) ?? 0 }
+    let env = ProcessInfo.processInfo.environment
+    let override = (env["SWTOR_ON_MAC_ROOT"] ?? "").isEmpty ? nil : env["SWTOR_ON_MAC_TEST_MACOS_VERSION"]
+    let major = (version ?? override).flatMap { $0.isEmpty ? nil : $0 }.map { Int($0.prefix(while: { $0.isNumber })) ?? 0 }
     supported = (major ?? ProcessInfo.processInfo.operatingSystemVersion.majorVersion) >= 27
     monitor.changed = { [weak self] in self?.sessionChanged($0) }
     updater.offer = { [weak self] in self?.offeredVersion = $0 }
@@ -109,6 +111,15 @@ final class SWTORLauncherModel: ObservableObject {
     guard saveTask == nil else { return }
     saveTask = Task { await drainEdits() }
     updater.shouldPostponeRelaunch = shouldPostponeRelaunch
+  }
+
+  func canTerminate(after save: Task<Bool, Never>) async -> Bool {
+    var pending = save
+    while await pending.value {
+      guard let next = saveTask else { return job == nil }
+      pending = next
+    }
+    return false
   }
 
   private func drainEdits() async -> Bool {

@@ -209,8 +209,10 @@ write_file_if_changed() {
   mkdir -p "$(dirname "$dst")"
   if [ -f "$dst" ] && cmp -s "$tmp" "$dst"; then
     rm -f "$tmp"
+    chmod 644 "$dst"
     return 0
   fi
+  chmod 644 "$tmp"
   mv "$tmp" "$dst"
   STAGE_CHANGED=1
 }

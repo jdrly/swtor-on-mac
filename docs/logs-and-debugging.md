@@ -2,6 +2,13 @@
 
 What Collect Logs puts in its zip, and the tools for a report about stutter or frame rate. How to send a report is in the [README](../README.md#getting-help).
 
+## Session comparisons in 0.3
+
+I compare marked starts on the same renderer using the build, driver hashes
+and Native Fullscreen setting. The 0.3 header records only that setting, so I
+check the other settings separately before drawing conclusions. With `--skip`
+I leave out early samples, including hitches and memory peaks.
+
 ## What Collect Logs collects
 
 Choose **SWTOR on Mac > Collect Logs…**. After 10–30 seconds (the menu item says

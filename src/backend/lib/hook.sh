@@ -29,10 +29,11 @@ check_route() {
   if [ -n "$ROOT" ]; then settle=${SWTOR_ON_MAC_SETTLE:-20}; fi
   if [ "$settle" != 0 ]; then
     if [ "$(uname -s)" = Darwin ]; then
-      newest=$(find "$BIN" -maxdepth 1 -exec stat -f %m {} + | sort -n | tail -1)
+      newest=$(find "$BIN" -maxdepth 1 -exec stat -f %m {} + | sort -n | tail -1) || changing
     else
-      newest=$(find "$BIN" -maxdepth 1 -exec stat -c %Y {} + | sort -n | tail -1)
+      newest=$(find "$BIN" -maxdepth 1 -exec stat -c %Y {} + | sort -n | tail -1) || changing
     fi
+    case "$newest" in ''|*[!0-9]*) changing ;; esac
     [ $(( $(date +%s) - newest )) -ge "$settle" ] || changing
   fi
 }
@@ -69,7 +70,7 @@ update_hook() {
       if [ -f "$stamp" ]; then expected=$(cat "$stamp"); fi
       if { [ "$mode" = migrate ] || [ "$mode" = rollback ]; } && [ "${hash%% *}" != "$expected" ]; then
         safe_path "$SOM/install-manifest.json"
-        expected=$(plutil -extract "original_preloaders_sha256.$b" raw -o - "$SOM/install-manifest.json")
+        expected=$(plutil -extract "original_preloaders_sha256.$b" raw -o - "$SOM/install-manifest.json") || expected=""
       fi
       [ "${hash%% *}" = "$expected" ] || die "Original preloader changed"
     fi

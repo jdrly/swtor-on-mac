@@ -3,7 +3,8 @@ fx_hold() {
   cat >"$1" <<'STUB'
 #!/bin/bash
 case "$1" in
-  --start-session) [ -z "${WINE_MAC_APP_NAME:-}${WINEDLLOVERRIDES:-}${WINE_MAC_STEAM_OVERLAY+x}" ] && [ "$WINEDEBUG" = -all ] ;;
+  --lock-backend) exec python3 -I -c 'import fcntl; fcntl.flock(0, fcntl.LOCK_EX | fcntl.LOCK_NB)' ;;
+  --start-session) [ -z "${WINE_MAC_APP_NAME:-}${MTL_HUD_ENABLED+x}${SWTOR_GAME_MODE+x}${WINEDLLOVERRIDES:-}${WINE_MAC_STEAM_OVERLAY+x}" ] && [ "$WINEDEBUG" = -all ] ;;
   --run-game)
     shift 3
     [ "$SWTOR_ATTEMPT_ID" = "$5" ] || exit 1
@@ -35,6 +36,7 @@ fx_wrapper_arm64() {
   cat >"$bin/wine" <<'STUB'
 #!/bin/bash
 exec >"$HOME/out"
+echo "${WINE_MAC_APP_BUNDLE:-}:${WINE_MAC_APP_BUNDLE_ID:-}:${WINE_MAC_APP_ICON:-}:${MTL_HUD_ENABLED:-}" >"$HOME/identity"
 echo "${WINE_MAC_STEAM_OVERLAY+x}:$WINEDEBUG" >"$HOME/debug"
 [ -z "${DXMT_CACHE_DIR+x}" ] || exit 1
 if [ "$1" = start.exe ] && [ "$2" = /exec ]; then echo started; shift 2; fi
@@ -68,6 +70,20 @@ STUB
     } >"$d/expected"
     check "$exe overrides, identity and caches" cmp "$d/expected" "$d/out"
   done
+  local bundle="$som/gamemode/Star Wars - The Old Republic.app" mode
+  mkdir -p "$bundle/Contents/Resources"
+  touch "$bundle/Contents/Resources/app.icns"
+  for mode in 0 1; do
+    printf '%s\n' "SWTOR_GAME_MODE=$mode" MTL_HUD_ENABLED=1 >"$som/env-arm64"
+    HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
+    if [ "$mode" = 0 ]; then
+      check "Game Mode off keeps the Cmd+Tab icon" grep -Fxq "::$bundle/Contents/Resources/app.icns:1" "$d/identity"
+    else
+      check "Game Mode on registers the game and keeps the icon" grep -Fxq "$bundle:cz.jandrly.swtoronmac.swtor:$bundle/Contents/Resources/app.icns:1" "$d/identity"
+    fi
+  done
+  HOME=$d MTL_HUD_ENABLED=1 "$BASH" "$wrapper" wine64 reg.exe --session=SecretCanary
+  check "helpers get no HUD" grep -Fxq ":::" "$d/identity"
   for speed in 0.5 1 1.5 2; do
     printf '%s\n' "SWTOR_MOUSE_LOOK_SPEED=$speed" SWTOR_DEBUG_LOGGING=1 >"$som/env-arm64"
     for exe in swtor.exe swtor_RC2.exe reg.exe; do
@@ -100,7 +116,8 @@ STUB
 }
 
 fx_prebuilt_lock() {
-  local d=$1 src=$1/staged rc kind archive hash path
+  local -x SWTOR_ON_MAC_KIT_DIR="" SWTOR_ON_MAC_COMPONENTS_DIR="" RELEASE_DIR=release
+  local d=$1 src=$1/staged flags rc kind archive hash path
   local components="$d/dist/SWTOR on Mac.app/Contents/Resources/components-arm64"
   mkdir -p "$d/scripts" "$components"
   cp scripts/{stage-components,release,cache-env}.sh "$d/scripts/"
@@ -113,10 +130,24 @@ fx_prebuilt_lock() {
   rc=0
   SWTOR_ON_MAC_COMPONENTS_DIR="$src" "$d/scripts/release.sh" --no-release >"$d/error" 2>&1 || rc=$?
   check "release refuses component override" eval '[ "$rc" = 1 ] && grep -q SWTOR_ON_MAC_COMPONENTS_DIR "$d/error"'
+  for flags in "--dev --no-relase" "--dev --no-release extra" "--no-release --dev" "--dev --dev"; do
+    rc=0
+    # shellcheck disable=SC2086
+    SWTOR_ON_MAC_STANDIN=1 "$BASH" "$d/scripts/release.sh" $flags >"$d/error" 2>&1 || rc=$?
+    check "release refuses $flags before packaging" test "$rc" = 2
+  done
   touch "$components/STANDIN"
   rc=0
   SWTOR_ON_MAC_STANDIN=0 "$d/scripts/release.sh" --no-release >"$d/error" 2>&1 || rc=$?
   check "release refuses a staged stand-in" eval '[ "$rc" = 1 ] && grep -q STANDIN "$d/error"'
+  echo '<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>0.3.0-dev.1</string></dict></plist>' >"$d/dist/SWTOR on Mac.app/Contents/Info.plist"
+  rc=0
+  SWTOR_ON_MAC_KIT_DIR="$src" "$d/scripts/release.sh" --sign-only >"$d/error" 2>&1 || rc=$?
+  check "dev sign-only permits overrides but refuses stand-ins" eval '[ "$rc" = 1 ] && grep -q STANDIN "$d/error"'
+  echo 'APP_VERSION=${SWTOR_ON_MAC_VERSION:-9.8.7}' >"$d/build.sh"
+  rc=0
+  SWTOR_ON_MAC_STANDIN=0 "$d/scripts/release.sh" >"$d/error" 2>&1 || rc=$?
+  check "draft checks the prepared candidate independently of dist" eval '[ "$rc" = 1 ] && grep -q "release/9.8.7/" "$d/error"'
   sed '/^d3dx9_/s/=.*/=/' prebuilt.lock >"$d/prebuilt.lock"
   if "$d/scripts/stage-components.sh" --verify-release "$src" 2>"$d/error"; then
     bad "release accepted incomplete pins"
@@ -189,6 +220,17 @@ fx_collect_logs_030() {
   local other="$som/prefix-arm64/drive_c/users/Another/AppData/Local/SWTOR/swtor/settings"
   mkdir -p "$other"
   printf '%s\n' '[Renderer]' 'Width = 1280' >"$other/client_settings.ini"
+  echo 'Path: /Users/USER/Library/Application Support/SWTOR on Mac/*/wine.app/Contents/MacOS/wine' >"$diag/wine-HostCanary.hang"
+  echo shortened >>"$diag/wine-HostCanary.hang"
+  echo 'Path: /Users/USER/Library/Application Support/GW2 on Mac/*/wine.app/Contents/MacOS/wine' >"$diag/wine-other.hang"
+  echo OtherCanary >>"$diag/wine-other.hang"
+  printf '#!/bin/sh\necho HostCanary\n' >"$d/bin/hostname"
+  printf '#!/bin/sh\ncase "$1" in -un) echo admin ;; *) exec /usr/bin/id "$@" ;; esac\n' >"$d/bin/id"
+  chmod +x "$d/bin/hostname" "$d/bin/id"
+  mkdir "$som/prefix-arm64/drive_c/users/core"
+  printf '%s\n' 'C:\prefix\drive_c\users\admin\Desktop' '/Volumes/Backup/Users/admin/Desktop' 'core score' >"$logs/paths.log"
+  mkdir -p "$som/engine-arm64/wine.app/Contents"
+  echo '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>org.fixture.wine</string></dict></plist>' >"$som/engine-arm64/wine.app/Contents/Info.plist"
   echo arm64 >"$som/generation"
   echo RegistryCanary >"$som/prefix-arm64/mac-driver.reg"
   printf '%s\n' renderer=dx9 vsync=0 fps_limit=120 token=SettingsCanary >"$som/settings-03.conf"
@@ -204,9 +246,24 @@ fx_collect_logs_030() {
   check "leak check drops an incomplete token" grep -q 'logs/test.log' "$d/all"
   check "Mach9 crash report preserves the title" grep -Fxq 'Star Wars - The Old Republic' "$d/all"
   check "failure before stale session" eval 'unzip -p "$zip" "*/session-report.txt" | sed -n 1p | piped "failed"'
+  check "Mach9 shortened report" grep -Fxq shortened "$d/all"
+  unzip -Z1 "$zip" >"$d/names"
+  check "crash entry hides the hostname" grep -q '/crash-reports/wine-NAME.hang$' "$d/names"
+  check "Windows path" grep -Fxq 'C:\prefix\drive_c\users\USER\Desktop' "$d/all"
+  check "volume path" grep -Fxq '/Volumes/Backup/Users/USER/Desktop' "$d/all"
+  check "profile redaction preserves words" grep -Fxq 'NAME score' "$d/all"
+  check "ARM64 reads the staged Wine bundle identifier" grep -qF org.fixture.wine "$d/all"
+  check "ARM64 ignores CrossOver cache" eval '! grep -q com.codeweavers.CrossOver.wineloader "$d/all"'
   check "ARM64 graphics" grep -Fxq 'Width = 2560' "$d/all"
   check "ARM64 cache sizes" grep -q 'ARM64 d9mt cache' "$d/all"
   check "launch receipt in logs" grep -Fxq wine_pid=12345 "$d/all"
+  rm "$gs/client_settings.ini" "$other/client_settings.ini"
+  local old="$som/prefix/drive_c/users/crossover/AppData/Local/SWTOR/swtor/settings"
+  mkdir -p "$old"
+  printf '%s\n' '[Renderer]' 'Width = 9999' >"$old/client_settings.ini"
+  zip=$(USER=UserCanary PATH="$d/bin:$PATH" SWTOR_ON_MAC_ROOT=$d "$r/collect-logs.sh" "$d" 2>"$d/errors")
+  unzip -Z1 "$zip" >"$d/names"
+  check "no stale graphics from the previous prefix" eval '! grep -q game-graphics-settings "$d/names"'
   for pair in FEX_HARDWARE_TSO=1 SWTOR_VSYNC=1 SWTOR_FPS_LIMIT=120 renderer=dx9 vsync=0 fps_limit=120; do
     check "safe diagnostic setting $pair" grep -Fxq "$pair" "$d/all"
   done

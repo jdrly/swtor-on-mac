@@ -243,6 +243,7 @@ SC
   chmod 755 "$sc"
   # 7. Collect Logs: three arms and an older start in one zip; the old start cut, its first
   # lines kept; an account name in a log line replaced; no home folder
+  local -x SWTOR_ON_MAC_ROOT="$R/sandbox"
   local H="$SWTOR_ON_MAC_ROOT/home" L som acct=Fkaccountsentinel z zd
   L="$H/Library/Logs/SWTOR on Mac"; som="$H/Library/Application Support/SWTOR on Mac"
   mkdir -p "$L" "$R/zip"

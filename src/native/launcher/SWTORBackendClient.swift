@@ -24,7 +24,7 @@ struct SWTORFrames {
     let parts = line.split(maxSplits: 1, whereSeparator: { $0.isWhitespace })
     let payload = parts.count == 2 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
     if parts.first == "@error" {
-      failure = payload.isEmpty ? "Backend operation failed." : payload
+      failure = failure ?? (payload.isEmpty ? "Backend operation failed." : payload)
       return
     }
     guard !done else { failure = failure ?? "Unexpected output after completion."; return }

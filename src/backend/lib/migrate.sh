@@ -43,6 +43,7 @@ copy_users() {
 }
 
 new_prefix() {
+  local rc=0
   proto_step prefix active "Preparing a fresh prefix"
   mkdir -p "$WORK/prefix/drive_c/users"
   case "$1" in
@@ -51,8 +52,9 @@ new_prefix() {
   esac
   if [ -z "$ROOT" ] || [ -z "${SWTOR_ON_MAC_COMPONENT_SOURCE:-}" ]; then
     WINEPREFIX="$WORK/prefix" WINEDEBUG=-all FEX_HARDWARE_TSO=1 \
-      "$RUNTIME/bin/wine" wineboot -i >/dev/null 2>&1 || die "Cannot initialize the prefix"
+      "$RUNTIME/bin/wine" wineboot -i >/dev/null 2>&1 || rc=$?
     WINEPREFIX="$WORK/prefix" "$RUNTIME/bin/wineserver" -w >/dev/null 2>&1 || die "Wine did not finish"
+    [ "$rc" = 0 ] || die "Cannot initialize the prefix"
     [ -s "$WORK/prefix/system.reg" ] || die "Incomplete prefix"
   fi
   echo arm64 >"$WORK/prefix/.generation"

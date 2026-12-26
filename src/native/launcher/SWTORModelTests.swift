@@ -46,6 +46,8 @@ enum SWTORModelTests {
               "clean play and final unterminated line")
     try check(try await play(header + ready + "\n@error Refresh failed\n@done") == .blocked("Refresh failed"),
               "error before done")
+    try check(try await play(header + "@notice changing\n@error The launcher is updating", exit: 1) ==
+              .blocked("The launcher is updating. Try again shortly."), "friendly notice survives the error")
     for (output, code) in [
       ("", 1), (header + complete, 1), (complete, 0), ("@protocol 2\n" + complete, 0),
       ("@kv a b\n" + header + complete, 0), (header + "@notice busy\n" + complete, 0),
@@ -114,9 +116,12 @@ enum SWTORModelTests {
     func hasVSync() -> Bool {
       model.snapshot.settings.tabs[0].sections[0].rows.contains { $0.id == "vsync" }
     }
-    try check(hasVSync(), "DX9 Force VSync")
+    func hasMetalFX() -> Bool {
+      model.snapshot.settings.tabs[0].sections[0].rows.contains { $0.id == "metalfx" }
+    }
+    try check(hasVSync() && hasMetalFX(), "DX9 offers VSync and MetalFX")
     model.set("renderer", "dx12")
-    try check(!hasVSync() && model.values["vsync"] == "1", "DX12 hides and preserves VSync")
+    try check(!hasVSync() && !hasMetalFX() && model.values["vsync"] == "1", "DX12 hides and preserves VSync")
     model.set("renderer", "dx9")
     model.set("vsync", "0")
     model.refresh()
@@ -130,6 +135,12 @@ enum SWTORModelTests {
                               "settings-set vsync 0", "prepare-play"], "Play follows ordered saves")
     try check(model.values["renderer"] == "dx9" && model.values["vsync"] == "0" && resumed == 1 &&
               !model.shouldPostponeRelaunch, "latest edits and one idle resume")
+    model.snapshot.modal?.onDismiss()
+
+    model.set("fps_limit", "120")
+    guard let save = model.saveTask else { throw SWTORFailure("Missing pending save") }
+    try check(!(await model.canTerminate(after: save)) && model.snapshot.modal?.body == .message("Write failed"),
+              "a failed save cancels Quit and keeps the error visible")
     model.snapshot.modal?.onDismiss()
 
     model.set("fps_limit", "120")

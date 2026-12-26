@@ -46,19 +46,35 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck source=scripts/cache-env.sh
 . scripts/cache-env.sh
-MODE="${1:-}"
-DEV_NO_RELEASE=""
-if [ "$MODE" = --dev ] && [ "${2:-}" = --no-release ]; then DEV_NO_RELEASE=1; fi
+MODE="" DEV_NO_RELEASE=""
+while [ "$#" -gt 0 ]; do
+  case "$MODE$DEV_NO_RELEASE:$1" in
+    :--sign-only|:--no-notarize|:--no-release|:--dev) MODE=$1 ;;
+    --dev:--no-release) DEV_NO_RELEASE=1 ;;
+    *) echo "Unknown or conflicting option: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+SRC="dist/SWTOR on Mac.app"
+RELEASE_DIR="${RELEASE_DIR:-release}"
+dev=0 version=""
 case "$MODE" in
-  ""|--sign-only|--no-notarize|--no-release|--dev) ;;
-  *) echo "unknown option: $MODE" >&2; exit 2 ;;
+  --dev) dev=1 ;;
+  --sign-only)
+    version=$(plutil -extract CFBundleShortVersionString raw "$SRC/Contents/Info.plist")
+    case "$version" in *-dev.*) dev=1 ;; esac ;;
+  "")
+    VERSION=$(sed -n 's/^APP_VERSION=\${SWTOR_ON_MAC_VERSION:-\(.*\)}$/\1/p' build.sh)
+    [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){2,3}$ ]] || { echo "Expected a release version in build.sh" >&2; exit 1; }
+    SRC="$RELEASE_DIR/$VERSION/SWTOR on Mac.app"
+    [ -d "$SRC" ] || { echo "Missing prepared candidate: $SRC" >&2; exit 1; } ;;
 esac
-if [ "$MODE" != --dev ] && [ -n "${SWTOR_ON_MAC_KIT_DIR:-}" ]; then
+if [ "$dev" = 0 ] && [ -n "${SWTOR_ON_MAC_KIT_DIR:-}" ]; then
   echo "SWTOR_ON_MAC_KIT_DIR is for development builds only" >&2
   exit 1
 fi
-components="dist/SWTOR on Mac.app/Contents/Resources/components-arm64"
-if [ "$MODE" != --dev ] && [ -n "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ]; then
+components="$SRC/Contents/Resources/components-arm64"
+if [ "$dev" = 0 ] && [ -n "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ]; then
   echo "SWTOR_ON_MAC_COMPONENTS_DIR is for development builds only" >&2
   exit 1
 fi
@@ -66,23 +82,23 @@ if [ -e "$components/STANDIN" ] || [ -L "$components/STANDIN" ] || [ "${SWTOR_ON
   echo "Cannot sign STANDIN components" >&2
   exit 1
 fi
-if [ "$MODE" != --dev ]; then
+if [ "$dev" = 0 ]; then
   scripts/stage-components.sh --verify-release "$components"
   cmp prebuilt.lock "${components%/*}/prebuilt.lock"
 fi
 IDENTITY="${IDENTITY:-Developer ID Application: Jan Drly (3JT82CY6ZK)}"
 PROFILE="${NOTARY_PROFILE:-swgl-notary}"
 REPO=jdrly/swtor-on-mac
-SRC="dist/SWTOR on Mac.app"
 ENT="$PWD/src/entitlements"
-VERSION="$(plutil -extract CFBundleShortVersionString raw "$SRC/Contents/Info.plist")"
+if [ -z "$version" ]; then version=$(plutil -extract CFBundleShortVersionString raw "$SRC/Contents/Info.plist"); fi
+if [ -z "$MODE" ] && [ "$version" != "$VERSION" ]; then echo "Candidate version mismatch" >&2; exit 1; fi
+VERSION=$version
 # Development builds never go into a feed or a regular release, and releases are never dev builds.
 case "$VERSION:$MODE" in
   *-dev.*:--dev|*-dev.*:--sign-only) ;;
   *-*:*) echo "$VERSION is a development build: use --dev (or --sign-only)" >&2; exit 1 ;;
   *:--dev) echo "$VERSION is not a development build (X.Y.Z-dev.N)" >&2; exit 1 ;;
 esac
-RELEASE_DIR="${RELEASE_DIR:-release}"
 OUT="$RELEASE_DIR/$VERSION"
 UPDATES="$RELEASE_DIR/updates"
 APP="$OUT/SWTOR on Mac.app"
@@ -90,9 +106,6 @@ DMG="$OUT/SWTOR-on-Mac-$VERSION.dmg"
 NOTES="${RELEASE_NOTES:-release-notes/$VERSION.md}"
 URL_PREFIX="${DOWNLOAD_URL_PREFIX:-https://github.com/$REPO/releases/download/v$VERSION/}"
 FW_REL="Contents/Frameworks/Sparkle.framework"
-SPARKLE_VER="$(sed -n 's/^SPARKLE_VERSION=//p' build.sh)"
-SPARKLE_SHA="$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"
-SPARKLE_BIN="$(som_sparkle_dir "$SPARKLE_VER" "$SPARKLE_SHA")/bin"
 if [ -n "${NOTARY_KEY:-}" ]; then
   notary_auth=(--key "$NOTARY_KEY" --key-id "${NOTARY_KEY_ID:?}" --issuer "${NOTARY_ISSUER:?}")
 else
@@ -101,6 +114,9 @@ fi
 
 case "$MODE" in
   --no-notarize|--no-release)
+    SPARKLE_VER="$(sed -n 's/^SPARKLE_VERSION=//p' build.sh)"
+    SPARKLE_SHA="$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"
+    SPARKLE_BIN="$(som_sparkle_dir "$SPARKLE_VER" "$SPARKLE_SHA")/bin"
     [ -x "$SPARKLE_BIN/generate_appcast" ] || { echo "Missing $SPARKLE_BIN; run ./build.sh" >&2; exit 1; } ;;
 esac
 if [ "$MODE" != --sign-only ]; then
@@ -198,7 +214,6 @@ if [ -z "$MODE" ]; then
     --require-gate launcher-renders --require-gate d9mt-hash-debug --require-gate migration \
     --require-gate rollback --require-gate game-identity
   grep -Fxq "version $VERSION" "$OUT/RECEIPT"
-  scripts/stage-components.sh --verify-release "$APP/Contents/Resources/components-arm64"
   swift scripts/check-appcast.swift "$OUT/appcast.xml" "$OUT" \
     "$(plutil -extract SUPublicEDKey raw src/Info.plist)" --allow-remote-legacy "$VERSION"
   git branch -r --contains "$head" | grep -q . || { echo "Push $head first" >&2; exit 1; }

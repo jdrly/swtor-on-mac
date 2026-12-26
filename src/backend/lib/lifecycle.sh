@@ -32,6 +32,7 @@ install_backend() {
   elif [ "$active" = none ] && legacy_present; then
     save_legacy "$mode"
   fi
+  safe_path "$CACHE"
   stage_components
   proto_progress 0.5 "Preparing settings"
   if [ -e "$SETTINGS" ]; then
@@ -44,7 +45,6 @@ install_backend() {
   fi
   if [ -e "$PREFIX" ]; then verify_prefix; else new_prefix "$mode"; fi
   install_d3d9
-  safe_path "$CACHE"
   mkdir -p "${CACHE%/*}"
   ensure_dir "$CACHE"
   for dir in d9mt mullion fex; do ensure_dir "$CACHE/$dir"; done

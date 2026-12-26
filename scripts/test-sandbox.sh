@@ -30,7 +30,7 @@ mkdir -p "$app/Contents/MacOS" "$BS_WINE/bin" "$H/Library/Caches"
 cp "$official/Contents/Info.plist" "$app/Contents/"
 exe=$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")
 case "$exe" in ''|*/*) exit 1 ;; esac
-cp /bin/true "$app/Contents/MacOS/$exe"
+sandbox_launcher "$app/Contents/MacOS/$exe"
 for b in wine64 wine-preloader wine64-preloader; do
   src=$stock/bin/$b
   if grep -Eq 'SWTOR_ON_MAC_(ARM64_)?WRAPPER' "$src"; then src=$stock/bin-real/$b; fi

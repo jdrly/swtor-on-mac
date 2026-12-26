@@ -16,14 +16,20 @@ final class SWTORUpdater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDel
   let development = Bundle.main.object(forInfoDictionaryKey: "SWTORChannel") as? String == "dev"
 
   func start() {
+    if development {
+      // Sparkle persists its setter in the shared release preferences.
+      let defaults = UserDefaults.standard
+      var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+      arguments["SUEnableAutomaticChecks"] = false
+      defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+    }
     controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: self)
     controller?.startUpdater()
-    if development { automatic = false }
   }
 
   var automatic: Bool {
-    get { controller?.updater.automaticallyChecksForUpdates ?? false }
-    set { controller?.updater.automaticallyChecksForUpdates = newValue && !development }
+    get { !development && (controller?.updater.automaticallyChecksForUpdates ?? false) }
+    set { if !development { controller?.updater.automaticallyChecksForUpdates = newValue } }
   }
 
   func check() { controller?.checkForUpdates(nil) }
