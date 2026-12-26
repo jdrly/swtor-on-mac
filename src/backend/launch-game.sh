@@ -34,6 +34,7 @@ echo generation=arm64 >>"$tmp"
 [ "${FEX_HARDWARE_TSO:-}" = 1 ] || reject FEX_HARDWARE_TSO
 [ "${WINE_COMPATDB:-}" = 'exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe
 exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe' ] || reject WINE_COMPATDB
+[ -z "${WINE_MAC_STEAM_OVERLAY+x}" ] || reject WINE_MAC_STEAM_OVERLAY
 [ -z "${DXVK_CONFIG_FILE+x}" ] || reject DXVK_CONFIG_FILE
 cap='unset'
 if [ "$game" = swtor.exe ]; then
@@ -103,7 +104,7 @@ check_files() (
   lib=wine.app/Contents/SharedSupport/wine/lib/wine
   dxmt=$lib/dxgi/dxmt
   files=(VERSION "$lib"/aarch64-unix/{ntdll,compatdb,winemac,libarm64ecfex,d9mtmetal}.so
-    "$lib"/aarch64-windows/{mmdevapi,d3dx9_43,libarm64ecfex,xtajit64,d9mtmetal}.dll
+    "$lib"/aarch64-windows/{d3dx9_43,libarm64ecfex,xtajit64,d9mtmetal}.dll
     "$dxmt"/aarch64-unix/winemetal.so "$dxmt"/aarch64-windows/{d3d12,d3d12core,dxgi,winemetal,d3d11,d3d10core}.dll
     ../prefix-arm64/drive_c/windows/system32/d3d9.dll)
   for file in "${files[@]}"; do
@@ -163,6 +164,7 @@ header() {
     END {
       printf "SWTOR on Mac %s: engine arm64 mach9-%s, d9mt %s, started %s\n", app, mach9, pin["d9mt"], started
       print "SWTOR on Mac attempt: " attempt
+      print "SWTOR on Mac native fullscreen: " (ENVIRON["SWTOR_NATIVE_FULLSCREEN"] == "1" ? "on" : "off")
       if (game == "swtor_RC2.exe") {
         print "SWTOR on Mac DirectX 12: swtor_RC2.exe, driver mullion (dxgi=dxmt), Mullion " pin["mullion"]
         print "SWTOR on Mac driver files: d3d12.dll " d12 ", winemetal.so " metal

@@ -1,129 +1,22 @@
 # I build the launcher with stand-ins and test the staged scripts without starting Wine.
-name: Checks
+name: Mac checks
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.ref }}
-  cancel-in-progress: true
+  group: mac-checks-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  lint:
-    runs-on: depot-ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # One script a process, four at a time. -x: a script's sourced files are read too, as they
-      # are when all scripts go to one process; without it the findings differ.
-      - name: shellcheck
-        run: git ls-files -z '*.sh' scripts/shims/cp scripts/shims/stat | xargs -0 -P4 -n1 shellcheck -x -S warning
-
-      - name: actionlint
-        run: |
-          v=1.7.12
-          sha=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-          curl -fsSL -o "$RUNNER_TEMP/actionlint.tgz" \
-            "https://github.com/rhysd/actionlint/releases/download/v$v/actionlint_${v}_linux_amd64.tar.gz"
-          echo "$sha  $RUNNER_TEMP/actionlint.tgz" | sha256sum -c --quiet
-          tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint" -color .depot/workflows/checks.yml .github/workflows/*.yml
-
-  # Skips the fixtures-linux and build jobs on pure docs-only pull requests (*.md, docs/**)
-  # without using paths-ignore, so required status checks still resolve cleanly. A job of its own,
-  # so the build doesn't wait for lint. It isn't a required check: the build is skipped only when
-  # this job said so, never because it failed.
-  changes:
-    runs-on: depot-ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      build: ${{ steps.paths.outputs.build }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Check changed paths
-        id: paths
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ "$EVENT_NAME" != pull_request ]; then
-            echo "build=true" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if { git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch -q origin "$BASE"; } \
-            && mb=$(git merge-base "$BASE" HEAD) \
-            && git diff --name-only -z --no-renames "$mb" HEAD >"$RUNNER_TEMP/changed.nul"; then
-            build=false
-            while IFS= read -r -d '' f; do
-              if [[ $f != *.md && $f != docs/* ]]; then
-                build=true
-                echo "non-doc change: $f"
-                break
-              fi
-            done <"$RUNNER_TEMP/changed.nul"
-            if [[ $build == false ]]; then
-              echo "docs-only change since $mb; skipping fixtures-linux and build" | tee -a "$GITHUB_STEP_SUMMARY"
-            fi
-          else
-            echo "could not determine changed files since $BASE; running them all"
-            build=true
-          fi
-          echo "build=$build" >>"$GITHUB_OUTPUT"
-
-  # The fixture groups that give the same results on Linux, with their negative controls, on the
-  # files of the app that nothing compiles (build.sh --stage-only; the build job's stage group holds
-  # them against the built app). No macOS runner, so no waiting for one.
-  fixtures-linux:
-    env:
-      SWTOR_ON_MAC_STANDIN: "1"
-      SWTOR_ON_MAC_VERSION: "0.3.0-dev.1"
-    needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
-    runs-on: depot-ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Pinned download hashes
-        id: pins
-        run: |
-          {
-            echo "sparkle=$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"
-            echo "kit=$(sed -n 's/^KIT_SHA256=//p' kit.lock)"
-          } >>"$GITHUB_OUTPUT"
-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/swtor-on-mac/downloads
-          key: downloads-linux-${{ steps.pins.outputs.kit }}-${{ steps.pins.outputs.sparkle }}
-
-      - name: Stage the app
-        run: ./build.sh --stage-only "$RUNNER_TEMP/SWTOR on Mac.app"
-
-      - name: fixtures
-        run: FIXTURE_ROOT="$RUNNER_TEMP/fixtures" scripts/test-fixtures.sh --jobs 4 --portable "$RUNNER_TEMP/SWTOR on Mac.app"
-
   build:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       SWTOR_ON_MAC_STANDIN: "1"
       SWTOR_ON_MAC_VERSION: "0.3.0-dev.1"
-    needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
     runs-on: depot-macos-27
     timeout-minutes: 30
     steps:
@@ -232,24 +125,3 @@ jobs:
       # the script removes it after a pass and keeps it after a failure. The others: fixtures-linux.
       - name: fixtures
         run: FIXTURE_ROOT="$RUNNER_TEMP/fixtures" scripts/test-fixtures.sh --jobs 3 --macos "dist/SWTOR on Mac.app"
-
-  # One result for all of the above: every job passed, or, on a docs-only pull request alone, was
-  # skipped as the changes job said. It runs whatever the others did, so it is never missing.
-  gate:
-    needs: [changes, lint, fixtures-linux, build]
-    if: ${{ always() }}
-    runs-on: depot-ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Every job passed
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          jq -r '
-            (.changes.result == "success" and .changes.outputs.build == "false") as $docs
-            | del(.changes) | to_entries[]
-            | (.value.result == "success" or
-                ($docs and .value.result == "skipped" and
-                  (.key | IN("fixtures-linux", "build")))) as $ok
-            | "\(if $ok then "ok  " else "FAIL" end) \(.key): \(.value.result)"' <<<"$NEEDS" | tee "$RUNNER_TEMP/gate.txt"
-          [ "$(grep -c '^ok ' "$RUNNER_TEMP/gate.txt")" = 3 ] && ! grep -q '^FAIL' "$RUNNER_TEMP/gate.txt"

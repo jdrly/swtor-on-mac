@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 export LC_ALL=C
+unset WINE_MAC_STEAM_OVERLAY
 umask 077
 echo '@protocol 1'
 BACKEND="$(cd "$(dirname "$0")" && pwd)"

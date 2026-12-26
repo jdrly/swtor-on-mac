@@ -417,6 +417,7 @@ static int run_game(const char *holdlog, const char *note, char **argv)
     if (id && strlen(id) == 32 && strspn(id, "0123456789abcdefABCDEF") == 32)
         memcpy(attempt, id, sizeof(attempt));
     unsetenv("SWTOR_ATTEMPT_ID");
+    unsetenv("WINE_MAC_STEAM_OVERLAY");
     sigset_t block, old;
     sigemptyset(&block);
     for (size_t i = 0; i < sizeof(game_signals) / sizeof(*game_signals); i++) sigaddset(&block, game_signals[i]);

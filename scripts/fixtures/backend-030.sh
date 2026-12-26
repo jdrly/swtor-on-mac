@@ -45,6 +45,7 @@ fx_030_import() {
   mkdir "$d/helpers"
   cp "$payload/hold-launcher" "$d/helpers/"
   local main=$d/backend/main.sh payload="" fault=regedit
+  local -x WINE_MAC_STEAM_OVERLAY=1
   echo system >"$prefix/system.reg"
   echo stale >"$prefix/user.reg"
   fx_030 fail prepare-play
@@ -159,7 +160,7 @@ mkdir "$prefix/dosdevices"
   fx_030_reject "$game" WINE_COMPATDB
   fault=d9mt
   fx_030_reject "$game" d9mt
-  for fault in MULLION_SHADER_CACHE_PATH MULLION_USE_DEFAULT_METAL_CACHE; do
+  for fault in WINE_MAC_STEAM_OVERLAY MULLION_SHADER_CACHE_PATH MULLION_USE_DEFAULT_METAL_CACHE; do
     fx_030_reject "$game" "$fault"
   done
   fault=""
@@ -179,6 +180,7 @@ fx_030_logs() {
   check "private log" test "$(stat -f %Lp "$logs/wine.log")" = 600
   check "stdout and stderr captured" test "$(tail -2 "$logs/wine.log")" = $'output\nerror'
   check "header" grep -Eq '^SWTOR on Mac [^ :]+: engine arm64 mach9-v[0-9.]+, d9mt [0-9a-f]{7}, started [0-9-]{10} [0-9:]{8}$' <(head -1 "$logs/wine.log")
+  check "fullscreen setting in the log" grep -Fxq "SWTOR on Mac native fullscreen: off" "$logs/wine.log"
   check "DX12 header" grep -Eq '^SWTOR on Mac DirectX 12: swtor_RC2.exe, driver mullion \(dxgi=dxmt\), Mullion [0-9a-f]{7}$' "$logs/wine.log"
   check "hashes in header" grep -Eq '^SWTOR on Mac driver files: d3d12.dll [0-9a-f]{12}, winemetal.so [0-9a-f]{12}$' "$logs/wine.log"
   id=$(sed -n 's/^attempt=//p' "$receipt")
@@ -376,10 +378,12 @@ fx_backend_030() {
 [ "$1" = -w ] && mv "$WINEPREFIX/pending" "$WINEPREFIX/user.reg"
 STANDIN
   echo compatdb >"$tree/lib/wine/aarch64-unix/compatdb.so"
+  echo Mach9 >"$tree/lib/wine/aarch64-windows/mmdevapi.dll"
   fx_hold "$payload/hold-launcher"
   cat >"$tree/bin/wine" <<'STANDIN'
 #!/bin/bash
 if [ "$*" = "regedit /S -" ]; then
+  [ -z "${WINE_MAC_STEAM_OVERLAY+x}" ] || exit 1
   if [ "$SWTOR_ON_MAC_TEST_FAULT" = regedit ]; then echo partial >"$WINEPREFIX/pending"
   else sed 's/^\[HKEY_CURRENT_USER\\/[/; s/\\/\\\\/g; s/\]$/] 1700000000/' >"$WINEPREFIX/pending"; fi
   exit 0
@@ -409,6 +413,8 @@ STANDIN
   check "active generation" grep -Fxq "@kv generation arm64" "$out"
   check "native d9mt installed" cmp "$prefix/drive_c/windows/system32/d3d9.dll" "$payload/d9mt/aarch64-windows/d3d9.dll"
   file=wine.app/Contents/SharedSupport/wine/lib/wine
+  local audio=$som/engine-arm64/$file/aarch64-windows/mmdevapi.dll
+  check "Install keeps Mach9 audio" grep -Fxq Mach9 "$audio"
   check "Wine uses the pinned FEX translator" cmp "$som/engine-arm64/$file/aarch64-windows/xtajit64.dll" "$payload/fex/aarch64-windows/libarm64ecfex.dll"
   check "Mullion uses a private bridge" test ! -L "$som/engine-arm64/$file/dxgi/dxmt/aarch64-unix/winemetal.so"
   for b in d9mt mullion fex; do check "$b cache" test -d "$cache/$b"; done
@@ -487,9 +493,11 @@ STANDIN
   mkdir -p "$prefix/$user/$localdata"
   echo data >"$prefix/$user/$localdata/keep"
   cp -R "$prefix" "$d/prefix"
+  echo overlay >"$audio"
   echo damaged >>"$som/engine-arm64/wine.app/Contents/SharedSupport/wine/bin/wine"
   fx_030 fail prepare-play
   fx_030 ok repair
+  check "Repair restores Mach9 audio" grep -Fxq Mach9 "$audio"
   check "component restored" cmp "$tree/bin/wine" "$som/engine-arm64/wine.app/Contents/SharedSupport/wine/bin/wine"
   check "repair leaves prefix alone" diff -r "$prefix" "$d/prefix"
   echo damaged >>"$identity/Contents/Info.plist"

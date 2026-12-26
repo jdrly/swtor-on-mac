@@ -1,7 +1,15 @@
 # Building 0.3
 
-I run `scripts/verify.sh --scope full` to stage the launcher with fixture components
-and check it. For the same Xcode 27 build as CI I run `SWTOR_ON_MAC_STANDIN=1 ./build.sh`.
+I use my M5 Max for development builds and headless tests. I run
+`scripts/verify.sh --scope full` to check the launcher with fixture components.
+For the same Xcode 27 build as CI I run `SWTOR_ON_MAC_STANDIN=1 ./build.sh`.
+
+On every pull request and push to `main`, I run `lint` and the portable Bash 3.2
+fixtures on GitHub's Linux runners. I require both to pass for `gate`. For public
+releases and pin checks I can start the [Depot Mac build](../.depot/workflows/checks.yml)
+manually with `workflow_dispatch` to check the app, model, previews and Mac fixtures. I keep
+signing, notarization and publication on my Mac.
+
 I use `scripts/stage-components.sh --standin <new-directory>` for an offline fixture.
 Without that flag I download the pinned archives and verify their SHA-256 hashes
 before unpacking them. I keep the downloads under `$SWTOR_ON_MAC_CACHE_DIR/downloads`.
@@ -15,6 +23,8 @@ and `scripts/stage-components.sh --verify-release <new-directory>` to check them
 For local development I can point `SWTOR_ON_MAC_COMPONENTS_DIR` at a complete
 replacement tree with the same layout as the fixture and its own VERSION. I use
 `./build.sh --install` for a Developer ID build. I download Mach9 at Install.
+I keep its `mmdevapi.dll`. Repair Engine replaces an older audio override with
+the copy from the verified Mach9 archive.
 I use `scripts/test-sandbox.sh` with the official app installed and closed to check
 the hook, repair and uninstall on copies of the original preloaders.
 
@@ -23,7 +33,9 @@ Before Play I check the prefix against `settings-03.conf` and import any changes
 with Wine. I set Retina, native fullscreen and keyboard position for the prefix,
 keep the screen below the camera housing and enable raw mouse-look for both clients.
 I pass the mouse speed to both games and enable d9mt profiling only for DirectX 9
-with Debug Logging on.
+with Debug Logging on. I clear the Steam overlay setting before starting Wine.
+With Native Fullscreen on I enable `warn+nativefs` for both clients, even with Debug
+Logging off.
 
 I run `scripts/release.sh --no-release` to prepare the signed candidate. I keep
 0.1.18.1 first in the update feed and set the macOS floor for 0.3 to 27.0.
@@ -93,22 +105,7 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   font and licenses. I can set `SWTOR_ON_MAC_KIT_DIR` for local work. The release script refuses it.
 - I run `scripts/render-launcher-kit.sh [output-directory]` against the built app. It builds the app
   if missing and checks eleven PNGs for size and content. I use `.cache/launcher-kit-previews/` by
-  default. Checks keeps the `launcher-kit-previews` artifact for seven days.
-- `.github/workflows/checks.yml` lints the scripts, runs the portable fixture groups on Linux
-  (`fixtures-linux`), caches the shared host downloads (`~/.cache/swtor-on-mac/downloads` for
-  Sparkle, Mullion, Launcher Kit and the pinned Wine engine on Linux) and what
-  `build.sh` made from them and from the window's, helpers' and icon's sources
-  (`~/.cache/swtor-on-mac/deps`, one cache for each set of inputs and Xcode build), and builds
-  the app on GitHub's `xcode-27` image (macOS 27 with Xcode 27, a public preview; there is no
-  `macos-27` label). Pure docs-only pull requests (`*.md`, `docs/**`) skip the
-  `fixtures-linux` and `build` jobs via a path filter in the `changes` job while keeping required check semantics
-  clean; `build` waits for that job only, not for `lint`. The last job, `gate`, passes only when
-  every other one passed, or was skipped because the pull request is docs-only.
-  Local diff-scoped verification runs through `scripts/verify.sh` (`--scope auto|<area>...|full`);
-  fix review findings directly without adding unjustified regression tests, and do not re-run
-  multi-round benchmarks on trivial non-performance follow-up deltas. No workflow signs, notarizes
-  or builds a release.
-
+  default. I keep the Depot build's `launcher-kit-previews` artifact for seven days.
 - `scripts/build-winemac.sh` builds Wine's Mac driver (`winemac.so`, x86_64, and its PE sides
   `x86_64-windows/` and `i386-windows/winemac.drv`) from the sources the engine is built from
   (athei/wine at the commit athei/wine-build's release names, pinned sha256; configured like
