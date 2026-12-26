@@ -3,7 +3,14 @@ fx_hold() {
   cat >"$1" <<'STUB'
 #!/bin/bash
 case "$1" in
-  --lock-backend) exec python3 -I -c 'import fcntl; fcntl.flock(0, fcntl.LOCK_EX | fcntl.LOCK_NB)' ;;
+  --lock-backend)
+    exec 3<&0 </dev/null
+    exec python3 -I -c '
+import fcntl
+try:
+    fcntl.flock(3, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    raise SystemExit(1)' ;;
   --start-session) [ -z "${WINE_MAC_APP_NAME:-}${MTL_HUD_ENABLED+x}${SWTOR_GAME_MODE+x}${WINEDLLOVERRIDES:-}${WINE_MAC_STEAM_OVERLAY+x}" ] && [ "$WINEDEBUG" = -all ] ;;
   --run-game)
     shift 3
@@ -31,6 +38,13 @@ fx_wrapper_arm64() {
   local bin="$engine/wine.app/Contents/SharedSupport/wine/bin"
   mkdir -p "$bin" "$som/prefix-arm64/drive_c" "$som/gamemode/Star Wars - The Old Republic.app"
   fx_hold "$engine/hold-launcher"
+  {
+    check "hold-launcher locks the backend directory" "$engine/hold-launcher" --lock-backend <&9
+    local rc=0
+    "$engine/hold-launcher" --lock-backend <"$som" 2>"$d/lock.err" || rc=$?
+    check "a second open cannot take the lock while fd 9 is open" test "$rc" = 1
+    check "lock contention is silent" test ! -s "$d/lock.err"
+  } 9<"$som"
   printf '%s\n' '#!/bin/bash' 'shift 4; exec "$SWTOR_ENGINE/bin/wine" "$@"' >"$engine/launch-game.sh"
   chmod +x "$engine/launch-game.sh"
   cat >"$bin/wine" <<'STUB'
