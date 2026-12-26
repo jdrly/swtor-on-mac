@@ -389,7 +389,12 @@ fx_backend_030() {
 STANDIN
   echo compatdb >"$tree/lib/wine/aarch64-unix/compatdb.so"
   echo Mach9 >"$tree/lib/wine/aarch64-windows/mmdevapi.dll"
-  fx_hold "$payload/hold-launcher"
+  # Install records the helper's hash, so I choose the import helper before installing.
+  if [ -x "$1/helpers/hold-launcher" ]; then
+    cp "$1/helpers/hold-launcher" "$payload/"
+  else
+    fx_hold "$payload/hold-launcher"
+  fi
   cat >"$tree/bin/wine" <<'STANDIN'
 #!/bin/bash
 if [ "$*" = "regedit /S -" ]; then
@@ -533,6 +538,11 @@ STANDIN
   fx_030 ok prepare-play
   check "Play keeps matching settings" test "$prefix/mac-driver.reg" -ef "$d/unchanged.reg"
   fx_030_import "$1"
+  if [ -x "$1/helpers/hold-launcher" ]; then
+    fx_hold "$payload/hold-launcher"
+    fx_030 ok repair
+    cmp "$payload/hold-launcher" "$som/engine-arm64/hold-launcher"
+  fi
   printf '#!/bin/sh\necho "$POWER Power"\n' >"$d/pmset"
   chmod +x "$d/pmset"
   PATH="$d:$PATH" POWER=AC HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
