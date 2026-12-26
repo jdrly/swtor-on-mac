@@ -3,12 +3,13 @@ fx_hold() {
   cat >"$1" <<'STUB'
 #!/bin/bash
 case "$1" in
-  --start-session) [ -z "${WINE_MAC_APP_NAME:-}${WINEDLLOVERRIDES:-}" ] ;;
+  --start-session) [ -z "${WINE_MAC_APP_NAME:-}${WINEDLLOVERRIDES:-}${WINE_MAC_STEAM_OVERLAY+x}" ] && [ "$WINEDEBUG" = -all ] ;;
   --run-game)
     shift 3
     [ "$SWTOR_ATTEMPT_ID" = "$5" ] || exit 1
     unset SWTOR_ATTEMPT_ID
     case "${SWTOR_ON_MAC_TEST_FAULT:-}" in
+      WINE_MAC_STEAM_OVERLAY) export WINE_MAC_STEAM_OVERLAY=1 ;;
       heat) export WINE_COMPATDB="${WINE_COMPATDB%;env=*}" ;;
       d9mt) export D9MT_PROFILE=1 ;;
       D9MT_STATE_CACHE) export D9MT_STATE_CACHE=/other ;;
@@ -23,7 +24,7 @@ STUB
 }
 
 fx_wrapper_arm64() {
-  local d=$2 exe speed wrapper=$1/backend/wrapper-arm64.sh
+  local d=$2 exe speed debug wrapper=$1/backend/wrapper-arm64.sh
   local som="$d/Library/Application Support/SWTOR on Mac" logs="$d/Library/Logs/SWTOR on Mac"
   local engine="$som/engine-arm64" cache="$d/Library/Caches/SWTOR on Mac/arm64"
   local bin="$engine/wine.app/Contents/SharedSupport/wine/bin"
@@ -34,6 +35,7 @@ fx_wrapper_arm64() {
   cat >"$bin/wine" <<'STUB'
 #!/bin/bash
 exec >"$HOME/out"
+echo "${WINE_MAC_STEAM_OVERLAY+x}:$WINEDEBUG" >"$HOME/debug"
 [ -z "${DXMT_CACHE_DIR+x}" ] || exit 1
 if [ "$1" = start.exe ] && [ "$2" = /exec ]; then echo started; shift 2; fi
 [ "$2" = "--session=SecretCanary" ] || exit 1
@@ -44,10 +46,14 @@ printf '%s\n' "$1" "$FEX_HARDWARE_TSO" "$FEX_APP_DATA_LOCATION" "${HELD:-no}" \
 STUB
   chmod +x "$bin/wine"
   echo arm64 >"$som/generation"
-  echo SWTOR_RENDERER=dx9 >"$som/env-arm64"
+  printf '%s\n' SWTOR_RENDERER=dx9 SWTOR_NATIVE_FULLSCREEN=1 >"$som/env-arm64"
   for exe in swtor.exe swtor_RC2.exe reg.exe; do
-    HOME=$d WINEDLLOVERRIDES=old WINE_MAC_APP_NAME=old DXVK_LOG_LEVEL=old D9MT_PROFILE=1 \
-      "$wrapper" wine64 "C:\\$exe" --session=SecretCanary swtor.exe >"$d/stdout"
+    HOME=$d WINE_MAC_STEAM_OVERLAY=1 WINEDLLOVERRIDES=old WINE_MAC_APP_NAME=old DXVK_LOG_LEVEL=old D9MT_PROFILE=1 \
+      "$BASH" "$wrapper" wine64 "C:\\$exe" --session=SecretCanary swtor.exe >"$d/stdout"
+    debug=-all,warn+nativefs
+    if [ "$exe" = reg.exe ]; then debug=-all; fi
+    check "$exe clears the Steam overlay" grep -q '^:' "$d/debug"
+    check "$exe fullscreen diagnostics" grep -q ":$debug$" "$d/debug"
     check "private trace" test ! -s "$d/stdout"
     check "$exe clears inherited debug controls" grep -q '::$' "$d/driver"
     {
@@ -73,9 +79,10 @@ STUB
       esac
     done
   done
-  echo SWTOR_RENDERER=dx12 >"$som/env-arm64"
+  printf '%s\n' SWTOR_RENDERER=dx12 SWTOR_NATIVE_FULLSCREEN=0 >"$som/env-arm64"
   touch "$d/swtor_RC2.exe"
-  HOME=$d "$wrapper" wine64 "$d/swtor.exe" --session=SecretCanary
+  HOME=$d SWTOR_NATIVE_FULLSCREEN=1 "$BASH" "$wrapper" wine64 "$d/swtor.exe" --session=SecretCanary
+  check "nativefs stays off with fullscreen disabled" grep -Fxq ':-all' "$d/debug"
   check "the sibling client starts with dx12 selected" grep -Fxq "$d/swtor_RC2.exe" "$d/out"
   { echo started; cat "$d/out"; } >"$d/expected"
   HOME=$d "$wrapper" wine64 start.exe /exec "$d/swtor.exe" --session=SecretCanary || true
@@ -121,7 +128,7 @@ fx_prebuilt_lock() {
   echo mach9_version=v0.8.1 >"$d/prebuilt.lock"
   mkdir -p "$d/wine/wine.app"
   echo mock >"$d/wine/wine.app/loader"
-  for kind in mach9 ntdll macdrv mmdevapi fex d3dx9 d9mt mullion; do
+  for kind in mach9 ntdll macdrv fex d3dx9 d9mt mullion; do
     case "$kind" in
       mach9) path=$d ;;
       fex|d9mt|mullion) path=$src/$kind ;;

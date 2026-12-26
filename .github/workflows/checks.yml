@@ -1,9 +1,9 @@
-# I build the launcher with stand-ins and test the staged scripts without starting Wine.
 name: Checks
 
 on:
-  # I run automatic checks in .depot/workflows/checks.yml and keep this as a manual fallback.
-  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -34,63 +34,13 @@ jobs:
             "https://github.com/rhysd/actionlint/releases/download/v$v/actionlint_${v}_linux_amd64.tar.gz"
           echo "$sha  $RUNNER_TEMP/actionlint.tgz" | sha256sum -c --quiet
           tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint" -color .depot/workflows/checks.yml .github/workflows/*.yml
+          "$RUNNER_TEMP/actionlint" -color .depot/workflows/*.yml .github/workflows/*.yml
 
-  # Skips the fixtures-linux and build jobs on pure docs-only pull requests (*.md, docs/**)
-  # without using paths-ignore, so required status checks still resolve cleanly. A job of its own,
-  # so the build doesn't wait for lint. It isn't a required check: the build is skipped only when
-  # this job said so, never because it failed.
-  changes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      build: ${{ steps.paths.outputs.build }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Check changed paths
-        id: paths
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ "$EVENT_NAME" != pull_request ]; then
-            echo "build=true" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if { git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch -q origin "$BASE"; } \
-            && mb=$(git merge-base "$BASE" HEAD) \
-            && git diff --name-only -z --no-renames "$mb" HEAD >"$RUNNER_TEMP/changed.nul"; then
-            build=false
-            while IFS= read -r -d '' f; do
-              if [[ $f != *.md && $f != docs/* ]]; then
-                build=true
-                echo "non-doc change: $f"
-                break
-              fi
-            done <"$RUNNER_TEMP/changed.nul"
-            if [[ $build == false ]]; then
-              echo "docs-only change since $mb; skipping fixtures-linux and build" | tee -a "$GITHUB_STEP_SUMMARY"
-            fi
-          else
-            echo "could not determine changed files since $BASE; running them all"
-            build=true
-          fi
-          echo "build=$build" >>"$GITHUB_OUTPUT"
-
-  # The fixture groups that give the same results on Linux, with their negative controls, on the
-  # files of the app that nothing compiles (build.sh --stage-only; the build job's stage group holds
-  # them against the built app). No macOS runner, so no waiting for one.
   fixtures-linux:
     env:
       SWTOR_ON_MAC_STANDIN: "1"
       SWTOR_ON_MAC_VERSION: "0.3.0-dev.1"
-    needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,145 +63,33 @@ jobs:
       - name: Stage the app
         run: ./build.sh --stage-only "$RUNNER_TEMP/SWTOR on Mac.app"
 
+      # I use the pinned Bash image's shell and loader with Ubuntu's GNU tools.
+      - name: Bash 3.2.57
+        working-directory: ${{ runner.temp }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y patchelf
+          docker run --rm --network none bash:3.2.57@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643 \
+            tar -chf - usr/local/bin/bash lib/ld-musl-x86_64.so.1 usr/lib/libncursesw.so.6 | tar -xf -
+          patchelf --set-interpreter "$PWD/lib/ld-musl-x86_64.so.1" --set-rpath "$PWD/usr/lib" usr/local/bin/bash
+          usr/local/bin/bash --version
+
       - name: fixtures
-        run: FIXTURE_ROOT="$RUNNER_TEMP/fixtures" scripts/test-fixtures.sh --jobs 4 --portable "$RUNNER_TEMP/SWTOR on Mac.app"
-
-  build:
-    env:
-      SWTOR_ON_MAC_STANDIN: "1"
-      SWTOR_ON_MAC_VERSION: "0.3.0-dev.1"
-    needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
-    # build.sh needs the macOS 27 SDK. GitHub has no macos-27 label; its macOS 27 image with
-    # Xcode 27 (the default /Applications/Xcode.app) is xcode-27, a public preview
-    # (actions/runner-images#14404; .github/actionlint.yaml lists it). macos-26 has only
-    # Xcode 26.
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # The scripts run under macOS's /bin/bash 3.2, so check their syntax with that one.
-      - name: Syntax (bash 3.2)
-        run: git ls-files -z '*.sh' | xargs -0 -n 1 /bin/bash -n
-
-      # Shared host download cache (~/.cache/swtor-on-mac/downloads) for Sparkle and Launcher Kit.
-      - name: Pinned download hashes
-        id: pins
         run: |
-          {
-            echo "sparkle=$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"
-            echo "kit=$(sed -n 's/^KIT_SHA256=//p' kit.lock)"
-            echo "xcode=$(xcodebuild -version | awk '{ print $NF }' | paste -sd- -)"
-          } >>"$GITHUB_OUTPUT"
+          bash32="$RUNNER_TEMP/usr/local/bin/bash"
+          git ls-files -z '*.sh' | xargs -0 -n1 "$bash32" -n
+          FIXTURE_ROOT="$RUNNER_TEMP/fixtures" "$bash32" scripts/test-fixtures.sh --jobs 4 --portable "$RUNNER_TEMP/SWTOR on Mac.app"
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/swtor-on-mac/downloads
-          key: downloads-macos-${{ steps.pins.outputs.sparkle }}-${{ steps.pins.outputs.kit }}
-          restore-keys: |
-            downloads-macos-
-
-      - name: Prune stale cached downloads
-        env:
-          KEEP_KIT: ${{ steps.pins.outputs.kit }}
-          KEEP_SPARKLE: ${{ steps.pins.outputs.sparkle }}
-        run: |
-          dir="$HOME/.cache/swtor-on-mac/downloads"
-          [ -d "$dir" ] || exit 0
-          for f in "$dir"/onmac-kit-*.tar.xz; do
-            [ -f "$f" ] || continue
-            [ "$(shasum -a 256 "$f" | cut -d' ' -f1)" = "$KEEP_KIT" ] || rm -f "$f"
-          done
-          for d in "$dir"/*; do
-            [ -d "$d" ] || continue
-            b="${d##*/}"
-            case "$b" in "$KEEP_SPARKLE") ;; *) rm -rf "$d" ;; esac
-          done
-
-      # What build.sh builds or unpacks once into ~/.cache/swtor-on-mac/deps (the window's binary,
-      # the helpers, the icon, Sparkle; scripts/cache-env.sh), each in a folder named by
-      # a hash of its inputs. The key covers those inputs and the Xcode build, and there are no
-      # restore-keys: a change to any of them builds all of it again, and a cache never carries
-      # an older build along.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/swtor-on-mac/deps
-          key: deps-${{ steps.pins.outputs.xcode }}-${{ steps.pins.outputs.kit }}-${{ steps.pins.outputs.sparkle }}-${{ hashFiles('build.sh', 'scripts/cache-env.sh', 'src/Info.plist', 'src/native/**', 'src/helpers/**', 'src/AppIcon.icon/**') }}
-
-      - name: Build
-        run: ./build.sh
-
-      - name: Compile without staging
-        run: SWTOR_ON_MAC_COMPILE_ONLY=1 SWTOR_ON_MAC_VERSION=0.3.0 ./build.sh
-
-      - name: Test launcher model
-        run: '"dist/SWTOR on Mac.app/Contents/MacOS/SWTORonMac" --test-model'
-
-      - name: Render launcher previews
-        run: scripts/render-launcher-kit.sh "$RUNNER_TEMP/launcher-kit-previews"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: launcher-kit-previews
-          path: ${{ runner.temp }}/launcher-kit-previews/*.png
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Check the app
-        run: |
-          app="dist/SWTOR on Mac.app"
-          find "$app" -name Info.plist -print0 | xargs -0 plutil -lint -s
-          for f in Contents/MacOS/SWTORonMac Contents/Resources/som.sh Contents/Resources/backend/wrapper-arm64.sh \
-                   Contents/Resources/helpers/hold-launcher Contents/Resources/components-arm64/STANDIN \
-                   Contents/Resources/Art/swtor-background.jpg Contents/Resources/Licenses/LICENSE-onmac-kit.txt \
-                   Contents/Resources/Licenses/BarlowCondensed-OFL.txt Contents/Resources/Fonts/BarlowCondensed-Bold.ttf \
-                   Contents/Resources/collect-logs.sh Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle \
-                   Contents/Resources/Licenses/sparkle/LICENSE \
-                   Contents/Resources/Licenses/SWTOR-on-Mac-LICENSE.txt Contents/Resources/Licenses/THIRD_PARTY_NOTICES.md; do
-            [ -e "$app/$f" ] || { echo "missing: $f"; exit 1; }
-          done
-          for h in "$app/Contents/Resources/helpers/"*; do
-            [ "$(lipo -archs "$h")" = "x86_64 arm64" ] || { echo "not universal: $h"; exit 1; }
-          done
-          # the window runs on macOS 26: every Mach-O must allow it (Sparkle's say older)
-          bad=0
-          while IFS= read -r -d '' f; do
-            file -b "$f" | grep -q '^Mach-O' || continue
-            m="$(vtool -show-build "$f" 2>/dev/null | awk '/minos/ { print $2; exit }')"
-            if [ -z "$m" ] || [ "${m%%.*}" -gt 26 ]; then echo "needs macOS $m: ${f#"$app"/}"; bad=1; fi
-          done < <(find "$app" -type f -print0)
-          exit "$bad"
-
-      - name: Installer status in an empty sandbox
-        run: |
-          SWTOR_ON_MAC_ROOT="$RUNNER_TEMP/sandbox" "dist/SWTOR on Mac.app/Contents/Resources/backend/main.sh" status | grep -qx '@kv official_app missing'
-
-      # The fixture groups that need macOS or the compiled app (with their negative controls) on
-      # the packaged app, three at a time (the runner has three cores), in a new root of their own;
-      # the script removes it after a pass and keeps it after a failure. The others: fixtures-linux.
-      - name: fixtures
-        run: FIXTURE_ROOT="$RUNNER_TEMP/fixtures" scripts/test-fixtures.sh --jobs 3 --macos "dist/SWTOR on Mac.app"
-
-  # One result for all of the above: every job passed, or, on a docs-only pull request alone, was
-  # skipped as the changes job said. It runs whatever the others did, so it is never missing.
   gate:
-    needs: [changes, lint, fixtures-linux, build]
+    needs: [lint, fixtures-linux]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every job passed
+      - name: Require both Linux checks
         env:
-          NEEDS: ${{ toJSON(needs) }}
+          LINT: ${{ needs.lint.result }}
+          FIXTURES: ${{ needs.fixtures-linux.result }}
         run: |
-          jq -r '
-            (.changes.result == "success" and .changes.outputs.build == "false") as $docs
-            | del(.changes) | to_entries[]
-            | (.value.result == "success" or
-                ($docs and .value.result == "skipped" and
-                  (.key | IN("fixtures-linux", "build")))) as $ok
-            | "\(if $ok then "ok  " else "FAIL" end) \(.key): \(.value.result)"' <<<"$NEEDS" | tee "$RUNNER_TEMP/gate.txt"
-          [ "$(grep -c '^ok ' "$RUNNER_TEMP/gate.txt")" = 3 ] && ! grep -q '^FAIL' "$RUNNER_TEMP/gate.txt"
+          test "$LINT" = success
+          test "$FIXTURES" = success

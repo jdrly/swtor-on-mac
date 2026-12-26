@@ -14,7 +14,7 @@ case "${1:-}" in
 esac
 [ "$#" = 1 ] && [ -n "$1" ] || die "expected a staging directory"
 dest=${1%/}
-kinds="mach9 ntdll macdrv mmdevapi fex d3dx9 d9mt mullion"
+kinds="mach9 ntdll macdrv fex d3dx9 d9mt mullion"
 seen=" " missing=" "
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in ''|'#'*) continue ;; *=*) ;; *) die "bad lock line" ;; esac
@@ -50,7 +50,7 @@ for kind in $kinds; do
   fi
 done
 
-files="wine/ntdll/ntdll.so wine/macdrv/winemac.so wine/mmdevapi/mmdevapi.dll wine/d3dx9/d3dx9_43.dll
+files="wine/ntdll/ntdll.so wine/macdrv/winemac.so wine/d3dx9/d3dx9_43.dll
 fex/aarch64-windows/libarm64ecfex.dll fex/aarch64-unix/libarm64ecfex.so
 d9mt/aarch64-windows/d3d9.dll d9mt/aarch64-windows/d9mtmetal.dll d9mt/aarch64-unix/d9mtmetal.so
 d9mt/VERSION d9mt/LICENSE d9mt/THIRD_PARTY_NOTICES.md d9mt/bridge/COPYING.LIB d9mt/bridge/LICENSE
@@ -100,7 +100,7 @@ elif [ "$mode" != --mach9 ]; then
     cp -RP "$SWTOR_ON_MAC_COMPONENTS_DIR/." "$tmp/"
     touch "$tmp/LOCAL"
   else
-    for kind in ntdll macdrv mmdevapi d3dx9 fex d9mt mullion; do
+    for kind in ntdll macdrv d3dx9 fex d9mt mullion; do
       case "$missing" in *" $kind "*) continue ;; esac
       case "$kind" in fex|d9mt|mullion) sub=$kind ;; *) sub=wine/$kind ;; esac
       archive=$(fetch "$kind")
