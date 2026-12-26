@@ -78,7 +78,7 @@ field() { sed -n "s/^$2 //p" "$1"; }
 # well_formed <receipt>: every line in the grammar above, and each single field exactly once
 well_formed() {
   local r=$1 k n bad
-  bad=$(grep -Ev '^(receipt 1|version [0-9][0-9A-Za-z.-]*|build [0-9][0-9.]*|channel (release|dev)|source ([0-9a-f]{40}|[0-9a-f]{64}) (clean|changed)|source unknown|notes [0-9a-f]{64}|file [0-9a-f]{64} [A-Za-z0-9._-]+|gate [a-z0-9-]+ (pass|fail) [0-9TZ:-]+)$' "$r" || true)
+  bad=$(LC_ALL=C grep -Ev '^(receipt 1|version [0-9][0-9A-Za-z.-]*|build [0-9][0-9.]*|channel (release|dev)|source ([0-9a-f]{40}|[0-9a-f]{64}) (clean|changed)|source unknown|notes [0-9a-f]{64}|file [0-9a-f]{64} [A-Za-z0-9._-]+|gate [a-z0-9-]+ (pass|fail) [0-9TZ:-]+)$' "$r" || true)
   [ -z "$bad" ] || { no "receipt: lines outside its format: $(printf '%s' "$bad" | head -3 | tr '\n' '|')"; return 1; }
   for k in receipt version build channel source notes; do
     n=$(grep -c "^$k " "$r" || true)
@@ -113,7 +113,7 @@ check_versions() {
     local prefix=""
     if [[ $v = 0.3.* ]]; then prefix=0.1.18.1$'\n'; fi
     [ "$short" = "$prefix$v" ] && [ "$long" = "$prefix$b" ] && ok "the feed names $v (build $b)" ||
-      no "the feed names $(echo $short) (build $(echo $long)), the receipt $v (build $b)"
+      no "the feed names ${short//$'\n'/ } (build ${long//$'\n'/ }), the receipt $v (build $b)"
   elif [ "$c" = release ]; then
     no "a release without appcast.xml in the receipt"
   fi
@@ -161,7 +161,7 @@ check_release() {
   names=$(cd "$tmp" && ls -A | sort)
   want=$(sed -n 's/^file [0-9a-f]* //p' "$r" | sort)
   [ "$names" = "$want" ] && ok "$tag has the receipt's $(printf '%s\n' "$want" | grep -c .) files, no others" ||
-    no "$tag's assets ($(echo $names)) aren't the receipt's files ($(echo $want))"
+    no "$tag's assets (${names//$'\n'/ }) aren't the receipt's files (${want//$'\n'/ })"
   check_files "$r" "$tmp"
   rm -rf "$tmp"
 }

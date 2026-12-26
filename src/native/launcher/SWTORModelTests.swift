@@ -67,7 +67,7 @@ enum SWTORModelTests {
     try check(title(old) == "Get v0.1.18.1" && old.snapshot.stage.header == .heading("macOS 27 required"), "floor")
     let model = SWTORLauncherModel(resources: directory, version: "27.0")
     for (generation, app, button) in [("none", "missing", "Get SWTOR"), ("none", "/Applications/App.app", "Install"),
-                                      ("legacy", "/Applications/App.app", "Upgrade to 0.3.0"),
+                                      ("legacy", "/Applications/App.app", "Upgrade to " + SWTORApp.version),
                                       ("arm64", "/Applications/App.app", "Play")] {
       try """
       echo '@protocol 1'

@@ -48,8 +48,12 @@ fx_exception_ports() {
     echo "  skip exception-ports: needs clang, lipo and Rosetta, not here"
     return 0
   fi
-  check "exception-ports: the probe builds (native start, x86_64 fault) and hold-launcher's x86_64 slice" \
-    ep_build "$app/Contents/Resources/helpers/hold-launcher"
+  if ! ep_build "$app/Contents/Resources/helpers/hold-launcher"; then
+    bad "exception-ports: build the probe and extract hold-launcher's x86_64 slice"
+    return
+  fi
+  ep_run invalid "$EP/fault" fault invalid
+  check "exception-ports: unknown fault mode prints usage" eval 'ep_rc invalid 64 && ep_has invalid err usage'
   ep_run hl "$EP/start" start-dead -- "$EP/hold-launcher" --run-game "$EP/hold.log" fixture "$EP/fault" fault handler
   check "exception-ports: through hold-launcher the x86_64 child gets past its fault (exit 0)" ep_rc hl 0
   check "exception-ports: ... its handler ran" ep_has hl out "past the fault"

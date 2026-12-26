@@ -687,9 +687,10 @@ sys_procs() {
         for (i = 1; i <= nt; i++) {
           t = th[i]
           if (t == "") { unnamed++; continue }
-          if (++c > maxt) { list = list "\n    (" nt - maxt " more)"; break }
+          if (++c > maxt) continue
           list = list "\n    " t
         }
+        if (c > maxt) list = list "\n    (" c - maxt " more)"
         if (unnamed) list = list "\n    (" unnamed " without a name)"
         out[n] = out[n] list
       }
@@ -788,8 +789,8 @@ system_reports() {  # → $work/sys/<name in the zip>, $work/sys-index, $work/sy
     ts=$(stat -f '%Sm' -t '%F %R' "$f") cut=""
     case $kind in
       gpu)
-        gpu=$((gpu + 1))
         if [ "$s" -gt 65536 ]; then echo "  left out: $zname ($(((s + 999) / 1000)) KB, not a GPU event's size)" >>"$work/sys-index"; continue; fi
+        gpu=$((gpu + 1))
         cp "$f" "$w/x"
         ;;
       diag)
@@ -1029,7 +1030,7 @@ esac
       (("used" in s) && ("total" in s) ? s["used"] " MB used of " s["total"] " MB" : "unknown") }')"
   if [ "$generation" != arm64 ]; then
   macos_ver=""
-  [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_MACOS_VERSION:-}" ] && macos_ver="$SWTOR_ON_MAC_MACOS_VERSION"
+  [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_TEST_MACOS_VERSION:-}" ] && macos_ver="$SWTOR_ON_MAC_TEST_MACOS_VERSION"
   [ -n "$macos_ver" ] || macos_ver=$(sw_vers -productVersion 2>/dev/null || true)
   dx12_ok=$(awk -v v="$macos_ver" 'BEGIN { split(v, a, "."); print (a[1] ~ /^[0-9]+$/ && (a[1]+0 > 26 || (a[1]+0 == 26 && a[2] ~ /^[0-9]+$/ && a[2]+0 >= 4))) ? 1 : 0 }')
   echo "Settings set chosen now (the next game start; each wine.log names its own): $([ -f "$SOM/settings.conf" ] && awk -F= -v ok="$dx12_ok" '$1 == "dx12" { v = $2 } END { print (ok && v == "on" ? "DirectX 12'"'"'s" : "DirectX 9'"'"'s") }' "$SOM/settings.conf" 2>/dev/null || echo unknown)"

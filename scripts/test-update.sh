@@ -86,5 +86,5 @@ case "${1:-}" in
   cleanup)
     defaults delete "$DOMAIN" SWTORUpdateFeedURL 2>/dev/null || true
     echo "Feed override removed. The test app is in $TEST_DIR/Apps; delete $TEST_DIR when done." ;;
-  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

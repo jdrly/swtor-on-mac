@@ -162,6 +162,11 @@ LOGS="${LOGS:-$HOME}/Library/Logs/SWTOR on Mac"
 # analyze <log>: key=value lines
 analyze() {
   LC_ALL=C awk -v skip="$SKIP" -v marklen="$MARK" -v settle=5 '
+    function mouse_events(label,    v) {
+      v = $0
+      if (!sub(".*" label " ", "", v) || !sub(/ events.*/, "", v) || v !~ /^[0-9]+$/) return -1
+      return v + 0
+    }
     function num(s) { return s + 0 }
     # value of key=... in this line ("" if none); stops at space
     function field(key) { return field_in($0, key) }
@@ -663,16 +668,16 @@ analyze() {
     }
     / RAWMOUSE [0-9.]+ s: / {
       if (!ink(kw + 1)) next
-      nrm++
-      l = $0
-      v = l; sub(/.*gcmouse /, "", v); sub(/ events.*/, "", v); gce = num(v); rmg += gce
-      v = l; sub(/.*: nsevent /, "", v); sub(/ events.*/, "", v); rmn += num(v)
-      v = l; sub(/.*nsevent left out /, "", v); sub(/ events.*/, "", v); rml += num(v)
+      gce = mouse_events("gcmouse")
+      sent = mouse_events(": nsevent")
+      omitted = mouse_events("nsevent left out")
+      if (gce < 0 || sent < 0 || omitted < 0) next
+      nrm++; rmg += gce; rmn += sent; rml += omitted
       if (gce > 0) { ngc++; gcs[ngc] = gce }
-      v = l; sub(/ GCMouse device.*/, "", v); sub(/.* /, "", v); rmdev = num(v)
+      v = $0; if (sub(/ GCMouse device.*/, "", v) && sub(/.* /, "", v)) rmdev = num(v)
       # the last measured ratio (0 until the first measurement)
-      v = l; sub(/.*pixels\/count /, "", v); sub(/ \(.*/, "", v); if (num(v) > 0) rmppc = v
-      v = l; sub(/.*speed /, "", v); rmspeed = v
+      v = $0; if (sub(/.*pixels\/count /, "", v) && sub(/ \(.*/, "", v) && num(v) > 0) rmppc = v
+      v = $0; if (sub(/.*speed /, "", v)) rmspeed = v
       next
     }
     / DIAG MEM frame=/ {

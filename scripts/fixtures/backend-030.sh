@@ -44,8 +44,17 @@ fx_030_import() {
   cp -R "$1/backend" "$d/"
   mkdir "$d/helpers"
   cp "$payload/hold-launcher" "$d/helpers/"
-  local main=$d/backend/main.sh payload="" fault=regedit
+  local main=$d/backend/main.sh payload="" fault=""
   local -x WINE_MAC_STEAM_OVERLAY=1
+  mkdir "$prefix/system.reg"
+  fx_030 fail prepare-play
+  check "reject directory as system.reg" grep -Fxq "@error Incomplete prefix" "$out"
+  rmdir "$prefix/system.reg"
+  ln -s .generation "$prefix/system.reg"
+  fx_030 fail prepare-play
+  check "reject symlink as system.reg" grep -Fxq "@error Unexpected symbolic link" "$out"
+  rm "$prefix/system.reg"
+  fault=regedit
   echo system >"$prefix/system.reg"
   echo stale >"$prefix/user.reg"
   fx_030 fail prepare-play
@@ -273,7 +282,7 @@ fx_030_cache() {
   mkdir -p "$root/scripts" "$root/$name/Resources/Fonts"
   cp scripts/cache-env.sh "$root/scripts/"
   touch "$root/$name"/{standalone-base-sources.list,launcher-sources.list,LICENSE,Resources/Fonts/BarlowCondensed-Bold.ttf}
-  (cd "$root/$name" && shasum -a 256 LICENSE >MANIFEST.sha256)
+  (cd "$root/$name" && fx_manifest LICENSE >MANIFEST.sha256)
   tar -cJf "$root/$name.tar.xz" -C "$root" "$name"
   sed "s/^KIT_SHA256=.*/KIT_SHA256=$(som_sha256_file "$root/$name.tar.xz")/" kit.lock >"$root/kit.lock"
 
@@ -479,6 +488,8 @@ STANDIN
   version=26.7.3
   fx_030 fail prepare-play
   check "macOS floor" grep -Fxq "@error macOS 27 or later is required" "$out"
+  fx_030 fail reset-prefix
+  check "reset requires macOS 27" grep -Fxq "@error macOS 27 or later is required" "$out"
   version=27.0
   exec 9<"$som"
   python3 -I -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)'
@@ -656,6 +667,7 @@ STANDIN
   fx_030 ok prepare-play
   fx_030 ok repair
   check "Play and Repair keep native settings and backups" diff -r "$d/native" "$prefix/drive_c/users"
+  rm -rf "$som/gamemode"
   fx_030 ok rollback
   check "back to legacy" grep -Fxq legacy "$som/generation"
   fx_030 fail prepare-play

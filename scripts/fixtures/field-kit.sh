@@ -277,10 +277,10 @@ HOLD
   } >"$L/wine.log.3"
   z=$(SWTOR_SCREEN_LIMIT="30 33.3 33.3" SWTOR_SYSCTL="$sc" SWTOR_ON_MAC_GPU_TIMEOUT=5 SWTOR_ON_MAC_BTM_TIMEOUT=5 "$app/Contents/Resources/collect-logs.sh" "$R/zip" 2>"$R/collect.err")
   zd="$R/unzipped"; rm -rf "$zd"; mkdir -p "$zd"
-  (cd "$zd" && unzip -q "$z")
-  zd=$(ls -d "$zd"/SWTOR-on-Mac-logs-* 2>/dev/null | head -1)
-  check "collect: one zip" test -n "$zd"
-  zd=${zd:-$R/none}
+  if ! unzip -q "$z" -d "$zd"; then bad "collect: extract zip"; return; fi
+  set -- "$zd"/SWTOR-on-Mac-logs-*
+  if [ "$#" != 1 ] || [ ! -d "$1" ]; then bad "collect: one log folder"; return; fi
+  zd=$1
   check "collect: the kept starts side by side, the oldest first" eval 'fk_in "$zd/sessions-compared.txt" "^ +A: wine\.log\.3 +B: wine\.log\.2 +C: wine\.log\.1 +D: wine\.log$" && fk_in "$zd/sessions-compared.txt" "^    Game start +2026-11-01 19:00:00$"'
   check "collect: matching exits in the latest session and the comparison" \
     eval 'fk_in "$zd/session-report.txt" "^  Wine child +exit code 137, 312001 ms$" && fk_in "$zd/sessions-compared.txt" "^    Wine child +signal 9 \(SIGKILL\), 312090 ms$"'

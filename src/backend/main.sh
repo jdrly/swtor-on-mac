@@ -64,6 +64,7 @@ case "$command" in
       install|migrate|repair) install_backend "$command" ;;
       prepare-play) prepare_play ;;
       reset-prefix)
+        check_floor
         require_arm64
         verify_prefix
         components_match || die "Repair the engine"

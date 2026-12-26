@@ -68,7 +68,8 @@ verify_prefix() {
   [ -d "$PREFIX/drive_c/users" ] && [ -f "$PREFIX/.generation" ] &&
     [ "$(cat "$PREFIX/.generation")" = arm64 ] || die "Invalid ARM64 prefix"
   if [ -z "$ROOT" ] || [ -z "${SWTOR_ON_MAC_COMPONENT_SOURCE:-}" ]; then
-    [ -s "$PREFIX/system.reg" ] || die "Incomplete prefix"
+    safe_path "$PREFIX/system.reg"
+    [ -f "$PREFIX/system.reg" ] && [ -s "$PREFIX/system.reg" ] || die "Incomplete prefix"
   fi
 }
 
@@ -93,6 +94,7 @@ restore_identity() {
   safe_path "$LEGACY/identity"
   replace "$IDENTITY"
   if [ -d "$LEGACY/identity" ]; then
+    ensure_dir "$SOM/gamemode"
     cp -RP "$LEGACY/identity" "$WORK/previous"
     replace "$IDENTITY" "$WORK/previous"
   fi

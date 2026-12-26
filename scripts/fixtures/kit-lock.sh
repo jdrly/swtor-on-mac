@@ -21,14 +21,14 @@ fx_kit_lock() {
   echo font >"$src/Resources/Fonts/BarlowCondensed-Bold.ttf"
   echo base >"$src/Sources/Base.swift"
   echo shell >"$src/Sources/Shell.swift"
-  (cd "$src" && shasum -a 256 LICENSE ./*.list Resources/Fonts/* Sources/* >MANIFEST.sha256)
+  (cd "$src" && fx_manifest LICENSE ./*.list Resources/Fonts/* Sources/* >MANIFEST.sha256)
   tar -cJf "$archive" -C "$d" "$name"
   sed "s/^KIT_SHA256=.*/KIT_SHA256=$(som_sha256_file "$archive")/" kit.lock >"$d/kit.lock"
 
   fx_kit_resolve() {
     rc=0
     out=$(SWTOR_ON_MAC_CACHE_DIR="$d/cache" SWTOR_ON_MAC_KIT_DIR="${1:-}" SWTOR_ON_MAC_LOCK_TIMEOUT=2 \
-      /bin/bash -euc '. "$1/scripts/cache-env.sh"; som_ensure_kit' bash "$d" 2>"$d/errors") || rc=$?
+      "$BASH" -euc '. "$1/scripts/cache-env.sh"; som_ensure_kit' bash "$d" 2>"$d/errors") || rc=$?
   }
 
   fx_kit_resolve
@@ -38,7 +38,7 @@ fx_kit_lock() {
   echo changed >>"$dir/Sources/Shell.swift"
   fx_kit_resolve
   check "kit-lock: reject a changed source" test "$rc" != 0
-  (cd "$dir" && shasum -a 256 LICENSE >MANIFEST.sha256)
+  (cd "$dir" && fx_manifest LICENSE >MANIFEST.sha256)
   fx_kit_resolve
   check "kit-lock: reject a replacement manifest" test "$rc" != 0
   echo changed >>"$archive"
