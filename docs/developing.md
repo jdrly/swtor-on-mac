@@ -469,5 +469,4 @@ scripts/test-sandbox.sh             # full suite (DirectX 9 on macOS 26.0+, Dire
 scripts/test-btm.sh                 # App Background Activity check (no official app needed)
 ```
 
-See [docs/testing.md](testing.md) for what each section covers, how `OLD_APP` / `PREV_APP` /
-`DEV_APP` upgrade tests work, and the macOS UI/native-fullscreen probes.
+I describe the sandbox and fixture groups in [Testing](testing.md).

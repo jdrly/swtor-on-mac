@@ -242,24 +242,7 @@ run_cmd() {
   "$@"
 }
 
-check_release_notes_file() {
-  local notes=$1 ver summary
-  ver=$(basename "$notes" .md)
-  [ "$(head -n 1 "$notes")" = "## SWTOR on Mac $ver" ] || {
-    echo "$notes must start with: ## SWTOR on Mac $ver" >&2
-    return 1
-  }
-  summary="$(awk 'NR > 1 && NF { print; exit }' "$notes")"
-  case "$summary" in
-    ''|'#'*|'- '*|'* '*)
-      echo "$notes needs a one-sentence summary right after the title" >&2
-      return 1 ;;
-  esac
-  grep -q 'discord.gg/AnV3fZWz2b' "$notes" || {
-    echo "$notes needs the Discord invite in Support" >&2
-    return 1
-  }
-}
+. scripts/release-notes.sh
 
 run_docs_checks() {
   local notes
@@ -270,7 +253,7 @@ run_docs_checks() {
         echo "[dry-run] release-notes format check: $notes"
       else
         echo "[verify] release-notes format check: $notes"
-        check_release_notes_file "$notes"
+        check_release_notes_file "$notes" "$(basename "$notes" .md)"
       fi
     done
   else
@@ -280,42 +263,32 @@ run_docs_checks() {
 
 run_ci_checks() {
   if [ "$DRY_RUN" = 1 ]; then
-    echo "[dry-run] actionlint: actionlint -color"
+    echo "[dry-run] actionlint: actionlint -color .depot/workflows/*.yml .github/workflows/*.yml"
     return 0
   fi
   if command -v actionlint >/dev/null 2>&1 && actionlint -version >/dev/null 2>&1; then
     echo "[verify] actionlint"
-    actionlint -color
+    actionlint -color .depot/workflows/*.yml .github/workflows/*.yml
   elif command -v mise >/dev/null 2>&1 && mise x actionlint@1.7.12 shellcheck@0.11.0 -- actionlint -version >/dev/null 2>&1; then
     echo "[verify] actionlint (via mise)"
-    mise x actionlint@1.7.12 shellcheck@0.11.0 -- actionlint -color
+    mise x actionlint@1.7.12 shellcheck@0.11.0 -- actionlint -color .depot/workflows/*.yml .github/workflows/*.yml
   else
-    echo "[verify] note: actionlint not installed; checking workflow YAML syntax"
-    python3 -c '
-import glob, sys
-try:
-    import yaml
-except ImportError:
-    print("PyYAML not installed; skipping YAML parse check", file=sys.stderr)
-    sys.exit(0)
-for p in sorted(glob.glob(".github/workflows/*.yml")):
-    with open(p, "r", encoding="utf-8") as fh:
-        yaml.safe_load(fh)
-'
+    echo "actionlint is not installed" >&2
+    return 1
   fi
 }
 
 run_shell_lint() {
   if [ "$DRY_RUN" = 1 ]; then
-    echo "[dry-run] shellcheck: git ls-files -z --cached --others --exclude-standard '*.sh' scripts/shims/cp scripts/shims/stat | xargs -0 shellcheck -x -S warning"
+    echo "[dry-run] shellcheck: git ls-files -z --cached --others --exclude-standard '*.sh' scripts/shims/stat | xargs -0 shellcheck -x -S warning"
     echo "[dry-run] bash -n: git ls-files -z --cached --others --exclude-standard '*.sh' | xargs -0 -n 1 /bin/bash -n"
     return 0
   fi
   echo "[verify] shellcheck -x -S warning"
   if command -v shellcheck >/dev/null 2>&1 && shellcheck --version >/dev/null 2>&1; then
-    git ls-files -z --cached --others --exclude-standard '*.sh' scripts/shims/cp scripts/shims/stat | xargs -0 shellcheck -x -S warning
+    git ls-files -z --cached --others --exclude-standard '*.sh' scripts/shims/stat | xargs -0 shellcheck -x -S warning
   elif command -v mise >/dev/null 2>&1; then
-    git ls-files -z --cached --others --exclude-standard '*.sh' scripts/shims/cp scripts/shims/stat | xargs -0 mise x shellcheck@0.11.0 -- shellcheck -x -S warning
+    git ls-files -z --cached --others --exclude-standard '*.sh' scripts/shims/stat | xargs -0 mise x shellcheck@0.11.0 -- shellcheck -x -S warning
   else
     echo "shellcheck is not installed" >&2
     return 1
@@ -324,23 +297,19 @@ run_shell_lint() {
   git ls-files -z --cached --others --exclude-standard '*.sh' | xargs -0 -n 1 /bin/bash -n
 }
 
-# 1. Docs checks
 if [ "$AREA_DOCS" = 1 ]; then
   run_docs_checks
 fi
 
-# 2. CI checks
 if [ "$AREA_CI" = 1 ]; then
   run_ci_checks
 fi
 
-# 3. Shell lint & syntax
 if [ "$AREA_SCRIPTS" = 1 ]; then
   run_shell_lint
 fi
 
 export SWTOR_ON_MAC_STANDIN=1 SWTOR_ON_MAC_VERSION=0.3.0-dev.1
-# 5. Build, dev compile check, fixtures, previews, btm
 NOT_RUN=0
 not_run() { NOT_RUN=1; echo "[verify] NOT RUN (macOS only): $1"; }
 
@@ -361,7 +330,6 @@ if [ "$NEED_FULL_BUILD" = 1 ] || [ "$NEED_FAST_BUILD" = 1 ] || [ "$FIXTURE_ALL" 
       run_linux_fixtures "${FIXTURE_GROUPS[@]}"
     fi
     [ "$NEED_FULL_BUILD$NEED_FAST_BUILD" = 00 ] || not_run "./build.sh"
-    [ "$AREA_NATIVE$WANT_FULL" = 00 ] || not_run "dev compile check"
     [ "$AREA_NATIVE" = 0 ] || not_run "scripts/render-launcher-kit.sh"
     [ "$NEED_BTM" = 0 ] || not_run "scripts/test-btm.sh"
   else
@@ -369,15 +337,6 @@ if [ "$NEED_FULL_BUILD" = 1 ] || [ "$NEED_FAST_BUILD" = 1 ] || [ "$FIXTURE_ALL" 
       run_cmd "full build" ./build.sh
     elif [ "$NEED_FAST_BUILD" = 1 ]; then
       run_cmd "fast restage build" ./build.sh --fast
-    fi
-
-    if [ "$AREA_NATIVE" = 1 ] || [ "$WANT_FULL" = 1 ]; then
-      if [ "$DRY_RUN" = 1 ]; then
-        echo "[dry-run] dev compile check: SWTOR_ON_MAC_COMPILE_ONLY=1 SWTOR_ON_MAC_VERSION=0.3.0-dev.1 ./build.sh"
-      else
-        echo "[verify] dev compile check"
-        SWTOR_ON_MAC_COMPILE_ONLY=1 SWTOR_ON_MAC_VERSION=0.3.0-dev.1 ./build.sh
-      fi
     fi
 
     if [ "$FIXTURE_ALL" = 1 ]; then

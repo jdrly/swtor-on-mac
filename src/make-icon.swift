@@ -1,9 +1,8 @@
 // The app icon: an Icon Composer document (src/AppIcon.icon) that macOS 26 and later draws as a
 // Liquid Glass icon (glass rim, specular highlights, shadow; Default, Dark, Tinted and Clear).
 // The design: a blue and a red blade crossed at the centre, the window's "SWTOR / ON MAC" wordmark
-// across them (Unbounded, as Brand.swift's Wordmark), over the main window's jump point
-// (Warp.swift): a red glow, sonar rings, a crosshair and warp streaks. Original artwork: no Star
-// Wars or SWTOR logo. The layers carry no tile, rim or
+// across them (Unbounded), over a red glow, sonar rings, a crosshair and warp streaks.
+// I use original artwork with no Star Wars or SWTOR logo. The layers carry no tile, rim or
 // shadow: the system draws those, and icon.json holds the background gradient and each group's
 // glass settings (fine-tune them in Xcode's Icon Composer).
 //
@@ -102,15 +101,10 @@ let spaceSVG: String = {
   return svg(b, defs: defs)
 }()
 
-// --- blades: coloured rim, a paler band, a white-hot core
 func bladeLine(_ s: Saber, width: CGFloat, color: String, opacity: CGFloat = 1) -> String {
   let from = s.at(s.hilt + width / 2 - 6 * k), to = s.at(s.hilt + s.blade)
   return "<line x1=\"\(f(from.x))\" y1=\"\(f(from.y))\" x2=\"\(f(to.x))\" y2=\"\(f(to.y))\" stroke=\"\(color)\" " +
     "stroke-width=\"\(f(width))\" stroke-linecap=\"round\" stroke-opacity=\"\(f(opacity))\"/>"
-}
-func pale(_ c: CGColor) -> String {
-  let v = c.components!
-  return hex(rgb(v[0] + (1 - v[0]) * 0.4, v[1] + (1 - v[1]) * 0.4, v[2] + (1 - v[2]) * 0.4))
 }
 let bladesSVG = svg(sabers.map { s in bladeLine(s, width: 17 * k, color: "#FFFFFF") }.joined())
 
@@ -178,8 +172,6 @@ func pathD(_ p: CGPath) -> String {
   return out
 }
 func wordSVG() -> String {
-  // as Brand.swift's Wordmark at size 200: "SWTOR" heavy, tracking -0.04; under it, 0.1 apart, a
-  // red rule (0.66 x 0.05) and "ON MAC" light at a third of the size, tracking 0.117, 0.2 apart
   let S: CGFloat = 200
   let mark = unboundedPath("SWTOR", weight: 800, size: S, kern: -S * 0.04)
   var sub = unboundedPath("ON MAC", weight: 560, size: S / 2.6, kern: S * 0.10)

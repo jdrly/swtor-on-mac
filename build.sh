@@ -94,9 +94,6 @@ bundle_version() {
 }
 BUNDLE_VERSION=$(bundle_version "$APP_VERSION")
 case "$APP_VERSION" in *-*) CHANNEL=dev ;; *) CHANNEL=release ;; esac
-APP_AUTHOR="Jan Drlý"
-GITHUB_URL=https://github.com/jdrly
-REPO_URL=https://github.com/jdrly/swtor-on-mac
 MACOS_MIN=26.0
 APP="$ROOT/dist/SWTOR on Mac.app"
 ENT="$ROOT/src/entitlements"
@@ -116,7 +113,7 @@ else
 fi
 
 # Sparkle (app updates, as in SWGL on Mac): unpacked once into the shared host cache.
-SPARKLE="$(som_ensure_sparkle "$SPARKLE_VERSION" "$SPARKLE_URL" "$SPARKLE_SHA256" "$ROOT")"
+SPARKLE="$(som_ensure_sparkle "$SPARKLE_VERSION" "$SPARKLE_URL" "$SPARKLE_SHA256")"
 
 KIT="$(som_ensure_kit)"
 swift_flags=(-j 4 -parse-as-library -target arm64-apple-macos15.0
@@ -230,8 +227,7 @@ stage_licenses() {
 stage_metadata() {
   local R="$1" tree SOURCE
   som_mktemp "${TMPDIR:-/tmp}/som-props.XXXXXX"
-  printf 'version=%s\nbuild=%s\nchannel=%s\nauthor=%s\ngithub=%s\nrepo=%s\nfeed=%s\n' "$APP_VERSION" "$BUNDLE_VERSION" \
-    "$CHANNEL" "$APP_AUTHOR" "$GITHUB_URL" "$REPO_URL" "$(plutil -extract SUFeedURL raw src/Info.plist)" >"$som_part"
+  printf 'version=%s\nbuild=%s\nchannel=%s\n' "$APP_VERSION" "$BUNDLE_VERSION" "$CHANNEL" >"$som_part"
   write_file_if_changed "$R/app.properties" "$som_part"
   som_part=""
 

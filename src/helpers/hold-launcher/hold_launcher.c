@@ -1,17 +1,6 @@
 // hold-launcher --start-session WINESERVER_LOG
 // hold-launcher --run-game HOLD_LOG NOTE PROGRAM [ARGS...]
-// hold-launcher --reap
 // hold-launcher --paths
-// hold-launcher GAME_PID   (0.1.1's wrappers: nothing to do any more)
-//
-// The Wine session helper of the wrapper (src/wine-wrapper.sh), next to Broadsword's real
-// preloaders in bin-real. (The name is 0.1.1's, when it held the launcher: SIGSTOP while the
-// game ran, because the launcher's exit seemed to take the engine's wineserver with it. It
-// doesn't: the launcher quits ~30 s after starting the game, as with Broadsword's own Wine, and
-// macOS spares the game and the Wine processes then. See launcher-lifecycle/REPORT.md.)
-//
-// Environment, from the wrapper: SWTOR_ENGINE (SWTOR on Mac's Wine engine), WINEPREFIX (its
-// prefix), and whatever Wine reads (WINEMSYNC, WINEDEBUG, DYLD_FALLBACK_LIBRARY_PATH, ...).
 //
 // A Wine session of a prefix is its wineserver and Wine's system processes (services.exe,
 // winedevice.exe, plugplay.exe, svchost.exe, rpcss.exe), which the session's first Wine
@@ -21,15 +10,13 @@
 //
 // --start-session: makes sure a session of WINEPREFIX runs, started so that it holds nothing
 // of the caller's: under a lock per prefix (concurrent Wine starts wait for each other), first
-// --reap, then the engine's wineserver -p10 (it ends 10 s after the last Wine process; "-p 10",
+// reap leftovers, then the engine's wineserver -p10 (it ends 10 s after the last Wine process; "-p 10",
 // with a space, would make it persistent forever: Wine's getopt takes the value only attached)
 // in its own session with stdin/stdout on /dev/null, stderr appended to WINESERVER_LOG and every
 // other fd closed. If that started a new server (exit 0; 2 = one already runs), a bootstrap Wine
 // call (reg query, stdio on /dev/null, own session, nothing else open) brings up Wine's system
 // processes, so they inherit nothing either. Logs one line to stderr. Exit 0, 3 if it ended
-// leftover Wine processes first (the wrapper then looks for why: macOS may have ended the last
-// session when the launcher quit, see som.sh btm-check), or 1 if no wineserver could be started
-// (the wrapper then starts one itself).
+// leftover Wine processes first, or 1 if no wineserver could be started.
 //
 // --run-game: runs the game, PROGRAM ARGS (the engine's wine with the launcher's command), as
 // this process's child with everything of this process (its stdio and other fds, its process
@@ -41,20 +28,13 @@
 // launcher sees what it would have seen. It ends with the game: nothing of it stays. The
 // wrapper execs it in its own place, so the launcher's child is this process for the session.
 //
-// --reap: ends leftover Wine processes of WINEPREFIX's session: processes of SWTOR_ENGINE that
-// belong to it (they map files from its server directory /tmp/.wine-<uid>/server-<dev>-<ino>,
-// or their working directory is in the prefix's drive_c) while no wineserver of it runs (none
-// holds the lock in that directory), each logged to stderr. Other prefixes' Wine processes
-// are never touched. Without WINEPREFIX: 0.1.1's rule (any process of the engine while no
-// wineserver of the engine runs).
-//
 // --paths: "<pid> <executable>" for every process whose executable can be read (the real
-// file, from proc_pidpath), for som.sh: Wine 11 rewrites argv[0], so ps shows C:\...\name.exe
+// file, from proc_pidpath): Wine 11 rewrites argv[0], so ps shows C:\...\name.exe
 // instead of the program for its processes.
 //
 // Every program it starts (the game, the wineserver, the session's bootstrap) starts without
-// task exception ports for EXC_BAD_ACCESS, EXC_BAD_INSTRUCTION and EXC_BREAKPOINT. They all run
-// under Rosetta, which sends each hardware exception to the port the process inherited for these
+// task exception ports for EXC_BAD_ACCESS, EXC_BAD_INSTRUCTION and EXC_BREAKPOINT. Rosetta
+// sends each hardware exception to the port the process inherited for these
 // before its own handling (Wine's signal handlers). The port this process inherits comes from the
 // launcher's side and can belong to a process that is gone by then; the send fails ("rosetta
 // error: failed to send exception: 0x10000003") and the faulting thread stays suspended, so the
@@ -118,43 +98,32 @@ static long long now_ms(void)
     return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
 }
 
-static int bsdinfo(pid_t pid, struct proc_bsdinfo *bi)
-{
-    return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, bi, sizeof(*bi)) == sizeof(*bi);
-}
-
-// Everything except stdio and KEEP: nothing of the caller's (the launcher's or mac_wine's
+// Everything except stdio: nothing of the caller's (the launcher's or mac_wine's
 // pipes and sockets) may stay open in a process that outlives it
-static void close_inherited_fds(int keep)
+static void close_inherited_fds(void)
 {
     int size = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, NULL, 0);
     struct proc_fdinfo *fds = size > 0 ? malloc(size) : NULL;
     if (fds) size = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, fds, size);
     if (!fds || size <= 0) {
         for (int fd = 3; fd < 1024; fd++)
-            if (fd != keep) close(fd);
+            close(fd);
         free(fds);
         return;
     }
     for (int i = 0; i < size / (int)sizeof(*fds); i++)
-        if (fds[i].proc_fd > 2 && fds[i].proc_fd != keep) close(fds[i].proc_fd);
+        if (fds[i].proc_fd > 2) close(fds[i].proc_fd);
     free(fds);
 }
 
-// The engine's processes at this moment. Sets *SERVER to a live wineserver of the engine (0:
-// none) and puts up to MAX of the others into PIDS; returns how many. Wine runs them from the
-// engine's loader or hard links of it. Mach9's bin/wine points into Contents/MacOS.
-static int engine_procs(pid_t *server, pid_t *pids, int max)
+// Mach9 links bin/wine into Contents/MacOS. proc_pidpath returns the resolved loader path.
+static int engine_procs(pid_t *pids, int max)
 {
-    *server = 0;
     const char *engine = getenv("SWTOR_ENGINE");
     if (!engine || !*engine) return 0;
-    char pre[PATH_MAX], srv[PATH_MAX], srv2[PATH_MAX], loader[PATH_MAX];
+    char pre[PATH_MAX], loader[PATH_MAX];
     snprintf(loader, sizeof(loader), "%s/bin/wine", engine);
-    snprintf(srv, sizeof(srv), "%s/bin/wineserver", engine);
-    snprintf(srv2, sizeof(srv2), "%s/lib/wine/../../bin/wineserver", engine);
-    struct stat ps;
-    if (!realpath(loader, pre) || stat(pre, &ps) != 0) return 0;
+    if (!realpath(loader, pre)) return 0;
     int n = proc_listpids(PROC_ALL_PIDS, 0, NULL, 0);
     pid_t *all = n > 0 ? malloc(n) : NULL;
     if (!all) return 0;
@@ -162,17 +131,8 @@ static int engine_procs(pid_t *server, pid_t *pids, int max)
     int found = 0;
     for (int i = 0; i < n; i++) {
         char path[PROC_PIDPATHINFO_MAXSIZE];
-        struct stat st;
         if (all[i] <= 1 || all[i] == getpid() || proc_pidpath(all[i], path, sizeof(path)) <= 0) continue;
-        if (!strcmp(path, srv) || !strcmp(path, srv2)) {
-            *server = all[i];
-            continue;
-        }
-        // (only winetemp paths are looked at: no stat() of other programs' files)
-        if (strcmp(path, pre) &&
-            !(strstr(path, "/winetemp-") && stat(path, &st) == 0 &&
-              st.st_dev == ps.st_dev && st.st_ino == ps.st_ino))
-            continue;
+        if (strcmp(path, pre)) continue;
         if (found < max) pids[found] = all[i];
         found++;
     }
@@ -247,7 +207,7 @@ static int end_leftover(pid_t pid)
 {
     char name[2 * MAXCOMLEN + 1] = "?";
     struct proc_bsdinfo bi;
-    int ppid = bsdinfo(pid, &bi) ? (int)bi.pbi_ppid : -1;
+    int ppid = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bi, sizeof(bi)) == sizeof(bi) ? (int)bi.pbi_ppid : -1;
     proc_name(pid, name, sizeof(name));
     if (kill(pid, SIGKILL) == 0) {
         logf_("ended leftover Wine process %d (%s, parent %d)", pid, name, ppid);
@@ -258,54 +218,19 @@ static int end_leftover(pid_t pid)
     return 0;
 }
 
-// 0.1.1's rule, without a prefix: processes of the engine while no wineserver of it runs.
-// Returns how many it ended.
-static int reap_engine(int quiet)
-{
-    pid_t server, again, pids[256];
-    int n = engine_procs(&server, pids, 256);
-    if (server) {
-        if (!quiet) logf_("Wine session running (wineserver %d): leaving the engine's processes alone", server);
-        return 0;
-    }
-    if (n == 0) {
-        if (!quiet) logf_("no leftover Wine processes of the engine");
-        return 0;
-    }
-    // once more right before: a new session (a game start) may have begun in between
-    engine_procs(&again, NULL, 0);
-    if (again) return 0;
-    int ended = 0;
-    for (int i = 0; i < n; i++) ended += end_leftover(pids[i]);
-    return ended;
-}
-
 // Leftovers of the prefix's session: its Wine processes while no wineserver of it runs.
 // Without a server there is no session they could belong to (every Wine start brings up its
 // server first), so they only tick on: e.g. system processes that wait (msync) forever after
 // their server was killed. All of them end (SIGKILL), each logged; with a server running, none.
-// QUIET: no log line when there is nothing to do. Returns how many it ended.
-static int reap(int quiet)
+static int reap(const char *prefix)
 {
     struct session s;
-    const char *prefix = getenv("WINEPREFIX");
-    if (!prefix || !*prefix) return reap_engine(quiet);
-    if (!session_of(prefix, &s)) {
-        if (!quiet) logf_("no prefix at %s: nothing to end", prefix);
-        return 0;
-    }
-    pid_t server = session_server(&s), dummy, pids[256], mine[256];
-    if (server) {
-        if (!quiet) logf_("Wine session running (wineserver %d): leaving its processes alone", server);
-        return 0;
-    }
-    int n = engine_procs(&dummy, pids, 256), m = 0;
+    if (!session_of(prefix, &s) || session_server(&s)) return 0;
+    pid_t pids[256], mine[256];
+    int n = engine_procs(pids, 256), m = 0;
     for (int i = 0; i < n; i++)
         if (in_session(pids[i], &s)) mine[m++] = pids[i];
-    if (m == 0) {
-        if (!quiet) logf_("no leftover Wine processes of the prefix");
-        return 0;
-    }
+    if (m == 0) return 0;
     // once more right before: a new session (a game start) may have begun in between
     if (session_server(&s)) return 0;
     int ended = 0;
@@ -321,14 +246,14 @@ static void clear_exception_ports(void)
 }
 
 // Runs PATH (ARGV) in its own session with stdin/stdout on /dev/null, stderr on ERRPATH
-// (appended; NULL: /dev/null) and nothing else open; TIMEOUT s at most (SIGKILL, survives exec).
+// (appended; NULL: /dev/null) and nothing else open; TIMEOUT s at most (SIGALRM, survives exec).
 // Returns its wait status, or -1.
 static int run_detached(const char *path, char *const argv[], const char *errpath, int timeout)
 {
     pid_t pid = fork();
     if (pid == 0) {
         setsid();
-        close_inherited_fds(-1);
+        close_inherited_fds();
         int null = open("/dev/null", O_RDWR);
         int err = errpath ? open(errpath, O_WRONLY | O_CREAT | O_APPEND, 0644) : -1;
         dup2(null, 0);
@@ -377,7 +302,7 @@ static int start_session(const char *wslog)
         alarm(0);
     }
 
-    int reaped = reap(1);
+    int reaped = reap(prefix);
     char server[PATH_MAX], wine[PATH_MAX];
     snprintf(server, sizeof(server), "%s/bin/wineserver", engine);
     snprintf(wine, sizeof(wine), "%s/bin/wine", engine);
@@ -441,7 +366,7 @@ static int run_game(const char *holdlog, const char *note, char **argv)
     game_pid = pid;
     // While it waits, this process holds nothing of the caller's: a pipe or socket the game
     // closes ends for its other side as if the game were the launcher's child itself.
-    close_inherited_fds(-1);
+    close_inherited_fds();
     int null = open("/dev/null", O_RDWR);
     for (int fd = 0; fd <= 2 && null >= 0; fd++) dup2(null, fd);
     if (null > 2) close(null);
@@ -502,19 +427,10 @@ int main(int argc, char **argv)
 {
     if (argc == 3 && !strcmp(argv[1], "--start-session")) return start_session(argv[2]);
     if (argc >= 5 && !strcmp(argv[1], "--run-game")) return run_game(argv[2], argv[3], argv + 4);
-    // --reap: end leftover processes of the prefix's session (none if its wineserver runs), at once
-    if (argc == 2 && !strcmp(argv[1], "--reap")) {
-        reap(1);
-        return 0;
-    }
     if (argc == 2 && !strcmp(argv[1], "--paths")) {
         print_paths();
         return 0;
     }
-    if (argc == 2 && atoi(argv[1]) > 1) {
-        logf_("game %s: not holding the launcher (no longer needed)", argv[1]);
-        return 0;
-    }
-    fprintf(stderr, "usage: hold-launcher --start-session WINESERVER_LOG | --run-game HOLD_LOG NOTE PROGRAM [ARGS...] | --reap | --paths\n");
+    fprintf(stderr, "usage: hold-launcher --start-session WINESERVER_LOG | --run-game HOLD_LOG NOTE PROGRAM [ARGS...] | --paths\n");
     return 2;
 }

@@ -22,15 +22,6 @@ som_sha256_stdin() {
   fi
 }
 
-som_copy_file() {
-  local src=$1 dst=$2
-  if cp -c "$src" "$dst" 2>/dev/null; then
-    return 0
-  fi
-  cp "$src" "$dst"
-}
-
-
 som_cache_lock() {
   local name=$1 timeout=${2:-${SWTOR_ON_MAC_LOCK_TIMEOUT:-1800}}
   local safe locks_dir lockdir reapdir deadline pid missing_ticks=0 reap_ticks=0
@@ -144,10 +135,10 @@ som_mktemp() {
 }
 
 som_fetch_verified() (
-  local url=$1 sha=$2 local_copy=${3:-} legacy_root=${4:-${ROOT:-}}
-  local base dir file legacy got
+  local url=$1 sha=$2
+  local base dir file got
   base=$(basename "$url")
-  dir=${5:-$SWTOR_ON_MAC_CACHE_DIR/downloads/$sha}
+  dir=${3:-$SWTOR_ON_MAC_CACHE_DIR/downloads/$sha}
   file="$dir/$base"
   if [ -f "$file" ]; then
     got=$(som_sha256_file "$file") || return 1
@@ -169,20 +160,8 @@ som_fetch_verified() (
 
   mkdir -p "$dir" || return 1
   som_part="$file.part.$som_holder"
-  legacy=""
-  if [ -n "$legacy_root" ] && [ -f "$legacy_root/.cache/$sha/$base" ]; then
-    legacy="$legacy_root/.cache/$sha/$base"
-  fi
-
-  if [ -n "$legacy" ] && [ "$(som_sha256_file "$legacy" 2>/dev/null || true)" = "$sha" ]; then
-    som_copy_file "$legacy" "$som_part" || return 1
-  elif [ -n "$local_copy" ] && [ -f "$local_copy" ] && [ "$(som_sha256_file "$local_copy" 2>/dev/null || true)" = "$sha" ]; then
-    echo "Using $local_copy" >&2
-    som_copy_file "$local_copy" "$som_part" || return 1
-  else
-    echo "Downloading $url" >&2
-    curl -fL --progress-bar -o "$som_part" "$url" || return 1
-  fi
+  echo "Downloading $url" >&2
+  curl -fL --progress-bar -o "$som_part" "$url" || return 1
 
   got=$(som_sha256_file "$som_part") || return 1
   if [ "$got" != "$sha" ]; then
@@ -231,7 +210,7 @@ som_ensure_kit() (
     [ "$KIT_URL" = "https://github.com/jdrly/onmac-io/releases/download/kit-v$KIT_VERSION/onmac-kit-$KIT_VERSION.tar.xz" ] || exit 1
   name="onmac-kit-$KIT_VERSION"
   dir="$SWTOR_ON_MAC_CACHE_DIR/kit/$name"
-  archive=$(som_fetch_verified "$KIT_URL" "$KIT_SHA256" "" "" "$SWTOR_ON_MAC_CACHE_DIR/downloads") || exit $?
+  archive=$(som_fetch_verified "$KIT_URL" "$KIT_SHA256" "$SWTOR_ON_MAC_CACHE_DIR/downloads") || exit $?
   som_begin_staging "$name" || exit 1
   if [ -d "$dir" ]; then
     som_verify_kit "$dir" "$archive" || exit 1
@@ -251,7 +230,7 @@ som_sparkle_dir() {
 }
 
 som_ensure_sparkle() (
-  local ver=$1 url=$2 sha=$3 legacy_root=${4:-${ROOT:-}}
+  local ver=$1 url=$2 sha=$3
   local dir txz
   dir=$(som_sparkle_dir "$ver" "$sha")
   if [ -d "$dir/Sparkle.framework" ] && [ -x "$dir/bin/generate_appcast" ]; then
@@ -263,7 +242,7 @@ som_ensure_sparkle() (
     printf '%s\n' "$dir"
     return 0
   fi
-  txz=$(som_fetch_verified "$url" "$sha" "" "$legacy_root") || return $?
+  txz=$(som_fetch_verified "$url" "$sha") || return $?
   mkdir -p "$SWTOR_ON_MAC_CACHE_DIR/deps" || return 1
   som_mktemp -d "$dir.part.XXXXXX" || return 1
   tar -xJf "$txz" -C "$som_part" || return 1

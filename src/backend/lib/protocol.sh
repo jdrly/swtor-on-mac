@@ -13,7 +13,7 @@ proto_progress() { frame @progress "$1" "$2"; }
 proto_notice()   { frame @notice "$1"; }
 proto_ready()    { frame @ready "$1" "$2"; }
 proto_error()    { frame @error "$1"; }
-proto_done()     { frame @done ${1:+"$1"}; }
+proto_done()     { frame @done; }
 
 # shellcheck disable=SC2034 # Read by the EXIT trap.
 die() { proto_error "$1"; reported=1; exit 1; }

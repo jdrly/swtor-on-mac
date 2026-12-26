@@ -14,10 +14,11 @@ sr_has() { grep -qF -- "$2" "$SR_OUT/$1"; }
 sr_zip() {  # <run>: collect into $SR/<run>, unzip there; the zip's path in $SR/<run>/zip
   local d="$SR/$1" z
   rm -rf "$d"; mkdir -p "$d"
-  z=$("$SR_SH" "$d" 2>"$d/stderr" || true)
+  z=$("$SR_SH" "$d" 2>"$d/stderr")
   echo "$z" >"$d/zip"
-  [ -f "$z" ] && (cd "$d" && unzip -q "$z") || true
+  (cd "$d" && unzip -q "$z")
   SR_OUT=$(find "$d" -mindepth 1 -maxdepth 1 -type d -name 'SWTOR-on-Mac-logs-*' | head -1)
+  [ -d "$SR_OUT" ]
 }
 sr_plant() {  # <name> <minutes ago>: stdin into the system reports folder
   cat >"$SYSD/$1"
@@ -231,7 +232,7 @@ EOF
   check "crash reports: the game's and Wine's kept (the engine, the Game Mode bundle, mac_wine), another app's Wine left out" \
     eval '[ "$(LC_ALL=C ls "$SR_OUT/crash-reports" | tr "\n" " ")" = "mac_wine-2026-10-31-195900.hang swtor.exe-2026-10-31-195600.ips wine-2026-10-31-195500.ips " ]'
   rm -rf "$cr"
-  check "system reports: the zip is written" eval '[ -s "$SR/planted/zip" ] && [ -f "$(cat "$SR/planted/zip")" ] && [ -n "$SR_OUT" ]'
+  check "system reports: the zip is written" eval '[ -s "$SR/planted/zip" ] && [ -f "$(cat "$SR/planted/zip")" ] && [ -d "$SR_OUT" ]'
   check "Collect Logs: Mullion's log and flight record from the log folder are in the zip" \
     eval 'sr_has logs/swtor_RC2_d3d12.log "Mullion d3d12 (a fixture line)" && sr_has logs/swtor_RC2.exe.flight "flight (a fixture line)"'
   local d="system-reports"
@@ -275,7 +276,7 @@ EOF
   # (winePrivateSentinel), another user's and an older, dotted name of the Mac: every one must come
   # out as OTHER, or its line must go
   echo "  (run 1b: names in no process list, in other scripts, like Apple's words; a former Mac name)"
-  mkdir -p "$SR/hold"; mv "$SYSD"/* "$SR/hold/"
+  rm -f "$SYSD"/*
   sr_plant WindowServer-2026-11-01-100000.ips 15 <<'EOF'
 {"name":"WindowServer","timestamp":"2026-11-01 10:00:00.00 +0100","bug_type":"409"}
 {
@@ -402,5 +403,4 @@ EOF
   rmdir "$SYSD"
   sr_zip nofolder
   check "system reports, no folder: the zip is written, the reason stated" eval '[ -f "$(cat "$SR/nofolder/zip")" ] && grep -qE "^System reports of the last 48 h: not read \(no [^)]*/system-diagnostics\)$" "$SR_OUT/system-info.txt"'
-  mkdir -p "$SYSD"
 }

@@ -24,7 +24,7 @@ jobs:
       # One script a process, four at a time. -x: a script's sourced files are read too, as they
       # are when all scripts go to one process; without it the findings differ.
       - name: shellcheck
-        run: git ls-files -z '*.sh' scripts/shims/cp scripts/shims/stat | xargs -0 -P4 -n1 shellcheck -x -S warning
+        run: git ls-files -z '*.sh' scripts/shims/stat | xargs -0 -P4 -n1 shellcheck -x -S warning
 
       - name: actionlint
         run: |

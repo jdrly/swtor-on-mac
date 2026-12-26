@@ -11,29 +11,26 @@
 #   check;
 # - the cleanup removes the run's root and nothing beside it, and an existing folder is refused;
 # - under a job runner a temporary or missing root is refused, and so is the sandbox of
-#   scripts/test-sandbox.sh (on a stand-in app and a home without the official install: a run
-#   that wasn't refused would stop at "official SWTOR install not found", before it makes
-#   anything). Sourced; check and its counters come from lib.sh.
+#   scripts/test-sandbox.sh before it looks for the official install.
 #
 #   fx_self <test-fixtures.sh> <app> <folder>
 fx_self() {
   local tf=$1 real=$2/Contents/Resources/session-report.sh d=$3 suite a sent refused=/tmp/som-refused.$$
   suite="$(dirname "$1")/test-sandbox.sh"
   mkdir -p "$d"
-  for a in wrong starts suite; do mkdir -p "$d/$a.app/Contents/Resources"; done
+  for a in wrong starts; do mkdir -p "$d/$a.app/Contents/Resources"; done
   printf '#!/bin/bash\n%q "$@" | sed "s/built 37, failed 1/built 36, failed 1/"\n' "$real" >"$d/wrong.app/Contents/Resources/session-report.sh"
   printf '#!/bin/bash\nwine --version >/dev/null 2>&1 || true\nopen /nonexistent/fixture-check.app 2>/dev/null || true\nexec %q "$@"\n' \
     "$real" >"$d/starts.app/Contents/Resources/session-report.sh"
-  printf '#!/bin/sh\nexit 99\n' >"$d/suite.app/Contents/Resources/som.sh"
   chmod 755 "$d"/*.app/Contents/Resources/*.sh
 
   FX_RC=0; KEEP='' FIXTURE_ROOT="$d/wrong" "$tf" "$d/wrong.app" session-report >"$d/wrong.txt" 2>&1 || FX_RC=$?
   check "self: a wrong session report fails its check ($FX_RC)" eval '[ "$FX_RC" = 1 ] && grep -qx "  FAIL report: prewarm" "$d/wrong.txt" && [ "$(grep -c "^  FAIL" "$d/wrong.txt")" = 1 ]'
-  FX_RC=0; KEEP='' FIXTURE_ROOT="$d/jobs" "$tf" --jobs 3 "$d/wrong.app" session-report wrapper-arm64 is-launcher >"$d/jobs.txt" 2>&1 || FX_RC=$?
+  FX_RC=0; KEEP='' FIXTURE_ROOT="$d/jobs" "$tf" --jobs 3 "$d/wrong.app" session-report wrapper-arm64 eval-exit >"$d/jobs.txt" 2>&1 || FX_RC=$?
   check "self: --jobs: a failed check and a group that stops early fail the run, both named ($FX_RC)" \
     eval '[ "$FX_RC" = 1 ] && grep -qx "  FAIL report: prewarm" "$d/jobs.txt" && grep -q "^  FAIL wrapper-arm64: stopped before its end (exit status [1-9][0-9]*)$" "$d/jobs.txt" && [ "$(grep -c "^  FAIL" "$d/jobs.txt")" = 2 ]'
   check "self: --jobs: the groups in order, every check in the total" \
-    eval '[ "$(grep "^== [a-z]" "$d/jobs.txt" | sed 1d | tr "\n" " ")" = "== session-report == wrapper-arm64 == is-launcher == the end " ] && grep -qx "== $(grep -c "^  ok " "$d/jobs.txt") passed, 2 failed" "$d/jobs.txt" && [ "$(sed -n "/^== session-report/,/^== wrapper-arm64/p" "$d/jobs.txt" | grep "^  ")" = "$(sed -n "/^== session-report/,/^== the end/p" "$d/wrong.txt" | grep "^  ")" ]'
+    eval '[ "$(grep "^== [a-z]" "$d/jobs.txt" | sed 1d | tr "\n" " ")" = "== session-report == wrapper-arm64 == eval-exit == the end " ] && grep -qx "== $(grep -c "^  ok " "$d/jobs.txt") passed, 2 failed" "$d/jobs.txt" && [ "$(sed -n "/^== session-report/,/^== wrapper-arm64/p" "$d/jobs.txt" | grep "^  ")" = "$(sed -n "/^== session-report/,/^== the end/p" "$d/wrong.txt" | grep "^  ")" ]'
   FX_RC=0; KEEP='' FIXTURE_ROOT="$d/starts" "$tf" "$d/starts.app" session-report >"$d/starts.txt" 2>&1 || FX_RC=$?
   check "self: Wine or the app started by a check fails the run, named ($FX_RC)" \
     eval '[ "$FX_RC" = 1 ] && grep -qx "  FAIL end: no check started Wine or the app" "$d/starts.txt" && grep -qx "  started: wine --version" "$d/starts.txt" && grep -qx "  started: open /nonexistent/fixture-check.app" "$d/starts.txt" && [ "$(grep -c "^  FAIL" "$d/starts.txt")" = 1 ]'

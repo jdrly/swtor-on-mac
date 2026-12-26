@@ -37,8 +37,8 @@ while IFS= read -r line || [ -n "$line" ]; do
     SWTOR_DEBUG_LOGGING=[01]) debug_logging=${line#*=} ;;
     SWTOR_APP_VERSION=*[!0-9A-Za-z.+-]*) exit 1 ;;
     SWTOR_APP_VERSION=?*) export "${line?}" ;;
-    MTL_HUD_ENABLED=[01]|SWTOR_METALFX=[01]|SWTOR_RETINA=[01]|SWTOR_NATIVE_FULLSCREEN=[01]|\
-    SWTOR_FPS_LIMIT_BATTERY=[01]|SWTOR_GAME_MODE=[01]|SWTOR_PHYSICAL_KEYBOARD=[01]) export "${line?}" ;;
+    MTL_HUD_ENABLED=[01]|SWTOR_METALFX=[01]|SWTOR_NATIVE_FULLSCREEN=[01]|\
+    SWTOR_FPS_LIMIT_BATTERY=[01]|SWTOR_GAME_MODE=[01]) export "${line?}" ;;
     *) exit 1 ;;
   esac
 done <"$som/env-arm64"

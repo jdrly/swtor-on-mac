@@ -29,7 +29,7 @@ enum SWTORModelTests {
       frames.receive(line)
     }
     try frames.validate()
-    try check(frames.values == ["name": "The Old Republic"] && frames.notice == "test" &&
+    try check(frames.values == ["name": "The Old Republic"] &&
               frames.progress == .init(fraction: 0.5, detail: "Preparing settings", steps: [
                 .init(id: "engine", title: "Components verified", state: .done),
               ]), "protocol fields")

@@ -164,7 +164,6 @@ final class SWTORLauncherModel: ObservableObject {
       switch await self.backend.preparePlay() {
       case .blocked(let reason): throw SWTORFailure(reason)
       case .ready(_, let url):
-        try Task.checkCancellation()
         guard ProcessInfo.processInfo.environment["SWTOR_ON_MAC_ROOT", default: ""].isEmpty,
               url.path == "/Applications/Star Wars - The Old Republic.app" else {
           throw SWTORFailure("Cannot launch outside the official app.")

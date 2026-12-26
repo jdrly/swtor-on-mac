@@ -44,8 +44,7 @@
 	<!-- Sparkle (src/native/launcher/SWTORUpdater.swift), as in SWGL on Mac and with the same EdDSA key
 	     (Sparkle's generate_keys, in Jan's login keychain). SUEnableAutomaticChecks here turns
 	     automatic checks on for everyone without Sparkle's permission prompt (Settings window
-	     toggle); installing always takes a click. The Wine wrapper's daily check reads the
-	     same feed. -->
+	     toggle); installing always takes a click. -->
 	<key>SUFeedURL</key>
 	<string>https://github.com/jdrly/swtor-on-mac/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
