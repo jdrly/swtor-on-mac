@@ -496,7 +496,16 @@ STANDIN
   fx_030 fail settings-set game_mode 0
   check "fresh legacy lock stays in place" test -d "$som/.lock"
   touch -t 202001010000 "$som/.lock"
-  fx_030 ok settings-set game_mode 0
+  printf '#!/bin/sh\nexit 1\n' >"$d/ps"
+  chmod +x "$d/ps"
+  PATH="$d:$PATH" fx_030 fail settings-set game_mode 0
+  check "failed process listing blocks recovery" grep -Fxq "@notice busy" "$out"
+  printf '#!/bin/sh\necho "/bin/bash /old app/som.sh install"\n' >"$d/ps"
+  PATH="$d:$PATH" fx_030 fail settings-set game_mode 0
+  check "live legacy installer keeps its lock" test -d "$som/.lock"
+  printf '#!/bin/sh\necho "/bin/bash /old app/som.sh.bak"\n' >"$d/ps"
+  PATH="$d:$PATH" fx_030 ok settings-set game_mode 0
+  rm "$d/ps"
   check "interrupted legacy lock acquisition recovers" test ! -e "$som/.lock"
   mkdir "$som/.op.lock"
   : >"$som/.op.lock/pid"

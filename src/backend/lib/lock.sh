@@ -25,7 +25,7 @@ recover_lock() {
       # An empty .lock can also belong to a running 0.1 installer.
       [ -n "$pid" ] || busy
       stale_empty "$SOM/.lock"
-      ps -axww -o command= | awk '/(^|[ /])som[.]sh( |$)/ { live=1 } END { exit live }' || busy
+      ps -axww -o command= | awk '/(^|[ \/])som[.]sh( |$)/ { live=1 } END { exit live }' || busy
     fi
     rmdir "$SOM/.lock" || busy
   fi
