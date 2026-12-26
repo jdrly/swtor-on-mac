@@ -10,8 +10,9 @@ or off. I hide the switch for DirectX 12 and keep the preference for the next
 DirectX 9 session. I also hide **MetalFX Upscaling** on DirectX 12. On
 DirectX 9 I use it to render the scene at two thirds of the display resolution.
 
-In **Game & Input**, I keep the game name and icon in the Dock and Cmd+Tab
-when I turn **Game Mode** off. I request Game Mode only when the switch is on.
+When I turn **Game Mode** off in **Game & Input**, I keep the game icon in
+the Dock and Cmd+Tab. I still see the game name in Cmd+Tab and the menu bar,
+but the Dock can label it `wine`. I request Game Mode only when the switch is on.
 I apply the Metal HUD to the game and leave the session helpers alone.
 
 In **Graphics > Performance**, I offer **Off**, **30**, **40**, **60** and **120**

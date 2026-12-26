@@ -83,15 +83,15 @@ literals="$work/literals" literals_short="$work/literals-short"
   l !~ /^(admin|user|users|test|game|wine|guest|root|home|apple|swtor|shared|crossover)$/ {
     print length($0) "\t" $0 }' | sort -rn | cut -f2- | uniq >"$work/names"
 awk 'length($0) >= 4' "$work/names" >"$literals"
-awk 'length($0) < 4' "$work/names" >"$literals_short"
-
 # I match profile names as words so a profile like "core" leaves "score" intact.
 {
+  awk 'length($0) < 4' "$work/names"
   printf '%s\n' "${USER:-}"
   for profile in "$SOM/prefix-arm64/drive_c/users/"*; do
     [ "${profile##*/}" = Public ] || [ ! -d "$profile" ] || printf '%s\n' "${profile##*/}"
   done
-} | awk 'length >= 2 && tolower($0) !~ /^(admin|user|users|mac|test|game|wine|guest|root|home|apple|swtor|shared|crossover)$/' >>"$literals_short"
+} | awk 'length >= 2 && tolower($0) !~ /^(admin|user|users|mac|test|game|wine|guest|root|home|apple|swtor|shared|crossover)$/ {
+  print length($0) "\t" $0 }' | sort -rn | cut -f2- | uniq >"$literals_short"
 
 redact() {  # [launcher] stdin → stdout (launcher: also launcher_rules)
   SOM_HOME_PATH="$HOME" SOM_ROOT_HOME="$H" SOM_USER="$(id -un)" SOM_NAME="$(id -F 2>/dev/null)" SOM_ACCOUNTS="$accounts" \
@@ -198,14 +198,14 @@ redact() {  # [launcher] stdin → stdout (launcher: also launcher_rules)
       s = $0
       if (rhome != home) s = rep(s, rhome, "~", 0)
       s = rep(s, home, "~", 0)
-      s = rep(s, "/Users/" user, "/Users/USER", 1)
-      s = rep(s, "\\users\\" user, "\\users\\USER", 1)
-      if (length(user) >= 2 && !(tolower(user) in common)) s = rep(s, user, "USER", 1)
       if (length(fullname) >= 3) s = rep(s, fullname, "NAME", 1)
       for (i = 1; i <= n; i++) if (length(accounts[i]) >= 2) s = rep(s, accounts[i], "ACCOUNT", 1)
       if (launcher) s = launcher_rules(s)
       for (i = 1; i <= nl; i++) s = rep(s, lit[i], "NAME", 0)
       for (i = 1; i <= ns; i++) s = rep(s, short[i], "NAME", 1)
+      s = rep(s, "/Users/" user, "/Users/USER", 1)
+      s = rep(s, "\\users\\" user, "\\users\\USER", 1)
+      if (length(user) >= 2 && !(tolower(user) in common)) s = rep(s, user, "USER", 1)
       # the launcher'"'"'s session token (its registry calls) and session, JWT-style tokens
       # (a value in quotes, also JSON-escaped ones, \"...\", is one value with its spaces)
       gsub("--registry-token[ \t]+-t[ \t]+\\\\*\"[^\"]*\"", "--registry-token -t TOKEN", s)
