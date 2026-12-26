@@ -26,11 +26,6 @@ final class SWTORApp: NSObject, NSApplicationDelegate {
         }
       }
       while true { _ = RunLoop.main.run(mode: .default, before: .distantFuture) }
-    case "--is-game" where args.count == 4:
-      print(SWTORSessionMonitor.isGame(bundleID: args[1], executable: args[2], pid: Int32(args[3]) ?? 0)
-            ? "game" : "not game")
-    case "--is-launcher" where args.count == 3:
-      print(SWTORSessionMonitor.isLauncher(bundleID: args[1], executable: args[2]) ? "launcher" : "not launcher")
     case let arg? where arg.hasPrefix("--"): exit(2)
     default:
       let app = NSApplication.shared

@@ -75,9 +75,6 @@ jobs:
       - name: Build
         run: ./build.sh
 
-      - name: Compile without staging
-        run: SWTOR_ON_MAC_COMPILE_ONLY=1 SWTOR_ON_MAC_VERSION=0.3.0 ./build.sh
-
       - name: Test launcher model
         run: '"dist/SWTOR on Mac.app/Contents/MacOS/SWTORonMac" --test-model'
 

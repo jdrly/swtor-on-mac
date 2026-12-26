@@ -1,5 +1,5 @@
 #!/bin/bash
-# Resources/collect-logs.sh: "Collect Logs…" in the app menu (src/native/App.swift). Zips what
+# Resources/collect-logs.sh: "Collect Logs…" in the app menu. Zips what
 # is needed to diagnose a problem into ~/Desktop/SWTOR-on-Mac-logs-<YYYY-MM-DD-HHMM>.zip (the
 # logs folder if the Desktop cannot be written) and prints the zip's path.
 #   collect-logs.sh [folder]   write the zip into folder instead
@@ -44,7 +44,7 @@ SOM="$H/Library/Application Support/SWTOR on Mac"
 LOGS="$H/Library/Logs/SWTOR on Mac"
 DIAG="$H/Library/Logs/DiagnosticReports"
 BS_WINE="$H/Library/Application Support/com.broadsword.swtor/Star Wars - The Old Republic/swtor-precompiled/Libraries/Wine"
-# the per-user cache dir (as som.sh's USER_CACHE), where macOS's Metal keeps its caches for the
+# the per-user cache dir, where macOS's Metal keeps its caches for the
 # engine's processes, under their bundle id
 if [ -n "$ROOT" ]; then USER_CACHE="$ROOT/usercache/"; else USER_CACHE="$(getconf DARWIN_USER_CACHE_DIR)"; fi
 METAL_CACHE="${USER_CACHE}com.codeweavers.CrossOver.wineloader"
@@ -347,6 +347,20 @@ renderer_settings() {
     { rm -f "$r"; echo "none (no [Renderer] section in ${ini##*/})" >"$r-none"; }
 }
 
+renderer_summary() {
+  local label=$1 ini=$2 tag=$3 keys="GraphicsQuality ShaderSet doShadows EnableBloom EnableSSAO AntiAliasingLevel Width Height FullScreen D3DFullScreen"
+  local r="$work/renderer$tag"
+  if [ ! -f "$r" ]; then
+    echo "$label: $(cat "$r-none")"
+    return
+  fi
+  [ "$tag" != -dx12 ] || keys="DX12_RenderWidth DX12_RenderHeight $keys"
+  echo "$label ($ini [Renderer], all of it in game-graphics-settings$tag.txt): $(LC_ALL=C awk -F ' = ' -v keys="$keys" '
+    { v[tolower($1)] = $2 }
+    END { n = split(keys, k, " ")
+      for (i = 1; i <= n; i++) printf "%s%s=%s", (i > 1 ? ", " : ""), k[i], (tolower(k[i]) in v ? v[tolower(k[i])] : "missing") }' "$r")"
+}
+
 # GPU errors: macOS's unified log of the last GPU_HOURS hours (the game's wine.log is written
 # anew at every start, the unified log keeps them for days). A GPU page fault in the game's
 # command buffers shows there as two "IOGPUMetalError" lines of the game's process (wine, or
@@ -419,7 +433,7 @@ gpu_errors() {  # → stdout; the count's line also into $work/gpu-summary
     }
     /MDB_MAP_FULL/ { if (ours) cachefull++; next }
     !ours { next }
-    /IOGPUMetalError/ || name == "kernel" { gpu[++g] = $0; next }
+    /IOGPUMetalError/ { gpu[++g] = $0; next }
     { metal[++m] = $0 }
     END {
       if (timedout) print "(the query ran out of time: what came until then)"
@@ -719,7 +733,7 @@ sys_zname() {
     -e "s#^(.+)($d)(_.*)?(\\.diag)\$#$a\\1$b\\2\\4#p" | sys_resolve
 }
 system_reports() {  # → $work/sys/<name in the zip>, $work/sys-index, $work/sys-summary
-  local mins s b label f base kind zname gpu=0 wd=0 ws=0 panics=0 diag=0 bad=0 cutn=0 unread=0 ns=0 nx=0 i n ts x cut
+  local mins s b label f base kind zname gpu=0 wd=0 panics=0 bad=0 cutn=0 unread=0 ns=0 i n ts x cut
   local w="$work/sysr"
   mkdir -p "$work/sys" "$w"
   : >"$work/sys-index"
@@ -772,7 +786,6 @@ system_reports() {  # → $work/sys/<name in the zip>, $work/sys-index, $work/sy
         cp "$f" "$w/x"
         ;;
       diag)
-        diag=$((diag + 1))
         # the header up to the stacks; Path and identifiers stay out
         LC_ALL=C awk '/^Heaviest stack|^Powerstats|^Binary Images/ { exit }
           /^(Date\/Time|End time|OS Version|Command|Event|Action taken|Duration|Duration Sampled|Steps|Limit duration|Writes[A-Za-z ]*|Wakeups[A-Za-z ]*|CPU[A-Za-z ]*|[A-Za-z ]*[Ll]imit[A-Za-z ]*):/' "$f" | sys_form >"$w/x"
@@ -824,7 +837,6 @@ system_reports() {  # → $work/sys/<name in the zip>, $work/sys-index, $work/sy
           { sys_get timestamp "$w/head.json" || echo ?; } | sys_lines "Timestamp: "
           { sys_get bug_type "$w/head.json" || sys_get bug_type "$w/body.json" || echo ?; } | sys_lines "bug_type: "
           if [ "$kind" = ws ]; then
-            ws=$((ws + 1))
             { sys_get captureTime "$w/body.json" || echo ?; } | sys_lines "Capture time: "
             x=$(sys_get termination.namespace "$w/body.json")
             [ "$x" != WATCHDOG ] || wd=$((wd + 1))
@@ -860,7 +872,6 @@ system_reports() {  # → $work/sys/<name in the zip>, $work/sys-index, $work/sy
     zname="$zname.txt"
     [ "$kind" != gpu ] || zname="${zname%.ips.txt}.ips"
     mv -f "$w/x" "$work/sys/$zname"
-    nx=$((nx + 1))
     echo "  $zname ($ts${cut:+; cut off, only its first lines})" >>"$work/sys-index"
   done <"$w/list"
   ns=$(wc -l <"$w/list" | tr -d ' ')
@@ -1005,10 +1016,6 @@ esac
     END { printf "pressure %s%s, swap %s\n", (p == "" ? "unknown" : p), (f == "" ? "" : " (" f " % free)"),
       (("used" in s) && ("total" in s) ? s["used"] " MB used of " s["total"] " MB" : "unknown") }')"
   if [ "$generation" != arm64 ]; then
-  # (SWTOR on Mac keeps a set of settings per renderer: settings.conf's dx12.* lines are
-  # DirectX 12's, the others DirectX 9's; the one chosen now, for the next game start, and each
-  # wine.log names the set its game start ran with, "SWTOR on Mac settings set:". Matches som.sh
-  # and Settings.swift: DirectX 12 requires macOS 26.4 or later.)
   macos_ver=""
   [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_MACOS_VERSION:-}" ] && macos_ver="$SWTOR_ON_MAC_MACOS_VERSION"
   [ -n "$macos_ver" ] || macos_ver=$(sw_vers -productVersion 2>/dev/null || true)
@@ -1049,25 +1056,8 @@ esac
       END { if (ok && NR == 1) printf "Display limit now (macOS, the main screen): %d fps, refresh interval %s-%s ms\n", f, lo, hi
         else print "Display limit now: not known (not in the form the app passes)" }'
   fi
-  # the game's settings a visual bug report needs first, as the file has them (missing: not in
-  # it): quality preset, shader set, shadows, bloom, SSAO, anti-aliasing, resolution, fullscreen
-  if [ -f "$work/renderer" ]; then
-    echo "Game graphics settings (client_settings.ini [Renderer], all of it in game-graphics-settings.txt): $(LC_ALL=C awk -F ' = ' '
-      { v[tolower($1)] = $2 }
-      END { n = split("GraphicsQuality ShaderSet doShadows EnableBloom EnableSSAO AntiAliasingLevel Width Height FullScreen D3DFullScreen", k, " ")
-        for (i = 1; i <= n; i++) printf "%s%s=%s", (i > 1 ? ", " : ""), k[i], (tolower(k[i]) in v ? v[tolower(k[i])] : "missing") }' "$work/renderer")"
-  else
-    echo "Game graphics settings: $(cat "$work/renderer-none")"
-  fi
-  # ...and the DirectX 12 client's (swtor_RC2.exe), with its resolution first
-  if [ -f "$work/renderer-dx12" ]; then
-    echo "Game graphics settings, DirectX 12 (client_settings_DX12.ini [Renderer], all of it in game-graphics-settings-dx12.txt): $(LC_ALL=C awk -F ' = ' '
-      { v[tolower($1)] = $2 }
-      END { n = split("DX12_RenderWidth DX12_RenderHeight GraphicsQuality ShaderSet doShadows EnableBloom EnableSSAO AntiAliasingLevel Width Height FullScreen D3DFullScreen", k, " ")
-        for (i = 1; i <= n; i++) printf "%s%s=%s", (i > 1 ? ", " : ""), k[i], (tolower(k[i]) in v ? v[tolower(k[i])] : "missing") }' "$work/renderer-dx12")"
-  else
-    echo "Game graphics settings, DirectX 12: $(cat "$work/renderer-dx12-none")"
-  fi
+  renderer_summary "Game graphics settings" client_settings.ini ""
+  renderer_summary "Game graphics settings, DirectX 12" client_settings_DX12.ini -dx12
   echo
   echo "Broadsword's Wine (bin, bin-real):"
   for d in bin bin-real; do
@@ -1076,8 +1066,6 @@ esac
       echo "  $d/${f##*/}: $(file -b "$f" | cut -c1-40), $(stat -f '%Sm %z bytes' "$f")$(grep -Eq 'SWTOR_ON_MAC_(ARM64_)?WRAPPER' "$f" 2>/dev/null && echo ", SWTOR on Mac's wrapper")$(grep -qx 'CONF="@CONF@"' "$f" 2>/dev/null && echo " NOT FILLED IN (@CONF@: it runs Broadsword's Wine)")"
     done
   done
-  # (0.1.3 and older set up a launchd job for launcher updates; since 0.1.4 the app checks the
-  # hook when it opens, and Install removes the job)
   echo
   # the official launcher app: a self-update that did not finish leaves *.solidpartial files
   # in it, and a launcher that won't open
@@ -1105,7 +1093,6 @@ esac
     echo "  not found at $BS_APP"
   fi
   echo "  its logs: $(ls "$LAUNCHER_LOGS"/*.log 2>/dev/null | wc -l | tr -d ' ') (in launcher-logs/)"
-  echo "Launcher-update launchd job of an older version: $([ -f "$H/Library/LaunchAgents/cz.jandrly.swtoronmac.watch.plist" ] && echo "still there (Reinstall removes it)" || echo "none")"
   echo
   # (the wrapper's hold-launcher logs a line when the game ends: wine.log, wine.log.1-4 are
   # those starts' logs, the newest first)

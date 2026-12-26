@@ -95,16 +95,12 @@ final class SWTORSessionMonitor: NSObject {
     guard let path = executable, !path.isEmpty else { return false }
     if isSwtorExe(path) { return true }
     guard path.contains("/winetemp-") else { return false }
-    return isSwtorExe(resolved(path)) || isSwtorExe(argv0(pid) ?? "")
+    return isSwtorExe(URL(fileURLWithPath: path).resolvingSymlinksInPath().path) || isSwtorExe(argv0(pid) ?? "")
   }
 
   nonisolated static func isSwtorExe(_ path: String) -> Bool {
     let name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last?.lowercased()
     return name == "swtor.exe" || name == "swtor_rc2.exe"
-  }
-
-  nonisolated static func resolved(_ path: String) -> String {
-    URL(fileURLWithPath: path).resolvingSymlinksInPath().path
   }
 
   // the process's argv[0] as ps shows it (KERN_PROCARGS2: argc, the executable path, then argv)

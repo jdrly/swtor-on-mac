@@ -1,6 +1,6 @@
 #!/bin/bash
 # Signs, notarizes and packages dist/SWTOR on Mac.app (run ./build.sh first), and prepares the
-# update feed for Sparkle (src/native/Updates.swift), as in SWGL on Mac:
+# update feed for Sparkle, as in SWGL on Mac:
 #   release/<version>/SWTOR on Mac.app                   Developer ID, hardened runtime
 #   release/<version>/SWTOR-on-Mac-<version>.dmg         signed, notarized, stapled
 #   release/<version>/SWTOR-on-Mac-<version>-from-<old>.delta   delta updates from older versions
@@ -19,8 +19,7 @@
 # Needs the Developer ID Application identity in the keychain, a notarytool keychain profile
 # (default swgl-notary: Jan's App Store Connect API key, the same team as SWGL on Mac;
 # xcrun notarytool store-credentials <name> --key … --key-id … --issuer …), Sparkle's EdDSA
-# key in the login keychain (Sparkle's generate_keys, the same key as SWGL on Mac; build.sh
-# unpacks the tools into .cache/sparkle-<version>/bin), gh logged in, and release notes in
+# key in the login keychain (Sparkle's generate_keys), gh logged in, and release notes in
 # Markdown at release-notes/<version>.md (they go into the appcast and the GitHub release).
 #
 #   scripts/release.sh               draft the candidate prepared with --no-release
@@ -94,9 +93,6 @@ FW_REL="Contents/Frameworks/Sparkle.framework"
 SPARKLE_VER="$(sed -n 's/^SPARKLE_VERSION=//p' build.sh)"
 SPARKLE_SHA="$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"
 SPARKLE_BIN="$(som_sparkle_dir "$SPARKLE_VER" "$SPARKLE_SHA")/bin"
-if [ ! -x "$SPARKLE_BIN/generate_appcast" ] && [ -x "$PWD/.cache/sparkle-$SPARKLE_VER/bin/generate_appcast" ]; then
-  SPARKLE_BIN="$PWD/.cache/sparkle-$SPARKLE_VER/bin"
-fi
 if [ -n "${NOTARY_KEY:-}" ]; then
   notary_auth=(--key "$NOTARY_KEY" --key-id "${NOTARY_KEY_ID:?}" --issuer "${NOTARY_ISSUER:?}")
 else
@@ -104,7 +100,7 @@ else
 fi
 
 case "$MODE" in
-  ""|--no-notarize|--no-release)
+  --no-notarize|--no-release)
     [ -x "$SPARKLE_BIN/generate_appcast" ] || { echo "Missing $SPARKLE_BIN; run ./build.sh" >&2; exit 1; } ;;
 esac
 if [ "$MODE" != --sign-only ]; then
@@ -117,10 +113,8 @@ fi
 # one-sentence summary, and the Discord invite in Support.
 case "$MODE" in
   ""|--no-release)
-    [ "$(head -n 1 "$NOTES")" = "## SWTOR on Mac $VERSION" ] || { echo "$NOTES must start with: ## SWTOR on Mac $VERSION" >&2; exit 1; }
-    summary="$(awk 'NR > 1 && NF { print; exit }' "$NOTES")"
-    case "$summary" in ''|'#'*|'- '*|'* '*) echo "$NOTES needs a one-sentence summary right after the title" >&2; exit 1 ;; esac
-    grep -q 'discord.gg/AnV3fZWz2b' "$NOTES" || { echo "$NOTES needs the Discord invite in Support" >&2; exit 1; } ;;
+    . scripts/release-notes.sh
+    check_release_notes_file "$NOTES" "$VERSION" ;;
 esac
 case "$MODE$DEV_NO_RELEASE" in
   ""|--dev)

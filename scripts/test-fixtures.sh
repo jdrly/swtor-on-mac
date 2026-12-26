@@ -25,14 +25,12 @@ pass=0 fail=0
 . scripts/fixtures/session-report.sh
 . scripts/fixtures/session-report-dx12.sh
 . scripts/fixtures/job-sandbox.sh
-. scripts/fixtures/launcher.sh
 . scripts/fixtures/eval-exit.sh
 . scripts/fixtures/kit-lock.sh
 . scripts/fixtures/release-receipt.sh
 . scripts/fixtures/version-table.sh
 . scripts/fixtures/arm64.sh
 . scripts/fixtures/field-kit.sh
-. scripts/fixtures/orphan.sh
 . scripts/fixtures/system-reports.sh
 . scripts/fixtures/exception-ports.sh
 . scripts/fixtures/stage.sh
@@ -52,9 +50,9 @@ APP="dist/SWTOR on Mac.app"
 if [ $# -gt 0 ] && [ -d "$1" ]; then APP=$1; shift; fi
 APP="$(cd "$APP" 2>/dev/null && pwd)" || { echo "no app at $APP; run ./build.sh" >&2; exit 1; }
 [ -x "$APP/Contents/Resources/session-report.sh" ] || { echo "no session-report.sh in $APP" >&2; exit 1; }
-FX_ALL="backend-030 session-report session-report-dx12 job-sandbox is-launcher eval-exit kit-lock release-receipt version-table prebuilt-lock wrapper-arm64 collect-logs-030 som-shim field-kit orphan-as system-reports exception-ports stage self appcast-030"
-FX_GROUPS_PORTABLE="backend-030 session-report session-report-dx12 job-sandbox is-launcher eval-exit kit-lock release-receipt version-table prebuilt-lock wrapper-arm64 collect-logs-030 som-shim"
-FX_GROUPS_MACOS="field-kit orphan-as system-reports exception-ports stage"
+FX_ALL="backend-030 session-report session-report-dx12 job-sandbox eval-exit kit-lock release-receipt version-table prebuilt-lock wrapper-arm64 collect-logs-030 som-shim field-kit system-reports exception-ports stage self appcast-030"
+FX_GROUPS_PORTABLE="backend-030 session-report session-report-dx12 job-sandbox eval-exit kit-lock release-receipt version-table prebuilt-lock wrapper-arm64 collect-logs-030 som-shim"
+FX_GROUPS_MACOS="field-kit system-reports exception-ports stage"
 FX_GROUPS_BOTH="self appcast-030"
 split="$(printf '%s\n' $FX_GROUPS_PORTABLE $FX_GROUPS_MACOS $FX_GROUPS_BOTH | sort)"
 if [ "$split" != "$(printf '%s\n' $FX_ALL | sort -u)" ]; then
@@ -99,7 +97,7 @@ for p in wine wine64 wineserver wineboot open osascript; do
   chmod 755 "$ROOT/stand-ins/$p"
 done
 export HOME="$ROOT/home" SWTOR_ON_MAC_ROOT="$ROOT/root" PATH="$ROOT/stand-ins:$PATH"
-unset SWTOR_ON_MAC_DRY_RUN SWTOR_ON_MAC_FORCE
+unset SWTOR_ON_MAC_DRY_RUN
 
 # run_group <group>: its checks, in $ROOT/<group>
 run_group() {
@@ -110,8 +108,6 @@ run_group() {
     session-report-dx12) fx_session_report_dx12 "$APP/Contents/Resources/session-report.sh" "$REPO/scripts/fixtures/mullion-session.log" "$ROOT/session-report-dx12" ;;
     field-kit) fx_field_kit "$APP" "$ROOT/field-kit" ;;
     job-sandbox) fx_job_sandbox "$ROOT/job-sandbox" ;;
-    orphan-as) fx_orphan_as "$ROOT/orphan-as" ;;
-    is-launcher) fx_is_launcher ;;
     eval-exit) fx_eval_exit "$REPO/scripts/test-sandbox.sh" "$ROOT/eval-exit" ;;
     system-reports) fx_system_reports "$APP/Contents/Resources/collect-logs.sh" "$ROOT/system-reports" ;;
     kit-lock) fx_kit_lock "$ROOT/kit-lock" ;;

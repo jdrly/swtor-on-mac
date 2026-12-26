@@ -15,7 +15,7 @@ esac
 [ "$#" = 1 ] && [ -n "$1" ] || die "expected a staging directory"
 dest=${1%/}
 kinds="mach9 ntdll macdrv fex d3dx9 d9mt mullion"
-seen=" " missing=" "
+seen=" "
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in ''|'#'*) continue ;; *=*) ;; *) die "bad lock line" ;; esac
   key=${line%%=*} value=${line#*=}
@@ -38,14 +38,6 @@ for kind in $kinds; do
   url=${kind}_url sha=${kind}_sha256
   [[ $seen = *" $url "* && $seen = *" $sha "* && $seen = *" mach9_version "* ]] || die "missing lock key"
   if [ -z "${!url}" ] || [ -z "${!sha}" ]; then
-    case "$kind:${!url}${!sha}" in
-      d3dx9:|mullion:)
-        if [ "$mode" = full ] && [ -z "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ]; then
-          missing="$missing$kind "
-          continue
-        fi
-        if [ "$mode" = --standin ] || [ "$mode" = --mach9 ] || { [ "$mode" != --verify-release ] && [ -n "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ]; }; then continue; fi ;;
-    esac
     die "missing $kind URL or SHA-256"
   fi
 done
@@ -66,7 +58,6 @@ validate() {
   unsafe=$(find "$root" ! -type d ! -type f -print)
   [ -z "$unsafe" ] || die "unexpected link or special file"
   for f in $files VERSION; do
-    case "$missing" in *" ${f%%/*} "*) continue ;; *" d3dx9 "*) [[ $f != wine/d3dx9/* ]] || continue ;; esac
     [ -s "$root/$f" ] && [ -f "$root/$f" ] || die "missing $f"
   done
   [ ! "$root/d9mt/aarch64-unix/d9mtmetal.so" -ef "$root/mullion/aarch64-unix/winemetal.so" ] || die "shared bridge"
@@ -101,7 +92,6 @@ elif [ "$mode" != --mach9 ]; then
     touch "$tmp/LOCAL"
   else
     for kind in ntdll macdrv d3dx9 fex d9mt mullion; do
-      case "$missing" in *" $kind "*) continue ;; esac
       case "$kind" in fex|d9mt|mullion) sub=$kind ;; *) sub=wine/$kind ;; esac
       archive=$(fetch "$kind")
       mkdir -p "$tmp/$sub"

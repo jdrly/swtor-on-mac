@@ -12,7 +12,6 @@ struct SWTORFrames {
   private var failure: String?
   private(set) var ready: (String, URL)?
   private(set) var values = [String: String]()
-  private(set) var notice: String?
   private(set) var progress = LauncherProgressBlock()
 
   mutating func receive(_ line: String) {
@@ -49,7 +48,6 @@ struct SWTORFrames {
       guard let fraction = Double(fields[0]), (0...1).contains(fraction) else { return }
       progress = .init(fraction: fraction, detail: fields[1], steps: progress.steps)
     case "@notice":
-      notice = payload
       switch payload.split(whereSeparator: { $0.isWhitespace }).first {
       case "busy": failure = "Another operation is in progress."
       case "changing": failure = "The launcher is updating. Try again shortly."

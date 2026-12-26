@@ -164,13 +164,7 @@ analyze() {
   LC_ALL=C awk -v skip="$SKIP" -v marklen="$MARK" -v settle=5 '
     function num(s) { return s + 0 }
     # value of key=... in this line ("" if none); stops at space
-    function field(key,    p, s) {
-      p = index($0, " " key "=")
-      if (!p) return ""
-      s = substr($0, p + length(key) + 2)
-      sub(/[ |].*/, "", s)
-      return s
-    }
+    function field(key) { return field_in($0, key) }
     # value of key=... in str ("" if none); stops at space
     function field_in(str, key,    p, s) {
       p = index(" " str, " " key "=")
@@ -295,7 +289,7 @@ analyze() {
         if (retk <= nw) {
           its0 = tof[retk] + settle; ite = its0 + marklen - 1
           for (vw = retk + 1; vw <= segend; vw++) {
-            pt = devof[vw] ? 0 : tof[vw - 1]
+            pt = tof[vw - 1]
             if (pt >= its0 - 1 && tof[vw] <= ite) { if (!ks) ks = vw; ke = vw }
             # a gap in the seconds between the mark and the interval
             else if (tof[vw] < its0 && tof[vw] - pt >= 2) ivsettlegap = 1
@@ -388,8 +382,6 @@ analyze() {
       if (lfw ~ /^[0-9]+(\.[0-9]+)?$/) {
         lfwv = num(lfw)
         if (!haslfmax || lfwv >= lfmax) { lfmax = lfwv; lfworst = l; haslfmax = 1 }
-      } else if (lfworst == "") {
-        lfworst = l
       }
       lflast = l
       next
@@ -634,7 +626,7 @@ analyze() {
         if (p ~ /^\+[0-9]+ other/) { v = p; sub(/^\+/, "", v); sub(/ .*/, "", v); rc["(other: below a second'"'"'s top 5)"] += num(v); continue }
         if (p !~ /^[0-9]+x /) continue
         v = p; sub(/x .*/, "", v); k = p; sub(/^[0-9]+x /, "", k)
-        rc[k] += num(v); rtot += num(v)
+        rc[k] += num(v)
       }
       next
     }
@@ -922,7 +914,6 @@ analyze() {
         printf "xfer_fill=render target %d, part %d, block-compressed %d, left alone %d\n",
           xt["fill_rt"], xt["fill_rect"], xt["fill_bc"], xt["fill_skip"]
       }
-      if (resets) print "devices=" resets + 1
       if (np) {
         qs(psd, 1, np); qs(pmax, 1, np); qs(pd9, 1, np); qs(pgame, 1, np); qs(pgmax, 1, np); qs(pwait, 1, np)
         printf "pace_seconds=%d\n", np
@@ -1393,9 +1384,7 @@ classify_dx12() {
       rts=$(report_timestamp "$f")
       if [ -n "$started" ]; then
         [ -n "$rts" ] || continue
-        case $(LC_ALL=C awk -v a="$rts" -v b="$started" 'BEGIN { print (a < b ? 1 : 0) }') in
-          1) continue ;;
-        esac
+        if [[ "$rts" < "$started" ]]; then continue; fi
       fi
       base=${f##*/}
       tok="" kind=""

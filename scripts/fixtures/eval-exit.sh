@@ -13,7 +13,7 @@ eval_exits() {
 
 fx_eval_exit() {
   local suite=$1 d=$2 x=exit
-  mkdir -p "$d/som" "$d/home"
+  mkdir -p "$d"
   # (the planted lines are built here, so this file holds no such eval string itself)
   printf "check \"bare\" eval 'for c in a b; do [ ! -e \"\$c\" ] || %s 1; done'\n" "$x" >"$d/bare.sh"
   printf "check \"in a subshell\" eval '( for c in a b; do [ ! -e \"\$c\" ] || %s 1; done ) && true'\n" "$x" >"$d/subshell.sh"

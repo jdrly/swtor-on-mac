@@ -43,10 +43,7 @@ it returns at once although its system process lives on, `-p10`, nothing of the 
 inherited, one start for two calls at once), a failed
 install, failed Mac driver and DirectX 12 switches (section 3c compares the whole planted install
 after failures between driver swaps and after settings, registry, `env` and `dxvk.conf` writes), a Reinstall whose Wine setup fails (d9mt's bridge and `d3d9.dll` stay as they were), Collect Logs, what Play SWTOR would open, *Game keys by keyboard position* and *Raw
-mouse-look* (the Mac driver's three files and the registry values, and what the game sees: a
-probe program run as `swtor.exe` with Czech, German and US layouts, picked through the
-driver's `WINEMAC_TEST_KEYBOARD_LAYOUT` test hook without changing the Mac's input source; the
-app's PE side with the engine's own unix side, as an older installer leaves them), the
+mouse-look* (the Mac driver's three files and the registry values), the
 conflict cases and uninstall end to end, checking that uninstall
 restores Broadsword's folder byte for byte, copies the game settings back and that no Wine
 process is left behind. With an older app (`OLD_APP`, default `release/0.0.6`) it then tests the
@@ -87,8 +84,8 @@ stops every run. Checks runs the first on Linux (job `fixtures-linux`, four at a
 on the built app on macOS (job `build`, three at a time). On Linux the app is `./build.sh --stage-only
 <dir.app>`: everything of it that nothing compiles or signs, from the same function as the full build,
 and group `stage` holds that tree against the built app on macOS. The small stand-ins for macOS's
-`plutil`, `stat -f` and `cp -c` in `scripts/shims/` are used there only, never on macOS or in the app.
-The Linux job runs bash 5 and GNU tools; only the macOS groups run under macOS's bash 3.2.
+`plutil` and `stat -f` in `scripts/shims/` are used there only, never on macOS or in the app.
+I run the portable groups on Linux with Bash 3.2.57 and GNU tools.
 
 For the 0.3 backend I run `scripts/test-fixtures.sh <dir.app> backend-030`. I use the staged
 `Contents/Resources/backend/main.sh` with a private `SWTOR_ON_MAC_ROOT`, a planted official app
@@ -171,19 +168,8 @@ push run failing), development builds' D3DMetal import (group
 with `hdiutil`, into a planted engine, with a stand-in `codesign`: beta 3's layout imported, the
 `.stock` copies and `lib/external` kept, `env` naming the import; another layout, shim, hash or
 signature refused with nothing changed; an import that fails halfway puts the engine's own files
-and `env` back, and a `gptk_restore` that can't finish keeps the import for the next try),
-and the suite's `orphan_as`. That helper starts a stand-in with a rewritten argv[0], as Wine 11 shows its
-processes. The argv[0] reaches the rewriting shell in the environment, never on its command line:
-a game path there (section 2c's) makes that shell look like the game to `swtor-running.sh` and
-the job runner, which then stops the suite's job. Both `orphan` and `orphan_as` return only once
-the stand-in runs its program (`orphan_ready`, up to 5 s; a fixed delay sometimes still saw the
-shell before its exec), and section 6d waits until its stand-in maps the server file that
-`--reap` looks for (`orphan_maps`, an mmap, not an open file). A stand-in that isn't ready fails
-the checks after it without running them, while it still runs something else and once after it
-ended, so a check (a negative one above all) can't pass without its process. For the same reason section 2b's call by
-executable names the launcher's file name outside any app's `Contents/MacOS` (the app checks only
-the name): the launcher's own path there would make the call look like the running launcher, the
-one process that stops the suite's job (group `is-launcher`). A check runs its `eval` string in
+and `env` back, and a `gptk_restore` that can't finish keeps the import for the next try).
+A check runs its `eval` string in
 the suite's own shell, so no string may call `exit` outside a subshell: the suite would end there
 with no `FAIL` line and no counts. Section 14a checks that over the suite and the fixture groups;
 group `eval-exit` checks that check, and the suite's "app files gone" checks on a planted file.
@@ -192,27 +178,11 @@ for `wine`, `wineserver`, `open` and the like fail the run if a check starts one
 runner (`JOB_ID` and `JOB_ROOT` set) both scripts refuse an output folder that isn't named (the
 suite's default is `/tmp/som-sandbox`) or lies in `/tmp` or `$TMPDIR`; the job's adapter puts it
 in the job's run directory. The suite then keeps its text output whatever the result, and removes
-the sandbox's heavy children (`home/`, `prev-engine/`, `dev-engine/`). After a failure it first
+the sandbox's heavy children (`home/`, `stock/`, `Applications/`). After a failure it first
 keeps a reproducer set in `repro/`: the run's inputs (`inputs.txt`: the apps' versions and
 CDHashes, the official app's version, the scripts' commit, macOS), SWTOR on Mac's files with the
 prefix's registry, and its logs. If that copy fails (a full disk), `home/` itself is kept, moved
 to `repro/home`.
-
-`scripts/nfprobe.sh` runs the AppKit probe for native fullscreen (`scripts/nfprobe.m`, #96): a
-native program, no Wine, no game files and no network, that asks whether macOS takes a borderless
-window that covers the screen into a fullscreen Space. It builds the probe with `clang` and runs
-each mode with a time limit: a titled, resizable window as the control, then the borderless window
-with `FullScreenPrimary` (A), the same made titled and resizable only while in the Space (B, as
-SDL2 does), and A and B again with the presentation options `FullScreen|HideDock|HideMenuBar`. Each
-run enters the Space, hands activation to a helper app and gets it back, leaves the Space and exits
-by itself, and prints the notifications with their times, the window's frame and style before, in
-and after, the screen's frame and safe area, the first `nextDrawable` after the return, and a
-verdict line: `entered`, `refused`, `failed` or `no verdict`. If the control can't enter and leave,
-the session can't judge (a hosted runner, an SSH session): the script prints `no verdict` and
-exits 1. `--control-without-toggle` is its failing control, and `--display` adds a run on a second
-display that reports what happens to the window when that display goes away. Run it in a logged-in
-GUI session that nobody is using: each run takes the screen for a few seconds. The probe isn't part
-of the app.
 
 `scripts/test-app-icon.sh` tests the game's icon and name in the Mac driver: it cuts
 `swtor_app_icon_path` and `swtor_set_app_identity` out of `patches/winemac-app-icon.patch`, builds
@@ -241,10 +211,4 @@ AppKit, Wine or a GUI: it cuts the plain C between the "nativefs decision" marke
 order, another screen, the fight guard, failed entries and exits, the player's exit, the settle
 after a display change), then builds it against two broken stubs, one that never enters and one
 that ignores the player's exit, which must fail. `scripts/test-fixtures.sh` runs it in its
-`nativefs` group. `scripts/nfwinprobe.c` is the window probe for the same patch, built like the
-keyboard probe and run as `swtor.exe` under the engine with the app's Mac driver: a popup covering
-the primary monitor goes windowed (the style, then the rect, as d9mt does), fullscreen again, is
-hidden, shown and closed, and every window message it gets is logged without times, so a run with
-`NativeFullscreen=y` compares line by line with one with `n` or with the engine's own driver. It
-needs a logged-in GUI session and the app active (a click on its window, or a helper that hands
-activation over).
+`nativefs` group.

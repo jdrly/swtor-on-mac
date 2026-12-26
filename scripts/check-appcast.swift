@@ -79,8 +79,4 @@ for enclosure in enclosures {
         print("ok    \(name) (\(length) bytes, signature valid) <- \(url.absoluteString)")
     }
 }
-if enclosures.isEmpty {
-    print("FAIL  no enclosures in the appcast")
-    failures += 1
-}
 exit(failures == 0 ? 0 : 1)

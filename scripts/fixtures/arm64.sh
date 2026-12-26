@@ -85,7 +85,7 @@ STUB
   check "nativefs stays off with fullscreen disabled" grep -Fxq ':-all' "$d/debug"
   check "the sibling client starts with dx12 selected" grep -Fxq "$d/swtor_RC2.exe" "$d/out"
   { echo started; cat "$d/out"; } >"$d/expected"
-  HOME=$d "$wrapper" wine64 start.exe /exec "$d/swtor.exe" --session=SecretCanary || true
+  HOME=$d "$wrapper" wine64 start.exe /exec "$d/swtor.exe" --session=SecretCanary
   check "start.exe preserves /exec and the same DX12 launch" cmp "$d/expected" "$d/out"
   rmdir "$cache/mullion/swtor_RC2.exe"
   ln -s "$d" "$cache/mullion/swtor_RC2.exe"

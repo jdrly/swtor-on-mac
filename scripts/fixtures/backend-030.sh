@@ -99,10 +99,10 @@ fx_030_receipt() {
   check "DX9 scale and cap, no inherited options" grep -Fxq '0.6666667:40::' "$d/home/options"
   check "receipt identifies the Wine process" grep -Fxq "wine_pid=$(cat "$d/home/pid")" "$receipt"
   check "receipt includes scene scale" grep -Fxq D9MT_SCENE_SCALE=0.6666667 "$receipt"
-  hash=$("${digest[@]}" <prebuilt.lock)
-  check "receipt identifies the staged lock" grep -Fxq "${hash%% *}  VERSION" "$receipt"
-  hash=$("${digest[@]}" <"$bridge")
-  check "receipt identifies the staged bridge" grep -Fxq "${hash%% *}  $file/dxgi/dxmt/aarch64-unix/winemetal.so" "$receipt"
+  hash=$(som_sha256_file prebuilt.lock)
+  check "receipt identifies the staged lock" grep -Fxq "$hash  VERSION" "$receipt"
+  hash=$(som_sha256_file "$bridge")
+  check "receipt identifies the staged bridge" grep -Fxq "$hash  $file/dxgi/dxmt/aarch64-unix/winemetal.so" "$receipt"
   fx_030 ok settings-set metalfx 0
   fx_030 ok settings-set fps_limit 120
   fx_030 ok settings-set vsync 0
@@ -348,8 +348,6 @@ fx_backend_030() {
   local user="drive_c/users/Test Player" localdata="AppData/Local/SWTOR" settings docs
   local pairs="renderer=dx12 metalfx=1 retina=0 native_fullscreen=0 fps_limit=40 fps_limit_battery=1
     game_mode=0 metal_hud=1 physical_keyboard=0 mouse_look_speed=1.5 debug_logging=1"
-  local -a digest
-  if [ "$(uname -s)" = Darwin ]; then digest=(shasum -a 256); else digest=(sha256sum); fi
   check "staged backend executable" test -x "$main"
   mkdir -p "$d"
   if env -i "$BASH" "$main" status >"$out" 2>"$d/stderr"; then
@@ -405,7 +403,23 @@ STANDIN
   fx_030 fail install
   check "partial payload cannot modify the launcher" diff -r "$d/stock" "$bs"
   mv "$d/fex" "$payload/fex"
-  fx_030 ok install
+  # I plant Mach9's link after the payload inventory, which rejects source symlinks.
+  mkdir "$d/tools"
+  cat >"$d/tools/install" <<'STANDIN'
+#!/bin/bash
+set -eu
+dest=${!#}
+case "$dest" in
+  */engine/hold-launcher)
+    lib=${dest%/*}/wine.app/Contents/SharedSupport/wine/lib/wine
+    echo stock >"$lib/aarch64-unix/winemetal.so"
+    ln -s ../../../aarch64-unix/winemetal.so "$lib/dxgi/dxmt/aarch64-unix/winemetal.so" ;;
+  */dxgi/dxmt/aarch64-unix/) [ ! -L "${dest}winemetal.so" ] ;;
+esac
+exec /usr/bin/install "$@"
+STANDIN
+  chmod +x "$d/tools/install"
+  PATH="$d/tools:$PATH" fx_030 ok install
   fx_mac_driver y y y >"$d/default.reg"
   check "installed Mac driver defaults" cmp "$d/default.reg" "$prefix/mac-driver.reg"
   ln "$prefix/mac-driver.reg" "$d/original.reg"
@@ -416,7 +430,9 @@ STANDIN
   local audio=$som/engine-arm64/$file/aarch64-windows/mmdevapi.dll
   check "Install keeps Mach9 audio" grep -Fxq Mach9 "$audio"
   check "Wine uses the pinned FEX translator" cmp "$som/engine-arm64/$file/aarch64-windows/xtajit64.dll" "$payload/fex/aarch64-windows/libarm64ecfex.dll"
-  check "Mullion uses a private bridge" test ! -L "$som/engine-arm64/$file/dxgi/dxmt/aarch64-unix/winemetal.so"
+  local bridge="$som/engine-arm64/$file/dxgi/dxmt/aarch64-unix/winemetal.so"
+  check "Mullion uses a private bridge" eval '[ ! -L "$bridge" ] && cmp "$bridge" "$payload/mullion/aarch64-unix/winemetal.so"'
+  check "the original bridge is untouched" grep -Fxq stock "$som/engine-arm64/$file/aarch64-unix/winemetal.so"
   for b in d9mt mullion fex; do check "$b cache" test -d "$cache/$b"; done
   grep -v '^retina=' "$conf" >"$d/incomplete"
   mv "$d/incomplete" "$conf"
@@ -480,7 +496,7 @@ STANDIN
   check "the installed hook selects the new prefix and game identity" cmp "$d/home/launch" "$d/expected"
   HOME="$d/home" "$BASH" "$wine/bin/wine64-preloader" wine64 reg.exe >"$d/launch"
   check "helpers get no game identity" grep -Fxq helper "$d/home/launch"
-  check "only current runtime controls" test -z "$(grep -E '^(D9MT_|MULLION_)' "$som/env-arm64" | grep -Ev '^D9MT_(AIR_CACHE|PSO_ARCHIVE_DIR|FPS_CAP)=' || true)"
+  check "only current runtime controls" eval '[ "$(grep -Ec "^(D9MT_|MULLION_)" "$som/env-arm64")" = 0 ]'
   fx_030_receipt
   fx_030_carry
   printf 'retina=$(touch "%s/pwned")\n' "$d" >"$conf"
@@ -553,10 +569,10 @@ STANDIN
     printf '#!/bin/bash\n# SWTOR_ON_MAC_WRAPPER v1\nCONF="%s/env"\n' "$som" >"$wine/bin/$b"
     chmod +x "$wine/bin/$b"
   done
-  hash=$("${digest[@]}" <"$wine/bin-real/wine-preloader")
-  printf '{"original_preloaders_sha256":{"wine-preloader":"%s",' "${hash%% *}" >"$som/install-manifest.json"
-  hash=$("${digest[@]}" <"$wine/bin-real/wine64-preloader")
-  printf '"wine64-preloader":"%s"}}\n' "${hash%% *}" >>"$som/install-manifest.json"
+  hash=$(som_sha256_file "$wine/bin-real/wine-preloader")
+  printf '{"original_preloaders_sha256":{"wine-preloader":"%s",' "$hash" >"$som/install-manifest.json"
+  hash=$(som_sha256_file "$wine/bin-real/wine64-preloader")
+  printf '"wine64-preloader":"%s"}}\n' "$hash" >>"$som/install-manifest.json"
   cp -R "$som" "$d/legacy"
   cp -R "$bs" "$d/previous"
   fault=hook

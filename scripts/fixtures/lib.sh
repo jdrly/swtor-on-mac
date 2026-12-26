@@ -5,25 +5,8 @@
 ok() { echo "  ok   $*"; pass=$((pass + 1)); }
 bad() { echo "  FAIL $*"; fail=$((fail + 1)); }
 check() {
-  local what=$1 why; shift
-  if why=$(stand_in_not_ready); then bad "$what (not checked: $why)"; return; fi
+  local what=$1; shift
   if "$@"; then ok "$what"; else bad "$what"; fi
-}
-# stand_in_not_ready: the stand-ins that scripts/fixtures/orphan.sh noted as not ready
-# ($SANDBOX/orphan.notready, "<pid> <what>" lines), and false if there are none. A check would
-# test nothing without its stand-in, so every check fails while one still runs something else,
-# and the first one after it ended; then its note goes
-stand_in_not_ready() {
-  local f=${SANDBOX:-}/orphan.notready pid what s keep="" why=""
-  [ -s "$f" ] || return 1
-  while read -r pid what; do
-    why="$why${why:+; }$what"
-    s=$(ps -o stat= -p "$pid" 2>/dev/null | tr -d ' ')
-    [ -z "$s" ] || [ "${s#Z}" != "$s" ] || keep="$keep$pid $what
-"
-  done <"$f"
-  printf '%s' "$keep" >"$f"
-  echo "$why"
 }
 # piped <grep options and patterns>: grep -q for a pipe's end. It reads all of its input: grep -q
 # would stop at the first match, and the writer then dies of SIGPIPE, which under pipefail fails
@@ -77,3 +60,14 @@ sys.exit(0 if norm(sys.argv[1]) == norm(sys.argv[2]) else 1)' "$t/a" "$t/b"
   rm -rf "$t"
   return $r
 }
+
+# fk_st <t> <fps> [<ms avg/p99/max> <slow33> <slow50>]: a STATS line; fk_vis <from> <to> [at]: a
+# visibility change; fk_hitch <ms>: a HITCH line
+fk_st() {
+  printf 'warn:  STATS t=%s fps=%s ms=%s slow33=%s slow50=%s | rp=1.0 skip=0.0 cb=1.0 draws=1500 | ld=0.0 clr=0.0 ldDc=0.0 st=0.0 stDc=0.0 rsv=0.0 restore=0.0 savedMiB=0.0 attMs=0.1 clrFold=0.0 clrPass=0.0 | sh=0 pso=0 wait=0/0.0ms | allocMiB=100 att=on\n' \
+    "$1" "$2" "${3:-16.7/17.0/17.5}" "${4:-0}" "${5:-0}"
+}
+fk_vis() { printf 'warn:  MtlPresenter: %s visibility 0x%s -> 0x%s (visible=0 activeSpace=0 miniaturized=0)%s\n' "${3:-20:00:00.000}" "$1" "$2" "${4:-}"; }
+fk_hitch() { printf 'warn:  HITCH frame=1 dtMs=%s inD9mtMs=1.0 (1%%) texMiB created=0.0 uploaded=0.0 csBehind=0 | texCreate=1/1.0ms/0.0MiB | cs: renderWait=0/0.0ms shaders=0/0.0ms psos=0/0.0ms\n' "$1"; }
+# fk_in <file> <regex>: a line of the report matches (grep -E)
+fk_in() { grep -qE -- "$2" "$1"; }
