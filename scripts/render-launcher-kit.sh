@@ -1,10 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
-out=${1:-.cache/launcher-kit-previews}
-mkdir -p "$out"
-out=$(cd "$out" && pwd -P)
+out=${1:-}
+case "$out" in ""|/*) ;; *) out="$PWD/$out" ;; esac
 cd "$(dirname "$0")/.."
+out=${out:-.cache/launcher-kit-previews}
+mkdir -p "$out"
 app="dist/SWTOR on Mac.app/Contents/MacOS/SWTORonMac"
 [ -x "$app" ] || ./build.sh
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/som-render.XXXXXX")

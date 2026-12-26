@@ -49,6 +49,7 @@ fx_system_reports() {
   "analysis" : {"guilty_dm":2,"bif0_fault":{"pm_protect":false,"is_read":true,"sideband":7,"level":0,"requestor":11,"address":4096},"restart_reason_desc":"BIF0 page fault","restart_reason":3,"signature":500}
 }
 EOF
+  printf '%65537s' x | sr_plant gpuEvent-swtor.exe-2026-10-31-195245.ips 30
   # another app's GPU event: not ours, never read
   sr_plant gpuEvent-SecretAppAlpha-2026-10-31-195000.ips 32 <<'EOF'
 {"bug_type":"284","timestamp":"2026-10-31 19:50:00.00 +0100"}

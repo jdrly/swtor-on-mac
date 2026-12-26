@@ -28,16 +28,18 @@ EOF
 }
 
 add_scope_spec() {
-  local spec=$1 old_ifs=$IFS tok
-  IFS=', '
-  for tok in $spec; do
+  local spec=$1 tok
+  local -a tokens
+  if [[ $spec = *$'\n'* ]]; then echo "Invalid multiline verification scope" >&2; exit 2; fi
+  IFS=', ' read -r -a tokens <<<"$spec"
+  [ "${#tokens[@]}" -gt 0 ] || return 0
+  for tok in "${tokens[@]}"; do
     [ -n "$tok" ] || continue
     case "$tok" in
       auto|full|docs|ci|scripts|native|drivers) SCOPE_TOKENS+=("$tok") ;;
-      *) IFS=$old_ifs; echo "Unknown verification scope: $tok" >&2; exit 2 ;;
+      *) echo "Unknown verification scope: $tok" >&2; exit 2 ;;
     esac
   done
-  IFS=$old_ifs
 }
 
 while [ $# -gt 0 ]; do
@@ -334,7 +336,10 @@ if [ "$NEED_FULL_BUILD" = 1 ] || [ "$NEED_FAST_BUILD" = 1 ] || [ "$FIXTURE_ALL" 
       run_linux_fixtures "${FIXTURE_GROUPS[@]}"
     fi
     [ "$NEED_FULL_BUILD$NEED_FAST_BUILD" = 00 ] || not_run "./build.sh"
-    [ "$AREA_NATIVE" = 0 ] || not_run "scripts/render-launcher-kit.sh"
+    if [ "$AREA_NATIVE" = 1 ]; then
+      not_run "launcher model (--test-model)"
+      not_run "scripts/render-launcher-kit.sh"
+    fi
     [ "$NEED_BTM" = 0 ] || not_run "scripts/test-btm.sh"
   else
     if [ "$NEED_FULL_BUILD" = 1 ]; then

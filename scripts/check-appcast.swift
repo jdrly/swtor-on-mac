@@ -23,9 +23,13 @@ func fail(_ reason: String) -> Never {
     print("FAIL  " + reason)
     exit(1)
 }
+let sparkleURI = "http://www.andymatuschak.org/xml-namespaces/sparkle"
+func signature(_ enclosure: XMLElement) -> String? {
+    enclosure.attributes?.first { $0.name == "sparkle:edSignature" && $0.uri == sparkleURI }?.stringValue
+}
 func field(_ item: XMLElement, _ tag: String) -> String? {
     let nodes = (item.children ?? []).filter { $0.name == "sparkle:" + tag }
-    guard nodes.count == 1, nodes[0].uri == "http://www.andymatuschak.org/xml-namespaces/sparkle" else { return nil }
+    guard nodes.count == 1, nodes[0].uri == sparkleURI else { return nil }
     return nodes[0].stringValue
 }
 let items = try doc.nodes(forXPath: "/rss/channel/item").compactMap { $0 as? XMLElement }
@@ -39,7 +43,7 @@ if remote {
           field(legacy, "minimumSystemVersion") == "26.0", old.count == 1,
           old[0].attribute(forName: "url")?.stringValue == "https://github.com/jdrly/swtor-on-mac/releases/download/v0.1.18.1/SWTOR-on-Mac-0.1.18.1.dmg",
           old[0].attribute(forName: "length")?.stringValue == "22636728",
-          old[0].attributes?.first(where: { $0.name == "sparkle:edSignature" })?.stringValue == "1zvW674wk2DBS+RVnEXOE+HighLr5tizlkCI01f8YqmhI1nBOiIE1F3GNBdwyq/Pp5Ju0lvxLnfpqgMX83mPBg==",
+          signature(old[0]) == "1zvW674wk2DBS+RVnEXOE+HighLr5tizlkCI01f8YqmhI1nBOiIE1F3GNBdwyq/Pp5Ju0lvxLnfpqgMX83mPBg==",
           version.hasPrefix("0.3.") else { fail("expected the pinned 0.1.18.1 update first") }
 }
 if version.hasPrefix("0.3.") && field(current, "minimumSystemVersion") != "27.0" {
@@ -50,12 +54,9 @@ guard full.count == 1 else { fail("expected one full update") }
 let enclosures = try current.nodes(forXPath: ".//enclosure").compactMap { $0 as? XMLElement }
 var failures = 0
 for enclosure in enclosures {
-    func attribute(_ name: String) -> String? {
-        enclosure.attributes?.first { $0.name == name || $0.localName == name }?.stringValue
-    }
-    guard let url = attribute("url").flatMap(URL.init(string:)),
-          let length = attribute("length").flatMap(Int.init),
-          let signature = attribute("sparkle:edSignature").flatMap({ Data(base64Encoded: $0) }) else {
+    guard let url = enclosure.attribute(forName: "url")?.stringValue.flatMap(URL.init(string:)),
+          let length = enclosure.attribute(forName: "length")?.stringValue.flatMap(Int.init),
+          let signature = signature(enclosure).flatMap({ Data(base64Encoded: $0) }) else {
         print("FAIL  enclosure without url, length or sparkle:edSignature: \(enclosure.xmlString)")
         failures += 1
         continue

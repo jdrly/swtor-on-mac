@@ -17,6 +17,11 @@ import AppKit
 import CoreImage
 import CoreText
 
+func fail(_ message: String) -> Never {
+  FileHandle.standardError.write(Data("make-icon: \(message)\n".utf8))
+  exit(1)
+}
+
 let args = CommandLine.arguments
 guard args.count >= 3, (args[1] == "layers" && args.count == 3) || (args[1] == "preview" && (4...5).contains(args.count)) else {
   FileHandle.standardError.write("usage: make-icon.swift layers <AppIcon.icon> | preview <AppIcon.icon> <sheet.png> [other.icns]\n".data(using: .utf8)!)
@@ -136,11 +141,11 @@ let hiltsSVG = svg(sabers.map(hilt).joined(), defs: hiltDefs)
 // --- wordmark: "SWTOR" heavy, a red rule and "ON MAC" in Unbounded, as the window's wordmark
 // (Brand.swift), a little heavier and larger below so it reads at icon size
 func unboundedPath(_ s: String, weight: CGFloat, size: CGFloat = 200, kern: CGFloat = -8) -> CGPath {
-  // the app's own copy of Unbounded (src/fonts next to this script, SIL OFL 1.1); the SVG carries
-  // the outlines, so only `layers` needs the font
   let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .appendingPathComponent("fonts/Unbounded-Variable.ttf") as CFURL
-  let desc = (CTFontManagerCreateFontDescriptorsFromURL(url) as! [CTFontDescriptor])[0]
+  guard let desc = (CTFontManagerCreateFontDescriptorsFromURL(url) as? [CTFontDescriptor])?.first else {
+    fail("layers requires a readable font at \(url)")
+  }
   let wght = 0x77676874 as NSNumber
   let d2 = CTFontDescriptorCreateCopyWithAttributes(desc, [kCTFontVariationAttribute: [wght: weight]] as CFDictionary)
   let font = CTFontCreateWithFontDescriptor(d2, size, nil)
@@ -235,26 +240,27 @@ func glowPNG() -> Data {
 }
 
 if args[1] == "layers" {
+  let wordmark = wordSVG()
   let assets = doc.appendingPathComponent("Assets")
   try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
   try spaceSVG.write(to: assets.appendingPathComponent("space.svg"), atomically: true, encoding: .utf8)
   try glowPNG().write(to: assets.appendingPathComponent("glow.png"))
   try bladesSVG.write(to: assets.appendingPathComponent("blades.svg"), atomically: true, encoding: .utf8)
   try hiltsSVG.write(to: assets.appendingPathComponent("hilts.svg"), atomically: true, encoding: .utf8)
-  try wordSVG().write(to: assets.appendingPathComponent("wordmark.svg"), atomically: true, encoding: .utf8)
+  try wordmark.write(to: assets.appendingPathComponent("wordmark.svg"), atomically: true, encoding: .utf8)
   print("layers written to \(assets.path)")
   exit(0)
 }
 
 // --- preview: Icon Composer's own renders, so the sheet shows what the system will draw
+let comparison = args.count == 5 ? NSImage(contentsOfFile: args[4]) : nil
+if args.count == 5 && comparison?.isValid != true { fail("cannot read \(args[4])") }
 let ictool = ProcessInfo.processInfo.environment["ICTOOL"]
   ?? "/Applications/Xcode.app/Contents/Applications/Icon Composer.app/Contents/Executables/ictool"
 let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("make-icon-\(getpid())")
-try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-defer { try? FileManager.default.removeItem(at: tmp) }
 // ictool draws the shape edge to edge; an app icon puts it on Apple's grid (824 of 1024 units),
 // so for the size rows the shape is rendered at 824/1024 and centred, like a .icns.
-func render(_ rendition: String, _ px: Int, grid: Bool) -> CGImage {
+func render(_ rendition: String, _ px: Int, grid: Bool) throws -> CGImage {
   let body = grid ? max(1, Int((Double(px) * 824 / 1024).rounded())) : px
   let out = tmp.appendingPathComponent("\(rendition)-\(px)-\(grid).png")
   let p = Process()
@@ -262,11 +268,10 @@ func render(_ rendition: String, _ px: Int, grid: Bool) -> CGImage {
   p.arguments = [doc.path, "--export-image", "--output-file", out.path, "--platform", "macOS", "--rendition", rendition,
                  "--width", "\(body)", "--height", "\(body)", "--scale", "1"]
   p.standardOutput = FileHandle.nullDevice
-  try! p.run()
+  try p.run()
   p.waitUntilExit()
-  guard p.terminationStatus == 0, let img = NSBitmapImageRep(data: try! Data(contentsOf: out))?.cgImage else {
-    FileHandle.standardError.write("ictool failed for \(rendition) at \(px) px\n".data(using: .utf8)!)
-    exit(1)
+  guard p.terminationStatus == 0, let img = NSBitmapImageRep(data: try Data(contentsOf: out))?.cgImage else {
+    throw NSError(domain: "make-icon", code: 1, userInfo: [NSLocalizedDescriptionKey: "ictool failed for \(rendition) at \(px) px"])
   }
   let c = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB,
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -277,11 +282,19 @@ func render(_ rendition: String, _ px: Int, grid: Bool) -> CGImage {
 let renditions = ["Default", "Dark", "TintedLight", "TintedDark", "ClearLight", "ClearDark"]
 let sizes = [1024, 256, 128, 64, 32, 16]
 let shown = { (px: Int) -> CGFloat in px == 1024 ? 512 : CGFloat(px) }
-var groups: [(String, light: [Int: CGImage], dark: [Int: CGImage])] = [
-  (doc.lastPathComponent, Dictionary(uniqueKeysWithValues: sizes.map { ($0, render("Default", $0, grid: true)) }),
-   Dictionary(uniqueKeysWithValues: sizes.map { ($0, render("Dark", $0, grid: true)) })),
-]
-if args.count == 5, let other = NSImage(contentsOfFile: args[4]) {
+var groups: [(String, light: [Int: CGImage], dark: [Int: CGImage])] = []
+let looks: [(String, CGImage)]
+do {
+  try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: tmp) }
+  let light = try sizes.map { ($0, try render("Default", $0, grid: true)) }
+  let dark = try sizes.map { ($0, try render("Dark", $0, grid: true)) }
+  groups.append((doc.lastPathComponent, Dictionary(uniqueKeysWithValues: light), Dictionary(uniqueKeysWithValues: dark)))
+  looks = try renditions.map { ($0, try render($0, 512, grid: false)) }
+} catch {
+  fail(error.localizedDescription)
+}
+if let other = comparison {
   var imgs: [Int: CGImage] = [:]
   for px in sizes {
     var rect = CGRect(x: 0, y: 0, width: px, height: px)
@@ -294,7 +307,6 @@ if args.count == 5, let other = NSImage(contentsOfFile: args[4]) {
   let app = URL(fileURLWithPath: args[4]).pathComponents.last { $0.hasSuffix(".app") }
   groups.append((app.map { String($0.dropLast(4)) } ?? URL(fileURLWithPath: args[4]).lastPathComponent, imgs, imgs))
 }
-let looks = renditions.map { ($0, render($0, 512, grid: false)) }
 
 let gap: CGFloat = 36, margin: CGFloat = 48, labelH: CGFloat = 70, rowH: CGFloat = 512 + labelH + 40, lookW: CGFloat = 300
 let groupW = sizes.map(shown).reduce(0, +) + gap * CGFloat(sizes.count - 1)

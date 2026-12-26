@@ -37,6 +37,7 @@ final class SWTORLauncherModel: ObservableObject {
   func start() {
     monitor.observe()
     refresh()
+    objectWillChange.send()
     updater.start()
   }
 
@@ -222,9 +223,10 @@ final class SWTORLauncherModel: ObservableObject {
     } else {
       switch status["generation"] {
       case "legacy":
-        stage = .init(status: .init(label: "Previous installation"), header: .heading("Upgrade to 0.3.0"),
+        let upgrade = "Upgrade to " + SWTORApp.version
+        stage = .init(status: .init(label: "Previous installation"), header: .heading(upgrade),
                       inlinePill: pill)
-        primary = .button("Upgrade to 0.3.0") { self.change("migrate", label: "Upgrading") }
+        primary = .button(upgrade) { self.change("migrate", label: "Upgrading") }
       case "none" where status["official_app"] == "missing":
         stage = .init(status: .init(label: "Setup", tone: .warning), header: .heading("Official SWTOR app not found"),
                       bodyText: "Install the Mac app from swtor.com and open it once.", inlinePill: pill)

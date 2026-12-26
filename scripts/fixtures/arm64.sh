@@ -322,6 +322,10 @@ XML
     sed 's/>27.0</>26.0</' "$feed" >"$d/bad.xml"
     swift scripts/check-appcast.swift "$d/bad.xml" "$d" "$pub" --allow-remote-legacy 0.3.0 >"$d/error" || rc=$?
     check "wrong macOS floor rejected" test "$rc" = 1
+    sed 's|<enclosure url="https://example.org|<enclosure xmlns:sparkle="urn:other" url="https://example.org|' "$feed" >"$d/bad.xml"
+    rc=0
+    swift scripts/check-appcast.swift "$d/bad.xml" "$d" "$pub" --allow-remote-legacy 0.3.0 >"$d/error" || rc=$?
+    check "signature in another namespace rejected" test "$rc" = 1
     printf xyz >"$d/SWTOR-on-Mac-0.3.0.dmg"
     rc=0
     swift scripts/check-appcast.swift "$feed" "$d" "$pub" --allow-remote-legacy 0.3.0 >"$d/error" || rc=$?

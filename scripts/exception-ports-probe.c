@@ -67,7 +67,8 @@ int main(int argc, char **argv)
     if (argc >= 4 && !strcmp(argv[1], "start-dead") && !strcmp(argv[2], "--")) return start_dead(argv + 3);
     if (argc >= 4 && !strcmp(argv[1], "exec") && !strcmp(argv[2], "--")) { execv(argv[3], argv + 3); return 127; }
 #if defined(__x86_64__)
-    if (argc == 3 && !strcmp(argv[1], "fault")) {
+    if (argc == 3 && !strcmp(argv[1], "fault") &&
+        (!strcmp(argv[2], "handler") || !strcmp(argv[2], "default"))) {
         if (!strcmp(argv[2], "handler")) {
             struct sigaction sa;
             memset(&sa, 0, sizeof(sa));

@@ -80,7 +80,7 @@ APP_VERSION=${SWTOR_ON_MAC_VERSION:-0.3.0-dev.1}
 bundle_version() {
   local v=$1 d='(0|[1-9][0-9]*)' re core n x y z
   re="^$d\\.$d\\.$d(\\.$d|-dev\\.[1-9][0-9]*)?\$"
-  if ! [[ $v =~ $re ]]; then
+  if ! [[ $v =~ $re ]] || [[ $v = 0.0.0-dev.* ]]; then
     echo "Unsupported version $v (X.Y.Z, X.Y.Z.W or X.Y.Z-dev.N with N from 1)" >&2; return 1
   fi
   case "$v" in
@@ -116,19 +116,21 @@ fi
 SPARKLE="$(som_ensure_sparkle "$SPARKLE_VERSION" "$SPARKLE_URL" "$SPARKLE_SHA256")"
 
 KIT="$(som_ensure_kit)"
-swift_flags=(-j 4 -parse-as-library -target arm64-apple-macos15.0
-  -strict-concurrency=complete -swift-version 6 -warnings-as-errors
-  -F "$SPARKLE" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
-for list in standalone-base-sources.list launcher-sources.list; do
-  while IFS= read -r file || [ -n "$file" ]; do
-    swift_flags+=("$KIT/Sources/$file")
-  done <"$KIT/$list"
-done
-if [ -n "${SWTOR_ON_MAC_COMPILE_ONLY:-}" ]; then
-  rm -rf "$ROOT/.cache/compile-check" && mkdir -p "$ROOT/.cache/compile-check"
-  swiftc "${swift_flags[@]}" -o "$ROOT/.cache/compile-check/SWTORonMac" src/native/launcher/*.swift
-  echo "The window compiles ($CHANNEL channel, $APP_VERSION)"
-  exit 0
+if [ -z "$STAGE_ONLY" ]; then
+  swift_flags=(-j 4 -parse-as-library -target arm64-apple-macos15.0
+    -strict-concurrency=complete -swift-version 6 -warnings-as-errors
+    -F "$SPARKLE" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
+  for list in standalone-base-sources.list launcher-sources.list; do
+    while IFS= read -r file || [ -n "$file" ]; do
+      swift_flags+=("$KIT/Sources/$file")
+    done <"$KIT/$list"
+  done
+  if [ -n "${SWTOR_ON_MAC_COMPILE_ONLY:-}" ]; then
+    rm -rf "$ROOT/.cache/compile-check" && mkdir -p "$ROOT/.cache/compile-check"
+    swiftc "${swift_flags[@]}" -o "$ROOT/.cache/compile-check/SWTORonMac" src/native/launcher/*.swift
+    echo "The window compiles ($CHANNEL channel, $APP_VERSION)"
+    exit 0
+  fi
 fi
 
 # Resolve signing mode:
@@ -291,6 +293,9 @@ LAUNCHER_STAMP=$({
     "$SPARKLE_VERSION" "$SPARKLE_SHA256" "$CHANNEL" "$APP_VERSION" "$BUNDLE_VERSION" \
     "$MACOS_MIN" "$sdk" "$SIGN_MODE" "$([ "$SIGN_MODE" = devid ] && echo "$SIGN_IDENTITY" || echo adhoc)" \
     "$swiftc_ver" "$clang_ver"
+  printf 'flag=%s\n' "${swift_flags[@]}"
+  som_sha256_file build.sh
+  som_sha256_file scripts/cache-env.sh
   printf 'info=%s\n' "$(som_sha256_file src/Info.plist)"
   som_hash_tree src/native
   som_hash_tree src/AppIcon.icon

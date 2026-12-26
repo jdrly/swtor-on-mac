@@ -18,6 +18,9 @@ fx_self() {
   local tf=$1 real=$2/Contents/Resources/session-report.sh d=$3 suite a sent refused=/tmp/som-refused.$$
   suite="$(dirname "$1")/test-sandbox.sh"
   mkdir -p "$d"
+  FX_RC=0
+  "$BASH" scripts/shims/stat -f '%%mz' "$tf" >/dev/null 2>&1 || FX_RC=$?
+  check "self: stat refuses overlapping format codes" test "$FX_RC" = 64
   for a in wrong starts; do mkdir -p "$d/$a.app/Contents/Resources"; done
   printf '#!/bin/bash\n%q "$@" | sed "s/built 37, failed 1/built 36, failed 1/"\n' "$real" >"$d/wrong.app/Contents/Resources/session-report.sh"
   printf '#!/bin/bash\nwine --version >/dev/null 2>&1 || true\nopen /nonexistent/fixture-check.app 2>/dev/null || true\nexec %q "$@"\n' \

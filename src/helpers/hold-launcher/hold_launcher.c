@@ -142,7 +142,7 @@ static int engine_procs(pid_t *pids, int max)
 
 // The prefix's session, as Wine names it: its server directory /tmp/.wine-<uid>/server-<dev>-<ino>
 // (server/request.c), KEY the part to look for in paths ("/.wine-<uid>/server-<dev>-<ino>/":
-// macOS shows /private/tmp), DRIVE_C the prefix's drive_c with a trailing slash (real path).
+// macOS shows /private/tmp), DRIVE_C the prefix's drive_c (real path).
 struct session {
     char dir[PATH_MAX], key[128], drive_c[PATH_MAX];
     dev_t dev;
@@ -159,7 +159,8 @@ static int session_of(const char *prefix, struct session *s)
     snprintf(s->key, sizeof(s->key), "/.wine-%u/server-%llx-%llx/", getuid(),
              (unsigned long long)st.st_dev, (unsigned long long)st.st_ino);
     snprintf(s->dir, sizeof(s->dir), "/tmp%.*s", (int)strlen(s->key) - 1, s->key);
-    snprintf(s->drive_c, sizeof(s->drive_c), "%s/drive_c/", real);
+    if (strlen(real) + sizeof("/drive_c") > sizeof(s->drive_c)) return 0;
+    snprintf(s->drive_c, sizeof(s->drive_c), "%s/drive_c", real);
     return 1;
 }
 
@@ -182,8 +183,10 @@ static pid_t session_server(const struct session *s)
 static int in_session(pid_t pid, const struct session *s)
 {
     struct proc_vnodepathinfo vpi;
+    const char *cwd = vpi.pvi_cdir.vip_path;
+    size_t len = strlen(s->drive_c);
     if (proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &vpi, sizeof(vpi)) == sizeof(vpi) &&
-        !strncmp(vpi.pvi_cdir.vip_path, s->drive_c, strlen(s->drive_c)))
+        !strncmp(cwd, s->drive_c, len) && (cwd[len] == '\0' || cwd[len] == '/'))
         return 1;
     struct proc_regionwithpathinfo rp;
     uint64_t addr = 0;
@@ -255,10 +258,9 @@ static int run_detached(const char *path, char *const argv[], const char *errpat
         setsid();
         close_inherited_fds();
         int null = open("/dev/null", O_RDWR);
+        if (null < 0 || dup2(null, 0) < 0 || dup2(null, 1) < 0) _exit(127);
         int err = errpath ? open(errpath, O_WRONLY | O_CREAT | O_APPEND, 0644) : -1;
-        dup2(null, 0);
-        dup2(null, 1);
-        dup2(err >= 0 ? err : null, 2);
+        if (dup2(err >= 0 ? err : null, 2) < 0) _exit(127);
         if (null > 2) close(null);
         if (err > 2) close(err);
         // (a stuck call must not keep the Wine start waiting: SIGALRM ends it)
@@ -272,6 +274,14 @@ static int run_detached(const char *path, char *const argv[], const char *errpat
     while (waitpid(pid, &st, 0) < 0)
         if (errno != EINTR) return -1;
     return st;
+}
+
+static void detached_status(char *out, size_t size, int st)
+{
+    if (st < 0) snprintf(out, size, "fork or wait failed: %s", strerror(errno));
+    else if (WIFSIGNALED(st) && WTERMSIG(st) == SIGALRM) snprintf(out, size, "timed out");
+    else if (WIFSIGNALED(st)) snprintf(out, size, "signal %d", WTERMSIG(st));
+    else snprintf(out, size, "exit %d", WEXITSTATUS(st));
 }
 
 static void on_alarm(int sig) { (void)sig; }
@@ -294,7 +304,9 @@ static int start_session(const char *wslog)
     snprintf(lock, sizeof(lock), "%s/swtor-on-mac-%llx-%llx.lock", lockdir,
              (unsigned long long)s.dev, (unsigned long long)s.ino);
     int lfd = open(lock, O_RDWR | O_CREAT, 0600);
-    if (lfd >= 0) {
+    if (lfd < 0) {
+        logf_("start-session: open lock: %s, going on without it", strerror(errno));
+    } else {
         struct sigaction sa = { .sa_handler = on_alarm };  // (no SA_RESTART: flock returns EINTR)
         sigaction(SIGALRM, &sa, NULL);
         alarm(150);
@@ -307,6 +319,7 @@ static int start_session(const char *wslog)
     snprintf(server, sizeof(server), "%s/bin/wineserver", engine);
     snprintf(wine, sizeof(wine), "%s/bin/wine", engine);
     char *sargv[] = { "wineserver", "-p10", NULL };
+    char how[128];
     int st = run_detached(server, sargv, wslog, 30);
     int code = st >= 0 && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
     int ret = 0;
@@ -315,12 +328,12 @@ static int start_session(const char *wslog)
         long long t0 = now_ms();
         char *bargv[] = { "wine", "reg", "query", "HKCU\\Software\\Wine", "/v", "SWTORonMacSession", NULL };
         int bst = run_detached(wine, bargv, NULL, 120);
-        logf_("Wine session started (wineserver %d, -p10); system processes up in %.1f s (%s)",
-              session_server(&s), (now_ms() - t0) / 1000.0,
-              bst >= 0 && WIFSIGNALED(bst) ? "bootstrap timed out" : "bootstrap done");
+        detached_status(how, sizeof(how), bst);
+        logf_("Wine session started (wineserver %d, -p10); bootstrap %s after %.1f s",
+              session_server(&s), how, (now_ms() - t0) / 1000.0);
     } else if (code != 2) {
-        logf_("start-session: wineserver -p10 failed (%s %d)", code < 0 ? "signal" : "exit",
-              code < 0 && st >= 0 && WIFSIGNALED(st) ? WTERMSIG(st) : code);
+        detached_status(how, sizeof(how), st);
+        logf_("start-session: wineserver -p10 failed (%s)", how);
         ret = 1;
     }
     if (lfd >= 0) close(lfd);  // (releases the lock)

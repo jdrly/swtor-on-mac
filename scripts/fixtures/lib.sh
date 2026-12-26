@@ -34,11 +34,19 @@ owned_path() {
     esac
   done
 }
+fx_manifest() {
+  local file hash
+  for file in "$@"; do
+    hash=$(som_sha256_file "$file") || return 1
+    printf '%s  %s\n' "$hash" "$file"
+  done
+}
+
 # macho_same <a> <b>: the same Mach-O code: equal once their code signatures and the space
 # codesign reserves for one (__LINKEDIT's vmsize) are left out
 macho_same() {
-  local t r
-  t=$(mktemp -d)
+  local t r=0
+  t=$(mktemp -d) || return 1
   cp "$1" "$t/a" && cp "$2" "$t/b" || { rm -rf "$t"; return 1; }
   codesign --remove-signature "$t/a" 2>/dev/null || true
   codesign --remove-signature "$t/b" 2>/dev/null || true
@@ -46,17 +54,20 @@ macho_same() {
 import struct, sys
 def norm(p):
     b = bytearray(open(p, "rb").read())
-    if struct.unpack_from("<I", b, 0)[0] != 0xfeedfacf:
+    if len(b) < 32 or struct.unpack_from("<I", b, 0)[0] != 0xfeedfacf:
         sys.exit(1)
     off = 32
     for _ in range(struct.unpack_from("<I", b, 16)[0]):
+        if off + 8 > len(b):
+            sys.exit(1)
         cmd, size = struct.unpack_from("<II", b, off)
+        if size < 8 or off + size > len(b) or (cmd == 0x19 and size < 72):
+            sys.exit(1)
         if cmd == 0x19 and bytes(b[off + 8:off + 24]).rstrip(b"\0") == b"__LINKEDIT":
             struct.pack_into("<Q", b, off + 32, 0)
         off += size
     return bytes(b)
-sys.exit(0 if norm(sys.argv[1]) == norm(sys.argv[2]) else 1)' "$t/a" "$t/b"
-  r=$?
+sys.exit(0 if norm(sys.argv[1]) == norm(sys.argv[2]) else 1)' "$t/a" "$t/b" || r=$?
   rm -rf "$t"
   return $r
 }
