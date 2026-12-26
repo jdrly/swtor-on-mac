@@ -8,8 +8,11 @@
 # a receipt holds nothing but its own fields.
 
 fx_release_receipt() {
-  local rr=$1 buildsh=$2 app=$3 dir=$4 g v=9.8.7 src t_base t_feat sq c out
+  local rr=$1 buildsh=$2 app=$3 dir=$4 g v=9.8.7 src t_base t_feat sq c out f
   mkdir -p "$dir/bin"
+  for f in app.properties VERSIONS; do
+    check "$f readable by all players" test "$(stat -f %Lp "$app/Contents/Resources/$f")" = 644
+  done
   src=$(sed -n 's/^source //p' "$app/Contents/Resources/VERSIONS")
   if printf '%s\n' "$src" | piped -Ex '([0-9a-f]{40}|[0-9a-f]{64}) (clean|changed)|unknown'; then
     ok "release-receipt: the app's VERSIONS names its source tree (source $src)"
@@ -68,8 +71,8 @@ EOF
 
   rr_rel rc
   check "release-receipt: the receipt holds only its fields, no home path, no user name" \
-    eval "! grep -Ev '^(receipt 1|version [0-9.]+|build [0-9.]+|channel release|source [0-9a-f]+ clean|notes [0-9a-f]{64}|file [0-9a-f]{64} [A-Za-z0-9._-]+)\$' '$dir/rc/RECEIPT' >/dev/null &&
-      ! grep -qF -e '$HOME' -e '$(id -un)' -e '$dir' '$dir/rc/RECEIPT'"
+    eval '! grep -Ev "^(receipt 1|version [0-9.]+|build [0-9.]+|channel release|source [0-9a-f]+ clean|notes [0-9a-f]{64}|file [0-9a-f]{64} [A-Za-z0-9._-]+)$" "$dir/rc/RECEIPT" >/dev/null &&
+      ! grep -qF -e "$HOME" -e "$dir" -e "/$(id -un)/" "$dir/rc/RECEIPT"'
   rm -f "$FX_GH_LOG"
   if rr_publish "$dir/rc" feature && rr_uploaded; then ok "release-receipt: the tested tree's commit passes, then the upload runs"
   else bad "release-receipt: the tested tree's commit: $(grep -m1 '^FAIL' "$dir/out.txt")"; fi
@@ -148,7 +151,7 @@ EOF
   else bad "release-receipt: a notes-only commit with the receipt written again: $(grep -m1 '^FAIL' "$dir/out.txt")"; fi
   printf 'X' >>"$dir/renotes/SWTOR-on-Mac-$v.dmg"
   check "release-receipt: a gate run isn't recorded on changed files" \
-    eval "! '$rr' gate '$dir/renotes' smoke pass >/dev/null 2>&1 && ! grep -q '^gate smoke' '$dir/renotes/RECEIPT'"
+    eval '! "$rr" gate "$dir/renotes" smoke pass >/dev/null 2>&1 && ! grep -q "^gate smoke" "$dir/renotes/RECEIPT"'
 
   # after publishing: the downloaded assets against the receipt
   mkdir -p "$FX_ASSETS"
@@ -159,9 +162,9 @@ EOF
   else bad "release-receipt: the published assets: $(printf '%s\n' "$out" | grep -m1 '^FAIL')"; fi
   printf 'X' >>"$FX_ASSETS/appcast.xml"
   check "release-receipt: a published asset that differs fails" \
-    eval "! PATH='$dir/bin:$PATH' '$rr' verify '$dir/rc' --release v$v >/dev/null"
+    eval '! PATH="$dir/bin:$PATH" "$rr" verify "$dir/rc" --release v$v >/dev/null'
   cp "$dir/rc/appcast.xml" "$FX_ASSETS/"; echo extra >"$FX_ASSETS/extra.txt"
   check "release-receipt: an asset the receipt doesn't list fails" \
-    eval "! PATH='$dir/bin:$PATH' '$rr' verify '$dir/rc' --release v$v >/dev/null"
+    eval '! PATH="$dir/bin:$PATH" "$rr" verify "$dir/rc" --release v$v >/dev/null'
   unset FX_GH_LOG FX_ASSETS
 }

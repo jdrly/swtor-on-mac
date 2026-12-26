@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034 # Lock state is consumed by release.
-WORK="" changes=0 committed=0 locked=0 reaping=0 legacy_locked=0 reported=0
+WORK="" changes=0 committed=0 locked=0 legacy_locked=0 reported=0
 
 # replace <destination> [staged item]. Keep the previous inode until commit.
 # Hard-link files so replacing a live preloader never leaves an empty slot.

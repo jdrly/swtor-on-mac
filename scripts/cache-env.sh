@@ -45,13 +45,14 @@ som_cache_lock() {
     else
       reap_ticks=0
     fi
-    if [ -f "$lockdir/pid" ]; then
+    if [ -s "$lockdir/pid" ]; then
       missing_ticks=0
       pid=$(cat "$lockdir/pid" 2>/dev/null || true)
       case "$pid" in
-        ''|*[!0-9]*)
+        '') ;;
+        *[!0-9]*)
           if mkdir "$reapdir" 2>/dev/null; then
-            if [ -f "$lockdir/pid" ]; then
+            if [ -s "$lockdir/pid" ]; then
               pid=$(cat "$lockdir/pid" 2>/dev/null || true)
               case "$pid" in
                 *[!0-9]*) rm -rf "$lockdir" 2>/dev/null || true ;;
@@ -76,7 +77,7 @@ som_cache_lock() {
       missing_ticks=$((missing_ticks + 1))
       if [ "$missing_ticks" -ge 25 ]; then
         if mkdir "$reapdir" 2>/dev/null; then
-          if [ -d "$lockdir" ] && [ ! -f "$lockdir/pid" ]; then
+          if [ -d "$lockdir" ] && [ ! -s "$lockdir/pid" ]; then
             rm -rf "$lockdir" 2>/dev/null || true
           fi
           rmdir "$reapdir" 2>/dev/null || true

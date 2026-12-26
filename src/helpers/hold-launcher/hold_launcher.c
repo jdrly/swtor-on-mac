@@ -332,7 +332,9 @@ static volatile pid_t game_pid;
 
 static void pass_on(int sig)
 {
+    int saved = errno;
     if (game_pid > 0) kill(game_pid, sig);
+    errno = saved;
 }
 
 static int run_game(const char *holdlog, const char *note, char **argv)
@@ -377,9 +379,12 @@ static int run_game(const char *holdlog, const char *note, char **argv)
     int st = 0;
     while (waitpid(pid, &st, 0) < 0)
         if (errno != EINTR) { st = -1; break; }
+    game_pid = 0;
+    int wait_error = errno;
+    for (size_t i = 0; i < sizeof(game_signals) / sizeof(*game_signals); i++) signal(game_signals[i], SIG_DFL);
     long long elapsed = now_ms() - t0, s = elapsed / 1000;
     char how[64], name[16] = "?";
-    if (st == -1) snprintf(how, sizeof(how), "end unknown (%s)", strerror(errno));
+    if (st == -1) snprintf(how, sizeof(how), "end unknown (%s)", strerror(wait_error));
     else if (WIFSIGNALED(st)) {
         // (sys_signame is lower case: "term")
         if (WTERMSIG(st) < NSIG)
@@ -427,10 +432,12 @@ int main(int argc, char **argv)
 {
     if (argc == 3 && !strcmp(argv[1], "--start-session")) return start_session(argv[2]);
     if (argc >= 5 && !strcmp(argv[1], "--run-game")) return run_game(argv[2], argv[3], argv + 4);
+    if (argc == 2 && !strcmp(argv[1], "--lock-backend"))
+        return flock(STDIN_FILENO, LOCK_EX | LOCK_NB) != 0;
     if (argc == 2 && !strcmp(argv[1], "--paths")) {
         print_paths();
         return 0;
     }
-    fprintf(stderr, "usage: hold-launcher --start-session WINESERVER_LOG | --run-game HOLD_LOG NOTE PROGRAM [ARGS...] | --paths\n");
+    fprintf(stderr, "usage: hold-launcher --start-session WINESERVER_LOG | --run-game HOLD_LOG NOTE PROGRAM [ARGS...] | --paths | --lock-backend\n");
     return 2;
 }

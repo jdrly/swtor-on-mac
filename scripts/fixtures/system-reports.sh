@@ -387,7 +387,7 @@ EOF
   rm -f "$SYSD"/*
 
   echo "  (run 2: an empty folder, the game started 3 days ago)"
-  touch -t "$(date -v-72H +%Y%m%d%H%M)" "$logs/wine.log"
+  TZ=UTC touch -t "$(date -u -r "$(( $(date +%s) - 72 * 3600 ))" +%Y%m%d%H%M)" "$logs/wine.log"
   sr_zip empty
   check "system reports, empty: the zip is written, no folder" eval '[ -f "$(cat "$SR/empty/zip")" ] && [ ! -e "$SR_OUT/system-reports" ]'
   check "system reports, empty: since the game's last start, none" grep -qE "^System reports since the game's last start \(7[23] h\): 0 GPU faults, 0 WindowServer watchdog restarts, 0 kernel panics \(no reports\)$" "$SR_OUT/system-info.txt"

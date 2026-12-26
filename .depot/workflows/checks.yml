@@ -108,8 +108,12 @@ jobs:
           bad=0
           while IFS= read -r -d '' f; do
             file -b "$f" | grep -q '^Mach-O' || continue
-            m="$(vtool -show-build "$f" 2>/dev/null | awk '/minos/ { print $2; exit }')"
-            if [ -z "$m" ] || [ "${m%%.*}" -gt 26 ]; then echo "needs macOS $m: ${f#"$app"/}"; bad=1; fi
+            arches=$(lipo -archs "$f")
+            [ -n "$arches" ] || exit 1
+            for arch in $arches; do
+              m="$(vtool -arch "$arch" -show-build "$f" | awk '/minos/ {print $2}')"
+              if [ -z "$m" ] || [ "${m%%.*}" -gt 26 ]; then echo "$arch needs macOS $m: ${f#"$app"/}"; bad=1; fi
+            done
           done < <(find "$app" -type f -print0)
           exit "$bad"
 

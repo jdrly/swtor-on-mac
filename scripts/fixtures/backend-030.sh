@@ -277,17 +277,28 @@ fx_030_cache() {
   tar -cJf "$root/$name.tar.xz" -C "$root" "$name"
   sed "s/^KIT_SHA256=.*/KIT_SHA256=$(som_sha256_file "$root/$name.tar.xz")/" kit.lock >"$root/kit.lock"
 
-  for sig in empty INT TERM success; do
+  for sig in empty zero INT TERM success; do
     rc=0
     # The parallel fixture runner backgrounds each group, so I reset its inherited SIGINT ignore.
     python3 -I -c 'import os, signal, sys
 signal.signal(signal.SIGINT, signal.SIG_DFL)
+signal.alarm(12)
 os.execv(sys.argv[1], sys.argv[1:])' "$BASH" -eu -s "$root" "$name" "$sig" <<'CACHE' || rc=$?
 root=$1 name=$2 sig=$3
 export SWTOR_ON_MAC_CACHE_DIR="$root/$sig" SWTOR_ON_MAC_LOCK_TIMEOUT=0 SWTOR_ON_MAC_KIT_DIR=""
 cache=$SWTOR_ON_MAC_CACHE_DIR
 kit_lock="$cache/locks/$name.lock"
 . "$root/scripts/cache-env.sh"
+if [ "$sig" = zero ]; then
+  mkdir -p "$kit_lock"
+  : >"$kit_lock/pid"
+  if som_cache_lock "$name" 0 2>"$cache/error"; then exit 70; fi
+  grep -q "Timed out" "$cache/error"
+  som_cache_lock "$name" 10
+  som_cache_unlock "$name"
+  [ ! -e "$kit_lock" ]
+  exit 0
+fi
 if [ "$sig" = empty ]; then
   som_cache_lock "$name"
   som_cache_unlock "$name"
@@ -328,7 +339,7 @@ trap -p EXIT INT TERM >"$root/after"
 cmp "$root/before" "$root/after"
 [ -z "$(find "$cache" -name '*.lock' -o -name '*.part.*')" ]
 CACHE
-    if [ "$rc" = 0 ] && { [ "$sig" = empty ] || [ "$(cat "$root/$sig/traps")" = caller ]; }; then
+    if [ "$rc" = 0 ] && { [ "$sig" = empty ] || [ "$sig" = zero ] || [ "$(cat "$root/$sig/traps")" = caller ]; }; then
       ok "cache lock: $sig"
     else
       bad "cache lock: $sig (exit $rc)"
@@ -363,7 +374,8 @@ fx_backend_030() {
   echo '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>launcher</string></dict></plist>' >"$app/Contents/Info.plist"
   # A Mach-O header is enough for file(1). I never execute the stock files.
   printf '\317\372\355\376\014\000\000\001\000\000\000\000\002\000\000\000' >"$d/macho"
-  install -m 755 "$d/macho" "$app/Contents/MacOS/launcher"
+  sandbox_launcher "$app/Contents/MacOS/launcher"
+  check "portable sandbox launcher" "$app/Contents/MacOS/launcher"
   echo icon >"$app/Contents/Resources/app.icns"
   echo untouched >"$bs/game/asset"
   for b in wine64 wine-preloader wine64-preloader; do
@@ -394,7 +406,7 @@ printf '%s\n' "${WINE_COMPATDB:-}" >"$HOME/rules"
 printf '%s:%s:%s:%s\n' "${D9MT_SCENE_SCALE:-}" "${D9MT_FPS_CAP:-}" "${MULLION_CONFIG_FILE:-}" "${MULLION_LOG_LEVEL:-}" >"$HOME/options"
 printf '%s\n' "$WINEPREFIX" "${D9MT_AIR_CACHE:-}" "${D9MT_FPS_CAP:-}" "${WINE_MAC_APP_BUNDLE_ID:-helper}" "$@" >"$HOME/launch"
 echo "${USER:-}" >"$HOME/user"
-if [ -n "${WINE_MAC_APP_BUNDLE_ID:-}" ]; then echo output; echo error >&2; fi
+if [ -n "${WINE_MAC_APP_NAME:-}" ]; then echo output; echo error >&2; fi
 STANDIN
   chmod +x "$tree"/bin/*
   fx_030 fail $'bad\r\n@ready bad\n@done\t\033'
@@ -463,6 +475,11 @@ STANDIN
   fx_030 fail prepare-play
   check "macOS floor" grep -Fxq "@error macOS 27 or later is required" "$out"
   version=27.0
+  exec 9<"$som"
+  python3 -I -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)'
+  fx_030 fail settings-set game_mode 0
+  check "another acquisition holds the directory lock" grep -Fxq "@notice busy" "$out"
+  exec 9<&-
   mkdir "$som/.op.lock"
   echo "$$" >"$som/.op.lock/pid"
   fx_030 fail prepare-play
@@ -470,6 +487,26 @@ STANDIN
   echo 99999999 >"$som/.op.lock/pid"
   mkdir "$som/.lock"
   ln "$som/.op.lock/pid" "$som/.lock/backend-pid"
+  mkdir "$som/.op.lock.reap"
+  touch -t 202001010000 "$som/.op.lock.reap"
+  fx_030 ok settings-set game_mode 0
+  check "orphan reaper and matched legacy lock removed" test ! -e "$som/.op.lock.reap"
+  mkdir "$som/.op.lock" "$som/.lock"
+  echo 99999999 >"$som/.op.lock/pid"
+  fx_030 fail settings-set game_mode 0
+  check "fresh legacy lock stays in place" test -d "$som/.lock"
+  touch -t 202001010000 "$som/.lock"
+  fx_030 ok settings-set game_mode 0
+  check "interrupted legacy lock acquisition recovers" test ! -e "$som/.lock"
+  mkdir "$som/.op.lock"
+  : >"$som/.op.lock/pid"
+  fx_030 fail settings-set game_mode 0
+  touch -t 202001010000 "$som/.op.lock" "$som/.op.lock/pid"
+  fx_030 ok settings-set game_mode 0
+  check "stale empty pid recovers" test ! -e "$som/.op.lock"
+  mkdir "$som/.op.lock"
+  touch -t 202001010000 "$som/.op.lock"
+  fx_030 ok settings-set game_mode 0
   settle=20
   fx_030 ok prepare-play
   check "launch route" grep -Fxq "@ready broadsword-mac $app" "$out"
@@ -492,8 +529,8 @@ STANDIN
   PATH="$d:$PATH" POWER=AC HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
   check "battery-only limit off on AC" grep -Fxq 0 "$d/home/launch"
   PATH="$d:$PATH" POWER=Battery HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
-  printf '%s\n' "$prefix" "$cache/d9mt/air-cache.sqlite3" 40 cz.jandrly.swtoronmac.swtor swtor.exe >"$d/expected"
-  check "the installed hook selects the new prefix and game identity" cmp "$d/home/launch" "$d/expected"
+  printf '%s\n' "$prefix" "$cache/d9mt/air-cache.sqlite3" 40 helper swtor.exe >"$d/expected"
+  check "the installed hook selects the new prefix with Game Mode off" cmp "$d/home/launch" "$d/expected"
   HOME="$d/home" "$BASH" "$wine/bin/wine64-preloader" wine64 reg.exe >"$d/launch"
   check "helpers get no game identity" grep -Fxq helper "$d/home/launch"
   check "only current runtime controls" eval '[ "$(grep -Ec "^(D9MT_|MULLION_)" "$som/env-arm64")" = 0 ]'

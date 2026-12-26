@@ -36,6 +36,7 @@
 #
 # SWTOR_ON_MAC_ROOT=/abs/dir: a sandbox (as for som.sh); the zip then goes to its Desktop.
 set -u
+export LC_ALL=C
 RES="$(cd "$(dirname "$0")" && pwd)"
 ROOT="${SWTOR_ON_MAC_ROOT:-}"
 H="${ROOT:+$ROOT/home}"
@@ -47,7 +48,6 @@ BS_WINE="$H/Library/Application Support/com.broadsword.swtor/Star Wars - The Old
 # the per-user cache dir, where macOS's Metal keeps its caches for the
 # engine's processes, under their bundle id
 if [ -n "$ROOT" ]; then USER_CACHE="$ROOT/usercache/"; else USER_CACHE="$(getconf DARWIN_USER_CACHE_DIR)"; fi
-METAL_CACHE="${USER_CACHE}com.codeweavers.CrossOver.wineloader"
 LAUNCHER_LOGS="$H/Library/Logs/Star Wars - The Old Republic Launcher"
 BS_APP="${ROOT:+$ROOT/Applications}"
 BS_APP="${BS_APP:-/Applications}/Star Wars - The Old Republic.app"
@@ -75,10 +75,7 @@ accounts="$(printf '%s\n%s\n' "$accounts" "$launcher_accounts" | sed '/^$/d' | s
 # common word (as for the user name in redact); the longest first.
 literals="$work/literals" literals_short="$work/literals-short"
 { scutil --get ComputerName; scutil --get LocalHostName; scutil --get HostName; hostname -s; hostname
-  printf '%s\n' "$launcher_accounts" "${USER:-}"
-  for profile in "$SOM/prefix-arm64/drive_c/users/"*; do
-    [ "${profile##*/}" = Public ] || [ ! -d "$profile" ] || printf '%s\n' "${profile##*/}"
-  done
+  printf '%s\n' "$launcher_accounts"
   LC_ALL=C grep -h -o -E 'Machine Name: .+$' "$LAUNCHER_LOGS"/*.log | sed 's/^Machine Name: //'
 } 2>/dev/null | tr -d '\r' | LC_ALL=C awk '
   { l = tolower($0); sub(/\.local$/, "", l); gsub(/-/, " ", l) }
@@ -86,7 +83,15 @@ literals="$work/literals" literals_short="$work/literals-short"
   l !~ /^(admin|user|users|test|game|wine|guest|root|home|apple|swtor|shared|crossover)$/ {
     print length($0) "\t" $0 }' | sort -rn | cut -f2- | uniq >"$work/names"
 awk 'length($0) >= 4' "$work/names" >"$literals"
-awk 'length($0) < 4' "$work/names" >"$literals_short"
+# I match profile names as words so a profile like "core" leaves "score" intact.
+{
+  awk 'length($0) < 4' "$work/names"
+  printf '%s\n' "${USER:-}"
+  for profile in "$SOM/prefix-arm64/drive_c/users/"*; do
+    [ "${profile##*/}" = Public ] || [ ! -d "$profile" ] || printf '%s\n' "${profile##*/}"
+  done
+} | awk 'length >= 2 && tolower($0) !~ /^(admin|user|users|mac|test|game|wine|guest|root|home|apple|swtor|shared|crossover)$/ {
+  print length($0) "\t" $0 }' | sort -rn | cut -f2- | uniq >"$literals_short"
 
 redact() {  # [launcher] stdin → stdout (launcher: also launcher_rules)
   SOM_HOME_PATH="$HOME" SOM_ROOT_HOME="$H" SOM_USER="$(id -un)" SOM_NAME="$(id -F 2>/dev/null)" SOM_ACCOUNTS="$accounts" \
@@ -98,7 +103,7 @@ redact() {  # [launcher] stdin → stdout (launcher: also launcher_rules)
       while ((p = index(ls, lw)) > 0) {
         before = p > 1 ? substr(ls, p - 1, 1) : last
         after = substr(ls, p + n, 1)
-        if (!whole || (before !~ /[a-z0-9_]/ && after !~ /[a-z0-9_]/))
+        if (!whole || ((substr(lw, 1, 1) ~ /[\/\\]/ || before !~ /[a-z0-9_]/) && after !~ /[a-z0-9_]/))
           res = res substr(s, 1, p - 1) r
         else
           res = res substr(s, 1, p - 1 + n)
@@ -193,14 +198,14 @@ redact() {  # [launcher] stdin → stdout (launcher: also launcher_rules)
       s = $0
       if (rhome != home) s = rep(s, rhome, "~", 0)
       s = rep(s, home, "~", 0)
-      s = rep(s, "/Users/" user, "/Users/USER", 1)
-      s = rep(s, "\\users\\" user, "\\users\\USER", 1)
-      if (length(user) >= 2 && !(tolower(user) in common)) s = rep(s, user, "USER", 1)
       if (length(fullname) >= 3) s = rep(s, fullname, "NAME", 1)
       for (i = 1; i <= n; i++) if (length(accounts[i]) >= 2) s = rep(s, accounts[i], "ACCOUNT", 1)
       if (launcher) s = launcher_rules(s)
       for (i = 1; i <= nl; i++) s = rep(s, lit[i], "NAME", 0)
       for (i = 1; i <= ns; i++) s = rep(s, short[i], "NAME", 1)
+      s = rep(s, "/Users/" user, "/Users/USER", 1)
+      s = rep(s, "\\users\\" user, "\\users\\USER", 1)
+      if (length(user) >= 2 && !(tolower(user) in common)) s = rep(s, user, "USER", 1)
       # the launcher'"'"'s session token (its registry calls) and session, JWT-style tokens
       # (a value in quotes, also JSON-escaped ones, \"...\", is one value with its spaces)
       gsub("--registry-token[ \t]+-t[ \t]+\\\\*\"[^\"]*\"", "--registry-token -t TOKEN", s)
@@ -259,7 +264,7 @@ report_ours() {
     /^Path:/ { sub(/^Path:[ \t]*/, ""); sub(/[ \t\r]+$/, ""); print; exit }
     /^[ \t]*"procPath"[ \t]*:[ \t]*"/ { sub(/^[ \t]*"procPath"[ \t]*:[ \t]*"/, ""); sub(/",?[ \t\r]*$/, ""); gsub(/\\\//, "/"); print; exit }' "$1" 2>/dev/null)
   case "$p" in
-    "${RES%/Contents/Resources}/"* | *"/Library/Application Support/SWTOR on Mac/engine-arm64/wine.app/"*) return 0 ;;
+    "${RES%/Contents/Resources}/"* | *"/SWTOR on Mac/engine-arm64/wine.app/"* | *"/SWTOR on Mac/*/wine.app/"*) return 0 ;;
     *"/Library/Application Support/SWTOR on Mac/"* | *"/Library/Application Support/com.broadsword.swtor/"*) ;;
     *"/Library/Application Support/"*) return 1 ;;
   esac
@@ -322,6 +327,7 @@ if [ "$generation" != legacy ]; then
   users=$SOM/prefix-arm64/drive_c/users
   win_user=${USER:-$(id -un)}
   case "$win_user" in ""|*/*|.|..|Public) win_user=crossover ;; esac
+  if [ "$generation" = arm64 ]; then GAME_SETTINGS_DIR=/dev/null; fi
   for profile in "$users/$win_user" "$users/crossover" "$users"/*; do
     [ ! -L "$profile" ] && [ "${profile##*/}" != Public ] || continue
     gs=$profile/$settings_path
@@ -766,15 +772,16 @@ system_reports() {  # → $work/sys/<name in the zip>, $work/sys-index, $work/sy
       zname=$(sys_zname "$base"); echo "  left out: ${zname:-OTHER-diag} (not the game's)" >>"$work/sys-index"; continue
     fi
     # the newest SYS_MAX of each kind
-    eval "x=\${count_$kind:-0}"; x=$((x + 1)); eval "count_$kind=$x"
+    eval "x=\${count_$kind:-0}"; x=$((x + 1))
     zname=$(sys_zname "$base")
     [ -n "$zname" ] || zname="OTHER-$kind-$x"
-    if [ "$x" -gt "$SYS_MAX" ]; then echo "  left out: $zname (more than $SYS_MAX of its kind)" >>"$work/sys-index"; continue; fi
-    if [ "$s" -gt "$SYS_FILE_MAX" ]; then echo "  left out: $zname ($(((s + 999) / 1000)) KB, too large)" >>"$work/sys-index"; continue; fi
     # (a GPU event or resource report of another process, e.g. wine-something: not ours)
     case $kind:$zname in
       gpu:*OTHER* | diag:*OTHER*) echo "  left out: $zname (not the game's)" >>"$work/sys-index"; continue ;;
     esac
+    eval "count_$kind=$x"
+    if [ "$x" -gt "$SYS_MAX" ]; then echo "  left out: $zname (more than $SYS_MAX of its kind)" >>"$work/sys-index"; continue; fi
+    if [ "$s" -gt "$SYS_FILE_MAX" ]; then echo "  left out: $zname ($(((s + 999) / 1000)) KB, too large)" >>"$work/sys-index"; continue; fi
     if [ ! -r "$f" ]; then
       unread=$((unread + 1)); echo "  not readable: $zname" >>"$work/sys-index"; continue
     fi
@@ -916,7 +923,10 @@ renderer_settings "$GAME_SETTINGS_DIR/client_settings_DX12.ini" -dx12
 crash_reports >"$work/crash-list"
 while IFS= read -r line; do
   case "$line" in
-    "add "*) f=${line#add }; add "$f" "crash-reports/${f##*/}" &&
+    "add "*) f=${line#add }
+      entry=$(printf '%s\n' "${f##*/}" | redact) || continue
+      case "$entry" in ''|.|..|*/*|*[[:cntrl:]]*) continue ;; esac
+      add "$f" "crash-reports/$entry" &&
       echo "  ${f##*/} ($(stat -f '%Sm' -t '%F %R' "$f"), $((($(stat -f %z "$f") + 999) / 1000)) KB)" ;;
     "skip "*) echo "  left out: ${line#skip }" ;;
   esac
@@ -954,8 +964,10 @@ BTM_DAYS=7
 BTM_TIMEOUT=90
 [ -z "$ROOT" ] || BTM_TIMEOUT="${SWTOR_ON_MAC_BTM_TIMEOUT:-$BTM_TIMEOUT}"
 btm_t0=$SECONDS
+somsh="$RES/som.sh"
+[ -f "$somsh" ] || somsh="$RES/som-shim.sh"
 set -m
-SWTOR_ON_MAC_BTM_TIMEOUT="$BTM_TIMEOUT" /bin/bash "$RES/som.sh" btm-check "${BTM_DAYS}d" </dev/null >"$work/btm" 2>/dev/null &
+SWTOR_ON_MAC_BTM_TIMEOUT="$BTM_TIMEOUT" /bin/bash "$somsh" btm-check "${BTM_DAYS}d" </dev/null >"$work/btm" 2>/dev/null &
 btm_pid=$!
 set +m
 gpu_errors 2>&1 | redact >"$out/gpu-errors.txt"
@@ -1120,25 +1132,34 @@ esac
   # or another cache: so the size and those events side by side, its fullness now unknown. Other
   # CrossOver-based apps (CrossOver, SWGL on Mac, GameToMac) share the bundle id, so their
   # processes count in here too.
-  echo "Metal's caches of the engine's processes (in the user cache dir, ${METAL_CACHE##*/}/; shared with other CrossOver-based apps, whose processes count too):"
-  for c in com.apple.gpuarchiver com.apple.metal; do
-    if [ -d "$METAL_CACHE/$c" ]; then
-      echo "  $c: $(du -sk "$METAL_CACHE/$c" 2>/dev/null | awk '{ printf "%.1f MB", $1 / 1024 }'), $(ls -A "$METAL_CACHE/$c" 2>/dev/null | wc -l | tr -d ' ') entries"
+  bundle_id=com.codeweavers.CrossOver.wineloader
+  if [ "$generation" = arm64 ]; then
+    bundle_id=$(plutil -extract CFBundleIdentifier raw "$SOM/engine-arm64/wine.app/Contents/Info.plist" 2>/dev/null) || bundle_id=""
+  fi
+  if [[ "$bundle_id" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]+$ ]] && [ -n "$USER_CACHE" ]; then
+    METAL_CACHE="$USER_CACHE$bundle_id"
+    echo "Metal caches in the user cache directory ($bundle_id/):"
+    for c in com.apple.gpuarchiver com.apple.metal; do
+      if [ -d "$METAL_CACHE/$c" ]; then
+        echo "  $c: $(du -sk "$METAL_CACHE/$c" 2>/dev/null | awk '{ printf "%.1f MB", $1 / 1024 }'), $(ls -A "$METAL_CACHE/$c" 2>/dev/null | wc -l | tr -d ' ') entries"
+      else
+        echo "  $c: none"
+      fi
+    done
+    idx="$METAL_CACHE/com.apple.metal/archiveUsage.db/data.mdb"
+    full=$(cat "$work/gpu-mdbfull" 2>/dev/null || echo 0)
+    if [ -f "$idx" ]; then
+      n=$(stat -f %z "$idx" 2>/dev/null || echo 0)
+      # (the events can be an older index's, or another bundle's cache's: they don't make this one full)
+      if [ "${full:-0}" -gt 0 ]; then note="; $full MDB_MAP_FULL events in game/Wine processes during the last $GPU_HOURS hours; current index fullness unknown (compiled shaders are still cached)"
+      elif [ "$n" -ge 1000000 ]; then note=", near its map's size (about 1 MB; no MDB_MAP_FULL events in the last $GPU_HOURS hours)"
+      else note=""; fi
+      echo "  archive usage index (com.apple.metal/archiveUsage.db): $n bytes$note"
     else
-      echo "  $c: none"
+      echo "  archive usage index (com.apple.metal/archiveUsage.db): none"
     fi
-  done
-  idx="$METAL_CACHE/com.apple.metal/archiveUsage.db/data.mdb"
-  full=$(cat "$work/gpu-mdbfull" 2>/dev/null || echo 0)
-  if [ -f "$idx" ]; then
-    n=$(stat -f %z "$idx" 2>/dev/null || echo 0)
-    # (the events can be an older index's, or another bundle's cache's: they don't make this one full)
-    if [ "${full:-0}" -gt 0 ]; then note="; $full MDB_MAP_FULL events in game/Wine processes during the last $GPU_HOURS hours; current index fullness unknown (compiled shaders are still cached)"
-    elif [ "$n" -ge 1000000 ]; then note=", near its map's size (about 1 MB; no MDB_MAP_FULL events in the last $GPU_HOURS hours)"
-    else note=""; fi
-    echo "  archive usage index (com.apple.metal/archiveUsage.db): $n bytes$note"
   else
-    echo "  archive usage index (com.apple.metal/archiveUsage.db): none"
+    echo "Metal cache location unknown"
   fi
   echo
   # names only, never the command line (it has the account)
@@ -1154,11 +1175,9 @@ esac
 # redacted value may end a quoted string, REDACTED" or REDACTED\", not go on after one; a token
 # that begins as a JWT's header, eyJ..., is one even when cut off.)
 cat >"$work/leak-patterns" <<'EOF'
--set[[:space:]]+username[[:space:]]+[^R[:space:]]
---registry-token[[:space:]]+-t[[:space:]]+[^T]
---session=[^R]
---session=REDACTED[^[:space:],;)}"'\\]
---session=REDACTED\\*["'][A-Za-z0-9]
+-set[[:space:]]+username[[:space:]]+[^[:space:]]
+--registry-token[[:space:]]+-t[[:space:]]+[^[:space:]]
+--session=[^[:space:]]
 eyJ[A-Za-z0-9_-]{8}
 EOF
 # found <grep options>: a match, or grep failed (the check fails closed); found_name: the same
@@ -1167,15 +1186,21 @@ EOF
 found() { LC_ALL=C grep -q "$@"; [ $? != 1 ]; }
 found_name() {  # <file> <grep options>
   local f=$1; shift
-  LC_ALL=C sed -E 's/NAME|ACCOUNT|USER|REDACTED|TOKEN|EMAIL|MAC-ADDRESS|IP6|IP//g' "$f" | LC_ALL=C grep -q "$@"
-  [ $? != 1 ]
+  LC_ALL=C sed -E 's/NAME|ACCOUNT|USER|REDACTED|TOKEN|EMAIL|MAC-ADDRESS|IP6|IP//g' "$f" | LC_ALL=C grep "$@" >/dev/null
+  [ "${PIPESTATUS[*]}" != "0 1" ]
+}
+found_token() {
+  sed -E 's/(-set[[:space:]]+username[[:space:]]+|--session=)REDACTED(\\*["'\'']?)($|[[:space:],;)}])/\3/g
+          s/--registry-token[[:space:]]+-t[[:space:]]+TOKEN(\\*["'\'']?)($|[[:space:],;)}])/\2/g' "$1" |
+    grep -E -f "$work/leak-patterns" >/dev/null
+  [ "${PIPESTATUS[*]}" != "0 1" ]
 }
 ( cd "$out" && find . -type f ) | sed 's|^\./||' | while IFS= read -r rel; do
   f="$out/$rel"
   if { [ -s "$literals" ] && found_name "$f" -i -F -f "$literals"; } ||
      { [ -s "$literals_short" ] && found_name "$f" -i -w -F -f "$literals_short"; } ||
      found -F -e "$HOME/" -e "$H/" -e "/Users/$(id -un)/" "$f" ||
-     found -E -f "$work/leak-patterns" "$f"; then
+     found_token "$f"; then
     rm -f "$f"
     echo "$rel"
   fi

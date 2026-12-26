@@ -211,13 +211,13 @@ analyze() {
     }
     # --mark: window k (by its STATS line) is in the interval; a line with t=: in it by line
     # and second (a second device counts t afresh)
-    function ink(k) { return !marked || (k >= ks && k <= ke) }
+    function ink(k) { return (!skip || tof[k] > skip || (k > nw && lastT >= skip)) && (!marked || (k >= ks && k <= ke)) }
     # NATIVEFS: the longest transition, from "... in <ms> ms"
     function nfms(l, what,    v) {
       v = l; if (!sub(/.* in /, "", v)) return; sub(/ ms.*/, "", v)
       if (num(v) > nfmax) { nfmax = num(v); nfmaxw = what }
     }
-    function int_t(t) { return !marked || (FNR > ivlo && FNR < ivhi && t >= tof[ks] && t <= tof[ke]) }
+    function int_t(t) { return !marked || (ks <= ke && FNR > ivlo && FNR < ivhi && t >= tof[ks] && t <= tof[ke]) }
     BEGIN { vs = -1; wstart = -1; useg = 1; lastmw = 1 }
 
     # Pass 1 (the log is read twice): which STATS seconds the window was hidden or switching in.
@@ -309,6 +309,7 @@ analyze() {
     }
     FNR <= 5 && /^SWTOR on Mac [^:]*: engine / {
       header = 1
+      arm64 = /: engine arm64 mach9-/
       if (index($0, ", d9mt ")) { d9id = $0; sub(/.*, d9mt /, "", d9id); sub(/, started .*/, "", d9id) }
     }
     /^SWTOR on Mac attempt:/ {
@@ -677,7 +678,7 @@ analyze() {
     / DIAG MEM frame=/ {
       last_mpres = 0
       if (!ink(kw + 1)) next
-      a = num(field("allocatedMiB")); if (a > diagPeak) diagPeak = a
+      a = num(field("allocatedMiB")); if (a > memPeak) memPeak = a
       fr = num(field("frame")); if (fr > lastFrame) lastFrame = fr
       # Mullion'"'"'s: the process footprint and the system'"'"'s swap at each sample
       v = field("footprintMiB"); if (v != "") { hasfp = 1; if (num(v) > fpPeak) fpPeak = num(v) }
@@ -750,6 +751,7 @@ analyze() {
       # (and every one of its STATS lines counted: nothing else took any out)
       if (marklen > 0) print "interval_ok=" ((marked && !ivshort && !ivempty && !ivdev && ivcov == marklen && !ivgap && !ivsettlegap && !hsecs && nall == ke - ks + 1) ? "yes" : "no")
       print "data=" (d == "" ? "nothing left out or lost" : substr(d, 3))
+      if (arm64 && settings == "" && nfw ~ /^(on|off)$/) settings = "native fullscreen=" nfw " (only recorded setting)"
       if (settings != "") print "settings=" settings
       if (sset != "") print "settings_set=" sset
       if (conds != "") print "conditions=" conds
@@ -806,7 +808,6 @@ analyze() {
           printf "att_cpu=%.2f ms/s (worst second %.2f)\n", attMs / na, attMax
           if (frames) printf "clears=%.1f folded, %.1f own pass\n", cfold / frames, cpass / frames
         }
-        if (memPeak) printf "mem_peak=%d\n", memPeak
         printf "att=%s\n", att
         if (nspl && frames) printf "split=%.1f (%.1f with a submit), %.0f MiB loaded again\n", spl / frames, splSub / frames, splMiB / frames
       } else {
@@ -818,7 +819,7 @@ analyze() {
         }
         if (rclass == "dx9") printf "att=%s\n", attoff ? "off" : "n/a"
       }
-      if (diagPeak > memPeak) printf "mem_peak=%d\n", diagPeak
+      if (memPeak) printf "mem_peak=%d\n", memPeak
       if (hasfp) printf "footprint_peak=%d\n", fpPeak
       if (hasswap) printf "swap_peak=%d\n", swapPeak
       if (ndrm) print "device_removed=" drm1 (ndrm > 1 ? sprintf(" (%d devices)", ndrm) : "")
@@ -983,15 +984,15 @@ analyze() {
     }' "$1" "$1"
 }
 
-get() { sed -n "s/^$1=//p" "$2" | head -1; }
+get() { LC_ALL=C sed -n -e "/^$1=/{" -e 's/^[^=]*=//p' -e q -e '}' "$2"; }
 
 # build_of <log>: "0.1.0-dev.1 cx-26.3.0-8 d9mt 68c7190" (app, Wine engine, d9mt) from the
 # wrapper's first line in wine.log (none in logs of 0.0.x); started_of <log>: its start time
 build_of() {
-  sed -n '1,5s/^SWTOR on Mac \([^:]*\): engine [^ ]* \([^,]*\), d9mt \([^,]*\), started .*/\1 \2 d9mt \3/p' "$1" | head -1
+  LC_ALL=C sed -n -e 's/^SWTOR on Mac \([^:]*\): engine [^ ]* \([^,]*\), d9mt \([^,]*\), started .*/\1 \2 d9mt \3/p' -e '5q' "$1" | LC_ALL=C sed -n 1p
 }
 started_of() {
-  sed -nE '1,5s/^SWTOR on Mac [^:]*: engine .*, started ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2})$/\1/p; 5q' "$1" | head -1
+  LC_ALL=C sed -nE -e 's/^SWTOR on Mac [^:]*: engine .*, started ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2})$/\1/p' -e '5q' "$1" | LC_ALL=C sed -n 1p
 }
 
 # The analysis files, one per session (AN[0] alone, or 2 to 5 side by side), the logs' names;
@@ -1189,7 +1190,7 @@ causes() {
 aba() {
   local o=$1 j f k ok=1 why miss label key unit x y z fk=d9mt_files fl="d9mt files" fre
   local a=${AN[$1]} b=${AN[$1 + 1]} c=${AN[$1 + 2]}
-  fre='^d3d9\.dll [0-9a-f]{12}, winemetal\.so [0-9a-f]{12}$'
+  fre='^d3d9\.dll [0-9a-f]{12}, (d9mtmetal|winemetal)\.so [0-9a-f]{12}$'
   echo "The last three as A/B/A (${LETTERS:$o:1}, ${LETTERS:$o + 1:1}, ${LETTERS:$o + 2:1}: ${ARMS[$o]}, ${ARMS[$o + 1]}, ${ARMS[$o + 2]}):"
   case "$(classes "$o" 3)" in
     dx9) ;;
@@ -1506,7 +1507,13 @@ if [ "$(get stats "${AN[0]}")" = 0 ]; then
   esac
 fi
 if [ -n "$KEEP" ]; then
-  version=$(sed -n 's/^# SWTOR on Mac \([^:]*\):.*/\1/p' "$LOGS/../../Application Support/SWTOR on Mac/env" 2>/dev/null | head -1 || true)
+  som="$LOGS/../../Application Support/SWTOR on Mac"
+  if [ -f "$som/env-arm64" ] && [ "$(cat "$som/generation" 2>/dev/null)" != legacy ]; then
+    version=$(get SWTOR_APP_VERSION "$som/env-arm64")
+  else
+    version=$(LC_ALL=C sed -n '1s/^# SWTOR on Mac \([^:]*\):.*/\1/p; 1q' "$som/env" 2>/dev/null || true)
+  fi
+  case "$version" in *[!0-9A-Za-z.+-]*) version="" ;; esac
   mkdir -p "$LOGS/sessions"
   dest="$LOGS/sessions/wine-$(date -r "$LOG" +%Y%m%d-%H%M)${version:+-$version}.log"
   cp "$LOG" "$dest"

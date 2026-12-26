@@ -151,7 +151,7 @@ classify_file() {
       TOUCHED_NOTES+=("$f") ;;
     *.md|docs/*|LICENSE*|COPYING*|.gitignore)
       AREA_DOCS=1 ;;
-    .github/*)
+    .github/*|.depot/workflows/*.yml)
       AREA_CI=1 ;;
     src/native/*|src/Info.plist|src/AppIcon.icon/*|src/assets/launcher/*|src/helpers/*|src/entitlements/*)
       AREA_NATIVE=1
@@ -161,13 +161,15 @@ classify_file() {
         src/helpers/*) add_fixture_group exception-ports; NEED_BTM=1 ;;
       esac ;;
     src/collect-logs.sh)
-      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group system-reports; add_fixture_group field-kit; add_fixture_group collect-logs-030 ;;
+      AREA_SCRIPTS=1; NEED_BTM=1; NEED_FAST_BUILD=1; add_fixture_group system-reports; add_fixture_group field-kit; add_fixture_group collect-logs-030 ;;
     scripts/session-report.sh|scripts/fixtures/session-report*|scripts/fixtures/mullion-session.log)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group session-report; add_fixture_group session-report-dx12; add_fixture_group field-kit ;;
     release-notes/*.xml|scripts/release*|scripts/check-appcast.swift|scripts/insert-legacy-item.awk)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group release-receipt; add_fixture_group appcast-030; add_fixture_group prebuilt-lock ;;
     src/backend/*)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group backend-030; add_fixture_group wrapper-arm64 ;;
+    scripts/test-btm.sh|src/som-shim.sh)
+      AREA_SCRIPTS=1; NEED_BTM=1; NEED_FAST_BUILD=1; add_fixture_group som-shim ;;
     scripts/*|src/*.sh|build.sh|*.lock)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; FIXTURE_ALL=1 ;;
     *)
@@ -176,9 +178,12 @@ classify_file() {
   esac
 }
 
+explicit_docs=$AREA_DOCS
+explicit_scripts=$AREA_SCRIPTS
+explicit_native=$AREA_NATIVE
 if [ "$WANT_AUTO" = 1 ]; then
   collect_changed_files
-  if [ "$WANT_FULL" = 0 ] && [ "${#CHANGED_FILES[@]}" -eq 0 ]; then
+  if (( !WANT_FULL && !AREA_DOCS && !AREA_CI && !AREA_SCRIPTS && !AREA_NATIVE && !AREA_DRIVERS && !${#CHANGED_FILES[@]} )); then
     echo "[verify] no changed files relative to $BASE; nothing to run"
     exit 0
   fi
@@ -198,21 +203,19 @@ if [ "$WANT_FULL" = 1 ]; then
   FIXTURE_ALL=1
   NEED_BTM=1
 else
-  if [ "$WANT_AUTO" = 0 ]; then
-    if [ "$AREA_SCRIPTS" = 1 ]; then
-      NEED_FAST_BUILD=1
-      FIXTURE_ALL=1
-    fi
-    if [ "$AREA_NATIVE" = 1 ]; then
-      NEED_FULL_BUILD=1
-      add_fixture_group version-table
-    fi
-    if [ "$AREA_DRIVERS" = 1 ]; then
-      NEED_FAST_BUILD=1
-      for g in prebuilt-lock wrapper-arm64 backend-030; do
-        add_fixture_group "$g"
-      done
-    fi
+  if [ "$explicit_scripts" = 1 ]; then
+    NEED_FAST_BUILD=1
+    FIXTURE_ALL=1
+  fi
+  if [ "$explicit_native" = 1 ]; then
+    NEED_FULL_BUILD=1
+    add_fixture_group version-table
+  fi
+  if [ "$AREA_DRIVERS" = 1 ]; then
+    NEED_FAST_BUILD=1
+    for g in prebuilt-lock wrapper-arm64 backend-030; do
+      add_fixture_group "$g"
+    done
   fi
 fi
 
@@ -245,19 +248,20 @@ run_cmd() {
 . scripts/release-notes.sh
 
 run_docs_checks() {
-  local notes
+  local notes version
+  if [ "$explicit_docs" = 1 ] || [ "$WANT_FULL" = 1 ]; then TOUCHED_NOTES=(release-notes/*.md); fi
   if [ "${#TOUCHED_NOTES[@]}" -gt 0 ]; then
     for notes in "${TOUCHED_NOTES[@]}"; do
-      [ -f "$notes" ] || continue
+      [ -f "$notes" ] && [ "$notes" != release-notes/README.md ] || continue
+      version=$(basename "$notes" .md)
+      case "$version" in *-dev.*) version="$version (development build)" ;; esac
       if [ "$DRY_RUN" = 1 ]; then
         echo "[dry-run] release-notes format check: $notes"
       else
         echo "[verify] release-notes format check: $notes"
-        check_release_notes_file "$notes" "$(basename "$notes" .md)"
+        check_release_notes_file "$notes" "$version"
       fi
     done
-  else
-    echo "[verify] docs-only: no release-notes/*.md touched; skipping build and fixtures"
   fi
 }
 

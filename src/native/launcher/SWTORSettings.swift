@@ -77,10 +77,10 @@ extension SWTORLauncherModel {
       .init(id: "settings-graphics", title: "Graphics", symbolName: "display", sections: [
         .init(id: "display", title: "Display", rows: [
           .init(id: "renderer", title: "Renderer", kind: .custom(AnyView(renderer.frame(width: 258)))),
-          toggle("metalfx", "MetalFX Upscaling", subtitle: "For DirectX 9, set in-game Anti-Aliasing to Off or Medium."),
           toggle("retina", "Retina Mode", subtitle: "Renders at 2× pixels (1080p scaling renders at 4K)."),
           toggle("native_fullscreen", "Native Fullscreen", subtitle: "Opens the game in its own fullscreen Space."),
         ] + ((values["renderer"] ?? "dx9") != "dx12" ? [
+          toggle("metalfx", "MetalFX Upscaling", subtitle: "Set in-game Anti-Aliasing to Off or Medium."),
           toggle("vsync", "VSync", subtitle: "Reduces screen tearing and overrides the in-game setting."),
         ] : [])),
         .init(id: "performance", title: "Performance", rows: [

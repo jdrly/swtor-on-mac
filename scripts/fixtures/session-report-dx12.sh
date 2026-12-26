@@ -199,7 +199,7 @@ fx_session_report_dx12() {
   sed 's/ Mullion: session v0\.5-alpha\.3-118-g1a2b3c4 / Mullion: session v0.5-alpha.3-174-g5d91494 /' "$R/mullion.log" >"$R/since24.log"
   sed 's/, v0\.5-alpha\.3-118-g1a2b3c4, /, v0.5-alpha.3-178-g23f4799, /' "$R/plain.log" >"$R/plain24.log"
   check "dx12 report: a build since the window lines without a window change, by the header's -174 or the wrapper's -178: no line that Mullion reports no visibility" \
-    eval '"$SR" "$R/since24.log" >"$R/since24.txt" 2>&1 && "$SR" "$R/plain24.log" >"$R/plain24.txt" 2>&1 && fk_in "$R/since24.txt" "^  Renderer +DirectX 12 on Mullion v0\.5-alpha\.3-174-g5d91494 " && ! grep -q "report window visibility" "$R/since24.txt" "$R/plain24.txt"'
+    eval '"$SR" "$R/since24.log" >"$R/since24.txt" 2>&1 && "$SR" "$R/plain24.log" >"$R/plain24.txt" 2>&1 && fk_in "$R/since24.txt" "^  Renderer +DirectX 12 on Mullion v0\.5-alpha\.3-174-g5d91494 " && fk_in "$R/plain24.txt" "^  Renderer .*178-g23f4799" && ! grep -q "report window visibility" "$R/since24.txt" "$R/plain24.txt"'
 
   # 5. D3DMetal: named, and no numbers to read
   sdx_head "swtor_RC2.exe, driver gptk (dxgi=gptk), D3DMetal 4.0b3 (imported: Evaluation environment for Windows games 4.0 beta 3)" >"$R/gptk.log"
@@ -230,8 +230,25 @@ fx_session_report_dx12() {
   check "dx12 report: d9mt and Mullion compared: different renderers, said first" eval 'sed -n 2p "$R/mixed.txt" | piped "^  These sessions ran on different renderers" && fk_in "$R/mixed.txt" "^  FPS: average +60\.0 +57\.1$" && fk_in "$R/mixed.txt" "^    the driver.s +1 \(100% of hitch time\) +1 \(37% of hitch time\)$"'
   "$SR" --compare "$R/d9mt.log" "$R/mullion.log" "$R/d9mt.log" >"$R/mixed-aba.txt" 2>&1
   check "dx12 report: an A/B/A across renderers: no A/B/A numbers" eval 'fk_in "$R/mixed-aba.txt" "^  the arms ran on different renderers \(their Renderer above\): no A/B/A numbers$" && ! grep -qE "drift|an A/A" "$R/mixed-aba.txt"'
-  check "dx12 report: the same renderer: no different renderers line" eval '! "$SR" --compare "$R/mullion.log" "$R/hitch-driver.log" | piped "different renderers"'
+  check "dx12 report: the same renderer: no different renderers line" eval '"$SR" --compare "$R/mullion.log" "$R/hitch-driver.log" >"$R/same.txt" && ! grep -q "different renderers" "$R/same.txt"'
 
+  local renderer
+  for renderer in dx9 dx12; do
+    {
+      echo 'SWTOR on Mac 0.3.0-dev.1: engine arm64 mach9-v0.8.1, d9mt f92d2a0, started 2026-12-24 20:00:00'
+      echo 'SWTOR on Mac attempt: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+      echo 'SWTOR on Mac native fullscreen: off'
+      if [ "$renderer" = dx9 ]; then
+        echo 'SWTOR on Mac d9mt files: d3d9.dll 0123456789ab, d9mtmetal.so ba9876543210'
+      else
+        echo 'SWTOR on Mac DirectX 12: swtor_RC2.exe, driver mullion (dxgi=dxmt), Mullion 21cb435'
+        echo 'SWTOR on Mac driver files: d3d12.dll 0123456789ab, winemetal.so ba9876543210'
+      fi
+      fk_arm 60
+    } >"$R/arm.log"
+    "$SR" --mark 10 --compare "$R/arm.log" "$R/arm.log" "$R/arm.log" >"$R/arm.txt"
+    check "$renderer 0.3 marked sessions compare" grep -q 'against the A mean' "$R/arm.txt"
+  done
   # 8. An A/B/A of Mullion arms by the driver files line: an unknown one isn't verified
   sed 's/^SWTOR on Mac driver files: .*/SWTOR on Mac driver files: unknown/' "$R/mullion.log" >"$R/unknown.log"
   "$SR" --compare "$R/mullion.log" "$R/unknown.log" "$R/totals.log" | sed -n '/^The last three as A\/B\/A/,$p' >"$R/mullion-aba.txt" 2>&1

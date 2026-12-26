@@ -18,14 +18,14 @@ shift
 unset WINELOADER WINELOADERNOEXEC WINEPRELOADRESERVE WINEPRELOADERDUMMYVAR WINESERVERSOCKET WINEDLLPATH
 unset WINEDLLOVERRIDES WINE_COMPATDB WINE_COMPATDB_FILE WINE_MAC_APP_NAME WINE_MAC_APP_BUNDLE WINE_MAC_APP_BUNDLE_ID WINE_MAC_APP_ICON
 unset WINE_MAC_STEAM_OVERLAY SWTOR_ATTEMPT_ID WINE_MACDRV_MOUSE_SCALE WINE_PROF_SERVICE WINE_COMPATDB_APP_PID
-unset SWTOR_NATIVE_FULLSCREEN SWTOR_APP_VERSION SWTOR_METALFX SWTOR_FPS_LIMIT_BATTERY
+unset MTL_HUD_ENABLED SWTOR_GAME_MODE SWTOR_NATIVE_FULLSCREEN SWTOR_APP_VERSION SWTOR_METALFX SWTOR_FPS_LIMIT_BATTERY
 for key in "${!WINE_HEAT_@}" "${!FEX_@}" "${!D9MT_@}" "${!MULLION_@}" "${!DXMT_@}" "${!DXVK_@}"; do
   unset "$key"
 done
 export SWTOR_WRAPPED=1 WINEPREFIX="$som/prefix-arm64" SWTOR_ENGINE="$runtime"
 export FEX_HARDWARE_TSO=1 FEX_APP_DATA_LOCATION="$cache/fex" WINEDEBUG=-all
 export SWTOR_VSYNC=1
-renderer=dx9 fps=0 mouse_speed=1 debug_logging=0
+renderer=dx9 game_mode=1 hud=0 fps=0 mouse_speed=1 debug_logging=0
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in
     FEX_HARDWARE_TSO=1) ;;
@@ -37,8 +37,9 @@ while IFS= read -r line || [ -n "$line" ]; do
     SWTOR_DEBUG_LOGGING=[01]) debug_logging=${line#*=} ;;
     SWTOR_APP_VERSION=*[!0-9A-Za-z.+-]*) exit 1 ;;
     SWTOR_APP_VERSION=?*) export "${line?}" ;;
-    MTL_HUD_ENABLED=[01]|SWTOR_METALFX=[01]|SWTOR_NATIVE_FULLSCREEN=[01]|\
-    SWTOR_FPS_LIMIT_BATTERY=[01]|SWTOR_GAME_MODE=[01]) export "${line?}" ;;
+    MTL_HUD_ENABLED=[01]) hud=${line#*=} ;;
+    SWTOR_GAME_MODE=[01]) game_mode=${line#*=} ;;
+    SWTOR_METALFX=[01]|SWTOR_NATIVE_FULLSCREEN=[01]|SWTOR_FPS_LIMIT_BATTERY=[01]) export "${line?}" ;;
     *) exit 1 ;;
   esac
 done <"$som/env-arm64"
@@ -113,11 +114,14 @@ case "$game" in
       export MULLION_CONFIG_FILE="Z:$config"
     fi ;;
 esac
-export WINE_MACDRV_MOUSE_SCALE="$mouse_speed"
+export WINE_MACDRV_MOUSE_SCALE="$mouse_speed" MTL_HUD_ENABLED="$hud"
 export WINE_MAC_APP_NAME="Star Wars - The Old Republic"
-export WINE_MAC_APP_BUNDLE="$som/gamemode/$WINE_MAC_APP_NAME.app" WINE_MAC_APP_BUNDLE_ID=cz.jandrly.swtoronmac.swtor
-if [ -f "$WINE_MAC_APP_BUNDLE/Contents/Resources/app.icns" ]; then
-  export WINE_MAC_APP_ICON="$WINE_MAC_APP_BUNDLE/Contents/Resources/app.icns"
+bundle="$som/gamemode/$WINE_MAC_APP_NAME.app"
+if [ "$game_mode" = 1 ]; then
+  export WINE_MAC_APP_BUNDLE="$bundle" WINE_MAC_APP_BUNDLE_ID=cz.jandrly.swtoronmac.swtor
+fi
+if [ -f "$bundle/Contents/Resources/app.icns" ]; then
+  export WINE_MAC_APP_ICON="$bundle/Contents/Resources/app.icns"
 fi
 dir=${path%/*}
 if [ "$dir" = "$path" ]; then dir=.; fi

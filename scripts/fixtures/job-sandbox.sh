@@ -4,6 +4,11 @@
 # suite's own end isn't a check of the suite, so its counts stay as they are). The functions use
 # the suite's SANDBOX, H, SOM, LOGS, BS_WINE and fail.
 
+sandbox_launcher() {
+  printf '#!/bin/sh\nexit 0\n' >"$1"
+  chmod 755 "$1"
+}
+
 # keep_repro: the reproducer set after a failure, in repro/ (small; the heavy children go after
 # it): the run's inputs (inputs.txt), SWTOR on Mac's files with the prefix's registry, its logs,
 # Broadsword's bin/ and bin-real/, and the sizes of what home/ held. False if any of it couldn't be
@@ -69,6 +74,23 @@ fx_ls() { (cd "$D/$1" && find . -type f | LC_ALL=C sort | sed 's|^\./||' | tr '\
 fx_job_sandbox() {
   D=$1
   mkdir -p "$D"
+  local app="$D/target.app" flag rc
+  mkdir -p "$D/scripts" "$D/bin" "$app/Contents/"{Resources,MacOS}
+  cp scripts/restage-mac.sh "$D/scripts/"
+  printf '#!/bin/sh\nexit 0\n' >"$D/build.sh"
+  printf '#!/bin/sh\necho "$2" >"$DEST"\nexit 17\n' >"$D/bin/ditto"
+  touch "$app/Contents/Resources/app.properties" "$app/Contents/MacOS/SWTORonMac"
+  chmod +x "$app/Contents/MacOS/SWTORonMac" "$D/build.sh" "$D/bin/ditto"
+  for flag in --target --identity; do
+    rc=0
+    "$BASH" "$D/scripts/restage-mac.sh" "$flag" >"$D/error" 2>&1 || rc=$?
+    check "restage requires a value for $flag" test "$rc" = 2
+  done
+  check "restage resolves relative paths before cd" eval '(cd "$D/bin" && "$BASH" ../scripts/restage-mac.sh --dry-run --target ../target.app)'
+  rc=0
+  DEST="$D/dest" PATH="$D/bin:$PATH" "$BASH" "$D/scripts/restage-mac.sh" --target "$app/" || rc=$?
+  check "restage stages outside the target" eval '[ "$rc" = 17 ] && grep -qF "$app.restage." "$D/dest"'
+  check "restage cleans failed copies" test -z "$(find "$D" -name '*.restage.*')"
   fx_end pass 0 -
   check "job sandbox: a pass keeps the text only" test "$(fx_ls pass)" = "inputs.txt install.txt "
   fx_end fail 1 -

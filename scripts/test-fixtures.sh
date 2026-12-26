@@ -139,7 +139,7 @@ if [ "$JOBS" = 1 ]; then
   for g in $FX_GROUPS; do run_group "$g"; done
 else
   mkdir "$ROOT/jobs"
-  trap 'kill $(jobs -p) 2>/dev/null; exit 143' INT TERM HUP
+  trap 'kill $(jobs -p) 2>/dev/null || true; exit 143' INT TERM HUP
   pids=() n=0
   for g in $FX_GROUPS; do
     # (bash 3.2 has no wait -n)

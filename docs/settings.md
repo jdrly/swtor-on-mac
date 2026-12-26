@@ -7,14 +7,21 @@ The main window, the Play SWTOR button and the Settings window in detail. The [R
 In **Graphics > Display**, I turn **VSync** on by default for DirectX 9 to reduce
 screen tearing. I override the game's Vertical Sync setting whether VSync is on
 or off. I hide the switch for DirectX 12 and keep the preference for the next
-DirectX 9 session.
+DirectX 9 session. I also hide **MetalFX Upscaling** on DirectX 12. On
+DirectX 9 I use it to render the scene at two thirds of the display resolution.
+
+When I turn **Game Mode** off in **Game & Input**, I keep the game icon in
+the Dock and Cmd+Tab. I still see the game name in Cmd+Tab and the menu bar,
+but the Dock can label it `wine`. I request Game Mode only when the switch is on.
+I apply the Metal HUD to the game and leave the session helpers alone.
 
 In **Graphics > Performance**, I offer **Off**, **30**, **40**, **60** and **120**
 for **Frame Rate Limit** on both renderers. I read an older 45 FPS limit as 40.
 The display can still limit the actual frame rate.
 
 I save changes in click order. Play waits for them to finish. If a save fails,
-I show the error and cancel that launch.
+I show the error and cancel that launch. If I quit while saving, I keep the
+window open when the save fails.
 
 ## The window in 0.1
 

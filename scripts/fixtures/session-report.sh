@@ -52,9 +52,29 @@ LOG
   echo 'info:  STATECACHE off (D9MT_STATE_CACHE=0)' >"$R/off.log"
   check "report: XFER-SUMMARY when the device was released" eval '"$REPORT_SH" "$R/wine.log" | grep -F "copy 9, resolve 1, blit 5 (scaled 5, linear 4, convert 1, msaa 0), left alone 1 (session total)" >/dev/null'
   check "report: state cache off" eval '"$REPORT_SH" "$R/off.log" | grep -F "off (D9MT_STATE_CACHE=0)" >/dev/null'
-  check "report: no flush cap rows without its lines" eval '! "$REPORT_SH" "$R/off.log" | grep -i "flush cap" >/dev/null'
+  check "report: no flush cap rows without its lines" eval '"$REPORT_SH" "$R/off.log" >"$R/off.txt" && ! grep -qi "flush cap" "$R/off.txt"'
   check "report: --compare with both" eval '"$REPORT_SH" --compare "$R/wine.log" "$R/off.log" | grep "Pipeline state cache.*ok, 40 entries.*off (D9MT_STATE_CACHE=0)" >/dev/null'
   check "report: no visibility lines, every second counts" eval '! has "window hidden" && ! has "with the hidden seconds" && grep -qE "^  FPS: average +60\.0$" "$R/report.txt"'
+  {
+    echo 'warn: HITCH frame=2 dtMs=100'
+    echo 'warn: COMPILE frame=2 dtMs=100'
+    echo 'info: DIAG MEM frame=2 allocatedMiB=9000'
+    echo 'warn: THREADCPU 1.0 s: process 500 ms'
+    echo 'warn: RAWMOUSE 1.0 s: gcmouse 20 events'
+    fk_st 1 60
+    echo 'info: DIAG MEM frame=70 allocatedMiB=7200'
+    echo 'warn: STATS t=2 fps=60 allocMiB=5000'
+  } >"$R/skip.log"
+  "$REPORT_SH" --skip 1 "$R/skip.log" >"$R/skip.txt"
+  check "report: memory peak after skip" grep -Eq 'Memory peak .* +7200$' "$R/skip.txt"
+  check "report: no skipped CPU or mouse samples" eval '! grep -E "THREADCPU seconds|GCMouse events" "$R/skip.txt"'
+  check "report: no skipped hitches" grep -Eq 'Hitches .* +0$' "$R/skip.txt"
+  local som="$R/root/home/Library/Application Support/SWTOR on Mac"
+  mkdir -p "$som" "$R/root/home/Library/Logs/SWTOR on Mac"
+  echo '# SWTOR on Mac 0.1.18: settings' >"$som/env"
+  echo SWTOR_APP_VERSION=0.3.0-dev.1 >"$som/env-arm64"
+  SWTOR_ON_MAC_ROOT="$R/root" "$REPORT_SH" --keep "$R/wine.log" >"$R/keep.txt"
+  check "report: --keep uses the active version" grep -q '^Saved a copy: .*[-]0\.3\.0-dev\.1\.log$' "$R/keep.txt"
   fx_session_report_visibility
 }
 
