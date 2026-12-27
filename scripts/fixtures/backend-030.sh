@@ -114,6 +114,14 @@ fx_030_receipt() {
   fx_030_launch Battery "$game"
   check "no launch arguments on stdout" test ! -s "$d/launch"
   check "DX9 state cache verified" grep -Fxq state_cache=isolated "$receipt"
+  check "local revision in receipt" grep -Fxq d9mt_revision=abcdef0123456789 "$receipt"
+  check "local revision in header" grep -Fq ', d9mt abcdef0,' "${receipt%/*}/wine.log"
+  echo 'heat pid 123 exe swtor.exe mode count skip seconds 1.0 threads 1 eventcount' >"${receipt%/*}/heat-123.log"
+  "$resources/session-report.sh" "${receipt%/*}/wine.log" >"$d/report"
+  check "missing wake mode" grep -Fq 'WARNING: WINE_HEAT_WAKE=eventcount' "$d/report"
+  echo 'heat pid 123 exe swtor.exe mode count skip eventcount seconds 1.0 threads 1' >"${receipt%/*}/heat-123.log"
+  "$resources/session-report.sh" "${receipt%/*}/wine.log" >"$d/report"
+  check "observed wake mode" grep -Fq 'Wake mode: eventcount' "$d/report"
   check "DX9 log" test -s "${receipt%/*}/wine.log"
   check "DX9 fallback forces VSync" grep -Fxq DXVK_CONFIG=d3d9.presentInterval=1 "$receipt"
   sed '/^SWTOR_VSYNC=/d; s/^SWTOR_FPS_LIMIT=40$/SWTOR_FPS_LIMIT=45/' "$som/env-arm64" >"$d/old-env"
@@ -180,6 +188,16 @@ mkdir "$prefix/dosdevices"
   fx_030_reject 'D:\swtor.exe' 'native d3dx9_43.dll in game'
   rm "$bs/game/D3DX9_43.DLL" "$system/d3dx9_43.dll" "$prefix/dosdevices/d:"
   rmdir "$prefix/dosdevices"
+  local manifest=$som/engine-arm64/MANIFEST
+  cp "$manifest" "$d/manifest"
+  cp "$som/manifest-arm64.sha256" "$d/inventory"
+  hash=$(som_sha256_file "$bridge")
+  sed "/d3d9.dll/s/^[0-9a-f]*/$hash/" "$d/manifest" >"$manifest"
+  sed "s|^.*  ./MANIFEST$|$(som_sha256_file "$manifest")  ./MANIFEST|" "$d/inventory" >"$som/manifest-arm64.sha256"
+  fx_030_reject "$game" components
+  check "stale manifest named" grep -Fq 'mismatch: ../prefix-arm64/drive_c/windows/system32/d3d9.dll' "$receipt"
+  mv "$d/manifest" "$manifest"
+  mv "$d/inventory" "$som/manifest-arm64.sha256"
   mv "$bridge" "$d/bridge"
   cp "$lib/aarch64-unix/d9mtmetal.so" "$bridge"
   fx_030_reject "$game" components
@@ -201,7 +219,14 @@ mkdir "$prefix/dosdevices"
 fx_030_logs() {
   local logs="$d/home/Library/Logs/SWTOR on Mac" i id
   rm -f "$logs"/wine.log*
-  for i in 1 2 3 4 5 6; do fx_030_launch AC "$game"; cp "$logs/wine.log" "$d/start.$i"; done
+  for i in 1 2 3 4 5 6; do
+    fx_030_launch AC "$game"
+    cp "$logs/wine.log" "$d/start.$i"
+    touch "$logs/heat-$i.log" "$logs/heat-requests-$i.log"
+  done
+  check "old counters expire" eval '! compgen -G "$logs/heat-*1.log*"'
+  check "counters follow wine.log" test -f "$logs/heat-2.log.4"
+  check "requests follow wine.log" test -f "$logs/heat-requests-5.log.1"
   check "wine.log is the last start" cmp "$logs/wine.log" "$d/start.6"
   for i in 1 2 3 4; do check "wine.log.$i" cmp "$logs/wine.log.$i" "$d/start.$((6 - i))"; done
   check "five starts kept" test ! -e "$logs/wine.log.5"
@@ -396,7 +421,11 @@ fx_backend_030() {
     check "no shell diagnostics without HOME" test ! -s "$d/stderr"
   fi
   fx_030_cache "$d/cache-lock"
-  scripts/stage-components.sh --standin "$payload"
+  scripts/stage-components.sh --standin "$d/standin"
+  echo ' eventcount' >>"$d/standin/wine/ntdll/ntdll.so"
+  echo 'commit: abcdef0123456789' >"$d/standin/d9mt/VERSION"
+  echo 'commit: 123456789abcdef0' >"$d/standin/mullion/VERSION"
+  SWTOR_ON_MAC_COMPONENTS_DIR="$d/standin" scripts/stage-components.sh --bundle "$payload"
   mkdir -p "$tree/bin" "$tree/lib/wine/"{,dxgi/dxmt/}aarch64-{windows,unix} "$app/Contents/Resources" "$wine/bin" "$bs/game"
   mkdir "$app/Contents/MacOS"
   echo '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>launcher</string></dict></plist>' >"$app/Contents/Info.plist"

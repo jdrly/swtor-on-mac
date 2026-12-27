@@ -36,7 +36,7 @@ echo generation=arm64 >>"$tmp"
 [ "${WINE_HEAT_WAKE:-}" = eventcount ] || reject WINE_HEAT_WAKE
 [ -z "${WINE_COMPATDB_FILE+x}" ] || reject WINE_COMPATDB_FILE
 [ "${WINE_COMPATDB:-}" = 'exe=*;emulate_modeset=false
-exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe
+exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe;env=MULLION_USE_DEFAULT_METAL_CACHE=1
 exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe' ] || reject WINE_COMPATDB
 [ -z "${WINE_MAC_STEAM_OVERLAY+x}" ] || reject WINE_MAC_STEAM_OVERLAY
 [ -z "${DXVK_CONFIG_FILE+x}" ] || reject DXVK_CONFIG_FILE
@@ -109,7 +109,7 @@ check_files() (
   cd "$engine" || exit 1
   lib=wine.app/Contents/SharedSupport/wine/lib/wine
   dxmt=$lib/dxgi/dxmt
-  files=(VERSION "$lib"/aarch64-unix/{ntdll,compatdb,winemac,libarm64ecfex,d9mtmetal}.so
+  files=(VERSION MANIFEST components.sha256 "$lib"/aarch64-unix/{ntdll,compatdb,winemac,libarm64ecfex,d9mtmetal}.so
     "$lib"/aarch64-windows/{d3dx9_43,libarm64ecfex,xtajit64,d9mtmetal}.dll
     "$dxmt"/aarch64-unix/winemetal.so "$dxmt"/aarch64-windows/{d3d12,d3d12core,dxgi,winemetal,d3d11,d3d10core}.dll
     ../prefix-arm64/drive_c/windows/system32/d3d9.dll)
@@ -119,16 +119,58 @@ check_files() (
   [ ! "$lib/aarch64-unix/d9mtmetal.so" -ef "$dxmt/aarch64-unix/winemetal.so" ] || exit 1
   if [ "$(uname -s)" = Darwin ]; then sha=(shasum -a 256); else sha=(sha256sum); fi
   "${sha[@]}" "${files[@]}" | awk -v count="${#files[@]}" '
+    FILENAME == "components.sha256" {
+      if ($2 == "./fex/aarch64-windows/libwow64fex.dll" && length($1) == 64 && $1 ~ /^[a-f0-9]+$/) wow = $1
+      next
+    }
+    FILENAME == "MANIFEST" {
+      if (/^(ntdll|macdrv|d3dx9|fex|d9mt|mullion)_revision=(unknown|[0-9a-f]+)$/ || /^wine_eventcount=(yes|no)$/) {
+        split($0, meta, "=")
+        if (++seen[meta[1]] > 1 || length(meta[2]) > 40) failed = 1
+        fields++
+        print; next
+      }
+      name = $2; sub(/^.*\//, "", name)
+      staged[name] = $1
+      next
+    }
     FILENAME != "-" { expected[$2] = $1; next }
     {
       print
       path = ($2 ~ /\/system32\/d3d9.dll$/ ? "./d3d9.dll" : "./" $2)
-      if ($1 != expected[path]) { print "mismatch: " $2; failed = 1 }
+      name = $2; sub(/^.*\//, "", name)
+      if (name == "xtajit64.dll") name = "libarm64ecfex.dll"
+      if ($1 != expected[path] || (name ~ /\.(dll|so)$/ && name != "compatdb.so" && $1 != staged[name])) {
+        print "mismatch: " $2; failed = 1
+      }
     }
-    END { exit failed || FNR != count }
-  ' "$som/manifest-arm64.sha256" -
+    END {
+      # I ship the WOW64 DLL in the payload but leave the Mach9 WOW64 runtime alone.
+      if (!wow || wow != staged["libwow64fex.dll"]) failed = 1
+      else print wow "  payload/libwow64fex.dll"
+      exit failed || fields != 7 || FNR != count
+    }
+  ' "$som/manifest-arm64.sha256" components.sha256 MANIFEST -
 )
 check_files >>"$tmp" || reject components
+
+rotate_heat() {
+  local i suffix f target
+  for i in 4 3 2 1 0; do
+    suffix=.$i
+    if [ "$i" = 0 ]; then suffix=""; fi
+    for f in "$logs"/heat-*.log"$suffix"; do
+      [[ ${f##*/} =~ ^heat-(requests-)?[0-9]+\.log(\.[1-4])?$ ]] || continue
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      if [ "$i" = 4 ]; then
+        rm -f "$f" || return 1
+      else
+        target=${f%"$suffix"}.$((i + 1))
+        [ ! -e "$target" ] && [ ! -L "$target" ] && mv "$f" "$target" || return 1
+      fi
+    done
+  done
+}
 
 open_log() {
   local i f fresh
@@ -136,6 +178,7 @@ open_log() {
   for f in "$logs/wine.log" "$logs"/wine.log.{1,2,3,4}; do
     [ ! -L "$f" ] && { [ ! -e "$f" ] || [ -f "$f" ]; } || return 1
   done
+  rotate_heat || return 1
   if [ -f "$logs/wine.log" ]; then
     for i in 3 2 1; do
       [ ! -f "$logs/wine.log.$i" ] || mv -f "$logs/wine.log.$i" "$logs/wine.log.$((i + 1))" || return 1
@@ -158,10 +201,11 @@ header() {
   awk -v app="${SWTOR_APP_VERSION:-unknown}" -v game="$game" -v attempt="$attempt" \
       -v started="$(date '+%Y-%m-%d %H:%M:%S')" '
     /^mach9_version=/ { sub(/^mach9_version=/, ""); mach9 = $0 }
-    /^(d9mt|mullion)_url=/ {
+    /_revision=|^wine_eventcount=/ || $2 ~ /\.(dll|so)$/ { components = components "SWTOR on Mac component: " $0 "\n" }
+    /_revision=/ {
       split($0, key, "_")
-      sub(/^.*-/, "")
-      pin[key[1]] = substr($0, 1, 7)
+      split($0, value, "=")
+      pin[key[1]] = substr(value[2], 1, 7)
     }
     $2 ~ /\/d3d9\.dll$/ { d9 = substr($1, 1, 12) }
     $2 ~ /\/d9mtmetal\.so$/ { bridge = substr($1, 1, 12) }
@@ -175,6 +219,8 @@ header() {
         print "SWTOR on Mac DirectX 12: swtor_RC2.exe, driver mullion (dxgi=dxmt), Mullion " pin["mullion"]
         print "SWTOR on Mac driver files: d3d12.dll " d12 ", winemetal.so " metal
       } else print "SWTOR on Mac d9mt files: d3d9.dll " d9 ", d9mtmetal.so " bridge
+      if (ENVIRON["WINE_HEAT_COUNT"] == "1") print "SWTOR on Mac heat: " game " WINE_HEAT_WAKE=eventcount"
+      printf "%s", components
     }
   ' "$engine/VERSION" "$tmp"
 }
@@ -184,6 +230,7 @@ publish passed
 if open_log; then
   printf '%s\n' "$header" || true
 else
+  unset WINE_HEAT_COUNT WINE_HEAT_LOG
   exec </dev/null >/dev/null 2>&1
 fi
 exec "$SWTOR_ENGINE/bin/wine" "$@"

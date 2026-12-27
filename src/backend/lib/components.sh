@@ -63,7 +63,7 @@ stage_components() {
     fi
     install -m 755 "$helper" "$tree/hold-launcher"
     install -m 755 "$BACKEND/launch-game.sh" "$tree/launch-game.sh"
-    cp "$SOURCE/VERSION" "$tree/"
+    cp "$SOURCE/VERSION" "$SOURCE/MANIFEST" "$tree/"
     mv "$WORK/payload" "$tree/components.sha256"
     lib=$tree/wine.app/Contents/SharedSupport/wine/lib/wine
     dst=$lib/dxgi/dxmt

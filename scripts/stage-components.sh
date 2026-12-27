@@ -10,7 +10,7 @@ die() { echo "stage-components: $*" >&2; exit 1; }
 
 mode=full
 case "${1:-}" in
-  --bundle|--mach9|--standin|--verify-release) mode=$1; shift ;;
+  --bundle|--mach9|--standin|--after-signing|--verify-release) mode=$1; shift ;;
 esac
 [ "$#" = 1 ] && [ -n "$1" ] || die "expected a staging directory"
 dest=${1%/}
@@ -43,7 +43,7 @@ for kind in $kinds; do
 done
 
 files="wine/ntdll/ntdll.so wine/macdrv/winemac.so wine/d3dx9/d3dx9_43.dll
-fex/aarch64-windows/libarm64ecfex.dll fex/aarch64-unix/libarm64ecfex.so
+fex/aarch64-windows/libarm64ecfex.dll fex/aarch64-windows/libwow64fex.dll fex/aarch64-unix/libarm64ecfex.so
 d9mt/aarch64-windows/d3d9.dll d9mt/aarch64-windows/d9mtmetal.dll d9mt/aarch64-unix/d9mtmetal.so
 d9mt/VERSION d9mt/LICENSE d9mt/THIRD_PARTY_NOTICES.md d9mt/bridge/COPYING.LIB d9mt/bridge/LICENSE
 d9mt/LICENSES/DXVK-LICENSE.txt d9mt/LICENSES/LLVM-ConvertUTF-Unicode.txt d9mt/LICENSES/LLVM-LICENSE.txt
@@ -63,11 +63,55 @@ validate() {
   [ ! "$root/d9mt/aarch64-unix/d9mtmetal.so" -ef "$root/mullion/aarch64-unix/winemetal.so" ] || die "shared bridge"
   [ ! -e "$root/d9mt/aarch64-unix/winemetal.so" ] || die "obsolete bridge"
 }
+manifest() (
+  cd "$1"
+  local kind sub rev url file wake=no
+  local -a binaries
+  for kind in ntdll macdrv d3dx9 fex d9mt mullion; do
+    case "$kind" in fex|d9mt|mullion) sub=$kind ;; *) sub=wine/$kind ;; esac
+    rev=""
+    if [ -f "$sub/VERSION" ]; then
+      rev=$(awk '{
+        sub(/^(commit|revision|sha)[ :=]+/, "")
+        if (/^[0-9a-f]+$/ && length >= 7 && length <= 40) { print; exit }
+      }' "$sub/VERSION")
+    fi
+    if [ -z "$rev" ] && [ ! -e LOCAL ]; then
+      url=${kind}_url
+      rev=$(printf '%s\n' "${!url}" | sed -nE 's/^.*-([0-9a-f]{40})\.tar\.xz$/\1/p')
+    fi
+    printf '%s_revision=%s\n' "$kind" "${rev:-unknown}"
+  done
+  if grep -aFq 'eventcount' wine/ntdll/ntdll.so; then wake=yes
+  elif [ -e LOCAL ]; then die "local ntdll.so lacks eventcount support"
+  elif [ ! -e STANDIN ]; then echo "WARNING: pinned ntdll.so lacks eventcount support" >&2
+  fi
+  echo "wine_eventcount=$wake"
+  for file in $files; do
+    case "$file" in *.dll|*.so) binaries+=("$file") ;; esac
+  done
+  if [ "$(uname -s)" = Darwin ]; then shasum -a 256 "${binaries[@]}"
+  else sha256sum "${binaries[@]}"; fi
+)
+
+write_manifest() {
+  manifest "$1" >"$1/MANIFEST.new"
+  mv -f "$1/MANIFEST.new" "$1/MANIFEST"
+}
+
+# I refresh the exact bridge digests after signing nested code, before signing the app.
+if [ "$mode" = --after-signing ]; then
+  validate "$dest"
+  write_manifest "$dest"
+  exit 0
+fi
 if [ "$mode" = --verify-release ]; then
   validate "$dest"
   cmp -s "$lock" "$dest/VERSION" || die "component lock changed"
   markers=$(find "$dest" -name STANDIN -o -name LOCAL)
   [ -z "$markers" ] || die "development components"
+  manifest "$dest" | cmp -s - "$dest/MANIFEST" || die "component manifest mismatch"
+  python3 -I "$here/check-objc-collisions.py" --warn "$dest/d9mt/aarch64-unix/d9mtmetal.so" "$dest/mullion/aarch64-unix/winemetal.so"
   exit 0
 fi
 [ ! -e "$dest" ] && [ ! -L "$dest" ] || die "destination exists"
@@ -102,6 +146,7 @@ fi
 if [ "$mode" != --mach9 ]; then
   cp "$lock" "$tmp/VERSION"
   validate "$tmp"
+  write_manifest "$tmp"
 fi
 if [ "$mode" = --mach9 ] || { [ "$mode" = full ] && [ -z "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ]; }; then
   archive=$(fetch mach9)

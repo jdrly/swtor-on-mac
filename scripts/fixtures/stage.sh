@@ -12,6 +12,10 @@ fx_stage_diff() {
   ( cd "$1" && find . ! -type d ) | while IFS= read -r f; do
     case $f in
       *.so) cmp -s "$1/$f" "$2/$f" || macho_same "$1/$f" "$2/$f" ;;
+      ./Contents/Resources/components-arm64/MANIFEST)
+        # I compare the signed libraries above. Their digests change with the signature.
+        cmp -s <(sed -E 's/^[0-9a-f]{64}(  .*\.so)$/signed\1/' "$1/$f") \
+               <(sed -E 's/^[0-9a-f]{64}(  .*\.so)$/signed\1/' "$2/$f") ;;
       ./Contents/Resources/VERSIONS) [ "$(grep -v '^sdk \|^source ' "$1/$f")" = "$(grep -v '^sdk \|^source ' "$2/$f")" ] ;;
       *) cmp -s "$1/$f" "$2/$f" ;;
     esac && [ "$([ -x "$1/$f" ] && echo x)" = "$([ -x "$2/$f" ] && echo x)" ] || echo "differs: $f"

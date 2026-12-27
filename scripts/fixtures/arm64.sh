@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 fx_game_rules() {
   printf '%s\n' 'exe=*;emulate_modeset=false' \
-    'exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe' \
+    'exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe;env=MULLION_USE_DEFAULT_METAL_CACHE=1' \
     'exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe'
 }
 
@@ -146,7 +146,7 @@ STUB
     done
   done
   local file
-  for file in heat-123.log.tmp heat-requests-123.log; do
+  for file in heat-123.log.tmp heat-requests-123.log HeAt-123.LOG.Tmp HEAT-Requests-123.Log; do
     ln -s "$d/missing" "$logs/$file"
     HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
     check "linked $file disables counters" grep -Fxq eventcount:unset:unset "$d/heat"
@@ -183,11 +183,35 @@ STUB
   if grep -rqF SecretCanary "$logs"; then bad "account argument logged"; else ok "no account argument logged"; fi
 }
 
+fx_objc_classes() {
+  local d=$1 checker=scripts/check-objc-collisions.py
+  python3 -I - "$d" <<'PY'
+from pathlib import Path
+from struct import pack
+import sys
+
+for name in ("CacheReader", "MullionCacheReader"):
+    strings = b"\0"
+    symbols = b""
+    for kind, symbol in [(0x0f, name), (0x01, "Imported"), (0xee, "Debug")]:
+        symbols += pack("<IBBHQ", len(strings), kind, 1, 0, 0)
+        strings += b"_OBJC_CLASS_$_" + symbol.encode() + b"\0"
+    header = pack("<8I", 0xfeedfacf, 0x0100000c, 0, 6, 1, 24, 0, 0)
+    command = pack("<6I", 2, 24, 56, 3, 56 + len(symbols), len(strings))
+    (Path(sys.argv[1]) / name).write_bytes(header + command + symbols + strings)
+PY
+  if python3 -I "$checker" "$d/CacheReader" "$d/CacheReader" 2>"$d/error"; then
+    bad "accepted colliding Objective-C classes"
+  else check "class collision named" grep -q 'collision: .*CacheReader' "$d/error"; fi
+  check "distinct classes with shared imports and debug symbols" python3 -I "$checker" "$d/CacheReader" "$d/MullionCacheReader"
+}
+
 fx_prebuilt_lock() {
   local -x SWTOR_ON_MAC_KIT_DIR="" SWTOR_ON_MAC_COMPONENTS_DIR="" RELEASE_DIR=release
   local d=$1 src=$1/staged flags rc kind archive hash path
   local components="$d/dist/SWTOR on Mac.app/Contents/Resources/components-arm64"
   mkdir -p "$d/scripts" "$components"
+  fx_objc_classes "$d"
   cp scripts/{stage-components,release,cache-env}.sh "$d/scripts/"
   cp prebuilt.lock "$d/"
   check "d9mt ARM64 release by commit" grep -Exq 'd9mt_url=https://github\.com/jdrly/d9mt/releases/download/arm64-builds/d9mt-arm64-[0-9a-f]{40}\.tar\.xz' prebuilt.lock
@@ -252,6 +276,19 @@ fx_prebuilt_lock() {
   rc=0
   SWTOR_ON_MAC_CACHE_DIR="$d/cache" "$d/scripts/stage-components.sh" "$d/bad" 2>"$d/error" || rc=$?
   check "damaged cache never committed" eval '[ "$rc" = 1 ] && grep -q "SHA-256 mismatch" "$d/error" && [ ! -e "$d/bad" ]'
+  if SWTOR_ON_MAC_COMPONENTS_DIR="$src" "$d/scripts/stage-components.sh" --bundle "$d/old" 2>"$d/error"; then
+    bad "accepted local Wine without eventcount"
+  else check "old Wine lacks eventcount" grep -q eventcount "$d/error"; fi
+  echo ' eventcount' >>"$src/wine/ntdll/ntdll.so"
+  echo 'commit: abcdef0123456789' >"$src/d9mt/VERSION"
+  SWTOR_ON_MAC_COMPONENTS_DIR="$src" "$d/scripts/stage-components.sh" --bundle "$d/local"
+  echo signature >>"$d/local/d9mt/aarch64-unix/d9mtmetal.so"
+  "$d/scripts/stage-components.sh" --after-signing "$d/local"
+  hash=$(som_sha256_file "$d/local/d9mt/aarch64-unix/d9mtmetal.so")
+  check "signed bridge digest" grep -Fxq "$hash  d9mt/aarch64-unix/d9mtmetal.so" "$d/local/MANIFEST"
+  check "local revision" grep -Fxq d9mt_revision=abcdef0123456789 "$d/local/MANIFEST"
+  check "local wake support" grep -Fxq wine_eventcount=yes "$d/local/MANIFEST"
+  check "no pin for missing metadata" grep -Fxq mullion_revision=unknown "$d/local/MANIFEST"
   rm "$src/mullion/aarch64-unix/winemetal.so"
   ln "$src/d9mt/aarch64-unix/d9mtmetal.so" "$src/mullion/aarch64-unix/winemetal.so"
   if SWTOR_ON_MAC_COMPONENTS_DIR="$src" "$d/scripts/stage-components.sh" "$d/bad" 2>"$d/error"; then
@@ -304,8 +341,9 @@ fx_collect_logs_030() {
   printf '%s\n' renderer=dx9 vsync=0 fps_limit=120 token=SettingsCanary >"$som/settings-03.conf"
   printf '%s\n' FEX_HARDWARE_TSO=1 SWTOR_VSYNC=1 SWTOR_FPS_LIMIT=120 'command=swtor.exe --session=EnvCanary' >"$som/env-arm64"
   echo 'AccountCanary UserCanary --session=CliCanary name@example.com' >"$logs/wine.log"
+  echo 'SWTOR on Mac heat: swtor.exe WINE_HEAT_WAKE=eventcount' >>"$logs/wine.log"
   printf '%s\n' wine_pid=12345 "verification=failed: components" >"$logs/launch-receipt.txt"
-  printf '%s\n' 'total release 100 wake_skipped 90 evc_wake 8 wake_none 2' 'thread 0001 name AccountCanary' >"$logs/heat-123.log"
+  printf '%s\n' 'heat pid 123 exe swtor.exe mode count seconds 1.0 threads 1' 'total release 100 wake_skipped 90 evc_wake 8 wake_none 2' 'thread 0001 name AccountCanary' >"$logs/heat-123.log"
   echo 'eyJLeakCanary' >"$logs/test.log"
   printf '#!/bin/sh\necho 2147483648\n' >"$d/bin/sysctl"
   chmod +x "$d/bin/sysctl"
@@ -315,6 +353,7 @@ fx_collect_logs_030() {
   check "leak check drops an incomplete token" grep -q 'logs/test.log' "$d/all"
   check "Mach9 crash report preserves the title" grep -Fxq 'Star Wars - The Old Republic' "$d/all"
   check "failure before stale session" eval 'unzip -p "$zip" "*/session-report.txt" | sed -n 1p | piped "failed"'
+  check "missing eventcount in Collect Logs" eval 'unzip -p "$zip" "*/session-report.txt" | piped "WARNING: WINE_HEAT_WAKE=eventcount"'
   check "Mach9 shortened report" grep -Fxq shortened "$d/all"
   unzip -Z1 "$zip" >"$d/names"
   check "crash entry hides the hostname" grep -q '/crash-reports/wine-NAME.hang$' "$d/names"

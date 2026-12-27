@@ -179,6 +179,7 @@ package() {
   local h fw stage
   for h in "$APP/Contents/Resources/helpers/"*; do sign --entitlements "$ENT/helpers.plist" "$h"; done
   while IFS= read -r -d '' h; do sign "$h"; done < <(find "$APP/Contents/Resources/components-arm64" -name '*.so' -print0)
+  scripts/stage-components.sh --after-signing "$APP/Contents/Resources/components-arm64"
   fw="$APP/$FW_REL"
   sign "$fw/Versions/B/Autoupdate"
   sign "$fw/Versions/B/Updater.app"

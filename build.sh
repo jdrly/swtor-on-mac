@@ -372,6 +372,7 @@ else
   for h in "$R/helpers/"*; do sign_with_entitlements "$ENT/helpers.plist" "$h"; done
   if [ "$component_mode" != --standin ] && [ ! -e "$R/components-arm64/STANDIN" ]; then
     while IFS= read -r -d '' f; do sign_item "$f"; done < <(find "$R/components-arm64" -name '*.so' -print0)
+    scripts/stage-components.sh --after-signing "$R/components-arm64"
   fi
   fw="$APP/Contents/Frameworks/Sparkle.framework"
   for f in "$fw/Versions/B/Autoupdate" "$fw/Versions/B/Updater.app" "$fw"; do sign_item "$f"; done

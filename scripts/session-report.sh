@@ -1493,12 +1493,43 @@ if [ -n "$COMPARE" ]; then
   exit 0
 fi
 
+wake_report() {
+  local log=$1 dir suffix game f pid found=""
+  case "${log##*/}" in wine.log|wine.log.[1-4]) ;; *) return ;; esac
+  game=$(LC_ALL=C sed -nE 's/^SWTOR on Mac heat: (swtor(_RC2)?\.exe) WINE_HEAT_WAKE=eventcount$/\1/p; 7q' "$log")
+  [ -n "$game" ] || return 0
+  dir=$(dirname "$log")
+  suffix=${log##*wine.log}
+  # I match the client because start.exe can give it a different PID from the receipt.
+  for f in "$dir"/heat-[0-9]*.log"$suffix"; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    pid=${f##*/heat-}
+    pid=${pid%.log*}
+    case "$pid" in *[!0-9]*) continue ;; esac
+    if ! LC_ALL=C awk -v pid="$pid" -v game="$game" '
+      NR == 1 && $1 == "heat" && $2 == "pid" && $3 == pid && $4 == "exe" && $5 == game && $6 == "mode" {
+        for (i = 7; i <= NF && $i != "seconds"; i++) if ($i == "eventcount") seen = 1
+        valid = seen && $i == "seconds"
+      }
+      { exit }
+      END { exit !valid }
+    ' "$f"; then
+      echo "WARNING: WINE_HEAT_WAKE=eventcount requested but unconfirmed in the heat mode header"
+      return 0
+    fi
+    found=1
+  done
+  if [ -n "$found" ]; then echo "Wake mode: eventcount"
+  else echo "WARNING: WINE_HEAT_WAKE=eventcount requested but no heat log found"; fi
+}
+
 [ $# -le 1 ] || usage
 LOG="${1:-$LOGS/wine.log}"
 [ -r "$LOG" ] || { echo "Cannot read $LOG" >&2; exit 1; }
 analysis "$LOG" "$tmp/a"
 AN=("$tmp/a")
 echo "SWTOR on Mac session report: $LOG"
+wake_report "$LOG"
 report
 if [ "$(get stats "${AN[0]}")" = 0 ]; then
   case "$(get rclass "${AN[0]}")" in
