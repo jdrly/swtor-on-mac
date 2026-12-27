@@ -104,6 +104,18 @@ final class SWTORLauncherModel: ObservableObject {
     return settings
   }
 
+  var overlayLines: [String] {
+    (values["overlay_lines"] ?? "").split(separator: ",").map(String.init)
+  }
+
+  func setOverlayLine(_ line: String, enabled: Bool) {
+    var lines = overlayLines
+    guard lines.contains(line) != enabled else { return }
+    if enabled { lines.append(line) }
+    else { lines.removeAll { $0 == line } }
+    if !lines.isEmpty { set("overlay_lines", lines.joined(separator: ",")) }
+  }
+
   func set(_ key: String, _ value: String) {
     guard canConfigure, values[key] != value else { return }
     refreshTask?.cancel()
@@ -256,6 +268,8 @@ extension SWTORLauncherModel {
     model.status = ["generation": "arm64"]
     model.values = ["renderer": preview == .readyDX12 ? "dx12" : "dx9", "vsync": "1", "native_fullscreen": "1",
                     "fps_limit": "60", "fps_limit_battery": "1", "retina": "1", "game_mode": "1",
+                    "overlay": "1", "overlay_lines": "fps,frametime,draws,version", "overlay_position": "top-right",
+                    "overlay_x": "-20", "overlay_y": "20",
                     "physical_keyboard": "1", "mouse_look_speed": "1"]
     switch preview {
     case .graphics, .input, .maintenance: model.navigation.openSettings(tabID: preview.rawValue)

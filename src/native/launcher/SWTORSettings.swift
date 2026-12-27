@@ -24,6 +24,54 @@ extension SWTORLauncherModel {
     })
   }
 
+  private func overlayLine(_ id: String, _ label: String) -> some View {
+    Toggle(label, isOn: Binding(
+      get: { self.overlayLines.contains(id) },
+      set: { self.setOverlayLine(id, enabled: $0) }
+    ))
+    .disabled(overlayLines == [id])
+  }
+
+  private func offset(_ key: String, _ axis: String) -> some View {
+    let value = Binding<Int>(
+      get: { Int(self.values[key] ?? "") ?? 0 },
+      set: { self.set(key, String(min(4096, max(-4096, $0)))) }
+    )
+    return HStack(spacing: 6) {
+      Text(axis)
+      TextField(axis, value: value, format: .number.grouping(.never))
+        .labelsHidden().multilineTextAlignment(.trailing).frame(width: 64)
+    }
+  }
+
+  private var overlaySection: LauncherSettingsSection {
+    var rows = [toggle("overlay", "Show Overlay")]
+    if values["overlay"] == "1" {
+      let lines = Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
+        GridRow { overlayLine("fps", "FPS"); overlayLine("frametime", "Frame time") }
+        GridRow { overlayLine("gpu", "GPU time"); overlayLine("draws", "Draws") }
+        GridRow { overlayLine("cpu", "d9mt CPU"); overlayLine("switches", "Switches") }
+        GridRow { overlayLine("version", "Version") }
+      }
+      .toggleStyle(.checkbox)
+      .disabled(!canConfigure)
+      let positions = ["top-left", "top-center", "top-right", "center-left", "center",
+                       "center-right", "bottom-left", "bottom-center", "bottom-right"]
+      let offsets = HStack(spacing: 16) {
+        offset("overlay_x", "X")
+        offset("overlay_y", "Y")
+      }.disabled(!canConfigure)
+      rows.append(.init(id: "overlay_lines", title: "Lines", kind: .custom(AnyView(lines))))
+      rows.append(.init(id: "overlay_position", title: "Position", kind: .menu(
+        options: positions.map { .init(id: $0, label: $0.replacingOccurrences(of: "-", with: " ").capitalized) },
+        selectionID: values["overlay_position"] ?? "top-right", enabled: canConfigure,
+        onSelect: { self.set("overlay_position", $0) }
+      )))
+      rows.append(.init(id: "overlay_offset", title: "Offset in Points", kind: .custom(AnyView(offsets))))
+    }
+    return .init(id: "overlay", title: "Performance Overlay", rows: rows)
+  }
+
   private func action(_ title: String, _ label: String, enabled: Bool,
                       perform: @escaping @MainActor () -> Void) -> LauncherSettingsRow {
     .init(id: label, title: title, kind: .action(labels: .init(idle: label),
@@ -87,7 +135,7 @@ extension SWTORLauncherModel {
           segments("fps_limit", "Frame Rate Limit", ["0", "30", "40", "60", "120"]),
           toggle("fps_limit_battery", "Only on battery"),
         ]),
-      ]),
+      ] + (values["renderer"] == "dx12" ? [] : [overlaySection])),
       .init(id: "settings-input", title: "Game & Input", symbolName: "keyboard", sections: [
         .init(id: "game", title: "Game", rows: [toggle("game_mode", "Game Mode"), toggle("metal_hud", "Metal HUD")]),
         .init(id: "controls", title: "Controls", rows: [

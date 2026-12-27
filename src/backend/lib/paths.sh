@@ -22,6 +22,7 @@ ENGINE=$SOM/engine-arm64
 RUNTIME=$ENGINE/wine.app/Contents/SharedSupport/wine
 PREFIX=$SOM/prefix-arm64
 SETTINGS=$SOM/settings-03.conf
+OVERLAY_SETTINGS=$SOM/overlay-03.conf
 ENV_FILE=$SOM/env-arm64
 MANIFEST=$SOM/manifest-arm64.sha256
 GENERATION=$SOM/generation

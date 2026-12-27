@@ -23,6 +23,27 @@ I save changes in click order. Play waits for them to finish. If a save fails,
 I show the error and cancel that launch. If I quit while saving, I keep the
 window open when the save fails.
 
+### Performance Overlay in 0.3
+
+In **Graphics > Performance Overlay**, I can show d9mt’s numbers in the
+DirectX 9 game. I can use Metal HUD separately, together with the overlay,
+or leave both off. I hide the section for DirectX 12 and keep my choices
+for DirectX 9, including when the DirectX 12 client is missing.
+
+| Setting | Default | What I can change |
+|---|---|---|
+| Show Overlay | Off | I can turn the overlay off without resetting the other controls. |
+| Lines | FPS, frame time, draws, version | I can also show GPU time, d9mt CPU time and switches. I keep at least one line selected. |
+| Position | Top Right | I choose any corner, the middle of any edge or the center. |
+| Offset in Points | X 0, Y 0 | I can move the overlay by up to 4096 points on either axis. Positive X moves right and positive Y moves down. |
+
+I save the overlay in `overlay-03.conf` so older 0.3 builds can read
+`settings-03.conf`. I import the previous overlay choices on migration.
+If I switch builds, I use **Repair Engine** to refresh the launch scripts.
+When I enable the overlay, I record the lines, position and offsets in
+the launch receipt, the `SWTOR on Mac overlay:` line in `wine.log` and the
+session report’s **Overlay** row.
+
 ## The window in 0.1
 
 - **SWTOR on Mac menu:** *About SWTOR on Mac*, *Check for Updates…*, *Settings…* (⌘,) and
@@ -163,10 +184,9 @@ messages. With the setting on:
   game's Space, holding the button turns the camera again. Mission Control isn't covered: macOS
   doesn't tell apps it opened.
 
-## Performance overlay (DirectX 9)
+## Performance overlay in 0.1 (DirectX 9)
 
-These settings are available through `som.sh set <key> <value>`. The Settings window controls
-are still pending. Drawing the overlay requires [d9mt overlay support](https://github.com/jdrly/d9mt/issues/132).
+In 0.1 I use `som.sh set <key> <value>` for the overlay. Drawing the overlay requires [d9mt overlay support](https://github.com/jdrly/d9mt/issues/132).
 The overlay and *Show Metal HUD* work independently. You can enable either, both or neither.
 
 | Key | Default | Accepted values |

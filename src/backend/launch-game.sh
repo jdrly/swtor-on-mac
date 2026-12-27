@@ -45,10 +45,31 @@ cap='unset'
 if [ "$game" = swtor.exe ]; then
   [ "${WINEDLLOVERRIDES:-}" = d3d9=n,b ] || reject WINEDLLOVERRIDES
   [ "${D9MT_FPS_CAP:-}" = "$fps" ] || reject D9MT_FPS_CAP
-  case "${SWTOR_VSYNC:-}:${DXVK_CONFIG:-}" in
-    1:d3d9.presentInterval=1|0:d3d9.presentInterval=0) echo "DXVK_CONFIG=$DXVK_CONFIG" >>"$tmp" ;;
-    *) reject DXVK_CONFIG ;;
-  esac
+  case "${SWTOR_VSYNC:-}" in 0|1) ;; *) reject DXVK_CONFIG ;; esac
+  [ "${DXVK_CONFIG:-}" = "d3d9.presentInterval=$SWTOR_VSYNC;d3d9.allowOutOfRangeVsDefs=True" ] || reject DXVK_CONFIG
+  echo "DXVK_CONFIG=$DXVK_CONFIG" >>"$tmp"
+  if [ -n "${SWTOR_OVERLAY+x}${!D9MT_OVERLAY*}" ]; then
+    [ "${SWTOR_OVERLAY:-}" = "${D9MT_OVERLAY:-}:${D9MT_OVERLAY_POS:-}:${D9MT_OVERLAY_OFFSET:-}" ] || reject D9MT_OVERLAY
+    unset SWTOR_OVERLAY
+    item='(fps|frametime|gpu|draws|cpu|switches|version)'
+    lines="^$item(,$item){0,6}$"
+    anchor='^(center|(top|center|bottom)-(left|right)|(top|bottom)-center)$'
+    coordinate='(0|-?[1-9][0-9]{0,3})'
+    offsets="^$coordinate,$coordinate$"
+    [[ ${D9MT_OVERLAY:-} =~ $lines && ${D9MT_OVERLAY_POS:-} =~ $anchor &&
+       ${D9MT_OVERLAY_OFFSET:-} =~ $offsets ]] || reject D9MT_OVERLAY
+    rest=$D9MT_OVERLAY
+    while [[ $rest = *,* ]]; do
+      first=${rest%%,*}
+      rest=${rest#*,}
+      [[ ,$rest, != *",$first,"* ]] || reject D9MT_OVERLAY
+    done
+    x=${D9MT_OVERLAY_OFFSET%,*} y=${D9MT_OVERLAY_OFFSET#*,}
+    (( x >= -4096 && x <= 4096 && y >= -4096 && y <= 4096 )) || reject D9MT_OVERLAY
+    [ -z "${D9MT_OVERLAY_SCALE+x}" ] || reject D9MT_OVERLAY
+    printf '%s\n' "D9MT_OVERLAY=$D9MT_OVERLAY" "D9MT_OVERLAY_POS=$D9MT_OVERLAY_POS" \
+      "D9MT_OVERLAY_OFFSET=$D9MT_OVERLAY_OFFSET" >>"$tmp"
+  fi
   scale=""
   if [ "${SWTOR_METALFX:-0}" = 1 ]; then scale=0.6666667; fi
   [ "${D9MT_SCENE_SCALE:-}" = "$scale" ] || reject D9MT_SCENE_SCALE
@@ -63,7 +84,7 @@ if [ "$game" = swtor.exe ]; then
 else
   [ "${WINEDLLOVERRIDES:-}" = 'd3d9=b;d3d12,d3d12core,dxgi,winemetal=b' ] || reject WINEDLLOVERRIDES
   [ -z "${DXVK_CONFIG+x}" ] || reject DXVK_CONFIG
-  [ -z "${!D9MT_*}" ] || reject d9mt
+  [ -z "${!D9MT_*}${SWTOR_OVERLAY+x}" ] || reject d9mt
   shaders=$cache/mullion/swtor_RC2.exe
   [ "${MULLION_SHADER_CACHE_PATH:-}" = "$shaders" ] && [ -z "${MULLION_SHADER_CACHE+x}${DXMT_CACHE_DIR+x}" ] &&
     [ -d "$shaders" ] && [ -w "$shaders" ] || reject MULLION_SHADER_CACHE_PATH
@@ -221,6 +242,10 @@ header() {
         print "SWTOR on Mac DirectX 12: swtor_RC2.exe, driver mullion (dxgi=dxmt), Mullion " pin["mullion"]
         print "SWTOR on Mac driver files: d3d12.dll " d12 ", winemetal.so " metal
       } else print "SWTOR on Mac d9mt files: d3d9.dll " d9 ", d9mtmetal.so " bridge
+      if (ENVIRON["D9MT_OVERLAY"] != "") {
+        split(ENVIRON["D9MT_OVERLAY_OFFSET"], offset, ",")
+        printf "SWTOR on Mac overlay: %s at %s %+d,%+d\n", ENVIRON["D9MT_OVERLAY"], ENVIRON["D9MT_OVERLAY_POS"], offset[1], offset[2]
+      }
       if (ENVIRON["WINE_HEAT_COUNT"] == "1") print "SWTOR on Mac heat: " game " WINE_HEAT_WAKE=eventcount"
       printf "%s", components
     }

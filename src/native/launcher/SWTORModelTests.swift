@@ -200,6 +200,22 @@ enum SWTORModelTests {
     try check(logPhase() == .idle && (try calls()).filter { $0 == "called" }.count == 1,
               "log collection runs once and resets after failure")
 
+    func overlayRows() -> [String]? {
+      model.snapshot.settings.tabs[0].sections.first { $0.id == "overlay" }?.rows.map { $0.id }
+    }
+    try check(overlayRows() == nil, "DX12 hides the overlay")
+    model.set("renderer", "dx9")
+    try check(overlayRows() == ["overlay"], "DX9 starts with overlay controls collapsed")
+    model.set("overlay", "1")
+    model.setOverlayLine("fps", enabled: true)
+    model.setOverlayLine("gpu", enabled: true)
+    model.setOverlayLine("fps", enabled: false)
+    model.setOverlayLine("gpu", enabled: false)
+    try check(overlayRows()?.count == 4 && model.overlayLines == ["gpu"], "keep at least one overlay line")
+    _ = await model.saveTask?.value
+    try check(try calls().suffix(3) == ["settings-set overlay_lines fps", "settings-set overlay_lines fps,gpu",
+                                      "settings-set overlay_lines gpu"], "queued overlay edits")
+
     for selector in ["standardUserDriverShouldHandleShowingScheduledUpdate:andInImmediateFocus:",
                      "standardUserDriverWillHandleShowingUpdate:forUpdate:state:",
                      "updater:shouldPostponeRelaunchForUpdate:untilInvokingBlock:"] {

@@ -1,14 +1,42 @@
 # shellcheck shell=bash
-keys="renderer vsync metalfx retina native_fullscreen fps_limit fps_limit_battery game_mode metal_hud physical_keyboard mouse_look_speed debug_logging"
+base_keys="renderer vsync metalfx retina native_fullscreen fps_limit fps_limit_battery game_mode metal_hud physical_keyboard mouse_look_speed debug_logging"
+overlay_keys="overlay overlay_lines overlay_position overlay_x overlay_y"
+overlay=0 overlay_lines=fps,frametime,draws,version overlay_position=top-right overlay_x=0 overlay_y=0
 renderer=dx9 vsync=1 metalfx=0 retina=1 native_fullscreen=1 fps_limit=0 fps_limit_battery=0
 game_mode=1 metal_hud=0 physical_keyboard=1 mouse_look_speed=1 debug_logging=0
 
 set_value() {
+  local rest item seen=, coordinate='^[+-]?[0-9]{1,4}$'
+  case "$1" in
+    overlay_lines)
+      rest=$2,
+      while [ -n "$rest" ]; do
+        item=${rest%%,*}
+        case "$item" in fps|frametime|gpu|draws|cpu|switches|version) ;; *) return 1 ;; esac
+        [[ $seen != *",$item,"* ]] || return 1
+        seen=$seen$item,
+        rest=${rest#*,}
+      done
+      overlay_lines=$2
+      return ;;
+    overlay_position)
+      case "$2" in
+        top-left|top-center|top-right|center-left|center|center-right|bottom-left|bottom-center|bottom-right) overlay_position=$2 ;;
+        *) return 1 ;;
+      esac
+      return ;;
+    overlay_x|overlay_y)
+      [[ $2 =~ $coordinate ]] && [ "$2" -ge -4096 ] && [ "$2" -le 4096 ] || return 1
+      rest=${2#[+-]}
+      if [[ $2 = -* ]]; then printf -v "$1" '%d' "$((-10#$rest))"
+      else printf -v "$1" '%d' "$((10#$rest))"; fi
+      return ;;
+  esac
   case "$1:$2" in
     renderer:dx9|renderer:dx12|fps_limit:0|fps_limit:30|fps_limit:40|fps_limit:60|fps_limit:120|\
     mouse_look_speed:0.5|mouse_look_speed:1|mouse_look_speed:1.5|mouse_look_speed:2|\
     vsync:[01]|metalfx:[01]|retina:[01]|native_fullscreen:[01]|fps_limit_battery:[01]|game_mode:[01]|\
-    metal_hud:[01]|physical_keyboard:[01]|debug_logging:[01]) printf -v "$1" '%s' "$2" ;;
+    metal_hud:[01]|overlay:[01]|physical_keyboard:[01]|debug_logging:[01]) printf -v "$1" '%s' "$2" ;;
     *) return 1 ;;
   esac
 }
@@ -18,31 +46,38 @@ load_value() {
   else set_value "$1" "$2"; fi
 }
 
-settings_load() {
-  local line key seen=" " count=0 size=0
-  safe_path "$SETTINGS"
-  [ -f "$SETTINGS" ] && [ -r "$SETTINGS" ] || die "Cannot read settings"
+read_settings() {
+  local file=$1 fields=$2 line key seen=" " size=0
+  safe_path "$file"
+  [ -f "$file" ] && [ -r "$file" ] || die "Cannot read settings"
   while IFS= read -r line; do
     key=${line%%=*}
+    [[ " $fields " = *" $key "* ]] || die "Invalid settings"
     load_value "$key" "${line#*=}" || die "Invalid settings"
     case "$seen" in *" $key "*) die "Duplicate setting" ;; esac
     seen="$seen$key "
-    count=$((count + 1))
     size=$((size + ${#line} + 1))
-  done <"$SETTINGS"
-  if [ "$count" = 11 ] && [[ "$seen" != *" vsync "* ]]; then
-    vsync=1
-  elif [ "$count" != 12 ]; then
-    die "Incomplete settings"
-  fi
+  done <"$file"
+  for key in $fields; do
+    [[ "$seen" = *" $key "* || "$key" = vsync ]] || die "Incomplete settings"
+  done
   # Bash read can silently skip NULs or stop at a short read.
-  [ "$size" -eq "$(wc -c <"$SETTINGS")" ] || die "Incomplete settings"
+  [ "$size" -eq "$(wc -c <"$file")" ] || die "Incomplete settings"
+}
+
+settings_load() {
+  read_settings "$SETTINGS" "$base_keys"
+  safe_path "$OVERLAY_SETTINGS"
+  if [ -e "$OVERLAY_SETTINGS" ]; then read_settings "$OVERLAY_SETTINGS" "$overlay_keys"; fi
 }
 
 settings_write() {
   local key
-  for key in $keys; do printf '%s=%s\n' "$key" "${!key}"; done >"$WORK/settings"
+  for key in $base_keys; do printf '%s=%s\n' "$key" "${!key}"; done >"$WORK/settings"
   replace "$SETTINGS" "$WORK/settings"
+  # I keep the 12 keys older 0.3 builds require in the original file.
+  for key in $overlay_keys; do printf '%s=%s\n' "$key" "${!key}"; done >"$WORK/overlay"
+  replace "$OVERLAY_SETTINGS" "$WORK/overlay"
 }
 
 settings_import_legacy() {
@@ -58,7 +93,15 @@ settings_import_legacy() {
       dx12fps) dx12fps=$value; continue ;;
       dx12.hud) dx12hud=$value; continue ;;
       metalfx) key=metalfx; case "$value" in quality|balanced|performance) value=1 ;; esac ;;
-      vsync|retina) key=${line%%=*} ;;
+      overlaylines) key=overlay_lines ;;
+      overlaypos) key=overlay_position ;;
+      overlayoffset)
+        if [[ $value = *,* ]]; then
+          set_value overlay_x "${value%,*}" || true
+          set_value overlay_y "${value#*,}" || true
+        fi
+        continue ;;
+      vsync|retina|overlay) key=${line%%=*} ;;
       nativefs) key=native_fullscreen ;;
       fpslimit) key=fps_limit ;;
       fpsbattery) key=fps_limit_battery ;;
@@ -94,6 +137,9 @@ SWTOR_MOUSE_LOOK_SPEED=$mouse_look_speed
 SWTOR_DEBUG_LOGGING=$debug_logging
 SWTOR_APP_VERSION=${app:-unknown}
 EOF
+  if [ "$overlay" = 1 ]; then
+    echo "SWTOR_OVERLAY=$overlay_lines:$overlay_position:$overlay_x,$overlay_y" >>"$WORK/env"
+  fi
   replace "$ENV_FILE" "$WORK/env"
 }
 
