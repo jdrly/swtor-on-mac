@@ -90,7 +90,7 @@ extension SWTORLauncherModel {
     let labels = LauncherActionLabels(idle: "Collect Logs", busy: "Collecting…")
     let phase: LauncherRowActionPhase = collectingLogs ? .busy : (job == nil ? .idle : .disabled)
     return .init(id: labels.idle, title: "Diagnostics", kind: .action(labels: labels, phase: phase) {
-      self.collectLogs()
+      self.showLogOptions = true
     })
   }
 

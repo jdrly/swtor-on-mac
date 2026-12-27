@@ -191,7 +191,7 @@ enum SWTORModelTests {
             case .action(_, let phase, _) = row.kind else { return nil }
       return phase
     }
-    try "echo called >>\"${0%/*}/backend/calls\"; exit 1"
+    try "echo called \"$@\" >>\"${0%/*}/backend/calls\"; exit 1"
       .write(to: directory.appendingPathComponent("collect-logs.sh"), atomically: true, encoding: .utf8)
     model.collectLogs()
     model.collectLogs()
@@ -199,6 +199,11 @@ enum SWTORModelTests {
     await model.job?.value
     try check(logPhase() == .idle && (try calls()).filter { $0 == "called" }.count == 1,
               "log collection runs once and resets after failure")
+    model.collectLogs(includeRecipes: true)
+    await model.job?.value
+    model.collectLogs()
+    await model.job?.value
+    try check(try calls().suffix(2) == ["called --include-recipes", "called"], "recipe consent covers one zip")
 
     func overlayRows() -> [String]? {
       model.snapshot.settings.tabs[0].sections.first { $0.id == "overlay" }?.rows.map { $0.id }

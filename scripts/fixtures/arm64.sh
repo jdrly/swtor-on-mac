@@ -20,7 +20,7 @@ except BlockingIOError:
   --start-session)
     [ "$WINE_COMPATDB" = 'exe=*;emulate_modeset=false
 exe=rundll32.exe;dll_overrides=mscoree=' ] &&
-    [ -z "${!D9MT_OVERLAY*}${SWTOR_OVERLAY+x}${DXVK_CONFIG+x}" ] &&
+    [ -z "${!D9MT_*}${SWTOR_OVERLAY+x}${DXVK_CONFIG+x}" ] &&
     [ -z "${WINE_COMPATDB_FILE+x}${FEX_HARDWARETSOSYSCALLS+x}${!WINE_HEAT_*}" ] &&
     [ -z "${WINE_MAC_APP_NAME:-}${MTL_HUD_ENABLED+x}${SWTOR_GAME_MODE+x}${WINEDLLOVERRIDES:-}${WINE_MAC_STEAM_OVERLAY+x}" ] && [ "$WINEDEBUG" = -all ] ;;
   --run-game)
@@ -43,6 +43,8 @@ exe=rundll32.exe;dll_overrides=mscoree=
       DXVK_CONFIG) export DXVK_CONFIG="d3d9.presentInterval=$SWTOR_VSYNC" ;;
       D9MT_OVERLAY) unset D9MT_OVERLAY_OFFSET ;;
       D9MT_STATE_CACHE) export D9MT_STATE_CACHE=/other ;;
+      D9MT_STATE_CACHE_SEED) export D9MT_STATE_CACHE_SEED=/other ;;
+      no-seed) unset D9MT_STATE_CACHE_SEED ;;
       MULLION_SHADER_CACHE_PATH|MULLION_USE_DEFAULT_METAL_CACHE) unset "$SWTOR_ON_MAC_TEST_FAULT" ;;
     esac
     export HELD=1
@@ -292,6 +294,12 @@ fx_prebuilt_lock() {
   SWTOR_ON_MAC_CACHE_DIR="$d/cache" "$d/scripts/stage-components.sh" "$d/verified"
   check "verified archives unpacked together" test -s "$d/verified/wine/wine.app/loader"
   check "d9mt binaries, version, licenses and notices preserved" diff -r "$src/d9mt" "$d/verified/d9mt"
+  mkdir -p "$d/src/d9mt"
+  echo fixture >"$d/src/d9mt/swtor-seed-common.d9mtstate"
+  SWTOR_ON_MAC_CACHE_DIR="$d/cache" "$d/scripts/stage-components.sh" --bundle "$d/seeded"
+  local seed_hash
+  seed_hash=$(som_sha256_file "$d/src/d9mt/swtor-seed-common.d9mtstate")
+  check "bundle inventories my optional seed" grep -Fxq "$seed_hash  d9mt/swtor-seed-common.d9mtstate" "$d/seeded/MANIFEST"
   cp "$d/stripped" "$d/verified/d9mt/aarch64-unix/d9mtmetal.so"
   cp "$d/CacheReader" "$d/verified/mullion/aarch64-unix/winemetal.so"
   if "$d/scripts/stage-components.sh" --verify-release "$d/verified" 2>"$d/error"; then
@@ -358,6 +366,78 @@ fx_som_shim() {
   check "legacy command refused without echoing args" eval '[ "$rc" = 2 ] && grep -q "Upgrade to 0.3.0" "$d/out" && ! grep -q secret "$d/out"'
 }
 
+fx_recipes() {
+  local state="$d/home/Library/Caches/SWTOR on Mac/arm64/d9mt/state" name=swtor.exe.d9mtstate variant
+  local -x USER=UserCanary PATH="$d/bin:$PATH" SWTOR_ON_MAC_ROOT=$d
+  mkdir -p "$state"
+  python3 -I - "$d" <<'PY'
+from pathlib import Path
+from struct import pack
+import sys
+
+def fnv(data):
+    h = 14695981039346656037
+    for b in data:
+        h = (h ^ b) * 1099511628211 % (1 << 64)
+    return pack('<Q', h)
+
+def cache(clean):
+    header = pack('<8sIIIIQI20s', b'D9MTSTC\0', 1, 64, 384, 1 if clean else 2,
+                  0x5c03de80f775bb40, 0 if clean else 123, b'' if clean else b'HeaderCanary')
+    out = header + fnv(header)
+    for i in range(1 if clean else 2):
+        fields = (0, 0, 0, 0) if clean else (3, 100, 4 if not i else 0, 1234567)
+        head = pack('<4BIII', 1, 1, 1, *fields)
+        state = bytearray(304)
+        state[:8] = pack('<IHBB', 30, 0, 3, 0 if clean else 255)
+        state[160:164] = pack('<HBB', 12, 1, 3)
+        state[240:242] = bytes([1, 1])
+        state[244:292] = pack('<I8B', 0, 0, 15, 1, 0, 0, 1, 0, 0) * 4
+        state[293] = 4
+        if not clean:
+            state[8:16] = b'Unneeded'
+        body = head + bytes([i + 1]) * 40 + state + (bytes(16) if clean else b'ReservedCanary!!')
+        out += fnv(body) + body
+    return out
+
+root = Path(sys.argv[1])
+raw = cache(False)
+(root / 'valid').write_bytes(raw)
+(root / 'expected').write_bytes(cache(True))
+(root / 'header').write_bytes(raw[:56] + bytes(8) + raw[64:])
+(root / 'entry').write_bytes(raw[:-1] + b'?')
+(root / 'truncated').write_bytes(raw[:-1])
+body = raw[72:88] + b'AccountCanary' + raw[101:448]
+(root / 'private').write_bytes(raw[:64] + fnv(body) + body + raw[448:])
+PY
+  cp "$d/valid" "$state/$name"
+  for variant in "$state" "$logs"; do
+    touch "$variant/$name".{journal,shaders,seedskip}
+  done
+  cp "$d/valid" "$logs/$name"
+  zip=$("$BASH" "$r/collect-logs.sh" "$d" 2>"$d/errors")
+  unzip -Z1 "$zip" >"$d/files"
+  check "default zip excludes recipes and sidecars" eval '! grep -E "[.](d9mtstate|journal|shaders|seedskip)" "$d/files"'
+  zip=$("$BASH" "$r/collect-logs.sh" --include-recipes "$d" 2>"$d/errors")
+  unzip -p "$zip" "*/$name" >"$d/export"
+  check "only learned recipes, no session, time or padding, both checks regenerated" cmp "$d/expected" "$d/export"
+  check "cache unmodified" cmp "$d/valid" "$state/$name"
+  unzip -Z1 "$zip" >"$d/files"
+  check "opt-in excludes sidecars" eval '! grep -E "[.](journal|shaders|seedskip)" "$d/files"'
+  for variant in missing linked header entry truncated private; do
+    rm -f "$state/$name"
+    case $variant in
+      missing) ;;
+      linked) ln -s "$d/valid" "$state/$name" ;;
+      *) cp "$d/$variant" "$state/$name" ;;
+    esac
+    zip=$("$BASH" "$r/collect-logs.sh" --include-recipes "$d" 2>"$d/errors")
+    unzip -Z1 "$zip" >"$d/files"
+    check "$variant state skipped" eval '! grep -F .d9mtstate "$d/files"'
+    check "$variant state explained" eval 'unzip -p "$zip" "*/system-info.txt" | piped "DX9 pipeline recipes: skipped"'
+  done
+}
+
 fx_collect_logs_030() {
   local r=$1 d=$2 som="$2/home/Library/Application Support/SWTOR on Mac" zip pair
   local gs="$som/prefix-arm64/drive_c/users/UserCanary/AppData/Local/SWTOR/swtor/settings"
@@ -414,6 +494,7 @@ fx_collect_logs_030() {
   check "ARM64 cache sizes" grep -q 'ARM64 d9mt cache' "$d/all"
   check "Collect Logs keeps the wake counters" grep -Fxq 'total release 100 wake_skipped 90 evc_wake 8 wake_none 2' "$d/all"
   check "launch receipt in logs" grep -Fxq wine_pid=12345 "$d/all"
+  fx_recipes
   rm "$gs/client_settings.ini" "$other/client_settings.ini"
   local old="$som/prefix/drive_c/users/crossover/AppData/Local/SWTOR/swtor/settings"
   mkdir -p "$old"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# I fetch Mach9 at Install. Only the replacement libraries go in the signed app.
+# I fetch Mach9 at Install and bundle the replacement libraries and optional DX9 seed.
 set -euo pipefail
 export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd)
@@ -42,6 +42,7 @@ for kind in $kinds; do
   fi
 done
 
+seed=d9mt/swtor-seed-common.d9mtstate
 files="wine/ntdll/ntdll.so wine/macdrv/winemac.so wine/d3dx9/d3dx9_43.dll
 fex/aarch64-windows/libarm64ecfex.dll fex/aarch64-windows/libwow64fex.dll fex/aarch64-unix/libarm64ecfex.so
 d9mt/aarch64-windows/d3d9.dll d9mt/aarch64-windows/d9mtmetal.dll d9mt/aarch64-unix/d9mtmetal.so
@@ -57,6 +58,9 @@ validate() {
   [ -d "$root" ] && [ ! -L "$root" ] || die "missing component tree"
   unsafe=$(find "$root" ! -type d ! -type f -print)
   [ -z "$unsafe" ] || die "unexpected link or special file"
+  if [ -e "$root/$seed" ]; then
+    [ -f "$root/$seed" ] && [ -s "$root/$seed" ] || die "invalid DX9 seed"
+  fi
   for f in $files VERSION; do
     [ -s "$root/$f" ] && [ -f "$root/$f" ] || die "missing $f"
   done
@@ -97,6 +101,7 @@ manifest() (
   for file in $files; do
     case "$file" in *.dll|*.so) binaries+=("$file") ;; esac
   done
+  if [ -f "$seed" ]; then binaries+=("$seed"); fi
   if [ "$(uname -s)" = Darwin ]; then shasum -a 256 "${binaries[@]}"
   else sha256sum "${binaries[@]}"; fi
 )
@@ -151,6 +156,12 @@ fi
 if [ "$mode" != --mach9 ]; then
   cp "$lock" "$tmp/VERSION"
   validate "$tmp"
+  asset=$here/../src/$seed
+  if [ "$mode" != --standin ] && [ -z "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ] && { [ -e "$asset" ] || [ -L "$asset" ]; }; then
+    [ ! -L "${asset%/*}" ] && [ ! -L "$asset" ] && [ -f "$asset" ] && [ -s "$asset" ] &&
+      [ ! -e "$tmp/$seed" ] || die "invalid or duplicate DX9 seed"
+    install -m 644 "$asset" "$tmp/$seed"
+  fi
   write_manifest "$tmp"
 fi
 if [ "$mode" = --mach9 ] || { [ "$mode" = full ] && [ -z "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ]; }; then

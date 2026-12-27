@@ -5,16 +5,29 @@ What Collect Logs puts in its zip, and the tools for a report about stutter or f
 ## Session comparisons in 0.3
 
 I compare marked starts on the same renderer using the build, driver hashes
-and Native Fullscreen setting. The 0.3 header records only that setting, so I
-check the other settings separately before drawing conclusions. With `--skip`
+and Native Fullscreen setting. I check the other settings separately before
+drawing conclusions. On DirectX 9 I record `state_cache_seed=none` or
+`state_cache_seed=bundled:<first 12 SHA-256 digits>` in the launch receipt
+and `wine.log`. I use the **DX9 pipeline seed** row in the session report to
+check which seed I supplied. I check d9mt's own log for what it used. With `--skip`
 I leave out early samples, including hitches and memory peaks.
 
 ## What Collect Logs collects
 
-Choose **SWTOR on Mac > Collect Logs…**. After 10–30 seconds (the menu item says
-*Collecting Logs…* meanwhile) it saves `SWTOR-on-Mac-logs-<date>.zip` to your Desktop (or,
-without access to the Desktop, to `~/Library/Logs/SWTOR on Mac`) and says where it is. **Show in
-Finder** shows it there; **Close** (Return or Esc) just closes the message. To get help, create a
+I open **SWTOR on Mac > Collect Logs…** or **Collect Logs** in Settings.
+I leave **Include DX9 pipeline recipes** unchecked by default. When I click
+**Collect Logs**, I save `SWTOR-on-Mac-logs-<date>.zip` on the Desktop or,
+if I can't write there, in `~/Library/Logs/SWTOR on Mac`. I show it in Finder.
+
+I include recipes for one zip only when I check the box or run
+`collect-logs.sh --include-recipes [folder]`. I rebuild `swtor.exe.d9mtstate`
+from shader hashes and render states used in play. I exclude account data,
+game code, session counts, timestamps and unused recipes. I never attach
+the raw cache, `.journal`, `.shaders` or `.seedskip`. If Python 3 is unavailable
+or I can't safely read and verify learned recipes, I skip them and leave a
+note in `system-info.txt`. I can review the zip before sharing it.
+
+To get help, create a
 post in #swtor-on-mac-issues on the [SWTOR on Mac Discord](https://discord.gg/AnV3fZWz2b) with the
 zip and tag @Pharaphobia, or attach the zip to a
 [GitHub issue](https://github.com/jdrly/swtor-on-mac/issues/new/choose).

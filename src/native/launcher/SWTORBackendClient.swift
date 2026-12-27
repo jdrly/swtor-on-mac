@@ -132,11 +132,12 @@ struct SWTORBackendClient: Sendable {
     } catch { return .blocked(error.localizedDescription) }
   }
 
-  func collectLogs(screenLimit: String?) async throws -> URL {
+  func collectLogs(screenLimit: String?, includeRecipes: Bool) async throws -> URL {
     var environment = ProcessInfo.processInfo.environment
     environment["SWTOR_SCREEN_LIMIT"] = screenLimit
     let (lines, sink) = AsyncStream<String>.makeStream()
-    async let outcome = stream("collect-logs.sh", [], timeout: .seconds(300), lines: sink, environment: environment)
+    let arguments = includeRecipes ? ["--include-recipes"] : []
+    async let outcome = stream("collect-logs.sh", arguments, timeout: .seconds(300), lines: sink, environment: environment)
     var path = ""
     for await line in lines { path = line }
     guard try await outcome == .exited(0), path.hasPrefix("/"), path.hasSuffix(".zip") else {

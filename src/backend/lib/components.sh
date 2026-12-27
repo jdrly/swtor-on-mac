@@ -66,6 +66,7 @@ components_match() {
 
 stage_components() {
   local tree=$WORK/engine lib dst file lock_hash helper=$BACKEND/../helpers/hold-launcher
+  local seed=d9mt/swtor-seed-common.d9mtstate seed_hash=""
   proto_step engine active "Checking components"
   if ! components_match; then
     [ -d "$SOURCE" ] && [ ! -L "$SOURCE" ] || die "Missing component payload"
@@ -73,6 +74,16 @@ stage_components() {
     lock_hash=$(cd "$SOURCE" && "${SHA[@]}" VERSION)
     grep -Fxq "$lock_hash" "$SOURCE/MANIFEST" || die "Component lock mismatch"
     mkdir "$tree"
+    if [ -e "$SOURCE/$seed" ]; then
+      [ -f "$SOURCE/$seed" ] && [ -s "$SOURCE/$seed" ] || die "Invalid DX9 seed"
+      mkdir "$tree/d9mt"
+      install -m 644 "$SOURCE/$seed" "$tree/$seed"
+      seed_hash=$(cd "$tree" && "${SHA[@]}" "$seed")
+    fi
+    awk -v seed="$seed" -v hash="$seed_hash" '
+      $2 == seed { if (++seen > 1 || $0 != hash) exit 1 }
+      END { if (!seen && hash != "") exit 1 }
+    ' "$SOURCE/MANIFEST" || die "DX9 seed mismatch"
     if [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_COMPONENT_SOURCE:-}" ]; then
       cp -RP "$SOURCE/wine.app" "$tree/"
       helper=$SOURCE/hold-launcher

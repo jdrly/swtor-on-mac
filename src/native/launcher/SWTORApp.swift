@@ -74,7 +74,34 @@ final class SWTORApp: NSObject, NSApplicationDelegate {
     @ObservedObject var model: SWTORLauncherModel
     var body: some View {
       LauncherShellView(profile: .swtor, snapshot: model.snapshot, navigation: model.navigation)
+        .sheet(isPresented: $model.showLogOptions) { LogOptions(model: model) }
         .preferredColorScheme(.dark)
+    }
+  }
+
+  private struct LogOptions: View {
+    let model: SWTORLauncherModel
+    @State private var includeRecipes = false
+
+    var body: some View {
+      VStack(alignment: .leading, spacing: 16) {
+        Text("Collect Logs").font(.headline)
+        Text("Review the zip in Finder before sharing it.")
+        Toggle("Include DX9 pipeline recipes (shader hashes and render states only, no account data or game code)",
+               isOn: $includeRecipes)
+          .toggleStyle(.checkbox)
+          .fixedSize(horizontal: false, vertical: true)
+        HStack {
+          Spacer()
+          Button("Cancel") { model.showLogOptions = false }.keyboardShortcut(.cancelAction)
+          Button("Collect Logs") {
+            model.showLogOptions = false
+            model.collectLogs(includeRecipes: includeRecipes)
+          }.keyboardShortcut(.defaultAction)
+        }
+      }
+      .padding(24)
+      .frame(width: 420)
     }
   }
 
@@ -104,5 +131,9 @@ final class SWTORApp: NSObject, NSApplicationDelegate {
   }
 
   @objc private func check() { model.updater.check() }
-  @objc private func logs() { model.collectLogs() }
+  @objc private func logs() {
+    guard model.job == nil else { return }
+    window?.makeKeyAndOrderFront(nil)
+    model.showLogOptions = true
+  }
 }

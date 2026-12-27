@@ -2,7 +2,7 @@
 # Resources/collect-logs.sh: "Collect Logs…" in the app menu. Zips what
 # is needed to diagnose a problem into ~/Desktop/SWTOR-on-Mac-logs-<YYYY-MM-DD-HHMM>.zip (the
 # logs folder if the Desktop cannot be written) and prints the zip's path.
-#   collect-logs.sh [folder]   write the zip into folder instead
+#   collect-logs.sh [--include-recipes] [folder]
 #
 # In the zip: SWTOR on Mac's logs (the end of large ones; wine.log.1-4 are the game starts
 # before the last), its env, settings.conf, dxvk.conf,
@@ -27,7 +27,7 @@
 # else from the Wine prefixes. launcher-logs/: the official launcher's own logs (the end of
 # large ones), with the game's command line, its account names, session tokens and ids, the
 # Mac's name, IP and MAC addresses and home folders taken out as well (see launcher_rules).
-# Every file is redacted on the way in: home folder → ~, user and full name → USER and NAME,
+# Text is redacted on the way in: home folder → ~, user and full name → USER and NAME,
 # account names (from the game's <account>_Account.ini names) → ACCOUNT, e-mail addresses → EMAIL, "-set <key> <value>" arguments and password/user name/token
 # settings → REDACTED, serial numbers and device identifiers left out, the Mac's names and the
 # launcher's account names → NAME. Then a leak check: a file that still has one of those names,
@@ -53,6 +53,8 @@ BS_APP="${ROOT:+$ROOT/Applications}"
 BS_APP="${BS_APP:-/Applications}/Star Wars - The Old Republic.app"
 
 name="SWTOR-on-Mac-logs-$(date +%Y-%m-%d-%H%M)"
+recipes=0
+if [ "${1:-}" = --include-recipes ]; then recipes=1; shift; fi
 dest="${1:-$H/Desktop}"
 work="$(mktemp -d)" || exit 1
 trap 'rm -rf "$work"' EXIT
@@ -895,7 +897,7 @@ system_reports() {  # → $work/sys/<name in the zip>, $work/sys-index, $work/sy
 for f in "$LOGS"/*; do
   [ ! -L "$f" ] || continue
   case "$f" in
-    *.zip) continue ;;
+    *.zip|*.d9mtstate*|*.shaders|*.journal|*.seedskip) continue ;;
     # (the game starts before the last: what matters is how they ended)
     */wine.log.[0-9]) add_log "$f" 5000000 ;;
     *) [ -f "$f" ] && add_log "$f" 20000000 ;;
@@ -1004,8 +1006,22 @@ case "$btm_late:$btm_st" in
   *) btm="not read (ran out of time)" ;;
 esac
 
+if [ "$recipes" = 1 ]; then
+  # I avoid triggering the macOS developer tools installer when Python is unavailable.
+  if { [ "$(command -v python3)" != /usr/bin/python3 ] || [ "$(uname -s)" != Darwin ] || xcode-select -p >/dev/null 2>&1; } &&
+     python3 -I "$RES/backend/sanitize-recipes.py" "$H" >"$work/recipes" 2>/dev/null &&
+     tr -s '\000' '\n' <"$work/recipes" >"$work/recipe-lines" &&
+     redact <"$work/recipe-lines" >"$work/recipe-check" && cmp -s "$work/recipe-lines" "$work/recipe-check" &&
+     mv "$work/recipes" "$out/swtor.exe.d9mtstate"; then
+    recipe_note="included sanitized recipes"
+  else
+    recipe_note="skipped (state unavailable, no safe learned recipes or Python unavailable)"
+  fi
+fi
+
 {
   echo "SWTOR on Mac logs, collected $(date '+%F %T %z')"
+  if [ "$recipes" = 1 ]; then echo "DX9 pipeline recipes: $recipe_note"; fi
   echo "Versions: $(tr -s '\n' ' ' <"$RES/VERSIONS" 2>/dev/null)"
   echo "Generation: $generation"
   if [ -d "$SOM/prefix-arm64" ]; then

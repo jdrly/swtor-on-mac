@@ -8,6 +8,7 @@ logs="$HOME/Library/Logs/SWTOR on Mac"
 engine=$som/engine-arm64
 runtime=$engine/wine.app/Contents/SharedSupport/wine
 hold=$engine/hold-launcher
+unset D9MT_STATE_CACHE_SEED
 for key in "${!SWTOR_OVERLAY@}" "${!D9MT_OVERLAY@}"; do unset "$key"; done
 if [ -n "${SWTOR_WRAPPED:-}" ] || [ ! -x "$runtime/bin/wine" ] || [ ! -x "$hold" ] ||
    [ ! -f "$som/env-arm64" ] || [ ! -d "$som/prefix-arm64/drive_c" ] ||
@@ -122,7 +123,11 @@ case "$game" in
     if [ "${SWTOR_METALFX:-0}" = 1 ]; then export D9MT_SCENE_SCALE=0.6666667; fi
     if [ "$debug_logging" = 1 ]; then export DXVK_LOG_LEVEL=info D9MT_PROFILE=1; fi
     export D9MT_AIR_CACHE="$cache/d9mt/air-cache.sqlite3" D9MT_PSO_ARCHIVE_DIR="$cache/d9mt/pso"
-    export D9MT_STATE_CACHE="$cache/d9mt/state" D9MT_STATE_CACHE_MAX=2048 ;;
+    export D9MT_STATE_CACHE="$cache/d9mt/state" D9MT_STATE_CACHE_MAX=2048
+    seed=$engine/d9mt/swtor-seed-common.d9mtstate
+    if [ ! -L "$engine/d9mt" ] && [ ! -L "$seed" ] && [ -f "$seed" ]; then
+      export D9MT_STATE_CACHE_SEED="$seed"
+    fi ;;
   swtor_RC2.exe)
     export WINEDLLOVERRIDES="d3d9=b;d3d12,d3d12core,dxgi,winemetal=b"
     # I isolate these shards because Mullion removes older versions from its cache.
