@@ -43,7 +43,7 @@ EOF
 
 fx_030_import() {
   # With the packaged layout and no component override, Play runs the import and waits for Wine.
-  cp -R "$1/backend" "$d/"
+  cp -R "$1/backend" "$1/prebuilt.lock" "$d/"
   mkdir "$d/helpers"
   cp "$payload/hold-launcher" "$d/helpers/"
   local main=$d/backend/main.sh payload="" fault=""
@@ -129,7 +129,7 @@ fx_030_receipt() {
   fx_030_launch Battery "$game"
   check "older env defaults to forced VSync" grep -Fxq DXVK_CONFIG=d3d9.presentInterval=1 "$receipt"
   sed -n '/^WINE_COMPATDB=/,/^WINEDLLOVERRIDES=/{ /^WINEDLLOVERRIDES=/d; s/^WINE_COMPATDB=//; p; }' "$receipt" >"$d/receipt-rules"
-  check "receipt preserves the three literal rules" cmp "$d/rules" "$d/receipt-rules"
+  check "receipt preserves the four literal rules" cmp "$d/rules" "$d/receipt-rules"
   check "receipt records the wake policy" grep -Fxq WINE_HEAT_WAKE=eventcount "$receipt"
   check "receipt records the syscall policy" grep -Fxq FEX_HARDWARETSOSYSCALLS=keep "$receipt"
   check "DX9 literal rules" cmp "$d/rules" "$d/home/rules"
@@ -191,6 +191,14 @@ mkdir "$prefix/dosdevices"
   local manifest=$som/engine-arm64/MANIFEST
   cp "$manifest" "$d/manifest"
   cp "$som/manifest-arm64.sha256" "$d/inventory"
+  local lock=$som/engine-arm64/VERSION other=v0.9.0
+  cp "$lock" "$d/lock"
+  if grep -Fxq "mach9_version=$other" "$lock"; then other=v0.8.1; fi
+  sed "s/^mach9_version=.*/mach9_version=$other/" "$d/lock" >"$lock"
+  sed "s|^.*  ./VERSION$|$(som_sha256_file "$lock")  ./VERSION|" "$d/inventory" >"$som/manifest-arm64.sha256"
+  fx_030_reject "$game" components
+  check "launch rejects a different Mach9 pin" grep -Fxq 'mismatch: VERSION' "$receipt"
+  mv "$d/lock" "$lock"
   hash=$(som_sha256_file "$bridge")
   sed "/d3d9.dll/s/^[0-9a-f]*/$hash/" "$d/manifest" >"$manifest"
   sed "s|^.*  ./MANIFEST$|$(som_sha256_file "$manifest")  ./MANIFEST|" "$d/inventory" >"$som/manifest-arm64.sha256"
@@ -203,7 +211,7 @@ mkdir "$prefix/dosdevices"
   fx_030_reject "$game" components
   check "wrong bridge named" grep -Fq 'mismatch: ' "$receipt"
   mv "$d/bridge" "$bridge"
-  for fault in heat modeset duplicate; do fx_030_reject "$game" WINE_COMPATDB; done
+  for fault in heat modeset duplicate mono mullion; do fx_030_reject "$game" WINE_COMPATDB; done
   fault=d9mt
   fx_030_reject "$game" d9mt
   for fault in FEX_HARDWARETSOSYSCALLS WINE_HEAT_WAKE WINE_COMPATDB_FILE WINE_MAC_STEAM_OVERLAY MULLION_SHADER_CACHE_PATH MULLION_USE_DEFAULT_METAL_CACHE; do
@@ -456,7 +464,8 @@ STANDIN
 #!/bin/bash
 [ -z "${WINE_MAC_STEAM_OVERLAY+x}${WINE_COMPATDB_FILE+x}" ] || exit 1
 if [ "$*" = "wineboot -i" ] || [ "$*" = "regedit /S -" ]; then
-  [ "$WINE_COMPATDB" = 'exe=*;emulate_modeset=false' ] || exit 1
+  [ "$WINE_COMPATDB" = 'exe=*;emulate_modeset=false
+exe=rundll32.exe;dll_overrides=mscoree=' ] || exit 1
   if [ "$1" = wineboot ]; then
     echo system >"$WINEPREFIX/system.reg"
     echo empty >"$WINEPREFIX/pending"
@@ -483,6 +492,11 @@ STANDIN
   fx_030 fail install
   check "partial payload cannot modify the launcher" diff -r "$d/stock" "$bs"
   mv "$d/fex" "$payload/fex"
+  mv "$payload/MANIFEST" "$d/staged"
+  sed '/  VERSION$/d' "$d/staged" >"$payload/MANIFEST"
+  fx_030 fail install
+  check "Install requires the staged engine pin" grep -Fxq "@error Component lock mismatch" "$out"
+  mv "$d/staged" "$payload/MANIFEST"
   # I plant Mach9's link after the payload inventory, which rejects source symlinks.
   mkdir "$d/tools"
   cat >"$d/tools/install" <<'STANDIN'
@@ -492,6 +506,11 @@ dest=${!#}
 case "$dest" in
   */engine/hold-launcher)
     lib=${dest%/*}/wine.app/Contents/SharedSupport/wine/lib/wine
+    mono=${lib%/lib/wine}/share/wine/mono
+    mkdir -p "$mono/4.5" "$mono/gac"
+    echo assembly >"$mono/gac/System.dll"
+    ln -s "${MONO_TARGET:-../gac/System.dll}" "$mono/4.5/System.dll"
+    if [ "${OTHER_LINK:-}" = 1 ]; then ln -s mono/gac/System.dll "$mono/../other"; fi
     echo stock >"$lib/aarch64-unix/winemetal.so"
     ln -s ../../../aarch64-unix/winemetal.so "$lib/dxgi/dxmt/aarch64-unix/winemetal.so" ;;
   */dxgi/dxmt/aarch64-unix/) [ ! -L "${dest}winemetal.so" ] ;;
@@ -499,7 +518,15 @@ esac
 exec /usr/bin/install "$@"
 STANDIN
   chmod +x "$d/tools/install"
+  local target
+  for target in ../../../../bin/wineserver /bin/sh ../gac/missing ../gac; do
+    MONO_TARGET=$target PATH="$d/tools:$PATH" fx_030 fail install
+    check "invalid Mono link to $target" grep -Fxq '@error Invalid engine' "$out"
+  done
+  OTHER_LINK=1 PATH="$d/tools:$PATH" fx_030 fail install
+  check "unexpected link outside Mono" grep -Fxq '@error Invalid engine' "$out"
   PATH="$d/tools:$PATH" fx_030 ok install
+  check "inventory records the relative Mono link" grep -Fq 'mono/4.5/System.dll -> ../gac/System.dll' "$som/manifest-arm64.sha256"
   fx_mac_driver y y y >"$d/default.reg"
   check "installed Mac driver defaults" cmp "$d/default.reg" "$prefix/mac-driver.reg"
   ln "$prefix/mac-driver.reg" "$d/original.reg"

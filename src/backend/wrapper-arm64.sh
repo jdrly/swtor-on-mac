@@ -44,8 +44,9 @@ while IFS= read -r line || [ -n "$line" ]; do
   esac
 done <"$som/env-arm64"
 
-# The detached bootstrap and later clients share the same monitor geometry.
-export WINE_COMPATDB='exe=*;emulate_modeset=false'
+# I keep monitor geometry consistent and prevent rundll32 from installing Mono.
+export WINE_COMPATDB='exe=*;emulate_modeset=false
+exe=rundll32.exe;dll_overrides=mscoree='
 holdlog=/dev/null serverlog=/dev/null
 if [ ! -L "$logs" ] && mkdir -p "$logs" 2>/dev/null && [ -w "$logs" ]; then
   if [ ! -L "$logs/hold.log" ] && { : >>"$logs/hold.log"; } 2>/dev/null; then holdlog=$logs/hold.log; fi
@@ -100,7 +101,7 @@ if [ "$fps" != 0 ] && [ "${SWTOR_FPS_LIMIT_BATTERY:-0}" = 1 ]; then
   case "$(pmset -g ps 2>/dev/null)" in *"Battery Power"*) ;; *) fps=0 ;; esac
 fi
 # I keep DXGI enabled on DirectX 9 for the video memory query that sets the texture budget.
-# Mach9 v0.8.1 folds these lines after its native-first D3DX rule.
+# I override Mach9's native-first D3DX rule for both clients.
 WINE_COMPATDB+='
 exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe;env=MULLION_USE_DEFAULT_METAL_CACHE=1
 exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe'

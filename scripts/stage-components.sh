@@ -53,7 +53,7 @@ mullion/aarch64-windows/d3d12.dll mullion/aarch64-windows/d3d12core.dll mullion/
 mullion/aarch64-windows/d3d10core.dll mullion/aarch64-windows/dxgi.dll mullion/aarch64-windows/winemetal.dll
 mullion/aarch64-unix/winemetal.so"
 validate() {
-  local root=$1 f unsafe
+  local root=$1 f unsafe sub expected
   [ -d "$root" ] && [ ! -L "$root" ] || die "missing component tree"
   unsafe=$(find "$root" ! -type d ! -type f -print)
   [ -z "$unsafe" ] || die "unexpected link or special file"
@@ -62,11 +62,18 @@ validate() {
   done
   [ ! "$root/d9mt/aarch64-unix/d9mtmetal.so" -ef "$root/mullion/aarch64-unix/winemetal.so" ] || die "shared bridge"
   [ ! -e "$root/d9mt/aarch64-unix/winemetal.so" ] || die "obsolete bridge"
+  if [ "${2:-}" = local ] || [ -e "$root/LOCAL" ] || [ -e "$root/STANDIN" ]; then return 0; fi
+  cmp -s "$lock" "$root/VERSION" || die "component lock changed"
+  # shellcheck disable=SC2154 # I set the validated lock keys with printf -v.
+  expected="engine: Mach9 $mach9_version (${mach9_url##*/}, sha256 $mach9_sha256)"
+  for sub in wine/ntdll wine/macdrv wine/d3dx9 fex; do
+    [ "$(grep '^engine:' "$root/$sub/VERSION")" = "$expected" ] || die "$sub requires a different or unknown Mach9 build"
+  done
 }
 manifest() (
   cd "$1"
   local kind sub rev url file wake=no
-  local -a binaries
+  local -a binaries=(VERSION)
   for kind in ntdll macdrv d3dx9 fex d9mt mullion; do
     case "$kind" in fex|d9mt|mullion) sub=$kind ;; *) sub=wine/$kind ;; esac
     rev=""
@@ -106,7 +113,6 @@ if [ "$mode" = --after-signing ]; then
 fi
 if [ "$mode" = --verify-release ]; then
   validate "$dest"
-  cmp -s "$lock" "$dest/VERSION" || die "component lock changed"
   markers=$(find "$dest" -name STANDIN -o -name LOCAL)
   [ -z "$markers" ] || die "development components"
   manifest "$dest" | cmp -s - "$dest/MANIFEST" || die "component manifest mismatch"
@@ -130,7 +136,7 @@ if [ "$mode" = --standin ]; then
   echo STANDIN >"$tmp/STANDIN"
 elif [ "$mode" != --mach9 ]; then
   if [ -n "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ]; then
-    validate "$SWTOR_ON_MAC_COMPONENTS_DIR"
+    validate "$SWTOR_ON_MAC_COMPONENTS_DIR" local
     cp -RP "$SWTOR_ON_MAC_COMPONENTS_DIR/." "$tmp/"
     touch "$tmp/LOCAL"
   else

@@ -51,7 +51,8 @@ new_prefix() {
     reset) copy_users "$PREFIX" reset ;;
   esac
   if [ -z "$ROOT" ] || [ -z "${SWTOR_ON_MAC_COMPONENT_SOURCE:-}" ]; then
-    env -u WINE_COMPATDB_FILE WINE_COMPATDB='exe=*;emulate_modeset=false' \
+    env -u WINE_COMPATDB_FILE WINE_COMPATDB='exe=*;emulate_modeset=false
+exe=rundll32.exe;dll_overrides=mscoree=' \
       WINEPREFIX="$WORK/prefix" WINEDEBUG=-all FEX_HARDWARE_TSO=1 \
       "$RUNTIME/bin/wine" wineboot -i >/dev/null 2>&1 || rc=$?
     WINEPREFIX="$WORK/prefix" "$RUNTIME/bin/wineserver" -w >/dev/null 2>&1 || die "Wine did not finish"

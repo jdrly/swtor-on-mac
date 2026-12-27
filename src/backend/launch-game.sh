@@ -36,6 +36,7 @@ echo generation=arm64 >>"$tmp"
 [ "${WINE_HEAT_WAKE:-}" = eventcount ] || reject WINE_HEAT_WAKE
 [ -z "${WINE_COMPATDB_FILE+x}" ] || reject WINE_COMPATDB_FILE
 [ "${WINE_COMPATDB:-}" = 'exe=*;emulate_modeset=false
+exe=rundll32.exe;dll_overrides=mscoree=
 exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe;env=MULLION_USE_DEFAULT_METAL_CACHE=1
 exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe' ] || reject WINE_COMPATDB
 [ -z "${WINE_MAC_STEAM_OVERLAY+x}" ] || reject WINE_MAC_STEAM_OVERLAY
@@ -109,7 +110,8 @@ check_files() (
   cd "$engine" || exit 1
   lib=wine.app/Contents/SharedSupport/wine/lib/wine
   dxmt=$lib/dxgi/dxmt
-  files=(VERSION MANIFEST components.sha256 "$lib"/aarch64-unix/{ntdll,compatdb,winemac,libarm64ecfex,d9mtmetal}.so
+  files=(VERSION MANIFEST components.sha256 wine.app/Contents/SharedSupport/wine/bin/wineserver
+    "$lib"/aarch64-unix/{ntdll,compatdb,winemac,libarm64ecfex,d9mtmetal}.so
     "$lib"/aarch64-windows/{d3dx9_43,libarm64ecfex,xtajit64,d9mtmetal}.dll
     "$dxmt"/aarch64-unix/winemetal.so "$dxmt"/aarch64-windows/{d3d12,d3d12core,dxgi,winemetal,d3d11,d3d10core}.dll
     ../prefix-arm64/drive_c/windows/system32/d3d9.dll)
@@ -140,7 +142,7 @@ check_files() (
       path = ($2 ~ /\/system32\/d3d9.dll$/ ? "./d3d9.dll" : "./" $2)
       name = $2; sub(/^.*\//, "", name)
       if (name == "xtajit64.dll") name = "libarm64ecfex.dll"
-      if ($1 != expected[path] || (name ~ /\.(dll|so)$/ && name != "compatdb.so" && $1 != staged[name])) {
+      if ($1 != expected[path] || ((name == "VERSION" || name ~ /\.(dll|so)$/) && name != "compatdb.so" && $1 != staged[name])) {
         print "mismatch: " $2; failed = 1
       }
     }

@@ -42,7 +42,8 @@ ep_rc() { [ "$(cat "$EP/$1.rc")" = "$2" ]; }
 ep_has() { grep -qF -- "$3" "$EP/$1.$2"; }
 fx_start_session() {
   local -x SWTOR_ENGINE=$2 WINEPREFIX=$2/prefix WINE_MAC_STEAM_OVERLAY=1
-  local -x WINE_COMPATDB='exe=*;emulate_modeset=false'
+  local -x WINE_COMPATDB='exe=*;emulate_modeset=false
+exe=rundll32.exe;dll_overrides=mscoree='
   mkdir -p "$2/bin" "$WINEPREFIX"
   cat >"$2/bin/wineserver" <<'STUB'
 #!/bin/bash
