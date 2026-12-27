@@ -99,7 +99,6 @@ write_manifest() {
   mv -f "$1/MANIFEST.new" "$1/MANIFEST"
 }
 
-# I refresh the exact bridge digests after signing nested code, before signing the app.
 if [ "$mode" = --after-signing ]; then
   validate "$dest"
   write_manifest "$dest"

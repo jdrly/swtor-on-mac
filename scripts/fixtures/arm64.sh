@@ -199,8 +199,13 @@ for name in ("CacheReader", "MullionCacheReader"):
     header = pack("<8I", 0xfeedfacf, 0x0100000c, 0, 6, 1, 24, 0, 0)
     command = pack("<6I", 2, 24, 56, 3, 56 + len(symbols), len(strings))
     (Path(sys.argv[1]) / name).write_bytes(header + command + symbols + strings)
+header = pack("<8I", 0xfeedfacf, 0x0100000c, 0, 6, 1, 152, 0, 0)
+segment = pack("<II16s4Q4I", 25, 152, b"__DATA", 0, 276, 0, 276, 3, 3, 1, 0)
+section = pack("<16s16sQQ8I", b"__objc_classlist", b"__DATA", 184, 8, 184, 3, 0, 0, 0, 0, 0, 0)
+records = pack("<Q32xQ24xQ", (1 << 52) | 192, 232, 264)
+(Path(sys.argv[1]) / "stripped").write_bytes(header + segment + section + records + b"CacheReader\0")
 PY
-  if python3 -I "$checker" "$d/CacheReader" "$d/CacheReader" 2>"$d/error"; then
+  if python3 -I "$checker" "$d/stripped" "$d/CacheReader" 2>"$d/error"; then
     bad "accepted colliding Objective-C classes"
   else check "class collision named" grep -q 'collision: .*CacheReader' "$d/error"; fi
   check "distinct classes with shared imports and debug symbols" python3 -I "$checker" "$d/CacheReader" "$d/MullionCacheReader"
@@ -212,7 +217,7 @@ fx_prebuilt_lock() {
   local components="$d/dist/SWTOR on Mac.app/Contents/Resources/components-arm64"
   mkdir -p "$d/scripts" "$components"
   fx_objc_classes "$d"
-  cp scripts/{stage-components,release,cache-env}.sh "$d/scripts/"
+  cp scripts/check-objc-collisions.py scripts/{stage-components,release,cache-env}.sh "$d/scripts/"
   cp prebuilt.lock "$d/"
   check "d9mt ARM64 release by commit" grep -Exq 'd9mt_url=https://github\.com/jdrly/d9mt/releases/download/arm64-builds/d9mt-arm64-[0-9a-f]{40}\.tar\.xz' prebuilt.lock
   check "d9mt archive checksum" grep -Exq 'd9mt_sha256=[0-9a-f]{64}' prebuilt.lock
@@ -272,6 +277,14 @@ fx_prebuilt_lock() {
   SWTOR_ON_MAC_CACHE_DIR="$d/cache" "$d/scripts/stage-components.sh" "$d/verified"
   check "verified archives unpacked together" test -s "$d/verified/wine/wine.app/loader"
   check "d9mt binaries, version, licenses and notices preserved" diff -r "$src/d9mt" "$d/verified/d9mt"
+  cp "$d/stripped" "$d/verified/d9mt/aarch64-unix/d9mtmetal.so"
+  cp "$d/CacheReader" "$d/verified/mullion/aarch64-unix/winemetal.so"
+  if "$d/scripts/stage-components.sh" --verify-release "$d/verified" 2>"$d/error"; then
+    bad "release accepted stale bridge digests"
+  else check "release checks the manifest" grep -q 'manifest mismatch' "$d/error"; fi
+  "$d/scripts/stage-components.sh" --after-signing "$d/verified"
+  check "release allows the known collision" "$d/scripts/stage-components.sh" --verify-release "$d/verified" 2>"$d/error"
+  check "release reports the collision" grep -q 'collision: CacheReader' "$d/error"
   echo damage >>"$d/cache/downloads/$hash/$archive"
   rc=0
   SWTOR_ON_MAC_CACHE_DIR="$d/cache" "$d/scripts/stage-components.sh" "$d/bad" 2>"$d/error" || rc=$?

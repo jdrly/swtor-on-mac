@@ -382,9 +382,9 @@ I require the eventcount marker in a local `ntdll.so` and warn for an older pin.
 With Debug Logging on, I check the first line of the client’s `heat-<pid>.log`
 in the session report and Collect Logs. I warn when I cannot confirm the requested
 wake mode. I rotate counters and request logs with the last five starts.
-For a strict check of the bridges’ defined Objective-C class symbols I run
+For a strict check of the bridges’ Objective-C classes I run
 `python3 -I scripts/check-objc-collisions.py path/to/d9mtmetal.so path/to/winemetal.so`.
-I treat collisions as warnings during release verification. Stripped symbols limit this check.
+I treat collisions as warnings during release verification. I read the runtime class list even when the linker strips the symbols.
 
 ## 5. Fast local test and verification loop
 
