@@ -1,4 +1,10 @@
 # shellcheck shell=bash
+fx_game_rules() {
+  printf '%s\n' 'exe=*;emulate_modeset=false' \
+    'exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe' \
+    'exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe'
+}
+
 fx_hold() {
   cat >"$1" <<'STUB'
 #!/bin/bash
@@ -11,13 +17,21 @@ try:
     fcntl.flock(3, fcntl.LOCK_EX | fcntl.LOCK_NB)
 except BlockingIOError:
     raise SystemExit(1)' ;;
-  --start-session) [ -z "${WINE_MAC_APP_NAME:-}${MTL_HUD_ENABLED+x}${SWTOR_GAME_MODE+x}${WINEDLLOVERRIDES:-}${WINE_MAC_STEAM_OVERLAY+x}" ] && [ "$WINEDEBUG" = -all ] ;;
+  --start-session)
+    [ "$WINE_COMPATDB" = 'exe=*;emulate_modeset=false' ] &&
+    [ -z "${WINE_COMPATDB_FILE+x}${FEX_HARDWARETSOSYSCALLS+x}" ] &&
+    [ -z "${WINE_MAC_APP_NAME:-}${MTL_HUD_ENABLED+x}${SWTOR_GAME_MODE+x}${WINEDLLOVERRIDES:-}${WINE_MAC_STEAM_OVERLAY+x}" ] && [ "$WINEDEBUG" = -all ] ;;
   --run-game)
     shift 3
     [ "$SWTOR_ATTEMPT_ID" = "$5" ] || exit 1
     unset SWTOR_ATTEMPT_ID
     case "${SWTOR_ON_MAC_TEST_FAULT:-}" in
       WINE_MAC_STEAM_OVERLAY) export WINE_MAC_STEAM_OVERLAY=1 ;;
+      FEX_HARDWARETSOSYSCALLS) unset FEX_HARDWARETSOSYSCALLS ;;
+      WINE_COMPATDB_FILE) export WINE_COMPATDB_FILE=old ;;
+      modeset) export WINE_COMPATDB="${WINE_COMPATDB/false/true}" ;;
+      duplicate) export WINE_COMPATDB='exe=*;emulate_modeset=false
+'"$WINE_COMPATDB" ;;
       heat) export WINE_COMPATDB="${WINE_COMPATDB%;env=*}" ;;
       d9mt) export D9MT_PROFILE=1 ;;
       D9MT_STATE_CACHE) export D9MT_STATE_CACHE=/other ;;
@@ -52,8 +66,10 @@ fx_wrapper_arm64() {
 exec >"$HOME/out"
 echo "${WINE_MAC_APP_BUNDLE:-}:${WINE_MAC_APP_BUNDLE_ID:-}:${WINE_MAC_APP_ICON:-}:${MTL_HUD_ENABLED:-}" >"$HOME/identity"
 echo "${WINE_MAC_STEAM_OVERLAY+x}:$WINEDEBUG" >"$HOME/debug"
-[ -z "${DXMT_CACHE_DIR+x}" ] || exit 1
-if [ "$1" = start.exe ] && [ "$2" = /exec ]; then echo started; shift 2; fi
+[ -z "${DXMT_CACHE_DIR+x}${WINE_COMPATDB_FILE+x}" ] || exit 1
+printf '%s\n' "$WINE_COMPATDB" >"$HOME/rules"
+echo "${FEX_HARDWARETSOSYSCALLS-unset}" >"$HOME/syscalls"
+case "$1:$2" in start.exe:/exec|start:/unix) echo started; shift 2 ;; esac
 [ "$2" = "--session=SecretCanary" ] || exit 1
 echo "${WINE_MACDRV_MOUSE_SCALE:-}:${DXVK_LOG_LEVEL:-}:${D9MT_PROFILE:-}" >"$HOME/driver"
 printf '%s\n' "$1" "$FEX_HARDWARE_TSO" "$FEX_APP_DATA_LOCATION" "${HELD:-no}" \
@@ -63,11 +79,21 @@ STUB
   chmod +x "$bin/wine"
   echo arm64 >"$som/generation"
   printf '%s\n' SWTOR_RENDERER=dx9 SWTOR_NATIVE_FULLSCREEN=1 >"$som/env-arm64"
-  for exe in swtor.exe swtor_RC2.exe reg.exe; do
-    HOME=$d WINE_MAC_STEAM_OVERLAY=1 WINEDLLOVERRIDES=old WINE_MAC_APP_NAME=old DXVK_LOG_LEVEL=old D9MT_PROFILE=1 \
+  fx_game_rules >"$d/game-rules"
+  echo 'exe=*;emulate_modeset=false' >"$d/session-rule"
+  for exe in reg.exe swtor.exe swtor_RC2.exe; do
+    WINE_COMPATDB=old WINE_COMPATDB_FILE=old FEX_HARDWARETSOSYSCALLS=old \
+      HOME=$d WINE_MAC_STEAM_OVERLAY=1 WINEDLLOVERRIDES=old WINE_MAC_APP_NAME=old DXVK_LOG_LEVEL=old D9MT_PROFILE=1 \
       "$BASH" "$wrapper" wine64 "C:\\$exe" --session=SecretCanary swtor.exe >"$d/stdout"
     debug=-all,warn+nativefs
-    if [ "$exe" = reg.exe ]; then debug=-all; fi
+    if [ "$exe" = reg.exe ]; then
+      debug=-all
+      check "helper inherits only the session rule" cmp "$d/session-rule" "$d/rules"
+      check "helper clears syscall policy" grep -Fxq unset "$d/syscalls"
+    else
+      check "$exe gets the session and both game rules" cmp "$d/game-rules" "$d/rules"
+      check "$exe keeps TSO across syscalls" grep -Fxq keep "$d/syscalls"
+    fi
     check "$exe clears the Steam overlay" grep -q '^:' "$d/debug"
     check "$exe fullscreen diagnostics" grep -q ":$debug$" "$d/debug"
     check "private trace" test ! -s "$d/stdout"
@@ -115,8 +141,13 @@ STUB
   check "nativefs stays off with fullscreen disabled" grep -Fxq ':-all' "$d/debug"
   check "the sibling client starts with dx12 selected" grep -Fxq "$d/swtor_RC2.exe" "$d/out"
   { echo started; cat "$d/out"; } >"$d/expected"
-  HOME=$d "$wrapper" wine64 start.exe /exec "$d/swtor.exe" --session=SecretCanary
-  check "start.exe preserves /exec and the same DX12 launch" cmp "$d/expected" "$d/out"
+  local form
+  for form in start.exe:/exec start:/unix; do
+    HOME=$d "$BASH" "$wrapper" wine64 "${form%:*}" "${form#*:}" "$d/swtor.exe" --session=SecretCanary
+    check "$form gets the same rules" cmp "$d/game-rules" "$d/rules"
+    check "$form keeps TSO across syscalls" grep -Fxq keep "$d/syscalls"
+    check "$form preserves the same DX12 launch" cmp "$d/expected" "$d/out"
+  done
   rmdir "$cache/mullion/swtor_RC2.exe"
   ln -s "$d" "$cache/mullion/swtor_RC2.exe"
   if HOME=$d "$wrapper" wine64 swtor_RC2.exe --session=SecretCanary; then bad "linked shader cache accepted"
@@ -278,6 +309,13 @@ fx_collect_logs_030() {
   zip=$(USER=UserCanary PATH="$d/bin:$PATH" SWTOR_ON_MAC_ROOT=$d "$r/collect-logs.sh" "$d" 2>"$d/errors")
   unzip -Z1 "$zip" >"$d/names"
   check "no stale graphics from the previous prefix" eval '! grep -q game-graphics-settings "$d/names"'
+  echo legacy >"$som/generation"
+  echo dx12=on >"$som/settings.conf"
+  for pair in 26.3:9 26.4:12; do
+    zip=$(SWTOR_ON_MAC_TEST_MACOS_VERSION=${pair%:*} PATH="$d/bin:$PATH" SWTOR_ON_MAC_ROOT=$d "$r/collect-logs.sh" "$d" 2>"$d/errors")
+    unzip -p "$zip" "*/system-info.txt" >"$d/legacy"
+    check "legacy settings on macOS ${pair%:*}" grep -q "Settings set chosen now .*: DirectX ${pair#*:}'s" "$d/legacy"
+  done
   for pair in FEX_HARDWARE_TSO=1 SWTOR_VSYNC=1 SWTOR_FPS_LIMIT=120 renderer=dx9 vsync=0 fps_limit=120; do
     check "safe diagnostic setting $pair" grep -Fxq "$pair" "$d/all"
   done

@@ -40,10 +40,31 @@ ep_build() {  # <hold-launcher>: the probe twice, and the x86_64 slice of that h
 }
 ep_rc() { [ "$(cat "$EP/$1.rc")" = "$2" ]; }
 ep_has() { grep -qF -- "$3" "$EP/$1.$2"; }
+fx_start_session() {
+  local -x SWTOR_ENGINE=$2 WINEPREFIX=$2/prefix WINE_MAC_STEAM_OVERLAY=1
+  local -x WINE_COMPATDB='exe=*;emulate_modeset=false'
+  mkdir -p "$2/bin" "$WINEPREFIX"
+  cat >"$2/bin/wineserver" <<'STUB'
+#!/bin/bash
+echo "$1:${WINE_MAC_STEAM_OVERLAY+x}:$WINE_COMPATDB" >>"$WINEPREFIX/calls"
+if [ "$1" = -p10 ]; then
+  [ ! -f "$WINEPREFIX/started" ] || exit 2
+  touch "$WINEPREFIX/started"
+fi
+STUB
+  chmod +x "$2/bin/wineserver"
+  cp -p "$2/bin/wineserver" "$2/bin/wine"
+  "$1" --start-session /dev/null
+  "$1" --start-session /dev/null
+  printf '%s\n' "-p10::$WINE_COMPATDB" "reg::$WINE_COMPATDB" "-p10::$WINE_COMPATDB" >"$2/expected"
+  check "standalone helper clears the overlay and bootstraps only a fresh session" cmp "$2/expected" "$WINEPREFIX/calls"
+}
+
 fx_exception_ports() {
   local app=$1
   EP=$2
   mkdir -p "$EP"
+  fx_start_session "$app/Contents/Resources/helpers/hold-launcher" "$EP/session"
   if ! command -v clang >/dev/null || ! command -v lipo >/dev/null || ! /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
     echo "  skip exception-ports: needs clang, lipo and Rosetta, not here"
     return 0

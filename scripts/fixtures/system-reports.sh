@@ -162,7 +162,9 @@ EOF
   "processByPid" : {
     "0" : {"pid" : 0, "procname" : "kernel_task", "processUptime" : 12500.0, "threadById" : {"10" : {"id" : 10, "name" : "kernel-thread-x"}}},
     "312" : {"pid" : 312, "procname" : "WindowServer", "processUptime" : 9900.4, "threadById" : {"11" : {"id" : 11, "name" : "ws_main_thread"}, "12" : {"id" : 12, "name" : "com.apple.coreanimation.render-server"}, "13" : {"id" : 13}}},
-    "313" : {"pid" : 313, "procname" : "loginwindow", "processUptime" : 12420.0, "threadById" : {"14" : {"id" : 14, "name" : "lw_main"}}},
+    "313" : {"pid" : 313, "procname" : "loginwindow", "processUptime" : 12420.0, "threadById" : {
+      $(awk 'BEGIN { for (i=100; i<=300; i++) printf "\"%d\":{\"id\":%d,\"name\":\"lw_main\"},", i, i }')
+      "301":{"id":301}, "302":{"id":302}}},
     "4321" : {"pid" : 4321, "procname" : "swtor.exe", "processUptime" : 169.7, "threadById" : {"15" : {"id" : 15, "name" : "d9mt-compile"}, "16" : {"id" : 16, "name" : "render $me queue"}}},
     "900" : {"pid" : 900, "procname" : "SecretAppAlpha", "processUptime" : 120.0, "threadById" : {"17" : {"id" : 17, "name" : "alpha-worker-thread"}}},
     "901" : {"pid" : 901, "procname" : "SecretDaemonGamma", "processUptime" : 99.0, "threadById" : {"18" : {"id" : 18, "name" : "gamma-thread"}}}
@@ -258,7 +260,8 @@ EOF
   # shellcheck disable=SC2034
   local pn="$d/panic-full-2026-11-01-000358.0002.panic.txt"
   check "system reports: the panic string's head, up to the Debugger message" eval 'sr_has "$pn" "userspace watchdog timeout: no successful checkins from WindowServer (2 induced crashes) in 120 seconds" && sr_has "$pn" "  service: OTHER, total successful checkins" && sr_has "$pn" "  service: WindowServer (2 induced crashes), total successful checkins in 9900 seconds: 990, last successful checkin: 120 seconds ago" && sr_has "$pn" "Debugger message: panic" && ! sr_has "$pn" "secret-after-debugger"'
-  check "system reports: the panic's WindowServer, loginwindow and game (uptime, threads)" eval 'sr_has "$pn" "WindowServer (pid 312): up 9900 s, 3 threads" && sr_has "$pn" "      com.apple.coreanimation.render-server" && sr_has "$pn" "      (1 without a name)" && sr_has "$pn" "loginwindow (pid 313): up 12420 s, 1 threads" && sr_has "$pn" "swtor.exe (pid 4321): up 170 s, 2 threads" && sr_has "$pn" "      d9mt-compile"'
+  check "system reports: the panic's WindowServer, loginwindow and game (uptime, threads)" eval 'sr_has "$pn" "WindowServer (pid 312): up 9900 s, 3 threads" && sr_has "$pn" "      com.apple.coreanimation.render-server" && sr_has "$pn" "      (1 without a name)" && sr_has "$pn" "loginwindow (pid 313): up 12420 s, 203 threads" && sr_has "$pn" "swtor.exe (pid 4321): up 170 s, 2 threads" && sr_has "$pn" "      d9mt-compile"'
+  check "system reports: count unnamed threads beyond the 200 names" eval 'sr_has "$pn" "      (1 more)" && sr_has "$pn" "      (2 without a name)"'
   check "system reports: the panic without kernel_task's or other processes' threads" eval '! sr_has "$pn" kernel-thread-x && ! sr_has "$pn" gamma-thread && ! sr_has "$pn" 0000000000bb'
   check "system reports: the panic read up to its JSON's end, its System Profile left out" eval '! sr_has "$pn" "System Profile" && ! sr_has "$pn" "Network Service" && ! sr_has "$pn" "Boot Volume" && ! grep -qF "panic-full-2026-11-01-000358.0002.panic (" "$SR_OUT/system-info.txt" && grep -qF "  panic-full-2026-11-01-000358.0002.panic.txt (" "$SR_OUT/system-info.txt"'
   # shellcheck disable=SC2034

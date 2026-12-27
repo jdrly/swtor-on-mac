@@ -25,15 +25,17 @@ REGEDIT4
 
 [HKEY_CURRENT_USER\Software\Wine\Mac Driver]
 "RetinaMode"="$1"
-"NativeFullscreen"="$2"
-"MonitorBelowHousing"="y"
+"NativeFullscreen"="n"
+"MonitorBelowHousing"="$2"
 "PhysicalKeyboard"="$3"
 
 [HKEY_CURRENT_USER\Software\Wine\AppDefaults\swtor.exe\Mac Driver]
+"NativeFullscreen"="$2"
 "RawMouseWhenCursorHidden"="y"
 "PhysicalKeyboard"="$3"
 
 [HKEY_CURRENT_USER\Software\Wine\AppDefaults\swtor_RC2.exe\Mac Driver]
+"NativeFullscreen"="$2"
 "RawMouseWhenCursorHidden"="y"
 "PhysicalKeyboard"="$3"
 EOF
@@ -45,7 +47,7 @@ fx_030_import() {
   mkdir "$d/helpers"
   cp "$payload/hold-launcher" "$d/helpers/"
   local main=$d/backend/main.sh payload="" fault=""
-  local -x WINE_MAC_STEAM_OVERLAY=1
+  local -x WINE_MAC_STEAM_OVERLAY=1 WINE_COMPATDB=old WINE_COMPATDB_FILE=old
   mkdir "$prefix/system.reg"
   fx_030 fail prepare-play
   check "reject directory as system.reg" grep -Fxq "@error Incomplete prefix" "$out"
@@ -56,14 +58,29 @@ fx_030_import() {
   rm "$prefix/system.reg"
   fault=regedit
   echo system >"$prefix/system.reg"
-  echo stale >"$prefix/user.reg"
+  printf '%s\n' '[Software\\Wine\\Mac Driver]' '"NativeFullscreen"="y"' '"MonitorBelowHousing"="y"' >"$prefix/user.reg"
+  cp "$prefix/user.reg" "$d/legacy.reg"
   fx_030 fail prepare-play
-  check "silent import failure restores the registry" grep -Fxq stale "$prefix/user.reg"
+  check "verification detects a silent import failure" grep -Fxq "@error Cannot apply Mac driver settings" "$out"
+  check "silent import failure restores the registry" cmp "$d/legacy.reg" "$prefix/user.reg"
   fault=""
   fx_030 ok prepare-play
   check "Play repairs drift with an unchanged mac-driver.reg" grep -Fxq '"RetinaMode"="n"' "$prefix/user.reg"
+  check "Play retires global fullscreen" test "$(grep -c '^"NativeFullscreen"="n"' "$prefix/user.reg")" = 3
+  cp "$prefix/user.reg" "$d/off.reg"
   fault=regedit
   fx_030 ok prepare-play
+  fault=""
+  fx_030 ok settings-set native_fullscreen 1
+  fx_030 ok prepare-play
+  fx_mac_driver n y n >"$d/on.reg"
+  check "both clients use fullscreen with housing" cmp "$d/on.reg" "$prefix/mac-driver.reg"
+  check "both clients imported" test "$(grep -c '^"NativeFullscreen"="y"' "$prefix/user.reg")" = 2
+  fx_030 ok settings-set native_fullscreen 0
+  fx_030 ok repair
+  check "Repair turns fullscreen and housing back off" cmp "$d/off.reg" "$prefix/user.reg"
+  fx_030 ok reset-prefix
+  check "Reset imports the same driver settings after wineboot" cmp "$d/off.reg" "$prefix/user.reg"
   rm "$prefix/system.reg" "$prefix/user.reg"
 }
 
@@ -93,8 +110,7 @@ fx_030_receipt() {
   mkdir -p "$settings"
   echo untouched >"$settings/client_settings_DX12.ini"
   ln "$settings/client_settings_DX12.ini" "$d/ini"
-  printf '%s\n' 'exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe' \
-    'exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe' >"$d/rules"
+  fx_game_rules >"$d/rules"
   fx_030_launch Battery "$game"
   check "no launch arguments on stdout" test ! -s "$d/launch"
   check "DX9 state cache verified" grep -Fxq state_cache=isolated "$receipt"
@@ -104,6 +120,9 @@ fx_030_receipt() {
   mv "$d/old-env" "$som/env-arm64"
   fx_030_launch Battery "$game"
   check "older env defaults to forced VSync" grep -Fxq DXVK_CONFIG=d3d9.presentInterval=1 "$receipt"
+  sed -n '/^WINE_COMPATDB=/,/^WINEDLLOVERRIDES=/{ /^WINEDLLOVERRIDES=/d; s/^WINE_COMPATDB=//; p; }' "$receipt" >"$d/receipt-rules"
+  check "receipt preserves the three literal rules" cmp "$d/rules" "$d/receipt-rules"
+  check "receipt records the syscall policy" grep -Fxq FEX_HARDWARETSOSYSCALLS=keep "$receipt"
   check "DX9 literal rules" cmp "$d/rules" "$d/home/rules"
   check "DX9 scale and cap, no inherited options" grep -Fxq '0.6666667:40::' "$d/home/options"
   check "receipt identifies the Wine process" grep -Fxq "wine_pid=$(cat "$d/home/pid")" "$receipt"
@@ -165,11 +184,10 @@ mkdir "$prefix/dosdevices"
   fx_030_reject "$game" components
   check "wrong bridge named" grep -Fq 'mismatch: ' "$receipt"
   mv "$d/bridge" "$bridge"
-  fault=heat
-  fx_030_reject "$game" WINE_COMPATDB
+  for fault in heat modeset duplicate; do fx_030_reject "$game" WINE_COMPATDB; done
   fault=d9mt
   fx_030_reject "$game" d9mt
-  for fault in WINE_MAC_STEAM_OVERLAY MULLION_SHADER_CACHE_PATH MULLION_USE_DEFAULT_METAL_CACHE; do
+  for fault in FEX_HARDWARETSOSYSCALLS WINE_COMPATDB_FILE WINE_MAC_STEAM_OVERLAY MULLION_SHADER_CACHE_PATH MULLION_USE_DEFAULT_METAL_CACHE; do
     fx_030_reject "$game" "$fault"
   done
   fault=""
@@ -406,8 +424,14 @@ STANDIN
   fi
   cat >"$tree/bin/wine" <<'STANDIN'
 #!/bin/bash
-if [ "$*" = "regedit /S -" ]; then
-  [ -z "${WINE_MAC_STEAM_OVERLAY+x}" ] || exit 1
+[ -z "${WINE_MAC_STEAM_OVERLAY+x}${WINE_COMPATDB_FILE+x}" ] || exit 1
+if [ "$*" = "wineboot -i" ] || [ "$*" = "regedit /S -" ]; then
+  [ "$WINE_COMPATDB" = 'exe=*;emulate_modeset=false' ] || exit 1
+  if [ "$1" = wineboot ]; then
+    echo system >"$WINEPREFIX/system.reg"
+    echo empty >"$WINEPREFIX/pending"
+    exit 0
+  fi
   if [ "$SWTOR_ON_MAC_TEST_FAULT" = regedit ]; then echo partial >"$WINEPREFIX/pending"
   else sed 's/^\[HKEY_CURRENT_USER\\/[/; s/\\/\\\\/g; s/\]$/] 1700000000/' >"$WINEPREFIX/pending"; fi
   exit 0

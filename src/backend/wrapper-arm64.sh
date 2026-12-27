@@ -44,6 +44,8 @@ while IFS= read -r line || [ -n "$line" ]; do
   esac
 done <"$som/env-arm64"
 
+# The detached bootstrap and later clients share the same monitor geometry.
+export WINE_COMPATDB='exe=*;emulate_modeset=false'
 holdlog=/dev/null serverlog=/dev/null
 if [ ! -L "$logs" ] && mkdir -p "$logs" 2>/dev/null && [ -w "$logs" ]; then
   if [ ! -L "$logs/hold.log" ] && { : >>"$logs/hold.log"; } 2>/dev/null; then holdlog=$logs/hold.log; fi
@@ -67,6 +69,7 @@ if [ "$game" != swtor.exe ] && [ "$game" != swtor_RC2.exe ]; then
   export WINEDLLOVERRIDES=d3d9=b
   exec "$runtime/bin/wine" "$@"
 fi
+export FEX_HARDWARETSOSYSCALLS=keep
 if [ "${SWTOR_NATIVE_FULLSCREEN:-0}" = 1 ]; then export WINEDEBUG=-all,warn+nativefs; fi
 path=${program//\\//}
 case "$path" in
@@ -83,7 +86,8 @@ if [ "$fps" != 0 ] && [ "${SWTOR_FPS_LIMIT_BATTERY:-0}" = 1 ]; then
   case "$(pmset -g ps 2>/dev/null)" in *"Battery Power"*) ;; *) fps=0 ;; esac
 fi
 # Mach9 v0.8.1 folds these lines after its native-first D3DX rule.
-export WINE_COMPATDB='exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe
+WINE_COMPATDB+='
+exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe
 exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe'
 case "$game" in
   swtor.exe)
