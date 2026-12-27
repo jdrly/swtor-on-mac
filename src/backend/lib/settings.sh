@@ -3,7 +3,7 @@ base_keys="renderer vsync metalfx retina native_fullscreen fps_limit fps_limit_b
 overlay_keys="overlay overlay_lines overlay_position overlay_x overlay_y"
 overlay=0 overlay_lines=fps,frametime,draws,version overlay_position=top-right overlay_x=0 overlay_y=0
 renderer=dx9 vsync=1 metalfx=0 retina=1 native_fullscreen=1 fps_limit=0 fps_limit_battery=0
-game_mode=1 metal_hud=0 physical_keyboard=1 mouse_look_speed=1 debug_logging=0
+game_mode=1 metal_hud=0 physical_keyboard=1 mouse_look_speed=1 cursor_size=1 debug_logging=0
 
 set_value() {
   local rest item seen=, coordinate='^[+-]?[0-9]{1,4}$'
@@ -35,6 +35,7 @@ set_value() {
   case "$1:$2" in
     renderer:dx9|renderer:dx12|fps_limit:0|fps_limit:30|fps_limit:40|fps_limit:60|fps_limit:120|\
     mouse_look_speed:0.5|mouse_look_speed:1|mouse_look_speed:1.5|mouse_look_speed:2|\
+    cursor_size:1|cursor_size:1.5|cursor_size:2|\
     vsync:[01]|metalfx:[01]|retina:[01]|native_fullscreen:[01]|fps_limit_battery:[01]|game_mode:[01]|\
     metal_hud:[01]|overlay:[01]|physical_keyboard:[01]|debug_logging:[01]) printf -v "$1" '%s' "$2" ;;
     *) return 1 ;;
@@ -69,6 +70,8 @@ settings_load() {
   read_settings "$SETTINGS" "$base_keys"
   safe_path "$OVERLAY_SETTINGS"
   if [ -e "$OVERLAY_SETTINGS" ]; then read_settings "$OVERLAY_SETTINGS" "$overlay_keys"; fi
+  safe_path "$CURSOR_SETTINGS"
+  if [ -e "$CURSOR_SETTINGS" ]; then read_settings "$CURSOR_SETTINGS" cursor_size; fi
 }
 
 settings_write() {
@@ -78,6 +81,8 @@ settings_write() {
   # I keep the 12 keys older 0.3 builds require in the original file.
   for key in $overlay_keys; do printf '%s=%s\n' "$key" "${!key}"; done >"$WORK/overlay"
   replace "$OVERLAY_SETTINGS" "$WORK/overlay"
+  printf 'cursor_size=%s\n' "$cursor_size" >"$WORK/cursor"
+  replace "$CURSOR_SETTINGS" "$WORK/cursor"
 }
 
 settings_import_legacy() {
@@ -109,6 +114,7 @@ settings_import_legacy() {
       hud) key=metal_hud ;;
       physkeys) key=physical_keyboard ;;
       mousespeed) key=mouse_look_speed ;;
+      cursorsize) key=cursor_size ;;
       debug) key=debug_logging ;;
       *) continue ;;
     esac
@@ -165,10 +171,11 @@ mac_driver_matches() {
 
 sync_mac_driver() {
   local reg=$PREFIX/mac-driver.reg user=$PREFIX/user.reg rc=0
-  local retina_mode=n fullscreen=n keyboard=n
+  local retina_mode=n fullscreen=n keyboard=n filter=""
   if [ "$retina" = 1 ]; then retina_mode=y; fi
   if [ "$native_fullscreen" = 1 ]; then fullscreen=y; fi
   if [ "$physical_keyboard" = 1 ]; then keyboard=y; fi
+  if [ "$cursor_size" != 1 ]; then filter=$'\n"CursorScaleFilter"="xbr"'; fi
   cat >"$WORK/mac-driver.reg" <<EOF
 REGEDIT4
 
@@ -182,11 +189,13 @@ REGEDIT4
 "NativeFullscreen"="$fullscreen"
 "RawMouseWhenCursorHidden"="y"
 "PhysicalKeyboard"="$keyboard"
+"CursorScale"="$cursor_size"$filter
 
 [HKEY_CURRENT_USER\Software\Wine\AppDefaults\swtor_RC2.exe\Mac Driver]
 "NativeFullscreen"="$fullscreen"
 "RawMouseWhenCursorHidden"="y"
 "PhysicalKeyboard"="$keyboard"
+"CursorScale"="$cursor_size"$filter
 EOF
   safe_path "$reg"
   [ ! -e "$reg" ] || [ -f "$reg" ] || die "Invalid Mac driver settings"

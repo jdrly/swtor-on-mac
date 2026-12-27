@@ -159,6 +159,11 @@ caches (README, *What to expect*; docs/how-it-works.md, *What it changes*).
 In 0.3 I can show d9mt’s performance numbers in the DirectX 9 game independently
 of Metal HUD ([Settings](docs/settings.md#performance-overlay-in-03)).
 
+**Cursor Size**
+In 0.3 I can ask Wine’s Mac driver to enlarge the game’s cursors and scale
+their click points on both renderers. I leave the macOS arrow and I-beam
+alone ([Settings](docs/settings.md#cursor-size-in-03)).
+
 **Launch receipt**
 `launch-receipt.txt` in the logs for 0.3. I record the Wine launch PID, selected game,
 generation, compatibility rules, frame limit, scene scale and staged component hashes

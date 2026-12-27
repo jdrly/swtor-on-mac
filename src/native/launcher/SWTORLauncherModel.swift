@@ -270,7 +270,7 @@ extension SWTORLauncherModel {
                     "fps_limit": "60", "fps_limit_battery": "1", "retina": "1", "game_mode": "1",
                     "overlay": "1", "overlay_lines": "fps,frametime,draws,version", "overlay_position": "top-right",
                     "overlay_x": "-20", "overlay_y": "20",
-                    "physical_keyboard": "1", "mouse_look_speed": "1"]
+                    "physical_keyboard": "1", "mouse_look_speed": "1", "cursor_size": "1"]
     switch preview {
     case .graphics, .input, .maintenance: model.navigation.openSettings(tabID: preview.rawValue)
     case .ready: model.offeredVersion = "0.3.0"

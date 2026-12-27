@@ -141,6 +141,11 @@ extension SWTORLauncherModel {
         .init(id: "controls", title: "Controls", rows: [
           toggle("physical_keyboard", "Ignore Keyboard Layout for Keybinds"),
           segments("mouse_look_speed", "Mouse-Look Speed", ["0.5", "1", "1.5", "2"]),
+          .init(id: "cursor_size", title: "Cursor Size", kind: .menu(
+            options: [.init(id: "1", label: "1x (Standard)"), .init(id: "1.5", label: "1.5x"), .init(id: "2", label: "2x")],
+            selectionID: values["cursor_size"] ?? "1", enabled: canConfigure,
+            onSelect: { self.set("cursor_size", $0) }
+          )),
         ]),
       ]),
       .init(id: "settings-maintenance", title: "Maintenance", symbolName: "wrench.and.screwdriver",

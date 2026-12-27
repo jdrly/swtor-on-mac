@@ -462,6 +462,7 @@ analyze() {
     /^SWTOR on Mac d9mt-ab: / { ab = $0; sub(/^SWTOR on Mac d9mt-ab: /, "", ab) }
     /^SWTOR on Mac frame rate limit: / { fpsl = $0; sub(/^SWTOR on Mac frame rate limit: /, "", fpsl) }
     /^SWTOR on Mac overlay: / { overlay = $0; sub(/^SWTOR on Mac overlay: /, "", overlay) }
+    /^SWTOR on Mac cursor size: (1[.]5|2)x$/ { cursor_size = $NF }
     /D9MT: flush cap / { dflc = $0; sub(/.*D9MT: flush cap /, "", dflc) }
     # Native fullscreen: the wrapper names the setting; the Mac driver of the app logs its
     # NATIVEFS lines (channel nativefs, which the wrapper turns on with the setting)
@@ -756,7 +757,7 @@ analyze() {
       # (and every one of its STATS lines counted: nothing else took any out)
       if (marklen > 0) print "interval_ok=" ((marked && !ivshort && !ivempty && !ivdev && ivcov == marklen && !ivgap && !ivsettlegap && !hsecs && nall == ke - ks + 1) ? "yes" : "no")
       print "data=" (d == "" ? "nothing left out or lost" : substr(d, 3))
-      if (arm64 && settings == "" && nfw ~ /^(on|off)$/) settings = "native fullscreen=" nfw (overlay == "" ? " (only recorded setting)" : "")
+      if (arm64 && settings == "" && nfw ~ /^(on|off)$/) settings = "native fullscreen=" nfw (overlay == "" && cursor_size == "" ? " (only recorded setting)" : "")
       if (settings != "") print "settings=" settings
       if (sset != "") print "settings_set=" sset
       if (conds != "") print "conditions=" conds
@@ -891,6 +892,7 @@ analyze() {
       if (ab != "") print "ab=" ab
       if (fpsl != "") print "fps_limit=" fpsl
       if (overlay != "") print "overlay=" overlay
+      if (cursor_size != "") print "cursor_size=" cursor_size
       if (fcap != "") print "fps_cap=" fcap
       if (dflc != "") print "flush_cap_d9mt=" dflc
       if (gpfv != "" || gbar != "" || gclr != "") {
@@ -1101,6 +1103,7 @@ report() {
   row "Pipeline wait budget" wait_budget
   row "A/B switches (d9mt-ab.sh)" ab
   row "Overlay" overlay
+  row "Cursor Size" cursor_size
   row "Frame Rate Limit" fps_limit
   row "  d9mt's frame cap" fps_cap
   row "d9mt's flush cap" flush_cap_d9mt

@@ -386,6 +386,7 @@ fx_collect_logs_030() {
   echo arm64 >"$som/generation"
   echo RegistryCanary >"$som/prefix-arm64/mac-driver.reg"
   printf '%s\n' renderer=dx9 vsync=0 fps_limit=120 token=SettingsCanary >"$som/settings-03.conf"
+  printf '%s\n' cursor_size=1.5 cursor_size=CursorCanary >"$som/cursor-03.conf"
   printf '%s\n' FEX_HARDWARE_TSO=1 SWTOR_VSYNC=1 SWTOR_FPS_LIMIT=120 'command=swtor.exe --session=EnvCanary' >"$som/env-arm64"
   echo 'AccountCanary UserCanary --session=CliCanary name@example.com' >"$logs/wine.log"
   echo 'SWTOR on Mac heat: swtor.exe WINE_HEAT_WAKE=eventcount' >>"$logs/wine.log"
@@ -427,7 +428,7 @@ fx_collect_logs_030() {
     unzip -p "$zip" "*/system-info.txt" >"$d/legacy"
     check "legacy settings on macOS ${pair%:*}" grep -q "Settings set chosen now .*: DirectX ${pair#*:}'s" "$d/legacy"
   done
-  for pair in FEX_HARDWARE_TSO=1 SWTOR_VSYNC=1 SWTOR_FPS_LIMIT=120 renderer=dx9 vsync=0 fps_limit=120; do
+  for pair in FEX_HARDWARE_TSO=1 SWTOR_VSYNC=1 SWTOR_FPS_LIMIT=120 renderer=dx9 vsync=0 fps_limit=120 cursor_size=1.5; do
     check "safe diagnostic setting $pair" grep -Fxq "$pair" "$d/all"
   done
 }
