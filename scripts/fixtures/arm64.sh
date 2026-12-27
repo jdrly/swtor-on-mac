@@ -19,7 +19,7 @@ except BlockingIOError:
     raise SystemExit(1)' ;;
   --start-session)
     [ "$WINE_COMPATDB" = 'exe=*;emulate_modeset=false' ] &&
-    [ -z "${WINE_COMPATDB_FILE+x}${FEX_HARDWARETSOSYSCALLS+x}" ] &&
+    [ -z "${WINE_COMPATDB_FILE+x}${FEX_HARDWARETSOSYSCALLS+x}${!WINE_HEAT_*}" ] &&
     [ -z "${WINE_MAC_APP_NAME:-}${MTL_HUD_ENABLED+x}${SWTOR_GAME_MODE+x}${WINEDLLOVERRIDES:-}${WINE_MAC_STEAM_OVERLAY+x}" ] && [ "$WINEDEBUG" = -all ] ;;
   --run-game)
     shift 3
@@ -27,7 +27,7 @@ except BlockingIOError:
     unset SWTOR_ATTEMPT_ID
     case "${SWTOR_ON_MAC_TEST_FAULT:-}" in
       WINE_MAC_STEAM_OVERLAY) export WINE_MAC_STEAM_OVERLAY=1 ;;
-      FEX_HARDWARETSOSYSCALLS) unset FEX_HARDWARETSOSYSCALLS ;;
+      FEX_HARDWARETSOSYSCALLS|WINE_HEAT_WAKE) unset "$SWTOR_ON_MAC_TEST_FAULT" ;;
       WINE_COMPATDB_FILE) export WINE_COMPATDB_FILE=old ;;
       modeset) export WINE_COMPATDB="${WINE_COMPATDB/false/true}" ;;
       duplicate) export WINE_COMPATDB='exe=*;emulate_modeset=false
@@ -68,6 +68,8 @@ echo "${WINE_MAC_APP_BUNDLE:-}:${WINE_MAC_APP_BUNDLE_ID:-}:${WINE_MAC_APP_ICON:-
 echo "${WINE_MAC_STEAM_OVERLAY+x}:$WINEDEBUG" >"$HOME/debug"
 [ -z "${DXMT_CACHE_DIR+x}${WINE_COMPATDB_FILE+x}" ] || exit 1
 printf '%s\n' "$WINE_COMPATDB" >"$HOME/rules"
+[ -z "${WINE_HEAT_EXE+x}${WINE_HEAT_PROF+x}" ] || exit 1
+echo "${WINE_HEAT_WAKE-unset}:${WINE_HEAT_COUNT-unset}:${WINE_HEAT_LOG-unset}" >"$HOME/heat"
 echo "${FEX_HARDWARETSOSYSCALLS-unset}" >"$HOME/syscalls"
 case "$1:$2" in start.exe:/exec|start:/unix) echo started; shift 2 ;; esac
 [ "$2" = "--session=SecretCanary" ] || exit 1
@@ -78,20 +80,23 @@ printf '%s\n' "$1" "$FEX_HARDWARE_TSO" "$FEX_APP_DATA_LOCATION" "${HELD:-no}" \
 STUB
   chmod +x "$bin/wine"
   echo arm64 >"$som/generation"
-  printf '%s\n' SWTOR_RENDERER=dx9 SWTOR_NATIVE_FULLSCREEN=1 >"$som/env-arm64"
+  printf '%s\n' SWTOR_RENDERER=dx9 SWTOR_NATIVE_FULLSCREEN=1 SWTOR_DEBUG_LOGGING=0 >"$som/env-arm64"
   fx_game_rules >"$d/game-rules"
   echo 'exe=*;emulate_modeset=false' >"$d/session-rule"
   for exe in reg.exe swtor.exe swtor_RC2.exe; do
     WINE_COMPATDB=old WINE_COMPATDB_FILE=old FEX_HARDWARETSOSYSCALLS=old \
+      WINE_HEAT_WAKE=skip WINE_HEAT_COUNT=detail WINE_HEAT_LOG=old WINE_HEAT_EXE=old WINE_HEAT_PROF=1 \
       HOME=$d WINE_MAC_STEAM_OVERLAY=1 WINEDLLOVERRIDES=old WINE_MAC_APP_NAME=old DXVK_LOG_LEVEL=old D9MT_PROFILE=1 \
       "$BASH" "$wrapper" wine64 "C:\\$exe" --session=SecretCanary swtor.exe >"$d/stdout"
     debug=-all,warn+nativefs
     if [ "$exe" = reg.exe ]; then
       debug=-all
       check "helper inherits only the session rule" cmp "$d/session-rule" "$d/rules"
+      check "helper clears inherited heat settings" grep -Fxq unset:unset:unset "$d/heat"
       check "helper clears syscall policy" grep -Fxq unset "$d/syscalls"
     else
       check "$exe gets the session and both game rules" cmp "$d/game-rules" "$d/rules"
+      check "$exe requests eventcount without counters" grep -Fxq eventcount:unset:unset "$d/heat"
       check "$exe keeps TSO across syscalls" grep -Fxq keep "$d/syscalls"
     fi
     check "$exe clears the Steam overlay" grep -q '^:' "$d/debug"
@@ -127,7 +132,12 @@ STUB
   for speed in 0.5 1 1.5 2; do
     printf '%s\n' "SWTOR_MOUSE_LOOK_SPEED=$speed" SWTOR_DEBUG_LOGGING=1 >"$som/env-arm64"
     for exe in swtor.exe swtor_RC2.exe reg.exe; do
-      HOME=$d WINE_MACDRV_MOUSE_SCALE=old "$wrapper" wine64 "$exe" --session=SecretCanary >/dev/null
+      HOME=$d WINE_MACDRV_MOUSE_SCALE=old "$BASH" "$wrapper" wine64 "$exe" --session=SecretCanary >/dev/null
+      if [ "$exe" = reg.exe ]; then
+        check "helper ignores Debug Logging for heat" grep -Fxq unset:unset:unset "$d/heat"
+      else
+        check "$exe counts wakes in the logs folder" grep -Fxq "eventcount:1:$logs" "$d/heat"
+      fi
       case "$exe" in
         swtor.exe) check "DX9 scale $speed and profiling" grep -Fxq "$speed:info:1" "$d/driver" ;;
         swtor_RC2.exe) check "DX12 scale $speed without profiling" grep -Fxq "$speed::" "$d/driver" ;;
@@ -135,6 +145,19 @@ STUB
       esac
     done
   done
+  local file
+  for file in heat-123.log.tmp heat-requests-123.log; do
+    ln -s "$d/missing" "$logs/$file"
+    HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
+    check "linked $file disables counters" grep -Fxq eventcount:unset:unset "$d/heat"
+    rm "$logs/$file"
+  done
+  mv "$logs" "$d/logs"
+  ln -s "$d/logs" "$logs"
+  HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
+  check "linked logs folder disables counters" grep -Fxq eventcount:unset:unset "$d/heat"
+  rm "$logs"
+  mv "$d/logs" "$logs"
   printf '%s\n' SWTOR_RENDERER=dx12 SWTOR_NATIVE_FULLSCREEN=0 >"$som/env-arm64"
   touch "$d/swtor_RC2.exe"
   HOME=$d SWTOR_NATIVE_FULLSCREEN=1 "$BASH" "$wrapper" wine64 "$d/swtor.exe" --session=SecretCanary
@@ -282,6 +305,7 @@ fx_collect_logs_030() {
   printf '%s\n' FEX_HARDWARE_TSO=1 SWTOR_VSYNC=1 SWTOR_FPS_LIMIT=120 'command=swtor.exe --session=EnvCanary' >"$som/env-arm64"
   echo 'AccountCanary UserCanary --session=CliCanary name@example.com' >"$logs/wine.log"
   printf '%s\n' wine_pid=12345 "verification=failed: components" >"$logs/launch-receipt.txt"
+  printf '%s\n' 'total release 100 wake_skipped 90 evc_wake 8 wake_none 2' 'thread 0001 name AccountCanary' >"$logs/heat-123.log"
   echo 'eyJLeakCanary' >"$logs/test.log"
   printf '#!/bin/sh\necho 2147483648\n' >"$d/bin/sysctl"
   chmod +x "$d/bin/sysctl"
@@ -301,6 +325,7 @@ fx_collect_logs_030() {
   check "ARM64 ignores CrossOver cache" eval '! grep -q com.codeweavers.CrossOver.wineloader "$d/all"'
   check "ARM64 graphics" grep -Fxq 'Width = 2560' "$d/all"
   check "ARM64 cache sizes" grep -q 'ARM64 d9mt cache' "$d/all"
+  check "Collect Logs keeps the wake counters" grep -Fxq 'total release 100 wake_skipped 90 evc_wake 8 wake_none 2' "$d/all"
   check "launch receipt in logs" grep -Fxq wine_pid=12345 "$d/all"
   rm "$gs/client_settings.ini" "$other/client_settings.ini"
   local old="$som/prefix/drive_c/users/crossover/AppData/Local/SWTOR/swtor/settings"

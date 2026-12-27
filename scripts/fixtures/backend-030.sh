@@ -122,6 +122,7 @@ fx_030_receipt() {
   check "older env defaults to forced VSync" grep -Fxq DXVK_CONFIG=d3d9.presentInterval=1 "$receipt"
   sed -n '/^WINE_COMPATDB=/,/^WINEDLLOVERRIDES=/{ /^WINEDLLOVERRIDES=/d; s/^WINE_COMPATDB=//; p; }' "$receipt" >"$d/receipt-rules"
   check "receipt preserves the three literal rules" cmp "$d/rules" "$d/receipt-rules"
+  check "receipt records the wake policy" grep -Fxq WINE_HEAT_WAKE=eventcount "$receipt"
   check "receipt records the syscall policy" grep -Fxq FEX_HARDWARETSOSYSCALLS=keep "$receipt"
   check "DX9 literal rules" cmp "$d/rules" "$d/home/rules"
   check "DX9 scale and cap, no inherited options" grep -Fxq '0.6666667:40::' "$d/home/options"
@@ -187,7 +188,7 @@ mkdir "$prefix/dosdevices"
   for fault in heat modeset duplicate; do fx_030_reject "$game" WINE_COMPATDB; done
   fault=d9mt
   fx_030_reject "$game" d9mt
-  for fault in FEX_HARDWARETSOSYSCALLS WINE_COMPATDB_FILE WINE_MAC_STEAM_OVERLAY MULLION_SHADER_CACHE_PATH MULLION_USE_DEFAULT_METAL_CACHE; do
+  for fault in FEX_HARDWARETSOSYSCALLS WINE_HEAT_WAKE WINE_COMPATDB_FILE WINE_MAC_STEAM_OVERLAY MULLION_SHADER_CACHE_PATH MULLION_USE_DEFAULT_METAL_CACHE; do
     fx_030_reject "$game" "$fault"
   done
   fault=""
@@ -436,7 +437,7 @@ if [ "$*" = "wineboot -i" ] || [ "$*" = "regedit /S -" ]; then
   else sed 's/^\[HKEY_CURRENT_USER\\/[/; s/\\/\\\\/g; s/\]$/] 1700000000/' >"$WINEPREFIX/pending"; fi
   exit 0
 fi
-[ -z "${WINE_HEAT_WAKE+x}${WINE_HEAT_EXE+x}${FEX_DISKCACHE+x}${DXMT_TEST+x}${MULLION_CONFIG+x}" ] || exit 1
+[ -z "${WINE_HEAT_EXE+x}${FEX_DISKCACHE+x}${DXMT_TEST+x}${MULLION_CONFIG+x}" ] || exit 1
 [ -z "${DXVK_TEST+x}${DXVK_CONFIG_FILE+x}" ] || exit 1
 case "$1" in *swtor.exe) ;; *) [ -z "${DXVK_CONFIG+x}" ] || exit 1 ;; esac
 echo "$$" >"$HOME/pid"

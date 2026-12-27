@@ -70,6 +70,19 @@ if [ "$game" != swtor.exe ] && [ "$game" != swtor_RC2.exe ]; then
   exec "$runtime/bin/wine" "$@"
 fi
 export FEX_HARDWARETSOSYSCALLS=keep
+export WINE_HEAT_WAKE=eventcount
+
+heat_logs_safe() {
+  local file
+  [ ! -L "$logs" ] && [ -d "$logs" ] && [ -r "$logs" ] && [ -w "$logs" ] && [ -x "$logs" ] || return 1
+  # Wine opens these files directly, even when start.exe gives the game a different PID.
+  for file in "$logs"/heat-*.log.tmp "$logs"/heat-requests-*.log; do
+    [ ! -L "$file" ] && { [ ! -e "$file" ] || [ -f "$file" ]; } || return 1
+  done
+}
+if [ "$debug_logging" = 1 ] && heat_logs_safe; then
+  export WINE_HEAT_COUNT=1 WINE_HEAT_LOG="$logs"
+fi
 if [ "${SWTOR_NATIVE_FULLSCREEN:-0}" = 1 ]; then export WINEDEBUG=-all,warn+nativefs; fi
 path=${program//\\//}
 case "$path" in
