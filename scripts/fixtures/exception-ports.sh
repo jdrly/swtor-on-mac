@@ -58,6 +58,10 @@ STUB
   "$1" --start-session /dev/null
   printf '%s\n' "-p10::$WINE_COMPATDB" "reg::$WINE_COMPATDB" "-p10::$WINE_COMPATDB" >"$2/expected"
   check "standalone helper clears the overlay and bootstraps only a fresh session" cmp "$2/expected" "$WINEPREFIX/calls"
+  local dev ino
+  dev=$(stat -f %d "$WINEPREFIX")
+  ino=$(stat -f %i "$WINEPREFIX")
+  rm -f "/tmp/.wine-$(id -u)/swtor-on-mac-$(printf '%x-%x' "$dev" "$ino").lock"
 }
 
 fx_exception_ports() {

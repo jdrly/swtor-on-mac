@@ -24,6 +24,11 @@ as `logs/launch-receipt.txt`. If a component changed, a native `d3dx9_43.dll` is
 game folder or prefix, or the renderer settings disagree, I stop before starting the
 game and record the reason under `verification`.
 
+I request Wine's `eventcount` wake mode for both game clients and record the
+request in the launch receipt. With **Debug Logging** on, I include Wine's
+`heat-*.log` counters in Collect Logs when the logs folder is safe to use.
+I check the mode in Wine's log to see whether the engine used it.
+
 I copy the old player settings into the Mac user's profile on upgrade. On the first
 Play I look for a compatible DirectX 9 pipeline state cache. I keep DirectX 12
 shaders separate so I can roll back safely. I keep the last five verified starts
