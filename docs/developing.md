@@ -363,11 +363,28 @@ engine, so their native bridges and DXGI trees **must stay strictly isolated**:
 | `lib/wine/x86_64-{unix,windows}/winemetal.{so,dll}` | `swtor.exe` (d9mt) | d9mt's bridge ABI and AIR compiler belong to d9mt alone; sharing a `winemetal` with Mullion breaks one renderer or the other. |
 | `lib/wine/dxgi/dxmt/` | `swtor_RC2.exe` (Mullion) | Starts with `x86_64-unix/winemetal.so` as a symlink to the main tree. `install_mullion` must **replace the symlink** (write temp + rename), never write through it, or d9mt's bridge is overwritten. |
 | `lib/wine/dxgi/gptk/` + `lib/external/gptk-import/` | `swtor_RC2.exe` (D3DMetal) | CrossOver's `ntdll` loads `lib/external/libd3dshared.dylib` into every Wine process (launcher and DirectX 9 included), so `dx12-gptk` imports into `gptk-import/` and routes only `swtor_RC2.exe` there via `CX_APPLEGPTK_LIBD3DSHARED_PATH`. |
-| `WINE_COMPATDB` | All processes | `exe=*;dxgi=wined3d` keeps every process other than `swtor_RC2.exe` off both `dxgi/dxmt` and `dxgi/gptk`. |
+| `WINE_COMPATDB` | 0.3 on Mach9 | I keep DXGI enabled because the DirectX 9 client queries video memory for its texture budget. I set `MULLION_USE_DEFAULT_METAL_CACHE=1` for `swtor.exe` and select `dxgi=dxmt` for `swtor_RC2.exe`. |
 
 This layout is enforced by `engine_dxgi_ok` in `src/som.sh` on unpack, by the `dx12`,
 `dx12-mullion` and `dx12-gptk` fixture groups, and by `scripts/test-sandbox.sh` (install checks
 and sections 17 and 17b).
+
+### Checking a 0.3 launch
+
+I record the component SHA-256 digests in `components-arm64/MANIFEST` and refresh
+them after signing. For local builds I use the commit in each component’s
+`VERSION` or report `unknown`. Only pinned builds fall back to the lock.
+I compare the installed files with the manifest at launch and record the results
+in `launch-receipt.txt` and `wine.log`. I check the bundled WOW64 DLL against
+the payload inventory because I leave Mach9’s WOW64 runtime in place.
+
+I require the eventcount marker in a local `ntdll.so` and warn for an older pin.
+With Debug Logging on, I check the first line of the client’s `heat-<pid>.log`
+in the session report and Collect Logs. I warn when I cannot confirm the requested
+wake mode. I rotate counters and request logs with the last five starts.
+For a strict check of the bridges’ Objective-C classes I run
+`python3 -I scripts/check-objc-collisions.py path/to/d9mtmetal.so path/to/winemetal.so`.
+I treat collisions as warnings during release verification. I read the runtime class list even when the linker strips the symbols.
 
 ## 5. Fast local test and verification loop
 

@@ -72,14 +72,15 @@ fi
 export FEX_HARDWARETSOSYSCALLS=keep
 export WINE_HEAT_WAKE=eventcount
 
-heat_logs_safe() {
+heat_logs_safe() (
+  shopt -s nocaseglob
   local file
   [ ! -L "$logs" ] && [ -d "$logs" ] && [ -r "$logs" ] && [ -w "$logs" ] && [ -x "$logs" ] || return 1
   # Wine opens these files directly, even when start.exe gives the game a different PID.
   for file in "$logs"/heat-*.log.tmp "$logs"/heat-requests-*.log; do
     [ ! -L "$file" ] && { [ ! -e "$file" ] || [ -f "$file" ]; } || return 1
   done
-}
+)
 if [ "$debug_logging" = 1 ] && heat_logs_safe; then
   export WINE_HEAT_COUNT=1 WINE_HEAT_LOG="$logs"
 fi
@@ -98,9 +99,10 @@ fi
 if [ "$fps" != 0 ] && [ "${SWTOR_FPS_LIMIT_BATTERY:-0}" = 1 ]; then
   case "$(pmset -g ps 2>/dev/null)" in *"Battery Power"*) ;; *) fps=0 ;; esac
 fi
+# I keep DXGI enabled on DirectX 9 for the video memory query that sets the texture budget.
 # Mach9 v0.8.1 folds these lines after its native-first D3DX rule.
 WINE_COMPATDB+='
-exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe
+exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe;env=MULLION_USE_DEFAULT_METAL_CACHE=1
 exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe'
 case "$game" in
   swtor.exe)
