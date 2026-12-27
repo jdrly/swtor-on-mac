@@ -756,7 +756,7 @@ analyze() {
       # (and every one of its STATS lines counted: nothing else took any out)
       if (marklen > 0) print "interval_ok=" ((marked && !ivshort && !ivempty && !ivdev && ivcov == marklen && !ivgap && !ivsettlegap && !hsecs && nall == ke - ks + 1) ? "yes" : "no")
       print "data=" (d == "" ? "nothing left out or lost" : substr(d, 3))
-      if (arm64 && settings == "" && nfw ~ /^(on|off)$/) settings = "native fullscreen=" nfw " (only recorded setting)"
+      if (arm64 && settings == "" && nfw ~ /^(on|off)$/) settings = "native fullscreen=" nfw (overlay == "" ? " (only recorded setting)" : "")
       if (settings != "") print "settings=" settings
       if (sset != "") print "settings_set=" sset
       if (conds != "") print "conditions=" conds

@@ -63,7 +63,7 @@ uninstall() {
   require_arm64
   update_hook uninstall
   restore_identity
-  for item in "$ENGINE" "$MANIFEST" "$SETTINGS" "$ENV_FILE" "$GENERATION" "$STATE_IMPORT"; do replace "$item"; done
+  for item in "$ENGINE" "$MANIFEST" "$SETTINGS" "$OVERLAY_SETTINGS" "$ENV_FILE" "$GENERATION" "$STATE_IMPORT"; do replace "$item"; done
 }
 
 check_session() {

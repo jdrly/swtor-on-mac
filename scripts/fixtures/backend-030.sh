@@ -88,6 +88,7 @@ fx_030_launch() {
   PATH="$d:$PATH" POWER=$1 HOME="$d/home" SWTOR_ON_MAC_TEST_FAULT="$fault" \
     WINE_HEAT_WAKE=skip WINE_HEAT_EXE=old FEX_DISKCACHE=1 D9MT_SCENE_SCALE=old D9MT_PROFILE=old \
     MULLION_SHADER_CACHE_PATH=old MULLION_USE_DEFAULT_METAL_CACHE=old DXMT_CACHE_DIR=old D9MT_STATE_CACHE=old \
+    SWTOR_OVERLAY=old D9MT_OVERLAY=old D9MT_OVERLAY_POS=old D9MT_OVERLAY_OFFSET=old D9MT_OVERLAY_SCALE=old \
     DXVK_CONFIG=old DXVK_CONFIG_FILE=old DXVK_TEST=old SWTOR_VSYNC=0 \
     MULLION_CONFIG_FILE=old MULLION_CONFIG=old MULLION_LOG_LEVEL=old DXMT_TEST=old \
     "$BASH" "$wine/bin/wine-preloader" wine64 "$2" --session=SecretCanary >"$d/launch"
@@ -113,6 +114,8 @@ fx_030_receipt() {
   fx_game_rules >"$d/rules"
   fx_030_launch Battery "$game"
   check "no launch arguments on stdout" test ! -s "$d/launch"
+  check "overlay off with Metal HUD on" grep -Fxq ':::1' "$d/home/overlay"
+  check "no overlay header by default" eval '! grep -q "^SWTOR on Mac overlay:" "${receipt%/*}/wine.log"'
   check "DX9 state cache verified" grep -Fxq state_cache=isolated "$receipt"
   check "local revision in receipt" grep -Fxq d9mt_revision=abcdef0123456789 "$receipt"
   check "local revision in header" grep -Fq ', d9mt abcdef0,' "${receipt%/*}/wine.log"
@@ -123,11 +126,11 @@ fx_030_receipt() {
   "$resources/session-report.sh" "${receipt%/*}/wine.log" >"$d/report"
   check "observed wake mode" grep -Fq 'Wake mode: eventcount' "$d/report"
   check "DX9 log" test -s "${receipt%/*}/wine.log"
-  check "DX9 fallback forces VSync" grep -Fxq DXVK_CONFIG=d3d9.presentInterval=1 "$receipt"
+  check "DX9 fallback forces VSync" grep -Fxq 'DXVK_CONFIG=d3d9.presentInterval=1;d3d9.allowOutOfRangeVsDefs=True' "$receipt"
   sed '/^SWTOR_VSYNC=/d; s/^SWTOR_FPS_LIMIT=40$/SWTOR_FPS_LIMIT=45/' "$som/env-arm64" >"$d/old-env"
   mv "$d/old-env" "$som/env-arm64"
   fx_030_launch Battery "$game"
-  check "older env defaults to forced VSync" grep -Fxq DXVK_CONFIG=d3d9.presentInterval=1 "$receipt"
+  check "older env defaults to forced VSync" grep -Fxq 'DXVK_CONFIG=d3d9.presentInterval=1;d3d9.allowOutOfRangeVsDefs=True' "$receipt"
   sed -n '/^WINE_COMPATDB=/,/^WINEDLLOVERRIDES=/{ /^WINEDLLOVERRIDES=/d; s/^WINE_COMPATDB=//; p; }' "$receipt" >"$d/receipt-rules"
   check "receipt preserves the four literal rules" cmp "$d/rules" "$d/receipt-rules"
   check "receipt records the wake policy" grep -Fxq WINE_HEAT_WAKE=eventcount "$receipt"
@@ -140,17 +143,45 @@ fx_030_receipt() {
   check "receipt identifies the staged lock" grep -Fxq "$hash  VERSION" "$receipt"
   hash=$(som_sha256_file "$bridge")
   check "receipt identifies the staged bridge" grep -Fxq "$hash  $file/dxgi/dxmt/aarch64-unix/winemetal.so" "$receipt"
+  local pair choices="overlay=1 overlay_lines=fps,gpu,switches overlay_position=bottom-right overlay_x=-4096 overlay_y=4096"
+  for pair in $choices; do fx_030 ok settings-set "${pair%%=*}" "${pair#*=}"; done
+  fx_030 ok settings-get
+  for pair in $choices; do check "read $pair" grep -Fxq "@kv ${pair%%=*} ${pair#*=}" "$out"; done
   fx_030 ok settings-set metalfx 0
   fx_030 ok settings-set fps_limit 120
   fx_030 ok settings-set vsync 0
   fx_030 ok prepare-play
   fx_030_launch Battery "$game"
-  check "DX9 forces VSync off" grep -Fxq DXVK_CONFIG=d3d9.presentInterval=0 "$receipt"
+  check "Play writes the DX9 fallback overlay" grep -Fxq SWTOR_OVERLAY=fps,gpu,switches:bottom-right:-4096,4096 "$som/env-arm64"
+  check "both overlays" grep -Fxq 'fps,gpu,switches:bottom-right:-4096,4096:1' "$d/home/overlay"
+  check "receipt lines" grep -Fxq D9MT_OVERLAY=fps,gpu,switches "$receipt"
+  check "receipt anchor" grep -Fxq D9MT_OVERLAY_POS=bottom-right "$receipt"
+  check "receipt offsets" grep -Fxq D9MT_OVERLAY_OFFSET=-4096,4096 "$receipt"
+  check "overlay header" grep -Fxq 'SWTOR on Mac overlay: fps,gpu,switches at bottom-right -4096,+4096' "${receipt%/*}/wine.log"
+  "$resources/session-report.sh" "${receipt%/*}/wine.log" >"$d/report"
+  check "report reads the overlay" grep -Eq '^  Overlay +fps,gpu,switches at bottom-right -4096,\+4096$' "$d/report"
+  for fault in DXVK_CONFIG D9MT_OVERLAY; do fx_030_reject "$game" "$fault"; done
+  fault=""
+  cp "$som/env-arm64" "$d/valid-env"
+  for pair in fps,fps:center:0,0 cpu:invalid:0,0 fps:center:4097,0; do
+    sed "s/^SWTOR_OVERLAY=.*/SWTOR_OVERLAY=$pair/" "$d/valid-env" >"$som/env-arm64"
+    fx_030_reject "$game" D9MT_OVERLAY
+  done
+  mv "$d/valid-env" "$som/env-arm64"
+  fx_030_launch Battery reg.exe
+  check "helper clears overlay and HUD" grep -Fxq ':::' "$d/home/overlay"
+  fx_030 ok settings-set metal_hud 0
+  fx_030 ok prepare-play
+  fx_030_launch Battery "$game"
+  check "overlay without Metal HUD" grep -Fxq 'fps,gpu,switches:bottom-right:-4096,4096:0' "$d/home/overlay"
+  check "DX9 forces VSync off" grep -Fxq 'DXVK_CONFIG=d3d9.presentInterval=0;d3d9.allowOutOfRangeVsDefs=True' "$receipt"
   check "DX9 cap at 120" grep -Fxq D9MT_FPS_CAP=120 "$receipt"
   fx_030_launch AC "$game"
   check "DX9 scale off on fallback, cap off on AC" grep -Fxq ':0::' "$d/home/options"
   touch "$bs/game/swtor_RC2.exe"
   fx_030_launch Battery "$game"
+  check "DX12 clears overlay" grep -Fxq ':::0' "$d/home/overlay"
+  check "no overlay in DX12 header" eval '! grep -q "^SWTOR on Mac overlay:" "${receipt%/*}/wine.log"'
   check "DX12 isolated shader folder" test -d "$cache/mullion/swtor_RC2.exe"
   check "DX12 literal rules" cmp "$d/rules" "$d/home/rules"
   check "DX12 config and debug level, no d9mt" grep -Fxq "::Z:$config:debug" "$d/home/options"
@@ -168,10 +199,13 @@ fx_030_receipt() {
   fx_030_launch AC "$game"
   check "DX12 battery-only off on AC" test ! -e "$config"
   check "no config export on AC" grep -Fxq ':::debug' "$d/home/options"
+  fx_030 ok settings-set overlay 0
   fx_030 ok settings-set fps_limit 0
   fx_030 ok settings-set debug_logging 0
   fx_030 ok prepare-play
   fx_030_launch Battery "$game"
+  check "disabled overlay omitted from env" eval '! grep -q "^SWTOR_OVERLAY=" "$som/env-arm64"'
+  check "disabling preserves lines" grep -Fxq overlay_lines=fps,gpu,switches "$som/overlay-03.conf"
   check "uncapped without debug" grep -Fxq ':::' "$d/home/options"
   check "no uncapped config" test ! -e "$config"
   check "DX12 settings untouched" test "$settings/client_settings_DX12.ini" -ef "$d/ini"
@@ -212,8 +246,7 @@ mkdir "$prefix/dosdevices"
   check "wrong bridge named" grep -Fq 'mismatch: ' "$receipt"
   mv "$d/bridge" "$bridge"
   for fault in heat modeset duplicate mono mullion; do fx_030_reject "$game" WINE_COMPATDB; done
-  fault=d9mt
-  fx_030_reject "$game" d9mt
+  for fault in d9mt overlay; do fx_030_reject "$game" d9mt; done
   for fault in FEX_HARDWARETSOSYSCALLS WINE_HEAT_WAKE WINE_COMPATDB_FILE WINE_MAC_STEAM_OVERLAY MULLION_SHADER_CACHE_PATH MULLION_USE_DEFAULT_METAL_CACHE; do
     fx_030_reject "$game" "$fault"
   done
@@ -477,7 +510,9 @@ exe=rundll32.exe;dll_overrides=mscoree=' ] || exit 1
 fi
 [ -z "${WINE_HEAT_EXE+x}${FEX_DISKCACHE+x}${DXMT_TEST+x}${MULLION_CONFIG+x}" ] || exit 1
 [ -z "${DXVK_TEST+x}${DXVK_CONFIG_FILE+x}" ] || exit 1
-case "$1" in *swtor.exe) ;; *) [ -z "${DXVK_CONFIG+x}" ] || exit 1 ;; esac
+[ -z "${SWTOR_OVERLAY+x}${D9MT_OVERLAY_SCALE+x}" ] || exit 1
+case "$1" in *swtor.exe) ;; *) [ -z "${DXVK_CONFIG+x}${!D9MT_OVERLAY*}" ] || exit 1 ;; esac
+echo "${D9MT_OVERLAY:-}:${D9MT_OVERLAY_POS:-}:${D9MT_OVERLAY_OFFSET:-}:${MTL_HUD_ENABLED:-}" >"$HOME/overlay"
 echo "$$" >"$HOME/pid"
 printf '%s\n' "${WINE_COMPATDB:-}" >"$HOME/rules"
 printf '%s:%s:%s:%s\n' "${D9MT_SCENE_SCALE:-}" "${D9MT_FPS_CAP:-}" "${MULLION_CONFIG_FILE:-}" "${MULLION_LOG_LEVEL:-}" >"$HOME/options"
@@ -541,6 +576,14 @@ STANDIN
   check "Mullion uses a private bridge" eval '[ ! -L "$bridge" ] && cmp "$bridge" "$payload/mullion/aarch64-unix/winemetal.so"'
   check "the original bridge is untouched" grep -Fxq stock "$som/engine-arm64/$file/aarch64-unix/winemetal.so"
   for b in d9mt mullion fex; do check "$b cache" test -d "$cache/$b"; done
+  mv "$som/overlay-03.conf" "$d/overlay"
+  fx_030 ok settings-get
+  for pair in overlay=0 overlay_lines=fps,frametime,draws,version overlay_position=top-right overlay_x=0 overlay_y=0; do
+    check "older settings default to $pair" grep -Fxq "@kv ${pair%%=*} ${pair#*=}" "$out"
+  done
+  grep -v '^overlay_x=' "$d/overlay" >"$som/overlay-03.conf"
+  fx_030 fail settings-get
+  mv "$d/overlay" "$som/overlay-03.conf"
   grep -v '^retina=' "$conf" >"$d/incomplete"
   mv "$d/incomplete" "$conf"
   fx_030 fail settings-get
@@ -560,7 +603,13 @@ STANDIN
   fx_030 ok settings-get
   for pair in $pairs; do check "read $pair" grep -Fxq "@kv ${pair%%=*} ${pair#*=}" "$out"; done
   cp "$conf" "$d/valid"
-  for key in memory dx12driver dx12fit overlay overlaylines dx12.foo; do fx_030 fail settings-set "$key" 1; done
+  for key in memory dx12driver dx12fit overlaylines dx12.foo; do fx_030 fail settings-set "$key" 1; done
+  cp "$som/overlay-03.conf" "$d/overlay"
+  for pair in overlay=2 overlay_lines= 'overlay_lines=fps,' overlay_lines=fps,fps overlay_lines=fps,bad \
+      overlay_position=center-center overlay_x=4097 overlay_y=-4097 overlay_x=1.5 overlay_y=1+2; do
+    fx_030 fail settings-set "${pair%%=*}" "${pair#*=}"
+  done
+  check "rejections preserved overlay" cmp "$som/overlay-03.conf" "$d/overlay"
   fx_030 fail settings-set vsync 2
   fx_030 fail settings-set fps_limit 45
   fx_030 fail settings-set fps_limit 31
@@ -691,6 +740,7 @@ STANDIN
   fx_030 ok uninstall
   check "stock preloaders and game restored exactly" diff -r "$d/stock" "$bs"
   check "uninstall preserves player data" diff -r "$prefix" "$d/prefix"
+  check "overlay preferences removed" test ! -e "$som/overlay-03.conf"
   check "engine removed" test ! -e "$som/engine-arm64"
   mv "$prefix" "$d/retained"
   mv "$cache" "$d/retained-cache"
@@ -711,7 +761,7 @@ STANDIN
   echo previous >"$som/engine/bin/wine"
   chmod +x "$som/engine/bin/wine"
   printf '%s\n' dx12=on metalfx=quality dx12fps=45 physkeys=off nativefs=off hud=off dx12.hud=on debug=on \
-    memory=high overlay=on vsync=off "retina=\$(touch '$d/pwned')" >"$som/settings.conf"
+    memory=high overlay=on overlaylines=cpu,draws overlaypos=center overlayoffset=+08,-20 vsync=off "retina=\$(touch '$d/pwned')" >"$som/settings.conf"
   for b in wine-preloader wine64-preloader; do
     mv "$wine/bin/$b" "$wine/bin-real/$b"
     printf '#!/bin/bash\n# SWTOR_ON_MAC_WRAPPER v1\nCONF="%s/env"\n' "$som" >"$wine/bin/$b"
@@ -738,6 +788,7 @@ STANDIN
   for pair in renderer=dx12 metalfx=1 fps_limit=40 vsync=0 physical_keyboard=0 metal_hud=1 debug_logging=1; do
     check "imported $pair" grep -Fxq "$pair" "$conf"
   done
+  check "legacy overlay imported" grep -Fxq 'SWTOR_OVERLAY=cpu,draws:center:8,-20' "$som/env-arm64"
   check "only 12 current settings" test "$(wc -l <"$conf" | tr -d ' ')" = 12
   cp -R "$som/prefix" "$d/migrated"
   rm "$d/migrated/$settings/ContextError.ini"

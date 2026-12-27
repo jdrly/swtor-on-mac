@@ -20,6 +20,7 @@ except BlockingIOError:
   --start-session)
     [ "$WINE_COMPATDB" = 'exe=*;emulate_modeset=false
 exe=rundll32.exe;dll_overrides=mscoree=' ] &&
+    [ -z "${!D9MT_OVERLAY*}${SWTOR_OVERLAY+x}${DXVK_CONFIG+x}" ] &&
     [ -z "${WINE_COMPATDB_FILE+x}${FEX_HARDWARETSOSYSCALLS+x}${!WINE_HEAT_*}" ] &&
     [ -z "${WINE_MAC_APP_NAME:-}${MTL_HUD_ENABLED+x}${SWTOR_GAME_MODE+x}${WINEDLLOVERRIDES:-}${WINE_MAC_STEAM_OVERLAY+x}" ] && [ "$WINEDEBUG" = -all ] ;;
   --run-game)
@@ -38,6 +39,9 @@ exe=rundll32.exe;dll_overrides=mscoree=
       mullion) export WINE_COMPATDB="${WINE_COMPATDB/dxgi=dxmt/dxgi=dxmt-mullion}" ;;
       heat) export WINE_COMPATDB="${WINE_COMPATDB%;env=*}" ;;
       d9mt) export D9MT_PROFILE=1 ;;
+      overlay) export D9MT_OVERLAY=fps ;;
+      DXVK_CONFIG) export DXVK_CONFIG="d3d9.presentInterval=$SWTOR_VSYNC" ;;
+      D9MT_OVERLAY) unset D9MT_OVERLAY_OFFSET ;;
       D9MT_STATE_CACHE) export D9MT_STATE_CACHE=/other ;;
       MULLION_SHADER_CACHE_PATH|MULLION_USE_DEFAULT_METAL_CACHE) unset "$SWTOR_ON_MAC_TEST_FAULT" ;;
     esac

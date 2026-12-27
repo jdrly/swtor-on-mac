@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/fixtures/lib.sh
+. scripts/fixtures/arm64.sh
 . scripts/fixtures/job-sandbox.sh
 if under_job_runner; then owned_path SANDBOX "${SANDBOX:-}" || exit 64; fi
 backend=$(cd "${1:-dist/SWTOR on Mac.app}/Contents/Resources/backend" && pwd)/main.sh
@@ -40,6 +41,19 @@ done
 cp -R "$BS_WINE" "$SANDBOX/stock"
 export HOME=$H SWTOR_ON_MAC_ROOT=$SANDBOX SWTOR_ON_MAC_SETTLE=0
 unset SWTOR_ON_MAC_DRY_RUN SWTOR_ON_MAC_COMPONENT_SOURCE SWTOR_ON_MAC_TEST_MACOS_VERSION
-for command in install prepare-play repair prepare-play uninstall; do "$backend" "$command"; done
+for command in install prepare-play repair; do "$backend" "$command"; done
+"$backend" settings-set overlay 1
+"$backend" prepare-play
+grep -Fxq 'SWTOR_OVERLAY=fps,frametime,draws,version:top-right:0,0' "$SOM/env-arm64"
+
+# I exercise the installed hook and log header with stand-ins for the session and Wine.
+engine=$SOM/engine-arm64
+loader=$engine/wine.app/Contents/SharedSupport/wine/bin/wine
+rm "$engine/hold-launcher" "$loader"
+fx_hold "$engine/hold-launcher"
+ln -s /usr/bin/true "$loader"
+"$BS_WINE/bin/wine-preloader" wine64 "$SANDBOX/swtor.exe"
+grep -Fxq 'SWTOR on Mac overlay: fps,frametime,draws,version at top-right +0,+0' "$LOGS/wine.log"
+"$backend" uninstall
 diff -r "$SANDBOX/stock" "$BS_WINE"
 [ ! -e "$SOM/engine-arm64" ] && [ -d "$SOM/prefix-arm64/drive_c" ]

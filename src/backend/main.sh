@@ -2,6 +2,7 @@
 set -euo pipefail
 export LC_ALL=C
 unset WINE_MAC_STEAM_OVERLAY
+for key in "${!SWTOR_OVERLAY@}" "${!D9MT_OVERLAY@}"; do unset "$key"; done
 umask 077
 echo '@protocol 1'
 BACKEND="$(cd "$(dirname "$0")" && pwd)"
@@ -53,7 +54,7 @@ case "$command" in
     if legacy_present; then proto_kv legacy 1; else proto_kv legacy 0; fi ;;
   settings-get)
     if [ -e "$SETTINGS" ] || [ "$active" = arm64 ]; then settings_load; fi
-    for key in $keys; do proto_kv "$key" "${!key}"; done ;;
+    for key in $base_keys $overlay_keys; do proto_kv "$key" "${!key}"; done ;;
   settings-set)
     if [ -e "$SETTINGS" ] || [ "$active" = arm64 ]; then settings_load; fi
     set_value "$2" "$3" || die "Invalid setting $2"

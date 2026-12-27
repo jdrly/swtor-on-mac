@@ -8,6 +8,7 @@ logs="$HOME/Library/Logs/SWTOR on Mac"
 engine=$som/engine-arm64
 runtime=$engine/wine.app/Contents/SharedSupport/wine
 hold=$engine/hold-launcher
+for key in "${!SWTOR_OVERLAY@}" "${!D9MT_OVERLAY@}"; do unset "$key"; done
 if [ -n "${SWTOR_WRAPPED:-}" ] || [ ! -x "$runtime/bin/wine" ] || [ ! -x "$hold" ] ||
    [ ! -f "$som/env-arm64" ] || [ ! -d "$som/prefix-arm64/drive_c" ] ||
    [ "$(cat "$som/generation" 2>/dev/null)" != arm64 ]; then
@@ -25,13 +26,18 @@ done
 export SWTOR_WRAPPED=1 WINEPREFIX="$som/prefix-arm64" SWTOR_ENGINE="$runtime"
 export FEX_HARDWARE_TSO=1 FEX_APP_DATA_LOCATION="$cache/fex" WINEDEBUG=-all
 export SWTOR_VSYNC=1
-renderer=dx9 game_mode=1 hud=0 fps=0 mouse_speed=1 debug_logging=0
+overlay="" renderer=dx9 game_mode=1 hud=0 fps=0 mouse_speed=1 debug_logging=0
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in
     FEX_HARDWARE_TSO=1) ;;
     SWTOR_RENDERER=dx9|SWTOR_RENDERER=dx12) renderer=${line#*=} ;;
     SWTOR_FPS_LIMIT=0|SWTOR_FPS_LIMIT=30|SWTOR_FPS_LIMIT=40|SWTOR_FPS_LIMIT=60|SWTOR_FPS_LIMIT=120) fps=${line#*=} ;;
     SWTOR_FPS_LIMIT=45) fps=40 ;;
+    SWTOR_OVERLAY=*)
+      format='^([a-z]+,){0,6}[a-z]+:[a-z-]+:-?[0-9]{1,4},-?[0-9]{1,4}$'
+      [ -z "$overlay" ] || exit 1
+      overlay=${line#*=}
+      [[ $overlay =~ $format ]] || exit 1 ;;
     SWTOR_VSYNC=[01]) SWTOR_VSYNC=${line#*=} ;;
     SWTOR_MOUSE_LOOK_SPEED=0.5|SWTOR_MOUSE_LOOK_SPEED=1|SWTOR_MOUSE_LOOK_SPEED=1.5|SWTOR_MOUSE_LOOK_SPEED=2) mouse_speed=${line#*=} ;;
     SWTOR_DEBUG_LOGGING=[01]) debug_logging=${line#*=} ;;
@@ -108,7 +114,11 @@ exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_ov
 case "$game" in
   swtor.exe)
     export WINEDLLOVERRIDES="d3d9=n,b" D9MT_FPS_CAP="$fps"
-    export DXVK_CONFIG="d3d9.presentInterval=$SWTOR_VSYNC"
+    export DXVK_CONFIG="d3d9.presentInterval=$SWTOR_VSYNC;d3d9.allowOutOfRangeVsDefs=True"
+    if [ -n "$overlay" ]; then
+      IFS=: read -r D9MT_OVERLAY D9MT_OVERLAY_POS D9MT_OVERLAY_OFFSET <<<"$overlay"
+      export SWTOR_OVERLAY="$overlay" D9MT_OVERLAY D9MT_OVERLAY_POS D9MT_OVERLAY_OFFSET
+    fi
     if [ "${SWTOR_METALFX:-0}" = 1 ]; then export D9MT_SCENE_SCALE=0.6666667; fi
     if [ "$debug_logging" = 1 ]; then export DXVK_LOG_LEVEL=info D9MT_PROFILE=1; fi
     export D9MT_AIR_CACHE="$cache/d9mt/air-cache.sqlite3" D9MT_PSO_ARCHIVE_DIR="$cache/d9mt/pso"
