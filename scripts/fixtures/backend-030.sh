@@ -20,6 +20,8 @@ fx_030() {
 }
 
 fx_mac_driver() {
+  local filter=""
+  if [ "$4" != 1 ]; then filter=$'\n"CursorScaleFilter"="xbr"'; fi
   cat <<EOF
 REGEDIT4
 
@@ -33,11 +35,13 @@ REGEDIT4
 "NativeFullscreen"="$2"
 "RawMouseWhenCursorHidden"="y"
 "PhysicalKeyboard"="$3"
+"CursorScale"="$4"$filter
 
 [HKEY_CURRENT_USER\Software\Wine\AppDefaults\swtor_RC2.exe\Mac Driver]
 "NativeFullscreen"="$2"
 "RawMouseWhenCursorHidden"="y"
 "PhysicalKeyboard"="$3"
+"CursorScale"="$4"$filter
 EOF
 }
 
@@ -71,11 +75,15 @@ fx_030_import() {
   fault=regedit
   fx_030 ok prepare-play
   fault=""
+  fx_030 ok settings-set cursor_size 1.5
   fx_030 ok settings-set native_fullscreen 1
   fx_030 ok prepare-play
-  fx_mac_driver n y n >"$d/on.reg"
+  fx_mac_driver n y n 1.5 >"$d/on.reg"
   check "both clients use fullscreen with housing" cmp "$d/on.reg" "$prefix/mac-driver.reg"
   check "both clients imported" test "$(grep -c '^"NativeFullscreen"="y"' "$prefix/user.reg")" = 2
+  check "both clients scale the cursor" test "$(grep -Fxc '"CursorScale"="1.5"' "$prefix/user.reg")" = 2
+  check "both clients use xbr" test "$(grep -Fxc '"CursorScaleFilter"="xbr"' "$prefix/user.reg")" = 2
+  fx_030 ok settings-set cursor_size 1
   fx_030 ok settings-set native_fullscreen 0
   fx_030 ok repair
   check "Repair turns fullscreen and housing back off" cmp "$d/off.reg" "$prefix/user.reg"
@@ -116,6 +124,7 @@ fx_030_receipt() {
   check "no launch arguments on stdout" test ! -s "$d/launch"
   check "overlay off with Metal HUD on" grep -Fxq ':::1' "$d/home/overlay"
   check "no overlay header by default" eval '! grep -q "^SWTOR on Mac overlay:" "${receipt%/*}/wine.log"'
+  check "standard cursor omitted" eval '! grep -q "^SWTOR on Mac cursor size:" "${receipt%/*}/wine.log"'
   check "DX9 state cache verified" grep -Fxq state_cache=isolated "$receipt"
   check "local revision in receipt" grep -Fxq d9mt_revision=abcdef0123456789 "$receipt"
   check "local revision in header" grep -Fq ', d9mt abcdef0,' "${receipt%/*}/wine.log"
@@ -143,7 +152,7 @@ fx_030_receipt() {
   check "receipt identifies the staged lock" grep -Fxq "$hash  VERSION" "$receipt"
   hash=$(som_sha256_file "$bridge")
   check "receipt identifies the staged bridge" grep -Fxq "$hash  $file/dxgi/dxmt/aarch64-unix/winemetal.so" "$receipt"
-  local pair choices="overlay=1 overlay_lines=fps,gpu,switches overlay_position=bottom-right overlay_x=-4096 overlay_y=4096"
+  local pair choices="cursor_size=2 overlay=1 overlay_lines=fps,gpu,switches overlay_position=bottom-right overlay_x=-4096 overlay_y=4096"
   for pair in $choices; do fx_030 ok settings-set "${pair%%=*}" "${pair#*=}"; done
   fx_030 ok settings-get
   for pair in $choices; do check "read $pair" grep -Fxq "@kv ${pair%%=*} ${pair#*=}" "$out"; done
@@ -160,6 +169,7 @@ fx_030_receipt() {
   check "overlay header" grep -Fxq 'SWTOR on Mac overlay: fps,gpu,switches at bottom-right -4096,+4096' "${receipt%/*}/wine.log"
   "$resources/session-report.sh" "${receipt%/*}/wine.log" >"$d/report"
   check "report reads the overlay" grep -Eq '^  Overlay +fps,gpu,switches at bottom-right -4096,\+4096$' "$d/report"
+  check "report reads the cursor size" grep -Eq '^  Cursor Size +2x$' "$d/report"
   for fault in DXVK_CONFIG D9MT_OVERLAY; do fx_030_reject "$game" "$fault"; done
   fault=""
   cp "$som/env-arm64" "$d/valid-env"
@@ -562,7 +572,7 @@ STANDIN
   check "unexpected link outside Mono" grep -Fxq '@error Invalid engine' "$out"
   PATH="$d/tools:$PATH" fx_030 ok install
   check "inventory records the relative Mono link" grep -Fq 'mono/4.5/System.dll -> ../gac/System.dll' "$som/manifest-arm64.sha256"
-  fx_mac_driver y y y >"$d/default.reg"
+  fx_mac_driver y y y 1 >"$d/default.reg"
   check "installed Mac driver defaults" cmp "$d/default.reg" "$prefix/mac-driver.reg"
   ln "$prefix/mac-driver.reg" "$d/original.reg"
   fx_030 ok status
@@ -577,8 +587,9 @@ STANDIN
   check "the original bridge is untouched" grep -Fxq stock "$som/engine-arm64/$file/aarch64-unix/winemetal.so"
   for b in d9mt mullion fex; do check "$b cache" test -d "$cache/$b"; done
   mv "$som/overlay-03.conf" "$d/overlay"
+  rm "$som/cursor-03.conf"
   fx_030 ok settings-get
-  for pair in overlay=0 overlay_lines=fps,frametime,draws,version overlay_position=top-right overlay_x=0 overlay_y=0; do
+  for pair in cursor_size=1 overlay=0 overlay_lines=fps,frametime,draws,version overlay_position=top-right overlay_x=0 overlay_y=0; do
     check "older settings default to $pair" grep -Fxq "@kv ${pair%%=*} ${pair#*=}" "$out"
   done
   grep -v '^overlay_x=' "$d/overlay" >"$som/overlay-03.conf"
@@ -605,6 +616,17 @@ STANDIN
   cp "$conf" "$d/valid"
   for key in memory dx12driver dx12fit overlaylines dx12.foo; do fx_030 fail settings-set "$key" 1; done
   cp "$som/overlay-03.conf" "$d/overlay"
+  cp -R "$bs" "$d/before-cursor"
+  fx_030 ok settings-set cursor_size 1.5
+  for pair in 0 0.5 1,5 1.50 3; do fx_030 fail settings-set cursor_size "$pair"; done
+  fx_030 ok settings-get
+  check "cursor size survives invalid edits" grep -Fxq '@kv cursor_size 1.5' "$out"
+  check "cursor leaves the original settings readable" cmp "$conf" "$d/valid"
+  check "cursor leaves the overlay readable" cmp "$som/overlay-03.conf" "$d/overlay"
+  check "cursor leaves the official install intact" diff -r "$bs" "$d/before-cursor"
+  echo cursor_size=3 >"$som/cursor-03.conf"
+  fx_030 fail prepare-play
+  rm "$som/cursor-03.conf"
   for pair in overlay=2 overlay_lines= 'overlay_lines=fps,' overlay_lines=fps,fps overlay_lines=fps,bad \
       overlay_position=center-center overlay_x=4097 overlay_y=-4097 overlay_x=1.5 overlay_y=1+2; do
     fx_030 fail settings-set "${pair%%=*}" "${pair#*=}"
@@ -666,7 +688,7 @@ STANDIN
   fx_030 ok prepare-play
   check "launch route" grep -Fxq "@ready broadsword-mac $app" "$out"
   check "new frame limit" grep -Fxq SWTOR_FPS_LIMIT=40 "$som/env-arm64"
-  fx_mac_driver n n n >"$d/custom.reg"
+  fx_mac_driver n n n 1 >"$d/custom.reg"
   check "Play applies display and keyboard changes" cmp "$d/custom.reg" "$prefix/mac-driver.reg"
   check "Mac driver settings replaced atomically" cmp "$d/default.reg" "$d/original.reg"
   rm "$prefix/mac-driver.reg"
@@ -695,6 +717,9 @@ STANDIN
   check "helpers get no game identity" grep -Fxq helper "$d/home/launch"
   check "only current runtime controls" eval '[ "$(grep -Ec "^(D9MT_|MULLION_)" "$som/env-arm64")" = 0 ]'
   fx_030_receipt
+  fx_mac_driver n n n 2 >"$d/large.reg"
+  fx_030 ok install
+  check "reinstall keeps the large cursor" cmp "$d/large.reg" "$prefix/mac-driver.reg"
   fx_030_carry
   printf 'retina=$(touch "%s/pwned")\n' "$d" >"$conf"
   fx_030 fail prepare-play
@@ -741,6 +766,7 @@ STANDIN
   check "stock preloaders and game restored exactly" diff -r "$d/stock" "$bs"
   check "uninstall preserves player data" diff -r "$prefix" "$d/prefix"
   check "overlay preferences removed" test ! -e "$som/overlay-03.conf"
+  check "cursor preference removed" test ! -e "$som/cursor-03.conf"
   check "engine removed" test ! -e "$som/engine-arm64"
   mv "$prefix" "$d/retained"
   mv "$cache" "$d/retained-cache"
@@ -760,7 +786,7 @@ STANDIN
   touch "$wine/bin-real/hold-launcher" "$wine/bin-real/setsid-exec"
   echo previous >"$som/engine/bin/wine"
   chmod +x "$som/engine/bin/wine"
-  printf '%s\n' dx12=on metalfx=quality dx12fps=45 physkeys=off nativefs=off hud=off dx12.hud=on debug=on \
+  printf '%s\n' dx12=on metalfx=quality dx12fps=45 physkeys=off nativefs=off cursorsize=1.5 hud=off dx12.hud=on debug=on \
     memory=high overlay=on overlaylines=cpu,draws overlaypos=center overlayoffset=+08,-20 vsync=off "retina=\$(touch '$d/pwned')" >"$som/settings.conf"
   for b in wine-preloader wine64-preloader; do
     mv "$wine/bin/$b" "$wine/bin-real/$b"
@@ -781,8 +807,8 @@ STANDIN
   check "no staged caches" test ! -e "$cache"
   fault=""
   fx_030 ok migrate
-  fx_mac_driver y n n >"$d/migrated.reg"
-  check "migration applies the previous keyboard setting" cmp "$d/migrated.reg" "$prefix/mac-driver.reg"
+  fx_mac_driver y n n 1.5 >"$d/migrated.reg"
+  check "migration applies keyboard and cursor settings" cmp "$d/migrated.reg" "$prefix/mac-driver.reg"
   fx_030 ok prepare-play
   check "legacy import never executes settings" test ! -e "$d/pwned"
   for pair in renderer=dx12 metalfx=1 fps_limit=40 vsync=0 physical_keyboard=0 metal_hud=1 debug_logging=1; do
@@ -798,6 +824,7 @@ STANDIN
   cp -R "$prefix/drive_c/users" "$d/native"
   fx_030 ok prepare-play
   fx_030 ok repair
+  check "Repair keeps the imported cursor size" cmp "$d/migrated.reg" "$prefix/mac-driver.reg"
   check "Play and Repair keep native settings and backups" diff -r "$d/native" "$prefix/drive_c/users"
   rm -rf "$som/gamemode"
   fx_030 ok rollback

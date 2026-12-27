@@ -44,6 +44,26 @@ When I enable the overlay, I record the lines, position and offsets in
 the launch receipt, the `SWTOR on Mac overlay:` line in `wine.log` and the
 session report’s **Overlay** row.
 
+### Cursor Size in 0.3
+
+In **Game & Input > Controls**, I can choose **1x (Standard)**, **1.5x** or
+**2x** next to **Mouse-Look Speed**. I start at 1x. With Retina Mode on,
+the game’s 32-pixel cursor takes up only 16 points. At 1.5x it takes up
+24 points and at 2x it takes up 32. I keep the same multiplier with Retina
+Mode off and when I switch renderers.
+
+I need a Mac driver with [Wine #108](https://github.com/jdrly/wine/pull/108)
+to see the change. The current `973ac71` build ignores the setting.
+With that support, I use the `xbr` filter to smooth edges while keeping
+flat areas sharp. The click point scales with the cursor. The macOS arrow
+and I-beam keep their usual size.
+
+I close the launcher and game before changing the size. I save it in
+`cursor-03.conf` and apply it on Play, Repair or Reinstall in my own
+Wine prefix. I leave Broadsword’s files alone. For larger sizes I include
+the saved value in Collect Logs and the size requested at launch in the
+session report.
+
 ## The window in 0.1
 
 - **SWTOR on Mac menu:** *About SWTOR on Mac*, *Check for Updates…*, *Settings…* (⌘,) and

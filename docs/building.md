@@ -35,7 +35,7 @@ I use `scripts/test-sandbox.sh` with the official app installed and closed to ch
 the hook, repair and uninstall on copies of the original preloaders.
 
 I write `prefix-arm64/mac-driver.reg` on Install, migration and prefix reset.
-Before Play I check the prefix against `settings-03.conf` and import any changes
+Before Play I check the prefix against `settings-03.conf` and `cursor-03.conf` and import any changes
 with Wine. I set Retina, native fullscreen and keyboard position for the prefix,
 keep the screen below the camera housing and enable raw mouse-look for both clients.
 I pass the mouse speed to both games and enable d9mt profiling only for DirectX 9

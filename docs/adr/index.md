@@ -44,3 +44,4 @@ This table is the status source of truth. Update both it and the ADR's frontmatt
 | [0011](0011-arm64-vsync-and-frame-rate-limit.md) | I force VSync only on DirectX 9 and offer a 120 FPS limit | `accepted` |
 | [0012](0012-arm64-cache-profile-and-log-capture.md) | I keep player settings and isolate the 0.3 caches and logs | `accepted` |
 | [0013](0013-arm64-dx9-overlay-and-shaders.md) | I keep the DirectX 9 overlay optional and restore shader compatibility | `accepted` |
+| [0014](0014-arm64-cursor-size.md) | I preserve Cursor Size when switching 0.3 builds | `accepted` |

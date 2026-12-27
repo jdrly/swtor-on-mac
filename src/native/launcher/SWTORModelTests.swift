@@ -204,7 +204,18 @@ enum SWTORModelTests {
       model.snapshot.settings.tabs[0].sections.first { $0.id == "overlay" }?.rows.map { $0.id }
     }
     try check(overlayRows() == nil, "DX12 hides the overlay")
+    let input = model.snapshot.settings.tabs[1].sections.flatMap { $0.rows }
+    guard let cursor = input.first(where: { $0.id == "cursor_size" }),
+          case .menu(let sizes, "1", true, let select) = cursor.kind else {
+      throw SWTORFailure("Missing standard cursor size")
+    }
+    try check(sizes.map { $0.id } == ["1", "1.5", "2"], "cursor sizes")
+    select("1.5")
     model.set("renderer", "dx9")
+    _ = await model.saveTask?.value
+    try check(model.values["cursor_size"] == "1.5" &&
+              (try calls()).suffix(2) == ["settings-set cursor_size 1.5", "settings-set renderer dx9"],
+              "switching renderers keeps the cursor size")
     try check(overlayRows() == ["overlay"], "DX9 starts with overlay controls collapsed")
     model.set("overlay", "1")
     model.setOverlayLine("fps", enabled: true)

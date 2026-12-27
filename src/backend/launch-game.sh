@@ -250,6 +250,16 @@ header() {
       printf "%s", components
     }
   ' "$engine/VERSION" "$tmp"
+  # I report the size applied at Play even if the saved preference has changed.
+  local driver=$WINEPREFIX/mac-driver.reg line
+  if [ -f "$driver" ] && [ ! -L "$driver" ]; then
+    while IFS= read -r line; do
+      case "$line" in
+        '"CursorScale"="1.5"') echo 'SWTOR on Mac cursor size: 1.5x'; break ;;
+        '"CursorScale"="2"') echo 'SWTOR on Mac cursor size: 2x'; break ;;
+      esac
+    done <"$driver"
+  fi
 }
 header=$(header || true)
 unset SWTOR_APP_VERSION

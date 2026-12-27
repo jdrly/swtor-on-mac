@@ -42,8 +42,11 @@ cp -R "$BS_WINE" "$SANDBOX/stock"
 export HOME=$H SWTOR_ON_MAC_ROOT=$SANDBOX SWTOR_ON_MAC_SETTLE=0
 unset SWTOR_ON_MAC_DRY_RUN SWTOR_ON_MAC_COMPONENT_SOURCE SWTOR_ON_MAC_TEST_MACOS_VERSION
 for command in install prepare-play repair; do "$backend" "$command"; done
+"$backend" settings-set cursor_size 1.5
 "$backend" settings-set overlay 1
 "$backend" prepare-play
+[ "$(grep -Fxc '"CursorScale"="1.5"' "$SOM/prefix-arm64/user.reg")" = 2 ]
+[ "$(grep -Fxc '"CursorScaleFilter"="xbr"' "$SOM/prefix-arm64/user.reg")" = 2 ]
 grep -Fxq 'SWTOR_OVERLAY=fps,frametime,draws,version:top-right:0,0' "$SOM/env-arm64"
 
 # I exercise the installed hook and log header with stand-ins for the session and Wine.
@@ -53,6 +56,7 @@ rm "$engine/hold-launcher" "$loader"
 fx_hold "$engine/hold-launcher"
 ln -s /usr/bin/true "$loader"
 "$BS_WINE/bin/wine-preloader" wine64 "$SANDBOX/swtor.exe"
+grep -Fxq 'SWTOR on Mac cursor size: 1.5x' "$LOGS/wine.log"
 grep -Fxq 'SWTOR on Mac overlay: fps,frametime,draws,version at top-right +0,+0' "$LOGS/wine.log"
 "$backend" uninstall
 diff -r "$SANDBOX/stock" "$BS_WINE"

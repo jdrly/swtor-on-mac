@@ -913,6 +913,9 @@ for f in env-arm64 settings-03.conf; do
     grep -Ei '^(SWTOR_)?(renderer|vsync|metalfx|retina|native_fullscreen|fps_limit|fps_limit_battery|game_mode|metal_hud|physical_keyboard|mouse_look_speed|debug_logging|MTL_HUD_ENABLED|FEX_HARDWARE_TSO)=' |
     redact >"$out/$f"
 done
+if [ -f "$SOM/cursor-03.conf" ] && [ ! -L "$SOM/cursor-03.conf" ] && IFS= read -r line <"$SOM/cursor-03.conf"; then
+  case "$line" in cursor_size=1.5|cursor_size=2) echo "$line" | redact >"$out/cursor-03.conf" ;; esac
+fi
 if [ "$generation" != none ]; then echo "$generation" | redact >"$out/generation"; fi
 add "$RES/VERSIONS"
 renderer_settings "$GAME_SETTINGS_DIR/client_settings.ini" ""
