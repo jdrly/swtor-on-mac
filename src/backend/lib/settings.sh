@@ -151,7 +151,8 @@ EOF
       # Keep the original in the transaction. Wine can truncate a hard-linked hive in place.
       cp -p "$user" "$WORK/user.reg"
       replace "$user" "$WORK/user.reg"
-      env -u WINE_COMPATDB_FILE WINE_COMPATDB='exe=*;emulate_modeset=false' \
+      env -u WINE_COMPATDB_FILE WINE_COMPATDB='exe=*;emulate_modeset=false
+exe=rundll32.exe;dll_overrides=mscoree=' \
         WINEPREFIX="$PREFIX" WINEDEBUG=-all FEX_HARDWARE_TSO=1 \
         "$RUNTIME/bin/wine" regedit /S - <"$WORK/mac-driver.reg" >/dev/null 2>&1 || rc=$?
       WINEPREFIX="$PREFIX" "$RUNTIME/bin/wineserver" -w >/dev/null 2>&1 || die "Wine did not finish"

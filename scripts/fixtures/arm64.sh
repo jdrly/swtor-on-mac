@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 fx_game_rules() {
-  printf '%s\n' 'exe=*;emulate_modeset=false' \
+  printf '%s\n' 'exe=*;emulate_modeset=false' 'exe=rundll32.exe;dll_overrides=mscoree=' \
     'exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe;env=MULLION_USE_DEFAULT_METAL_CACHE=1' \
     'exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe'
 }
@@ -18,7 +18,8 @@ try:
 except BlockingIOError:
     raise SystemExit(1)' ;;
   --start-session)
-    [ "$WINE_COMPATDB" = 'exe=*;emulate_modeset=false' ] &&
+    [ "$WINE_COMPATDB" = 'exe=*;emulate_modeset=false
+exe=rundll32.exe;dll_overrides=mscoree=' ] &&
     [ -z "${WINE_COMPATDB_FILE+x}${FEX_HARDWARETSOSYSCALLS+x}${!WINE_HEAT_*}" ] &&
     [ -z "${WINE_MAC_APP_NAME:-}${MTL_HUD_ENABLED+x}${SWTOR_GAME_MODE+x}${WINEDLLOVERRIDES:-}${WINE_MAC_STEAM_OVERLAY+x}" ] && [ "$WINEDEBUG" = -all ] ;;
   --run-game)
@@ -31,7 +32,10 @@ except BlockingIOError:
       WINE_COMPATDB_FILE) export WINE_COMPATDB_FILE=old ;;
       modeset) export WINE_COMPATDB="${WINE_COMPATDB/false/true}" ;;
       duplicate) export WINE_COMPATDB='exe=*;emulate_modeset=false
+exe=rundll32.exe;dll_overrides=mscoree=
 '"$WINE_COMPATDB" ;;
+      mono) export WINE_COMPATDB="${WINE_COMPATDB/mscoree=/mscoree=b}" ;;
+      mullion) export WINE_COMPATDB="${WINE_COMPATDB/dxgi=dxmt/dxgi=dxmt-mullion}" ;;
       heat) export WINE_COMPATDB="${WINE_COMPATDB%;env=*}" ;;
       d9mt) export D9MT_PROFILE=1 ;;
       D9MT_STATE_CACHE) export D9MT_STATE_CACHE=/other ;;
@@ -82,7 +86,8 @@ STUB
   echo arm64 >"$som/generation"
   printf '%s\n' SWTOR_RENDERER=dx9 SWTOR_NATIVE_FULLSCREEN=1 SWTOR_DEBUG_LOGGING=0 >"$som/env-arm64"
   fx_game_rules >"$d/game-rules"
-  echo 'exe=*;emulate_modeset=false' >"$d/session-rule"
+  echo 'exe=*;emulate_modeset=false
+exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
   for exe in reg.exe swtor.exe swtor_RC2.exe; do
     WINE_COMPATDB=old WINE_COMPATDB_FILE=old FEX_HARDWARETSOSYSCALLS=old \
       WINE_HEAT_WAKE=skip WINE_HEAT_COUNT=detail WINE_HEAT_LOG=old WINE_HEAT_EXE=old WINE_HEAT_PROF=1 \
@@ -91,7 +96,7 @@ STUB
     debug=-all,warn+nativefs
     if [ "$exe" = reg.exe ]; then
       debug=-all
-      check "helper inherits only the session rule" cmp "$d/session-rule" "$d/rules"
+      check "helper inherits only the session rules" cmp "$d/session-rule" "$d/rules"
       check "helper clears inherited heat settings" grep -Fxq unset:unset:unset "$d/heat"
       check "helper clears syscall policy" grep -Fxq unset "$d/syscalls"
     else
@@ -253,7 +258,8 @@ fx_prebuilt_lock() {
   rc=0
   "$d/scripts/stage-components.sh" --standin "$d/bad" 2>"$d/error" || rc=$?
   check "lock never evaluated" eval '[ "$rc" = 1 ] && [ ! -e "$d/injected" ]'
-  echo mach9_version=v0.8.1 >"$d/prebuilt.lock"
+  local engine_hash sub version=v0.8.1
+  echo "mach9_version=$version" >"$d/prebuilt.lock"
   mkdir -p "$d/wine/wine.app"
   echo mock >"$d/wine/wine.app/loader"
   for kind in mach9 ntdll macdrv fex d3dx9 d9mt mullion; do
@@ -261,6 +267,10 @@ fx_prebuilt_lock() {
       mach9) path=$d ;;
       fex|d9mt|mullion) path=$src/$kind ;;
       *) path=$src/wine/$kind ;;
+    esac
+    case "$kind" in
+      ntdll|macdrv|fex|d3dx9)
+        echo "engine: Mach9 $version (mach9.tar.xz, sha256 $engine_hash)" >"$path/VERSION" ;;
     esac
     archive=$kind.tar.xz
     case "$kind" in
@@ -270,6 +280,7 @@ fx_prebuilt_lock() {
       *) tar -cJf "$d/$archive" -C "$path" . ;;
     esac
     hash=$(som_sha256_file "$d/$archive")
+    if [ "$kind" = mach9 ]; then engine_hash=$hash; fi
     mkdir -p "$d/cache/downloads/$hash"
     mv "$d/$archive" "$d/cache/downloads/$hash/"
     printf '%s_url=https://github.com/fixture/%s\n%s_sha256=%s\n' "$kind" "$archive" "$kind" "$hash" >>"$d/prebuilt.lock"
@@ -285,6 +296,25 @@ fx_prebuilt_lock() {
   "$d/scripts/stage-components.sh" --after-signing "$d/verified"
   check "release allows the known collision" "$d/scripts/stage-components.sh" --verify-release "$d/verified" 2>"$d/error"
   check "release reports the collision" grep -q 'collision: CacheReader' "$d/error"
+  # I change the engine pin from protocol 997 to 1001 before updating the replacements.
+  local next_hash
+  next_hash=$(som_sha256_file "$d/prebuilt.lock")
+  mv "$d/prebuilt.lock" "$d/old-lock"
+  sed "s/v0.8.1/v0.9.0/; s/$engine_hash/$next_hash/" "$d/old-lock" >"$d/prebuilt.lock"
+  if SWTOR_ON_MAC_CACHE_DIR="$d/cache" "$d/scripts/stage-components.sh" --bundle "$d/mixed" 2>"$d/error"; then
+    bad "staged protocol 997 ntdll with protocol 1001"
+  else check "mixed engine refused before staging" eval '[ ! -e "$d/mixed" ] && grep -q "wine/ntdll.*Mach9" "$d/error"'; fi
+  cp "$d/prebuilt.lock" "$d/verified/VERSION"
+  echo "engine: Mach9 v0.8.1 (mach9.tar.xz, sha256 $next_hash)" >"$d/verified/wine/macdrv/VERSION"
+  echo "engine: Mach9 v0.9.0 (mach9.tar.xz, sha256 $engine_hash)" >"$d/verified/fex/VERSION"
+  for sub in wine/ntdll wine/macdrv wine/d3dx9 fex; do
+    if "$d/scripts/stage-components.sh" --after-signing "$d/verified" 2>"$d/error"; then
+      bad "accepted stale $sub"
+    else check "stale $sub named" grep -q "$sub.*Mach9" "$d/error"; fi
+    echo "engine: Mach9 v0.9.0 (mach9.tar.xz, sha256 $next_hash)" >"$d/verified/$sub/VERSION"
+  done
+  check "matched protocol 1001" "$d/scripts/stage-components.sh" --after-signing "$d/verified"
+  mv "$d/old-lock" "$d/prebuilt.lock"
   echo damage >>"$d/cache/downloads/$hash/$archive"
   rc=0
   SWTOR_ON_MAC_CACHE_DIR="$d/cache" "$d/scripts/stage-components.sh" "$d/bad" 2>"$d/error" || rc=$?

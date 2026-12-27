@@ -15,13 +15,31 @@ inventory() (
 
 engine_inventory() (
   cd "$1" || exit 1
-  local link target unsafe
+  local link target unsafe dir rest part
+  local runtime=./wine.app/Contents/SharedSupport/wine
+  local mono=$runtime/share/wine/mono
   unsafe=$(find . ! -type d ! -type f ! -type l -print) || exit 1
   [ -z "$unsafe" ] || exit 1
   find . -type l -print0 | while IFS= read -r -d '' link; do
-    target=$(readlink "$link") || exit 1
-    case "${link#./wine.app/Contents/SharedSupport/wine/}:$target" in
-      bin/wine:../../../MacOS/wine|bin/*:wine|lib/wine/aarch64-unix/wine:../../../../../MacOS/wine) ;;
+    target=$(readlink -n "$link" && printf .) || exit 1
+    target=${target%.}
+    case "$link$target" in *[[:cntrl:]]*) exit 1 ;; esac
+    case "$link:$target" in
+      "$runtime"/bin/wine:../../../MacOS/wine|"$runtime"/lib/wine/aarch64-unix/wine:../../../../../MacOS/wine) ;;
+      "$runtime"/bin/*:wine) [ "$target" = wine ] || exit 1 ;;
+      "$mono"/*)
+        case "$target" in /*) exit 1 ;; esac
+        # I walk each directory so even a temporary escape or a second link fails.
+        dir=${link%/*} rest=$target
+        while [[ $rest = */* ]]; do
+          part=${rest%%/*} rest=${rest#*/}
+          case "$part" in
+            .|'') ;;
+            ..) [ "$dir" != "$mono" ] || exit 1; dir=${dir%/*} ;;
+            *) dir=$dir/$part; [ -d "$dir" ] && [ ! -L "$dir" ] || exit 1 ;;
+          esac
+        done
+        [ -f "$dir/$rest" ] && [ ! -L "$dir/$rest" ] || exit 1 ;;
       *) exit 1 ;;
     esac
     printf '%s -> %s\n' "$link" "$target"
@@ -32,7 +50,8 @@ engine_inventory() (
 component_inventory() {
   local helper=$BACKEND/../helpers/hold-launcher
   if [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_COMPONENT_SOURCE:-}" ]; then helper=$SOURCE/hold-launcher; fi
-  [ -d "$SOURCE" ] && [ ! -L "$SOURCE" ] && inventory "$SOURCE" && "${SHA[@]}" <"$helper"
+  [ -d "$SOURCE" ] && [ ! -L "$SOURCE" ] && inventory "$SOURCE" &&
+    cmp -s "$BACKEND/../prebuilt.lock" "$SOURCE/VERSION" && "${SHA[@]}" <"$helper"
 }
 
 components_match() {
@@ -46,11 +65,13 @@ components_match() {
 }
 
 stage_components() {
-  local tree=$WORK/engine lib dst file helper=$BACKEND/../helpers/hold-launcher
+  local tree=$WORK/engine lib dst file lock_hash helper=$BACKEND/../helpers/hold-launcher
   proto_step engine active "Checking components"
   if ! components_match; then
     [ -d "$SOURCE" ] && [ ! -L "$SOURCE" ] || die "Missing component payload"
     component_inventory >"$WORK/payload" || die "Invalid component payload"
+    lock_hash=$(cd "$SOURCE" && "${SHA[@]}" VERSION)
+    grep -Fxq "$lock_hash" "$SOURCE/MANIFEST" || die "Component lock mismatch"
     mkdir "$tree"
     if [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_COMPONENT_SOURCE:-}" ]; then
       cp -RP "$SOURCE/wine.app" "$tree/"
