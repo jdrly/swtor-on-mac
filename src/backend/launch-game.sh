@@ -32,7 +32,10 @@ printf 'wine_pid=%s\nexe=%s\nattempt=%s\n' "$$" "$game" "$attempt" >"$tmp"
 [ "$(cat "$som/generation")" = arm64 ] || reject generation
 echo generation=arm64 >>"$tmp"
 [ "${FEX_HARDWARE_TSO:-}" = 1 ] || reject FEX_HARDWARE_TSO
-[ "${WINE_COMPATDB:-}" = 'exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe
+[ "${FEX_HARDWARETSOSYSCALLS:-}" = keep ] || reject FEX_HARDWARETSOSYSCALLS
+[ -z "${WINE_COMPATDB_FILE+x}" ] || reject WINE_COMPATDB_FILE
+[ "${WINE_COMPATDB:-}" = 'exe=*;emulate_modeset=false
+exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe
 exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe' ] || reject WINE_COMPATDB
 [ -z "${WINE_MAC_STEAM_OVERLAY+x}" ] || reject WINE_MAC_STEAM_OVERLAY
 [ -z "${DXVK_CONFIG_FILE+x}" ] || reject DXVK_CONFIG_FILE
@@ -77,7 +80,8 @@ else
   fi
 fi
 printf '%s\n' "WINE_COMPATDB=$WINE_COMPATDB" "WINEDLLOVERRIDES=$WINEDLLOVERRIDES" \
-  "FEX_HARDWARE_TSO=$FEX_HARDWARE_TSO" "D9MT_FPS_CAP=${D9MT_FPS_CAP-unset}" \
+  "FEX_HARDWARE_TSO=$FEX_HARDWARE_TSO" "FEX_HARDWARETSOSYSCALLS=$FEX_HARDWARETSOSYSCALLS" \
+  "D9MT_FPS_CAP=${D9MT_FPS_CAP-unset}" \
   "D9MT_SCENE_SCALE=${D9MT_SCENE_SCALE-unset}" "MULLION_CONFIG_FILE=$cap" >>"$tmp"
 
 # Wine may put a builtin or placeholder signature just after the DOS header.

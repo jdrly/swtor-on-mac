@@ -14,6 +14,11 @@ d9mt on DirectX 9 and a session config for Mullion on DirectX 12. I leave the ga
 settings files alone. For DirectX 9 MetalFX Upscaling I render the scene at two thirds
 of each dimension. Set Anti-Aliasing in the game to Off or Medium.
 
+I apply **Native Fullscreen** only to the two game clients. When it’s on, I ask
+Wine to place the top of the desktop below the camera housing. When it’s off,
+I leave that space available. I disable emulated display mode changes throughout
+the Wine session so the game and its helpers agree on the top edge.
+
 I include the latest [launch receipt](CONTEXT.md#settings-and-diagnostics) in Collect Logs
 as `logs/launch-receipt.txt`. If a component changed, a native `d3dx9_43.dll` is in the
 game folder or prefix, or the renderer settings disagree, I stop before starting the

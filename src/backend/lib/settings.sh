@@ -128,15 +128,17 @@ REGEDIT4
 
 [HKEY_CURRENT_USER\Software\Wine\Mac Driver]
 "RetinaMode"="$retina_mode"
-"NativeFullscreen"="$fullscreen"
-"MonitorBelowHousing"="y"
+"NativeFullscreen"="n"
+"MonitorBelowHousing"="$fullscreen"
 "PhysicalKeyboard"="$keyboard"
 
 [HKEY_CURRENT_USER\Software\Wine\AppDefaults\swtor.exe\Mac Driver]
+"NativeFullscreen"="$fullscreen"
 "RawMouseWhenCursorHidden"="y"
 "PhysicalKeyboard"="$keyboard"
 
 [HKEY_CURRENT_USER\Software\Wine\AppDefaults\swtor_RC2.exe\Mac Driver]
+"NativeFullscreen"="$fullscreen"
 "RawMouseWhenCursorHidden"="y"
 "PhysicalKeyboard"="$keyboard"
 EOF
@@ -149,7 +151,8 @@ EOF
       # Keep the original in the transaction. Wine can truncate a hard-linked hive in place.
       cp -p "$user" "$WORK/user.reg"
       replace "$user" "$WORK/user.reg"
-      WINEPREFIX="$PREFIX" WINEDEBUG=-all FEX_HARDWARE_TSO=1 \
+      env -u WINE_COMPATDB_FILE WINE_COMPATDB='exe=*;emulate_modeset=false' \
+        WINEPREFIX="$PREFIX" WINEDEBUG=-all FEX_HARDWARE_TSO=1 \
         "$RUNTIME/bin/wine" regedit /S - <"$WORK/mac-driver.reg" >/dev/null 2>&1 || rc=$?
       WINEPREFIX="$PREFIX" "$RUNTIME/bin/wineserver" -w >/dev/null 2>&1 || die "Wine did not finish"
       [ "$rc" = 0 ] && mac_driver_matches || die "Cannot apply Mac driver settings"

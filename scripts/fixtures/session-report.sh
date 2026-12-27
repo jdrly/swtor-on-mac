@@ -60,14 +60,14 @@ LOG
     echo 'warn: COMPILE frame=2 dtMs=100'
     echo 'info: DIAG MEM frame=2 allocatedMiB=9000'
     echo 'warn: THREADCPU 1.0 s: process 500 ms'
-    echo 'warn: RAWMOUSE 1.0 s: gcmouse 20 events'
+    echo 'warn: RAWMOUSE 1.0 s: nsevent 7 events (1,2), gcmouse 41 events (3,4), nsevent left out 6 events (0,0); 1 GCMouse device(s); pixels/count 0.250 (8 samples), speed 1.25'
     fk_st 1 60
     echo 'info: DIAG MEM frame=70 allocatedMiB=7200'
     echo 'warn: STATS t=2 fps=60 allocMiB=5000'
   } >"$R/skip.log"
   "$REPORT_SH" --skip 1 "$R/skip.log" >"$R/skip.txt"
   check "report: memory peak after skip" grep -Eq 'Memory peak .* +7200$' "$R/skip.txt"
-  check "report: no skipped CPU or mouse samples" eval '! grep -E "THREADCPU seconds|GCMouse events" "$R/skip.txt"'
+  check "report: no skipped CPU or mouse samples" eval '! grep -E "THREADCPU seconds|Raw mouse-look: seconds" "$R/skip.txt"'
   check "report: no skipped hitches" grep -Eq 'Hitches .* +0$' "$R/skip.txt"
   echo '1234:warn: RAWMOUSE 1.0 s: nsevent 3 events (1,2), gcmouse 20 events (3,4), nsevent left out 2 events (0,0); 1 GCMouse device(s); pixels/count 0.250 (8 samples), speed 1.25' >>"$R/skip.log"
   echo '1234:warn: RAWMOUSE 1.0 s: gcmouse 4' >>"$R/skip.log"

@@ -357,7 +357,6 @@ static int run_game(const char *holdlog, const char *note, char **argv)
     if (id && strlen(id) == 32 && strspn(id, "0123456789abcdefABCDEF") == 32)
         memcpy(attempt, id, sizeof(attempt));
     unsetenv("SWTOR_ATTEMPT_ID");
-    unsetenv("WINE_MAC_STEAM_OVERLAY");
     sigset_t block, old;
     sigemptyset(&block);
     for (size_t i = 0; i < sizeof(game_signals) / sizeof(*game_signals); i++) sigaddset(&block, game_signals[i]);
@@ -443,6 +442,7 @@ static void print_paths(void)
 
 int main(int argc, char **argv)
 {
+    unsetenv("WINE_MAC_STEAM_OVERLAY");
     if (argc == 3 && !strcmp(argv[1], "--start-session")) return start_session(argv[2]);
     if (argc >= 5 && !strcmp(argv[1], "--run-game")) return run_game(argv[2], argv[3], argv + 4);
     if (argc == 2 && !strcmp(argv[1], "--lock-backend"))
