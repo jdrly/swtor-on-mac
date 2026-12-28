@@ -1,0 +1,30 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.23922,0.15686,0.44314,1.00000",
+      "srgb:0.02745,0.01961,0.09804,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "name": "Darth Jadus",
+      "layers": [
+        {
+          "image-name": "jadus.svg",
+          "name": "Darth Jadus"
+        }
+      ],
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  },
+  "specular": true
+}

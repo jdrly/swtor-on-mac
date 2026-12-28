@@ -23,7 +23,9 @@ fx_stage_diff() {
     case $f in
       ./Contents/MacOS/SWTORonMac|./Contents/Frameworks/Sparkle.framework/*|./Contents/_CodeSignature/*|\
       ./Contents/Resources/helpers/hold-launcher|\
-      ./Contents/Resources/Assets.car|./Contents/Resources/AppIcon.icns) ;;
+      ./Contents/Resources/Assets.car|./Contents/Resources/AppIcon.icns|\
+      ./Contents/Resources/Art/dock-republic.icns|./Contents/Resources/Art/dock-revan.icns|\
+      ./Contents/Resources/Art/dock-malgus.icns|./Contents/Resources/Art/dock-jadus.icns) ;;
       *) [ -e "$1/$f" ] || echo "not staged: $f" ;;
     esac
   done
@@ -43,6 +45,8 @@ fx_stage() {
               Licenses/BarlowCondensed-OFL.txt Licenses/sparkle/LICENSE Licenses/SWTOR-on-Mac-LICENSE.txt; do
     check "stage: $file" test -s "$t/Contents/Resources/$file"
   done
+  check "stage: the Old Republic tile uses the app icon" cmp -s "$app/Contents/Resources/AppIcon.icns" \
+    "$app/Contents/Resources/Art/dock-republic.icns"
   check "stage: launcher version" test "$("$app/Contents/MacOS/SWTORonMac" --version)" = "$version"
   out=$(fx_stage_diff "$t" "$app")
   check "stage: its files are the built app's, all but the compiled ones (${out:-no difference})" test -z "$out"

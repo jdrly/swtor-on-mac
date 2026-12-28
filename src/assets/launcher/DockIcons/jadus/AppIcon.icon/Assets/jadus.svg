@@ -1,0 +1,234 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<radialGradient id="fulljadus1">
+<stop offset="0" stop-color="#d5a5ff">
+</stop>
+<stop offset=".54" stop-color="#815afa" stop-opacity=".87">
+</stop>
+<stop offset="1" stop-color="#6c31ff" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<ellipse cx="512" cy="500" rx="512" ry="481" fill="url(#fulljadus1)">
+</ellipse>
+<defs>
+<linearGradient id="fulljadus2" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ff8b89">
+</stop>
+<stop offset="0.3333333333333333" stop-color="#b51444">
+</stop>
+<stop offset="0.6666666666666666" stop-color="#300e39">
+</stop>
+<stop offset="1" stop-color="#10082b">
+</stop>
+</linearGradient>
+<linearGradient id="fulljadus3" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#881343">
+</stop>
+<stop offset="0.5" stop-color="#430d27">
+</stop>
+<stop offset="1" stop-color="#120a20">
+</stop>
+</linearGradient>
+</defs>
+<path d="M198,135 L409,320 L415,694 L242,629 Z M826,135 L615,320 L609,694 L782,629 Z" fill="#00020c" transform="translate(0 12)" opacity=".70">
+</path>
+<path d="M198,135 L409,320 L415,694 L242,629 Z M826,135 L615,320 L609,694 L782,629 Z" fill="url(#fulljadus2)">
+</path>
+<path d="M198,135 L221,180 L244,499 L235,561 Z M826,135 L803,180 L780,499 L789,561 Z" fill="#fa8cb0">
+</path>
+<path d="M221,180 L388,351 L345,641 L246,563 Z M803,180 L636,351 L679,641 L778,563 Z" fill="url(#fulljadus3)">
+</path>
+<defs>
+<linearGradient id="fulljadus4" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ecddff">
+</stop>
+<stop offset="0.3333333333333333" stop-color="#786ba5">
+</stop>
+<stop offset="0.6666666666666666" stop-color="#352665">
+</stop>
+<stop offset="1" stop-color="#a478ff">
+</stop>
+</linearGradient>
+</defs>
+<path d="M512,132 Q770,132 791,422 L752,687 L512,870 L272,687 L233,422 Q254,132 512,132 Z" fill="#150f2d">
+</path>
+<path d="M335,342 C200,255 165,494 251,545 L338,568 Z M689,342 C824,255 859,494 773,545 L686,568 Z" fill="#00020c" transform="translate(0 12)" opacity=".70">
+</path>
+<path d="M335,342 C200,255 165,494 251,545 L338,568 Z M689,342 C824,255 859,494 773,545 L686,568 Z" fill="url(#fulljadus4)">
+</path>
+<path d="M264,347 C219,326 202,489 267,510 Z M760,347 C805,326 822,489 757,510 Z" fill="#211743">
+</path>
+<defs>
+<linearGradient id="fulljadus5" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#cfbdff">
+</stop>
+<stop offset="0.3333333333333333" stop-color="#64579a">
+</stop>
+<stop offset="0.6666666666666666" stop-color="#241753">
+</stop>
+<stop offset="1" stop-color="#0a0720">
+</stop>
+</linearGradient>
+<linearGradient id="fulljadus6" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffffff">
+</stop>
+<stop offset="0.5" stop-color="#caa6ff">
+</stop>
+<stop offset="1" stop-color="#8065d6">
+</stop>
+</linearGradient>
+<linearGradient id="fulljadus7" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#a282fa">
+</stop>
+<stop offset="0.5" stop-color="#382577">
+</stop>
+<stop offset="1" stop-color="#10042e">
+</stop>
+</linearGradient>
+</defs>
+<path d="M88,514 L325,621 L512,741 L699,621 L936,514 L807,760 L512,930 L217,760 Z" fill="#00020c" transform="translate(0 12)" opacity=".70">
+</path>
+<path d="M88,514 L325,621 L512,741 L699,621 L936,514 L807,760 L512,930 L217,760 Z" fill="url(#fulljadus5)">
+</path>
+<path d="M88,514 L325,621 L512,741 L512,766 L297,646 Z M936,514 L699,621 L512,741 L512,766 L727,646 Z" fill="url(#fulljadus6)">
+</path>
+<path d="M88,514 L160,581 L245,731 L512,930 L217,760 Z M936,514 L864,581 L779,731 L512,930 L807,760 Z" fill="url(#fulljadus7)">
+</path>
+<path d="M160,581 L512,808 L512,851 L217,672 Z M864,581 L512,808 L512,851 L807,672 Z" fill="#231748">
+</path>
+<path d="M217,672 L512,851 L512,869 Z M807,672 L512,851 L512,869 Z" fill="#8a6acf">
+</path>
+<defs>
+<linearGradient id="fulljadus8" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fafaff">
+</stop>
+<stop offset=".22" stop-color="#d3dbff">
+</stop>
+<stop offset=".44" stop-color="#929aca">
+</stop>
+<stop offset=".72" stop-color="#555580">
+</stop>
+<stop offset="1" stop-color="#262142">
+</stop>
+</linearGradient>
+<linearGradient id="fulljadus9" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#e4e6ff">
+</stop>
+<stop offset="0.3333333333333333" stop-color="#a2add7">
+</stop>
+<stop offset="0.6666666666666666" stop-color="#686999">
+</stop>
+<stop offset="1" stop-color="#29234b">
+</stop>
+</linearGradient>
+<linearGradient id="fulljadus10" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#b9bafa">
+</stop>
+<stop offset="0.5" stop-color="#645ba8">
+</stop>
+<stop offset="1" stop-color="#271854">
+</stop>
+</linearGradient>
+</defs>
+<path d="M512,97 C341,97 235,222 247,409 L264,561 L456,758 L568,758 L760,561 L777,409 C789,222 683,97 512,97 Z" fill="#00020c" transform="translate(0 12)" opacity=".70">
+</path>
+<path d="M512,97 C341,97 235,222 247,409 L264,561 L456,758 L568,758 L760,561 L777,409 C789,222 683,97 512,97 Z" fill="url(#fulljadus8)">
+</path>
+<path d="M512,97 C683,97 789,222 777,409 L760,561 L568,758 L512,758 L512,350 L605,227 Z" fill="url(#fulljadus9)">
+</path>
+<path d="M247,409 C235,222 341,97 512,97 C344,110 263,261 247,409 Z M777,409 C789,222 683,97 512,97 C680,110 761,261 777,409 Z" fill="#ffffff">
+</path>
+<path d="M247,409 L264,561 L456,758 L436,667 L302,543 L275,375 Z M777,409 L760,561 L568,758 L588,667 L722,543 L749,375 Z" fill="url(#fulljadus10)">
+</path>
+<path d="M247,409 L264,561 L456,758 L276,549 Z M777,409 L760,561 L568,758 L748,549 Z" fill="#cbc9ff">
+</path>
+<defs>
+<linearGradient id="fulljadus11" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#dce4ff">
+</stop>
+<stop offset="0.5" stop-color="#9197c4">
+</stop>
+<stop offset="1" stop-color="#424364">
+</stop>
+</linearGradient>
+<linearGradient id="fulljadus12" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#aeb4de">
+</stop>
+<stop offset="0.5" stop-color="#696e9b">
+</stop>
+<stop offset="1" stop-color="#343258">
+</stop>
+</linearGradient>
+<linearGradient id="fulljadus13" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#afaed3">
+</stop>
+<stop offset="0.5" stop-color="#6768a1">
+</stop>
+<stop offset="1" stop-color="#444378">
+</stop>
+</linearGradient>
+</defs>
+<path d="M512,365 L313,252 L363,555 L472,686 L552,686 L661,555 L711,252 Z" fill="#1c1b42">
+</path>
+<path d="M512,379 L328,276 L380,552 L476,678 L548,678 L644,552 L696,276 Z" fill="url(#fulljadus11)">
+</path>
+<path d="M512,379 L696,276 L644,552 L548,678 L512,678 Z" fill="url(#fulljadus12)">
+</path>
+<path d="M313,252 L512,365 L512,352 Z M711,252 L512,365 L512,352 Z" fill="#f7f5ff">
+</path>
+<path d="M313,252 L363,555 L472,686 L348,555 Z M711,252 L661,555 L552,686 L676,555 Z" fill="#c4c6ec">
+</path>
+<path d="M251,307 L305,351 L349,555 L296,512 Z M773,307 L719,351 L675,555 L728,512 Z" fill="url(#fulljadus13)">
+</path>
+<path d="M300,208 L512,329 L512,315 Z M724,208 L512,329 L512,315 Z" fill="#63658b">
+</path>
+<defs>
+<radialGradient id="fulljadus14">
+<stop offset="0" stop-color="#ff2510" stop-opacity=".87">
+</stop>
+<stop offset=".45" stop-color="#fa000a" stop-opacity=".47">
+</stop>
+<stop offset="1" stop-color="#fc1d31" stop-opacity="0">
+</stop>
+</radialGradient>
+<linearGradient id="fulljadus15" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#d6001c">
+</stop>
+<stop offset="0.3333333333333333" stop-color="#ff3300">
+</stop>
+<stop offset="0.6666666666666666" stop-color="#ff7204">
+</stop>
+<stop offset="1" stop-color="#ff2600">
+</stop>
+</linearGradient>
+</defs>
+<path d="M512,348 Q475,352 475,396 L489,612 Q491,653 512,660 Q533,653 535,612 L549,396 Q549,352 512,348 Z" fill="#251026">
+</path>
+<ellipse cx="512" cy="514" rx="104" ry="192" fill="url(#fulljadus14)">
+</ellipse>
+<path d="M512,365 Q486,369 488,405 L501,614 Q502,638 512,644 Q522,638 523,614 L536,405 Q538,369 512,365 Z" fill="url(#fulljadus15)">
+</path>
+<path d="M512,390 Q503,401 505,436 L512,624 L519,436 Q521,401 512,390 Z" fill="#fff1a7">
+</path>
+<defs>
+<linearGradient id="fulljadus16" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#d2daff">
+</stop>
+<stop offset="1" stop-color="#7568aa">
+</stop>
+</linearGradient>
+<linearGradient id="fulljadus17" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#8a8abd">
+</stop>
+<stop offset="1" stop-color="#453e70">
+</stop>
+</linearGradient>
+</defs>
+<path d="M437,692 L587,692 L565,764 L459,764 Z" fill="#15102f">
+</path>
+<path d="M437,692 L453,681 L571,681 L587,692 L578,704 L446,704 Z" fill="url(#fulljadus16)">
+</path>
+<path d="M454,714 L472,714 L479,752 L466,752 Z M483,714 L502,714 L503,752 L487,752 Z M570,714 L552,714 L545,752 L558,752 Z M541,714 L522,714 L521,752 L537,752 Z" fill="url(#fulljadus17)">
+</path>
+</svg>

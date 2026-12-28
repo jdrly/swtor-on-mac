@@ -14,7 +14,7 @@
           "name": "Republic"
         }
       ],
-      "specular": false,
+      "specular": true,
       "translucency": {
         "enabled": false,
         "value": 0
@@ -25,5 +25,6 @@
     "squares": [
       "macOS"
     ]
-  }
+  },
+  "specular": true
 }

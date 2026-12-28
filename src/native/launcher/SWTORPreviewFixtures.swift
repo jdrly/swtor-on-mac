@@ -22,6 +22,9 @@ enum SWTORPreview: String, CaseIterable {
     precondition(Kit.registerFonts(), "Missing Barlow Condensed")
     let profile = LauncherProfile.swtor
     precondition(Kit.art(profile.artwork.backgroundResource) != nil, "Missing SWTOR artwork")
+    for icon in SWTORDockIcon.allCases {
+      precondition(icon.image?.isValid == true, "Missing or invalid Dock icon: \(icon.title)")
+    }
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
     var pictures = [(URL, Int, Int)]()
     for preview in SWTORPreview.allCases {

@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<radialGradient id="mask1">
+<stop offset="0" stop-color="#ff2929" stop-opacity=".76">
+</stop>
+<stop offset=".57" stop-color="#e31626" stop-opacity=".40">
+</stop>
+<stop offset="1" stop-color="#e31626" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<ellipse cx="512" cy="498" rx="507" ry="473" fill="url(#mask1)">
+</ellipse>
+<defs>
+<linearGradient id="mask2" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#260e1f">
+</stop>
+<stop offset="0.5" stop-color="#080618">
+</stop>
+<stop offset="1" stop-color="#130711">
+</stop>
+</linearGradient>
+</defs>
+<path d="M512,115 C302,183 216,519 218,691 L512,909 L806,691 C808,519 722,183 512,115 Z" fill="url(#mask2)">
+</path>
+<defs>
+<linearGradient id="mask3" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ff633b">
+</stop>
+<stop offset=".4" stop-color="#f32628">
+</stop>
+<stop offset=".74" stop-color="#c30928">
+</stop>
+<stop offset="1" stop-color="#770e32">
+</stop>
+</linearGradient>
+<linearGradient id="mask4" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#cf091b">
+</stop>
+<stop offset="0.5" stop-color="#87091d">
+</stop>
+<stop offset="1" stop-color="#560b2c">
+</stop>
+</linearGradient>
+</defs>
+<path d="M512,96 C323,143 191,431 128,766 L251,661 C269,413 399,227 512,193 C625,227 755,413 773,661 L896,766 C833,431 701,143 512,96 Z" fill="#0c0207" transform="translate(0 12)" opacity=".70">
+</path>
+<path d="M512,96 C323,143 191,431 128,766 L251,661 C269,413 399,227 512,193 C625,227 755,413 773,661 L896,766 C833,431 701,143 512,96 Z" fill="url(#mask3)">
+</path>
+<path d="M512,133 C325,221 240,493 213,640 L251,661 C269,413 399,227 512,193 Z M512,133 C699,221 784,493 811,640 L773,661 C755,413 625,227 512,193 Z" fill="url(#mask4)">
+</path>
+<path d="M512,96 C323,143 191,431 128,766 C212,398 353,163 512,108 Z M512,96 C701,143 833,431 896,766 C812,398 671,163 512,108 Z" fill="#ff9b67">
+</path>
+<path d="M251,661 L128,766 L213,640 Z M773,661 L896,766 L811,640 Z" fill="#ab0b23">
+</path>
+<defs>
+<linearGradient id="mask5" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffc06c">
+</stop>
+<stop offset="0.5" stop-color="#ff361c">
+</stop>
+<stop offset="1" stop-color="#dc0035">
+</stop>
+</linearGradient>
+<radialGradient id="mask6">
+<stop offset="0" stop-color="#ff1d00" stop-opacity=".8">
+</stop>
+<stop offset=".67" stop-color="#ec0733" stop-opacity=".4">
+</stop>
+<stop offset="1" stop-color="#f00" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<ellipse cx="512" cy="470" rx="245" ry="76" fill="url(#mask6)">
+</ellipse>
+<path d="M325,427 L457,462 H567 L699,427 L566,485 H458 Z" fill="url(#mask5)">
+</path>
+<path d="M375,447 L457,462 H567 L649,447 L564,470 H460 Z" fill="#fff1a2">
+</path>
+<defs>
+<linearGradient id="mask7" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffead0">
+</stop>
+<stop offset=".18" stop-color="#fffbf5">
+</stop>
+<stop offset=".58" stop-color="#d8cacc">
+</stop>
+<stop offset="1" stop-color="#938799">
+</stop>
+</linearGradient>
+<linearGradient id="mask8" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fff9f1">
+</stop>
+<stop offset="0.5" stop-color="#bdaeb8">
+</stop>
+<stop offset="1" stop-color="#68637b">
+</stop>
+</linearGradient>
+</defs>
+<path d="M344,393 Q405,280 512,242 Q619,280 680,393 L570,435 L454,435 Z" fill="#00020c" transform="translate(0 6)" opacity=".70">
+</path>
+<path d="M344,393 Q405,280 512,242 Q619,280 680,393 L570,435 L454,435 Z" fill="url(#mask7)">
+</path>
+<path d="M512,242 Q619,280 680,393 L570,435 L512,435 Z" fill="url(#mask8)">
+</path>
+<path d="M344,393 Q405,280 512,242 Q619,280 680,393 Q600,289 512,253 Q424,289 344,393 Z" fill="#fff7dc">
+</path>
+<defs>
+<linearGradient id="mask9" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffcfad">
+</stop>
+<stop offset=".34" stop-color="#e2dae0">
+</stop>
+<stop offset=".6" stop-color="#afa9bb">
+</stop>
+<stop offset="1" stop-color="#655977">
+</stop>
+</linearGradient>
+<linearGradient id="mask10" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#e0967f">
+</stop>
+<stop offset="0.5" stop-color="#908296">
+</stop>
+<stop offset="1" stop-color="#4b405e">
+</stop>
+</linearGradient>
+</defs>
+<path d="M314,455 L452,508 L412,554 L303,510 Z M297,554 L380,590 L407,802 L292,667 Z M710,455 L572,508 L612,554 L721,510 Z M727,554 L644,590 L617,802 L732,667 Z" fill="#00020c" transform="translate(0 12)" opacity=".70">
+</path>
+<path d="M314,455 L452,508 L412,554 L303,510 Z M297,554 L380,590 L407,802 L292,667 Z M710,455 L572,508 L612,554 L721,510 Z M727,554 L644,590 L617,802 L732,667 Z" fill="url(#mask9)">
+</path>
+<path d="M297,554 L337,607 L407,802 L292,667 Z M314,455 L412,554 L303,510 Z M727,554 L687,607 L617,802 L732,667 Z M710,455 L612,554 L721,510 Z" fill="url(#mask10)">
+</path>
+<defs>
+<linearGradient id="mask11" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ff9c51">
+</stop>
+<stop offset="0.5" stop-color="#ff482e">
+</stop>
+<stop offset="1" stop-color="#dd102a">
+</stop>
+</linearGradient>
+<linearGradient id="mask12" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ff5036">
+</stop>
+<stop offset="0.5" stop-color="#c50420">
+</stop>
+<stop offset="1" stop-color="#780c31">
+</stop>
+</linearGradient>
+</defs>
+<path d="M512,501 L591,591 L563,860 L512,896 L461,860 L433,591 Z" fill="#090412" transform="translate(0 9)" opacity=".70">
+</path>
+<path d="M512,501 L591,591 L563,860 L512,896 L461,860 L433,591 Z" fill="url(#mask11)">
+</path>
+<path d="M512,501 L591,591 L563,860 L512,896 Z" fill="url(#mask12)">
+</path>
+<path d="M512,501 L522,537 L512,896 L502,537 Z" fill="#ffbc78" opacity=".73">
+</path>
+<path d="M433,591 L512,501 L591,591 L512,525 Z" fill="#ffad64">
+</path>
+</svg>
