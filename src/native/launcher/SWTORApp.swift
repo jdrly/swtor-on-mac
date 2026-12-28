@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 @MainActor
-final class SWTORApp: NSObject, NSApplicationDelegate {
+final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
   static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
   private let model = SWTORLauncherModel()
   private var window: NSWindow?
@@ -57,6 +57,9 @@ final class SWTORApp: NSObject, NSApplicationDelegate {
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
+    window.delegate = self
+    window.isOpaque = false
+    window.backgroundColor = .clear
     window.title = "SWTOR on Mac"
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
@@ -73,7 +76,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate {
   private struct Root: View {
     @ObservedObject var model: SWTORLauncherModel
     var body: some View {
-      LauncherShellView(profile: .swtor, snapshot: model.snapshot, navigation: model.navigation)
+      SWTORWindow(model: model, navigation: model.navigation)
         .sheet(isPresented: $model.showLogOptions) { LogOptions(model: model) }
         .preferredColorScheme(.dark)
     }
@@ -105,6 +108,12 @@ final class SWTORApp: NSObject, NSApplicationDelegate {
     }
   }
 
+  func windowDidChangeOcclusionState(_ notification: Notification) {
+    model.windowVisible = window?.occlusionState.contains(.visible) == true
+  }
+
+  func windowWillClose(_ notification: Notification) { model.windowVisible = false }
+
   func applicationDidBecomeActive(_ notification: Notification) {
     if !model.shouldPostponeRelaunch { model.refresh() }
   }
@@ -127,13 +136,14 @@ final class SWTORApp: NSObject, NSApplicationDelegate {
 
   @objc private func settings() {
     window?.makeKeyAndOrderFront(nil)
-    model.navigation.openSettings()
+    model.openSettings()
   }
 
   @objc private func check() { model.updater.check() }
   @objc private func logs() {
-    guard model.job == nil else { return }
+    guard model.job == nil, model.snapshot.modal == nil else { return }
     window?.makeKeyAndOrderFront(nil)
+    model.openSettings(tab: "settings-maintenance")
     model.showLogOptions = true
   }
 }

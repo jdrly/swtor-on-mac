@@ -1,71 +1,17 @@
 {
   "fill": {
     "linear-gradient": [
-      "srgb:0.07000,0.05000,0.07000,1.00000",
-      "srgb:0.02000,0.02350,0.03900,1.00000"
+      "srgb:0.10588,0.26275,0.41961,1.00000",
+      "srgb:0.01176,0.03137,0.08235,1.00000"
     ]
   },
   "groups": [
     {
-      "name": "wordmark",
+      "name": "Republic",
       "layers": [
         {
-          "image-name": "wordmark.svg",
-          "name": "wordmark"
-        }
-      ],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 1.0
-      },
-      "specular": true,
-      "translucency": {
-        "enabled": false,
-        "value": 0
-      }
-    },
-    {
-      "name": "sabers",
-      "layers": [
-        {
-          "image-name": "blades.svg",
-          "name": "blades"
-        },
-        {
-          "image-name": "hilts.svg",
-          "name": "hilts"
-        }
-      ],
-      "shadow": {
-        "kind": "layer-color",
-        "opacity": 0.6
-      },
-      "specular": true,
-      "translucency": {
-        "enabled": false,
-        "value": 0
-      }
-    },
-    {
-      "name": "glow",
-      "layers": [
-        {
-          "image-name": "glow.png",
-          "name": "glow"
-        }
-      ],
-      "specular": false,
-      "translucency": {
-        "enabled": false,
-        "value": 0
-      }
-    },
-    {
-      "name": "space",
-      "layers": [
-        {
-          "image-name": "space.svg",
-          "name": "space"
+          "image-name": "republic.svg",
+          "name": "Republic"
         }
       ],
       "specular": false,

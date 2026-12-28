@@ -47,13 +47,13 @@ extension LauncherProfile {
     palette: .swtor,
     discordLinks: [
       .init(id: "discord", title: "Discord", url: URL(string: "https://discord.gg/AnV3fZWz2b")!,
-            symbolName: "bubble.left.and.bubble.right", actionLabel: "Join"),
+            symbolName: "messages-square", actionLabel: "Join"),
     ],
     websiteLinks: [
       .init(id: "website", title: "Website", url: URL(string: "https://swonmac.com")!,
             symbolName: "globe", actionLabel: "Visit"),
       .init(id: "github", title: "GitHub", url: URL(string: "https://github.com/jdrly/swtor-on-mac")!,
-            symbolName: "chevron.left.forwardslash.chevron.right", actionLabel: "View"),
+            symbolName: "code-xml", actionLabel: "View"),
     ]
   )
 }
@@ -65,6 +65,10 @@ extension LauncherLegalModel {
       .init(id: "swtor", title: "SWTOR on Mac", subtitle: "zlib", filenames: ["SWTOR-on-Mac-LICENSE.txt"]),
       .init(id: "kit", title: "Launcher Kit", subtitle: "MIT", filenames: ["LICENSE-onmac-kit.txt"]),
       .init(id: "barlow", title: "Barlow Condensed", subtitle: "SIL OFL 1.1", filenames: ["BarlowCondensed-OFL.txt"]),
+      .init(id: "inter", title: "Inter", subtitle: "SIL OFL 1.1", filenames: ["Inter-OFL.txt"]),
+      .init(id: "lucide", title: "Lucide", subtitle: "ISC and MIT", filenames: ["lucide-icons.txt"]),
+      .init(id: "tabler", title: "Tabler Icons", subtitle: "MIT", filenames: ["tabler.txt"]),
+      .init(id: "phosphor", title: "Phosphor Icons", subtitle: "MIT", filenames: ["phosphor-icons.txt"]),
       .init(id: "sparkle", title: "Sparkle", subtitle: "MIT", filenames: ["sparkle/LICENSE"]),
     ])
   )

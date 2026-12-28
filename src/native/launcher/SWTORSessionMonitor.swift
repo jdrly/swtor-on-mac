@@ -81,8 +81,7 @@ final class SWTORSessionMonitor: NSObject {
 
   private func tick() {
     guard let start else { return }
-    let seconds = max(0, Int(-start.timeIntervalSinceNow))
-    changed(.init(elapsedText: String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)))
+    changed(.init(elapsedText: SWTORMotion.elapsed(-start.timeIntervalSinceNow)))
   }
 
   nonisolated static func isLauncher(bundleID: String?, executable: String?) -> Bool {

@@ -182,7 +182,7 @@ enum SWTORModelTests {
     model.sessionChanged(nil)
     try check(resumed == 0, "handoff hold")
     await model.job?.value
-    try check(model.snapshot.modal?.body == .message("Target exited"), "Show Game rechecks prepare-play")
+    try check(model.snapshot.stage.bodyText == "Target exited" && title(model) == "Try Again", "Show Game rechecks prepare-play")
     try check(!model.updater.shouldPostponeRelaunch && resumed == 1, "idle resumes once")
 
     func logPhase() -> LauncherRowActionPhase? {
@@ -232,12 +232,69 @@ enum SWTORModelTests {
     try check(try calls().suffix(3) == ["settings-set overlay_lines fps", "settings-set overlay_lines fps,gpu",
                                       "settings-set overlay_lines gpu"], "queued overlay edits")
 
+    try """
+    cd "${0%/*}" || exit 1
+    echo '@protocol 1'
+    case "$1" in
+      settings-set) echo "@kv $2 $3" >>settings ;;
+      settings-get) cat settings ;;
+      status) echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app' ;;
+      repair) echo '@step hook done Restored' ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+    let saved = ["renderer": "dx12", "vsync": "0", "retina": "0", "metalfx": "1",
+                 "native_fullscreen": "0", "fps_limit": "120", "fps_limit_battery": "1",
+                 "game_mode": "0", "metal_hud": "1", "physical_keyboard": "0", "mouse_look_speed": "2",
+                 "cursor_size": "2", "debug_logging": "1", "overlay": "0", "overlay_lines": "fps,draws",
+                 "overlay_position": "bottom-center", "overlay_x": "-4096", "overlay_y": "4096"]
+    let writer = SWTORLauncherModel(resources: directory, version: "27")
+    try "@kv renderer dx9\n".write(to: directory.appendingPathComponent("backend/settings"), atomically: true, encoding: .utf8)
+    writer.refresh()
+    await writer.job?.value
+    for (key, value) in saved { writer.set(key, value) }
+    writer.change("repair", label: "Repairing")
+    await writer.job?.value
+    try check(writer.values == saved && writer.snapshot.stage.status.label == "Repair complete",
+              "all settings survive repair and reload")
+
+    try check(SWTORMotion.elapsed(-1) == "00:00:00" && SWTORMotion.elapsed(5076) == "01:24:36" &&
+              SWTORMotion.bars.count == 46, "session clock and waveform")
+    for visible in [false, true] {
+      for enabled in [false, true] {
+        for reduced in [false, true] {
+          try check(SWTORMotion.active(visible: visible, enabled: enabled, reduceMotion: reduced) ==
+                    (visible && enabled && !reduced), "motion preferences and occlusion")
+        }
+      }
+    }
+    for preview in [SWTORPreview.resetAsk, .uninstallAsk, .rollbackAsk] {
+      let dialog = SWTORLauncherModel.preview(preview)
+      try check(dialog.snapshot.modal?.secondaryAction?.title == "Cancel", "destructive action requires confirmation")
+      dialog.openSettings()
+      _ = dialog.dismiss()
+      try check(dialog.snapshot.modal == nil && dialog.job == nil && dialog.navigation.activeDrawer == .settings &&
+                dialog.navigation.selectedSettingsTabID == SWTORPreview.maintenance.rawValue, "Escape cancels first")
+      dialog.openSettings()
+      try check(dialog.navigation.selectedSettingsTabID == SWTORPreview.graphics.rawValue, "Settings opens Graphics")
+      try check(dialog.dismiss() == .topSettings && dialog.navigation.activeDrawer == nil, "restore Settings focus")
+    }
+    let legal = SWTORLauncherModel.preview(.license)
+    try check(legal.dismiss() == .licenseRow("swtor") && legal.navigation.activeDrawer == .legal &&
+              legal.dismiss() == .footerLegal, "return to notice, then footer")
+    let running = SWTORLauncherModel.preview(.runningSettings)
+    try check(running.dismiss() == .topSettings && running.dismiss() == nil && title(running) == "Show Game" &&
+              running.snapshot.stage.session?.elapsedText == "01:24:36", "Escape never ends a session")
+    try check(title(.preview(.blocked)) == "Repair Engine" && title(.preview(.broken)) == "Try Again" &&
+              title(.preview(.installError)) == "Try Again", "stage recovery actions")
+
     for selector in ["standardUserDriverShouldHandleShowingScheduledUpdate:andInImmediateFocus:",
                      "standardUserDriverWillHandleShowingUpdate:forUpdate:state:",
                      "updater:shouldPostponeRelaunchForUpdate:untilInvokingBlock:"] {
       try check(model.updater.responds(to: NSSelectorFromString(selector)), selector)
     }
     let notices = LauncherLegalModel.swtor.notices
-    try check(notices.count == 4 && notices.allSatisfy { $0.body.count > 200 }, "bundled license texts")
+    try check(notices.count == 8 && notices.allSatisfy { $0.body.count > 200 }, "bundled license texts")
   }
 }

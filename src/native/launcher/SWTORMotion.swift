@@ -1,0 +1,15 @@
+import Foundation
+
+enum SWTORMotion {
+  static func active(visible: Bool, enabled: Bool, reduceMotion: Bool) -> Bool {
+    visible && enabled && !reduceMotion
+  }
+
+  static func elapsed(_ interval: TimeInterval) -> String {
+    let seconds = max(0, Int(interval))
+    return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+  }
+
+  static let bars = [7, 12, 16, 11, 9, 14, 18, 24, 19, 13, 9, 12, 16, 12, 9, 7, 10, 15, 11, 14, 18, 12, 16,
+                     21, 25, 16, 12, 9, 13, 18, 14, 11, 16, 21, 25, 17, 12, 8, 11, 16, 12, 8, 10, 16, 21, 25]
+}

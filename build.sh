@@ -220,11 +220,14 @@ write_file_if_changed() {
 }
 
 stage_licenses() {
-  local L=$1
+  local L=$1 notice
   install_if_changed 644 LICENSE "$L/SWTOR-on-Mac-LICENSE.txt"
   install_if_changed 644 THIRD_PARTY_NOTICES.md "$L/THIRD_PARTY_NOTICES.md"
   install_if_changed 644 "$SPARKLE/LICENSE" "$L/sparkle/LICENSE"
   install_if_changed 644 "$KIT/LICENSE" "$L/LICENSE-onmac-kit.txt"
+  for notice in src/assets/launcher/Licenses/*.txt; do
+    install_if_changed 644 "$notice" "$L/${notice##*/}"
+  done
   install_if_changed 644 "$KIT/Resources/Fonts/BarlowCondensed-OFL.txt" "$L/BarlowCondensed-OFL.txt"
 }
 
@@ -270,6 +273,8 @@ stage_bundle() {
   scripts/stage-components.sh "$component_mode" "$R/components-arm64"
   mkdir -p "$R/Fonts" "$R/Art"
   install -m 644 "$KIT/Resources/Fonts/BarlowCondensed-Bold.ttf" "$R/Fonts/"
+  install -m 644 src/assets/launcher/Fonts/Inter.ttf "$R/Fonts/"
+  install -m 644 src/assets/launcher/Icons/*.svg "$R/Art/"
   install -m 644 src/assets/launcher/Art/swtor-background.jpg src/assets/launcher/Art/swtor-logo.png "$R/Art/"
   stage_licenses "$R/Licenses"
   stage_metadata "$R"

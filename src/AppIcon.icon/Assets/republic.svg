@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<radialGradient id="sun1">
+<stop offset="0" stop-color="#258aff" stop-opacity=".64">
+</stop>
+<stop offset=".53" stop-color="#0879ec" stop-opacity=".25">
+</stop>
+<stop offset="1" stop-color="#0879ec" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<circle cx="512" cy="500" r="486" fill="url(#sun1)">
+</circle>
+<defs>
+<linearGradient id="sun2" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#124d85">
+</stop>
+<stop offset="0.5" stop-color="#0a3263">
+</stop>
+<stop offset="1" stop-color="#041735">
+</stop>
+</linearGradient>
+<linearGradient id="sun3" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#71c6ff">
+</stop>
+<stop offset="0.5" stop-color="#2075b1">
+</stop>
+<stop offset="1" stop-color="#12446f">
+</stop>
+</linearGradient>
+</defs>
+<circle cx="512" cy="510" r="334" fill="url(#sun3)">
+</circle>
+<circle cx="512" cy="510" r="325" fill="url(#sun2)">
+</circle>
+<defs>
+<radialGradient id="sun4">
+<stop offset="0" stop-color="#60dfff" stop-opacity=".95">
+</stop>
+<stop offset=".42" stop-color="#188fff" stop-opacity=".45">
+</stop>
+<stop offset="1" stop-color="#116cd5" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<ellipse cx="512" cy="520" rx="260" ry="319" fill="url(#sun4)">
+</ellipse>
+<defs>
+<linearGradient id="sun5" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fff1b1">
+</stop>
+<stop offset=".32" stop-color="#ffd06a">
+</stop>
+<stop offset=".67" stop-color="#efa039">
+</stop>
+<stop offset="1" stop-color="#b35617">
+</stop>
+</linearGradient>
+<linearGradient id="sun6" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fffbd8">
+</stop>
+<stop offset="0.5" stop-color="#ffca57">
+</stop>
+<stop offset="1" stop-color="#ffe99c">
+</stop>
+</linearGradient>
+</defs>
+<path d="M370,144 C227,204 137,336 137,489 C137,680 273,837 454,861 L454,779 C254,667 205,406 370,144 Z M654,144 C797,204 887,336 887,489 C887,680 751,837 570,861 L570,779 C770,667 819,406 654,144 Z" fill="#00020c" transform="translate(0 12)" opacity=".70">
+</path>
+<path d="M370,144 C227,204 137,336 137,489 C137,680 273,837 454,861 L454,779 C254,667 205,406 370,144 Z M654,144 C797,204 887,336 887,489 C887,680 751,837 570,861 L570,779 C770,667 819,406 654,144 Z" fill="url(#sun5)">
+</path>
+<path d="M370,144 C208,330 223,662 454,779 L454,818 C224,725 156,356 370,144 Z M654,144 C816,330 801,662 570,779 L570,818 C800,725 868,356 654,144 Z" fill="url(#sun6)">
+</path>
+<path d="M370,144 C227,204 137,336 137,489 C151,337 227,225 358,164 Z M654,144 C797,204 887,336 887,489 C873,337 797,225 666,164 Z" fill="#fff8d0">
+</path>
+<defs>
+<linearGradient id="sun7" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffe79d">
+</stop>
+<stop offset="0.5" stop-color="#ffd169">
+</stop>
+<stop offset="1" stop-color="#ec8d29">
+</stop>
+</linearGradient>
+</defs>
+<path d="M372,270 C317,316 286,402 305,480 L367,464 Q340,377 372,270 Z M324,580 Q353,656 451,724 Q398,644 382,593 Z M652,270 C707,316 738,402 719,480 L657,464 Q684,377 652,270 Z M700,580 Q671,656 573,724 Q626,644 642,593 Z" fill="#00020c" transform="translate(0 8)" opacity=".70">
+</path>
+<path d="M372,270 C317,316 286,402 305,480 L367,464 Q340,377 372,270 Z M324,580 Q353,656 451,724 Q398,644 382,593 Z M652,270 C707,316 738,402 719,480 L657,464 Q684,377 652,270 Z M700,580 Q671,656 573,724 Q626,644 642,593 Z" fill="url(#sun7)">
+</path>
+<defs>
+<linearGradient id="sun8" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#b1fdff">
+</stop>
+<stop offset=".4" stop-color="#f4ffff">
+</stop>
+<stop offset=".51" stop-color="#ffffff">
+</stop>
+<stop offset=".74" stop-color="#adf3ff">
+</stop>
+<stop offset="1" stop-color="#45acff">
+</stop>
+</linearGradient>
+<linearGradient id="sun9" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#39b9f4">
+</stop>
+<stop offset="0.5" stop-color="#b5faff">
+</stop>
+<stop offset="1" stop-color="#298eea">
+</stop>
+</linearGradient>
+</defs>
+<path d="M512,92 L543,458 L620,394 L566,493 L707,530 L566,567 L597,631 L543,602 L541,791 L512,929 L483,791 L481,602 L427,631 L458,567 L317,530 L458,493 L404,394 L481,458 Z" fill="#061842" transform="translate(0 8)" opacity=".70">
+</path>
+<path d="M512,92 L543,458 L620,394 L566,493 L707,530 L566,567 L597,631 L543,602 L541,791 L512,929 L483,791 L481,602 L427,631 L458,567 L317,530 L458,493 L404,394 L481,458 Z" fill="url(#sun8)">
+</path>
+<path d="M512,92 L543,458 L512,530 L566,493 L707,530 L512,530 L543,602 L541,791 L512,929 Z" fill="url(#sun9)" opacity=".70">
+</path>
+<path d="M512,530 L458,493 L404,394 L481,458 Z M512,530 L458,567 L317,530 Z M512,530 L566,567 L597,631 Z" fill="#a5ebff">
+</path>
+</svg>

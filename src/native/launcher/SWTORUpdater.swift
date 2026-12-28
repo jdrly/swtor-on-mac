@@ -5,10 +5,12 @@ import Sparkle
 final class SWTORUpdater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate {
   private var controller: SPUStandardUpdaterController?
   private var pending: (() -> Void)?
+  private(set) var waitingVersion: String?
   var shouldPostponeRelaunch = false {
     didSet {
       guard !shouldPostponeRelaunch, let resume = pending else { return }
       pending = nil
+      waitingVersion = nil
       resume()
     }
   }
@@ -54,7 +56,9 @@ final class SWTORUpdater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDel
 
   func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
                untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
-    postpone(installHandler)
+    guard postpone(installHandler) else { return false }
+    waitingVersion = item.displayVersionString
+    return true
   }
 
   func postpone(_ resume: @escaping () -> Void) -> Bool {
