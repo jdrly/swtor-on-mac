@@ -87,6 +87,34 @@ enum SWTORModelTests {
               "renderer ready")
     try check(model.snapshot.settings.tabs[0].sections[0].rows.contains { $0.id == "native_fullscreen" },
               "native fullscreen in Graphics")
+    try """
+    echo '@protocol 1'
+    echo '@step shaders active Optimizing shaders...'
+    echo '@progress 0.5 Optimizing shaders (1/2)'
+    for ((i=0; i<250; i++)); do
+      if [ -f "$SWTOR_PREWARM_SKIP" ]; then
+        echo '@step shaders done Continuing to Play'
+        echo '@ready broadsword-mac /tmp/App.app'
+        echo '@done'
+        exit 0
+      fi
+      sleep 0.02
+    done
+    exit 1
+    """.write(to: script, atomically: true, encoding: .utf8)
+    model.play()
+    for _ in 0..<200 where model.snapshot.stage.progress?.fraction != 0.5 {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    guard model.snapshot.stage.progress?.detail == "Optimizing shaders (1/2)",
+          case .button("Skip", _, _, true, let skip) = model.snapshot.actions.primary.kind else {
+      throw SWTORFailure("Missing shader progress or Skip")
+    }
+    skip()
+    await model.job?.value
+    try check(model.snapshot.modal?.body == .message("Cannot launch outside the official app."),
+              "Skip reaches the normal launch guard")
+    model.snapshot.modal?.onDismiss()
     let log = directory.appendingPathComponent("backend/calls")
     func calls() throws -> [String] {
       try String(contentsOf: log, encoding: .utf8).components(separatedBy: .newlines).filter { !$0.isEmpty }

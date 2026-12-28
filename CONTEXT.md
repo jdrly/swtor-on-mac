@@ -163,6 +163,11 @@ I can bundle a read-only set of common recipes in `swtor-seed-common.d9mtstate`
 so d9mt can prepare pipelines before the first draw. I record its verified hash
 in the launch receipt ([ADR 0015](docs/adr/0015-dx9-pipeline-seed.md)).
 
+**Offline DX9 prewarm**
+I use the optional d9mt helper to compile recorded pipelines from local game
+files before Play. I keep its Wine prefix separate and reuse the game's AIR
+and PSO caches ([ADR 0016](docs/adr/0016-offline-dx9-prewarm.md)).
+
 ## Settings and diagnostics
 
 **Performance Overlay**
