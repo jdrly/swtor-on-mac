@@ -54,7 +54,7 @@ extension SWTORLauncherModel {
         GridRow { overlayLine("cpu", "d9mt CPU"); overlayLine("switches", "Switches") }
         GridRow { overlayLine("version", "Version") }
       }
-      .toggleStyle(.checkbox)
+      .toggleStyle(SWTORCheckboxStyle())
       .disabled(!canConfigure)
       let positions = ["top-left", "top-center", "top-right", "center-left", "center",
                        "center-right", "bottom-left", "bottom-center", "bottom-right"]

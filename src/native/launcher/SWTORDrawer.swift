@@ -156,6 +156,44 @@ struct SWTORDrawer: View {
   }
 }
 
+struct SWTORCheckboxStyle: ToggleStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    Checkbox(configuration: configuration)
+  }
+
+  private struct Checkbox: View {
+    let configuration: ToggleStyleConfiguration
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hovered = false
+
+    var body: some View {
+      let box = RoundedRectangle(cornerRadius: 4.5)
+      let border = contrast == .increased ? 0.55 : 0.18
+      Button { configuration.isOn.toggle() } label: {
+        HStack(alignment: .top, spacing: 7) {
+          box.fill(configuration.isOn ? LauncherPalette.swtor.toggleOn : Color.white.opacity(0.10))
+            .overlay(box.strokeBorder(.white.opacity(enabled && hovered ? 0.7 : border)))
+            .overlay {
+              if configuration.isOn {
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+              }
+            }
+            .frame(width: 16, height: 16)
+          configuration.label.font(.inter(13)).multilineTextAlignment(.leading)
+        }
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain).focusEffectDisabled()
+      .opacity(enabled ? 1 : 0.45)
+      .onHover { hovered = $0 }
+      .accessibilityRepresentation {
+        Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.automatic)
+      }
+    }
+  }
+}
+
 private struct SWTORDropdown: View {
   let id: String
   let title: String

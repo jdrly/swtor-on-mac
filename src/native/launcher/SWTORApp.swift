@@ -93,7 +93,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Text("Review the zip in Finder before sharing it.")
         Toggle("Include DX9 pipeline recipes (shader hashes and render states only, no account data or game code)",
                isOn: $includeRecipes)
-          .toggleStyle(.checkbox)
+          .toggleStyle(SWTORCheckboxStyle())
           .fixedSize(horizontal: false, vertical: true)
         HStack {
           Spacer()
