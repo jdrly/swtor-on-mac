@@ -1,0 +1,82 @@
+namespace swtor
+
+test "migrate and roll back both wrappers and identity, including failure between replacements" {
+    provide { std.sys.Host } {
+        let d = std.r#test.TempDir.with_prefix("blood-upgrade")?
+        defer d.close_quiet()
+        let root = d.path()
+        let inv = seed(root, true)?
+        assert inspect(root, 27, false) == .Legacy
+        assert operate(d, inv, .Upgrade, 3) == .Refused
+        assert read_text(root, "$WINE/bin/wine-preloader") == .Some("previous wine-preloader")
+        assert operate(d, inv, .Upgrade) == .Done
+        let path = "$HOME/$PREFIX/drive_c/users/player/AppData/Local/SWTOR/swtor/settings"
+        assert read_text(root, "$path/keys.ini") == .Some("input")
+        assert read_text(root, "$path/ContextError.ini").is_none()
+        let hive = read_text(root, "$HOME/$HIVE") ?? ""
+        assert hive.contains("\"PhysicalKeyboard\"=\"n\"") && hive.contains("\"RawMouseWhenCursorHidden\"=\"y\"")
+        assert hive.contains("\"CursorScale\"=\"2\"") && hive.contains("\"CursorScaleFilter\"=\"xbr\"")
+        assert read_text(root, "$HOME/env-arm64") == .Some(import_legacy("dx12=on\ncursorsize=2\nphyskeys=off\n").environment())
+        assert operate(d, inv, .Reset) == .Done && read_text(root, "$path/keys.ini") == .Some("input")
+        assert operate(d, inv, .Rollback) == .Done
+        assert read_text(root, "$HOME/$IDENTITY") == .Some("old identity")
+        assert inspect(root, 27, false) == .Legacy
+        for name in ["wine-preloader", "wine64-preloader"] {
+            assert read_text(root, "$WINE/bin/$name") == .Some("previous $name")
+            assert read_text(root, "$WINE/bin-real/$name") == .Some("original $name")
+        }
+    }
+}
+
+test "install refuses a bad digest, competing owner, live session and escaped ancestor" {
+    provide { std.sys.Host } {
+        let d = std.r#test.TempDir.with_prefix("blood-install")?
+        defer d.close_quiet()
+        let root = d.path()
+        let inv = seed(root, false)?
+        assert operate(d, inv, .Installing, 0, 26) == .Refused
+        assert operate(d, inv, .Installing, 0, 27, true) == .Refused
+        std.sys.Fs.create_dir_mode("$root/$HOME/.lock", 448)?
+        assert operate(d, inv, .Installing) == .Refused
+        std.sys.Fs.remove_tree("$root/$HOME/.lock")?
+        std.sys.write_text("$root/inputs/d3d9.dll", "changed")?
+        assert operate(d, inv, .Installing) == .Refused
+        std.sys.write_text("$root/inputs/d3d9.dll", "component")?
+        assert !safe(root, "../escape") && !safe(root, "/absolute")
+        std.sys.Fs.symlink("$root/inputs", "$root/$HOME/engine-arm64")?
+        assert operate(d, inv, .Installing) == .Refused
+        std.sys.Fs.remove("$root/$HOME/engine-arm64")?
+        for i in 1..17 {
+            assert operate(d, inv, .Installing, i) == .Refused
+            assert read_text(root, "$WINE/bin/wine64-preloader") == .Some("original wine64-preloader")
+            assert inspect(root, 27, false) == .Install
+        }
+        assert operate(d, inv, .Installing) == .Done
+        assert inspect(root, 27, false) == .Ready
+        assert operate(d, inv, .Repair) == .Done
+        let file = "$root/$WINE/bin/wine-preloader"
+        std.sys.write_text(file, "unknown")?
+        assert operate(d, inv, .Repair) == .Refused
+        std.sys.write_text(file, "original wine-preloader")?
+        assert operate(d, inv, .Repair) == .Done
+        std.sys.write_text("$root/$WINE/bin-real/wine64-preloader", "managed")?
+        assert operate(d, inv, .Remove) == .Refused
+        std.sys.write_text("$root/$WINE/bin-real/wine64-preloader", "original wine64-preloader")?
+        std.sys.Fs.symlink("$root/inputs", "$root/$HOME/rollback-03")?
+        assert operate(d, inv, .Remove) == .Refused
+        std.sys.Fs.remove("$root/$HOME/rollback-03")?
+        assert operate(d, inv, .Remove) == .Done
+        for name in ["wine-preloader", "wine64-preloader"] {
+            assert read_text(root, "$WINE/bin/$name") == .Some("original $name")
+        }
+        assert read_text(root, "$HOME/settings-03.conf").is_none()
+        assert read_text(root, "$HOME/$HIVE").is_some()
+    }
+}
+
+test "compiled launcher identity wins even when offered as stock" {
+    let binary: Vec<u8> = [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]
+    let inv = Inventory { originals: [hash(binary)], legacy: [], managed: hash(binary), component: "" }
+    assert classify(inv, 0, binary) == .Managed
+    assert classify(inv, 0, "another Mach-O") == .Unknown
+}

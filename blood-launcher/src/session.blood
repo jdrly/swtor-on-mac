@@ -1,0 +1,136 @@
+namespace swtor
+
+@derive(Copy, Eq)
+priv enum Route { Stock, Helper, D9, D12 }
+
+priv struct Launch {
+    route: Route
+    argv: Vec<str>
+    env: Vec<str> = []
+    config: str = ""
+}
+
+priv fn leaf(path: str) -> str {
+    let parts = path.replace("\\", "/").split("/")
+    parts.pop() ?? ""
+}
+
+priv fn route(p: Settings, args: Vec<str>, available: bool, battery: bool, fallback: bool) -> Launch {
+    if fallback || args.len() < 2 { return Launch { route: .Stock, argv: args.clone() } }
+    let plan = Launch { route: .Helper, argv: args.slice(1, args.len()), env: ["SWTOR_WRAPPED=1", "FEX_HARDWARE_TSO=1", "WINEDEBUG=-all"] }
+    let cache = "home/Library/Caches/SWTOR on Mac/arm64"
+    plan.env.push("WINEPREFIX=$HOME/$PREFIX")
+    plan.env.push("SWTOR_ENGINE=$HOME/engine-arm64/wine.app/Contents/SharedSupport/wine")
+    plan.env.push("FEX_APP_DATA_LOCATION=$cache/fex")
+    let compat = "WINE_COMPATDB=exe=*;emulate_modeset=false\nexe=rundll32.exe;dll_overrides=mscoree="
+    let index: u64 = 0
+    let cmd = leaf(plan.argv[0])
+    if cmd == "start" || cmd == "start.exe" {
+        let flag = plan.argv.get(1) ?? ""
+        index = if flag == "/exec" || flag == "/unix" { 2 } else { 1 }
+    }
+    let program = plan.argv.get(index) ?? ""
+    let game = leaf(program)
+    if game != "swtor.exe" && game != "swtor_RC2.exe" {
+        plan.env.push(compat.clone())
+        plan.env.push("WINEDLLOVERRIDES=d3d9=b")
+        return move plan
+    }
+    let dx12 = game == "swtor_RC2.exe" || (!p.dx9() && available)
+    if dx12 && game == "swtor.exe" {
+        plan.argv[index] = "${program[0..program.len() - game.len()]}swtor_RC2.exe"
+    }
+    let fps = if p.enabled("fps_limit_battery") && !battery { "0" } else { p.value("fps_limit") }
+    compat.push("\nexe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe;env=MULLION_USE_DEFAULT_METAL_CACHE=1")
+    compat.push("\nexe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe")
+    plan.env.push(move compat)
+    plan.env.push("WINE_MAC_APP_NAME=Star Wars - The Old Republic")
+    if p.enabled("game_mode") {
+        plan.env.push("WINE_MAC_APP_BUNDLE=$HOME/gamemode/Star Wars - The Old Republic.app")
+        plan.env.push("WINE_MAC_APP_BUNDLE_ID=cz.jandrly.swtoronmac.swtor")
+    }
+    plan.env.push("FEX_HARDWARETSOSYSCALLS=keep")
+    plan.env.push("FEX_FOLDCFGDISPATCH=1")
+    plan.env.push("WINE_HEAT_WAKE=eventcount")
+    plan.env.push("MTL_HUD_ENABLED=${p.value("metal_hud")}")
+    plan.env.push("WINE_MACDRV_MOUSE_SCALE=${p.value("mouse_look_speed")}")
+    if dx12 {
+        plan.route = .D12
+        plan.env.push("WINEDLLOVERRIDES=d3d9=b;d3d12,d3d12core,dxgi,winemetal=b")
+        plan.env.push("MULLION_USE_DEFAULT_METAL_CACHE=1")
+        plan.env.push("MULLION_SHADER_CACHE_PATH=$cache/mullion/swtor_RC2.exe")
+        if fps != "0" {
+            plan.env.push("MULLION_CONFIG_FILE=Z:$cache/mullion/session.conf")
+            plan.config = "d3d12.preferredMaxFrameRate = $fps\n"
+        }
+        if p.enabled("debug_logging") { plan.env.push("MULLION_LOG_LEVEL=debug") }
+    } else {
+        plan.route = .D9
+        plan.env.push("WINEDLLOVERRIDES=d3d9=n,b")
+        plan.env.push("D9MT_FPS_CAP=$fps")
+        plan.env.push("D9MT_AIR_CACHE=$cache/d9mt/air-cache.sqlite3")
+        plan.env.push("D9MT_PSO_ARCHIVE_DIR=$cache/d9mt/pso")
+        plan.env.push("D9MT_STATE_CACHE=$cache/d9mt/state")
+        plan.env.push("D9MT_STATE_CACHE_MAX=2048")
+        plan.env.push("DXVK_CONFIG=d3d9.presentInterval=${p.value("vsync")};d3d9.allowOutOfRangeVsDefs=True")
+        if p.enabled("metalfx") { plan.env.push("D9MT_SCENE_SCALE=0.6666667") }
+        if p.enabled("overlay") {
+            plan.env.push("D9MT_OVERLAY=${p.value("overlay_lines")}")
+            plan.env.push("D9MT_OVERLAY_POS=${p.value("overlay_position")}")
+            plan.env.push("D9MT_OVERLAY_OFFSET=${p.value("overlay_x")},${p.value("overlay_y")}")
+        }
+        if p.enabled("debug_logging") { plan.env.push("DXVK_LOG_LEVEL=info"); plan.env.push("D9MT_PROFILE=1") }
+    }
+    move plan
+}
+
+priv fn authorized(text: str, code: u8) -> bool {
+    if code != 0 || !text.ends_with("\n") || text.contains("\r") || text.contains("\0") { return false }
+    let rows = text.lines()
+    if rows.len() < 3 || rows[0] != "@protocol 1" || rows[rows.len() - 1] != "@done" { return false }
+    if rows[rows.len() - 2] != "@ready broadsword-mac /$OFFICIAL" { return false }
+    for i in 1..(rows.len() - 2) {
+        if rows[i] != "@step verify active Checking the installation" && rows[i] != "@step verify done Ready to play" { return false }
+    }
+    true
+}
+
+priv fn receipt(dir: std.r#test.TempDir, inv: Inventory, plan: Launch, args: Vec<str>, battery: bool, dx12: bool, attempt: str) -> Option<str> needs { std.sys.Fs } {
+    if attempt.len() != 32 || !std.enc.is_lower_hex(attempt) { return .None }
+    let root = dir.path()
+    if inspect(root, 27, false) != .Ready || read_text(root, "$HOME/$PREFIX/.generation") != .Some("arm64\n") { return .None }
+    for lock in [".lock", ".op.lock"] { if std.sys.Fs.exists("$root/$HOME/$lock") ?? return .None { return .None } }
+    let p = load_settings(root) ?? return .None
+    if read_text(root, "$HOME/env-arm64") != .Some(p.environment()) { return .None }
+    let hive = read_text(root, "$HOME/$HIVE") ?? return .None
+    if sync_driver(hive, p) != .Some(hive.clone()) { return .None }
+    if read_text(root, "$HOME/$IDENTITY") != .Some("cz.jandrly.swtoronmac.swtor") { return .None }
+    let expected = route(p, args, dx12, battery, false)
+    if plan.route != expected.route || plan.env != expected.env || plan.config != expected.config || plan.argv != expected.argv { return .None }
+    if plan.route != .D9 && plan.route != .D12 { return .None }
+    for file in [DLL, ENGINE] {
+        let bytes = read_file(root, "$HOME/$file") ?? return .None
+        if hash(bytes) != inv.component { return .None }
+    }
+    if read_text(root, "$HOME/$MANIFEST") != .Some("${inv.component}  d3d9.dll\n") { return .None }
+    let names = ["wine-preloader", "wine64-preloader"]
+    for i in 0..names.len() {
+        let n = names[i]
+        let live = read_file(root, "$WINE/bin/$n") ?? return .None
+        let saved = read_file(root, "$WINE/bin-real/$n") ?? return .None
+        if classify(inv, i, live) != .Managed || classify(inv, i, saved) != .Official { return .None }
+        if read_text(root, "$HOME/$n.arm64.sha256") != .Some("${hash(saved)}\n") { return .None }
+    }
+    let exe = if plan.route == .D12 { "swtor_RC2.exe" } else { "swtor.exe" }
+    .Some("exe=$exe\nattempt=$attempt\ngeneration=arm64\nd3d9=${inv.component}\nverification=ok\n")
+}
+
+priv fn session_options() -> std.sys.SpawnOptions {
+    std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }
+}
+
+priv fn session(move cmd: std.sys.Command, cancel: bool) -> Option<std.sys.Output> needs { std.sys.Process } fails { std.sys.IoError } {
+    let child = std.sys.spawn_io(cmd, session_options())?
+    if cancel { child.abort(); return .None }
+    .Some(child.close()?)
+}

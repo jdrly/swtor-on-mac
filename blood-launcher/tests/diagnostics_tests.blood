@@ -1,0 +1,53 @@
+namespace swtor
+
+priv fn sample() -> Vec<u8> {
+    let v = std.bytes.of_str("D9MTSTC\0")
+    v.push_u32_le(1)
+    v.push_u32_le(64)
+    v.push_u32_le(384)
+    v.push_u32_le(2)
+    v.push_u64_le(0xfe527ecd960909b5)
+    v.append_copy(Vec.filled<u8>(24, 0x41))
+    let check = std.hash.fnv1a(v)
+    v.push_u64_le(check)
+    for code in [2u8, 1u8] {
+        let body = Vec.filled<u8>(376, 0)
+        body[0] = 1
+        body[8] = 6
+        body[16] = code
+        body[349] = 1
+        body[370] = 255
+        v.push_u64_le(std.hash.fnv1a(body))
+        v.append_copy(body)
+    }
+    move v
+}
+
+test "rebuild learned recipes in canonical order, strip counters, consume consent once" {
+    let data = sample()
+    let consent = true
+    let logs = "@error /Users/private/account@example.invalid\n@done\n"
+    let bytes = collect(logs, data, mut consent)?
+    let zip_file = zip.Archive.from_bytes(bytes)?
+    assert !consent && zip_file.entries().len() == 2
+    let summary = zip_file.bytes("summary.txt", zip.Options.default())?
+    assert summary == std.bytes.of_str("Completed 1\nFailures 1\n")
+    let clean = zip_file.bytes("swtor.exe.d9mtstate", zip.Options.default())?
+    assert clean.len() == 832 && clean[88] == 1 && clean[472] == 2
+    assert clean[32] == 0 && clean[80] == 0 && clean[442] == 0
+    assert std.hash.fnv1a(clean.view_of()[72..448]) == std.bytes.load_u64_le(clean, 64)
+    assert recipes(clean).is_none()
+    let second = zip.Archive.from_bytes(collect(logs, data, mut consent)?)?
+    assert second.entries().len() == 1
+    for text in ["Smith", "/Users/test", "a@b.c"] {
+        let bytes = std.bytes.of_str(text)
+        for i in 0..bytes.len() { data[88 + i] = bytes[i] }
+        let check = std.hash.fnv1a(data.view_of()[72..448])
+        data.put_u64_le(64, check)
+        consent = true
+        let rejected = zip.Archive.from_bytes(collect(logs, data, mut consent, ["smith"])?)?
+        assert !consent && rejected.entries().len() == 1
+    }
+    data[76] = 1
+    assert recipes(data).is_none()
+}

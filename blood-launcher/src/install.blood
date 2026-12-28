@@ -1,0 +1,183 @@
+namespace swtor
+
+@derive(Copy, Eq)
+priv enum Hook { Managed, Legacy, Official, Unknown }
+
+priv struct Inventory {
+    originals: Vec<str>
+    legacy: Vec<str>
+    managed: str
+    component: str
+}
+
+priv const ENGINE: str = "engine-arm64/d3d9.dll"
+priv const DLL: str = "prefix-arm64/drive_c/windows/system32/d3d9.dll"
+priv const IDENTITY: str = "gamemode/Star Wars - The Old Republic.app/Contents/Info.plist"
+priv const GENERATION: str = "generation"
+priv const MANIFEST: str = "manifest-arm64.sha256"
+priv const EMPTY_HIVE: str = "WINE REGISTRY Version 2\n"
+
+priv fn classify(inv: Inventory, index: u64, data: [u8]) -> Hook {
+    let digest = hash(data)
+    if digest == inv.managed { return .Managed }
+    if inv.legacy.contains(digest) { return if inv.legacy.get_cloned(index) == .Some(digest) { .Legacy } else { .Unknown } }
+    if inv.originals.get_cloned(index) == .Some(digest) { .Official } else { .Unknown }
+}
+
+priv fn inspect(root: str, os: u64, live: bool) -> Stage needs { std.sys.Fs } {
+    if os < 27 { return .Unsupported }
+    if !safe(root, OFFICIAL) || !safe(root, "$HOME/generation") { return .Retry }
+    if !(std.sys.Fs.exists("$root/$OFFICIAL") ?? return .Retry) { return .Missing }
+    if (std.sys.Fs.stat("$root/$OFFICIAL") ?? return .Retry).kind != .Dir { return .Retry }
+    if live { return .Running }
+    if !(std.sys.Fs.exists("$root/$HOME/generation") ?? return .Retry) {
+        if !safe(root, "$HOME/settings.conf") || !safe(root, "$WINE/bin-real/wine-preloader") { return .Retry }
+        if std.sys.Fs.exists("$root/$HOME/settings.conf") ?? return .Retry {
+            if std.sys.Fs.exists("$root/$WINE/bin-real/wine-preloader") ?? return .Retry { return .Legacy }
+        }
+        return .Install
+    }
+    match read_text(root, "$HOME/generation") ?? return .Retry {
+        "arm64\n" => if load_settings(root).is_some() { .Ready } else { .Retry }
+        "legacy\n" => .Legacy
+        _ => .Retry
+    }
+}
+
+priv fn delete_file(name: str) -> Change { Change { name: name.clone(), after: .None } }
+priv fn copy(name: str, bytes: Vec<u8>) -> Change { Change { name: name.clone(), after: .Some(bytes.clone()) } }
+
+priv fn hooks(root: str, inv: Inventory, op: Stage, mut plan: Vec<Change>) -> bool needs { std.sys.Fs } {
+    let names = ["wine-preloader", "wine64-preloader"]
+    for i in 0..names.len() {
+        let n = names[i]
+        let live = "$WINE/bin/$n"
+        let saved = "$WINE/bin-real/$n"
+        let stamp = "$HOME/$n.arm64.sha256"
+        let previous = "$HOME/rollback-03/$n"
+        let now = read_file(root, live) ?? return false
+        let kind = classify(inv, i, now)
+        let digest = inv.originals.get(i) ?? return false
+        if op == .Installing {
+            if kind != .Official || (std.sys.Fs.exists("$root/$saved") ?? return false) { return false }
+            plan.push(copy(saved, now))
+            plan.push(put(stamp, "$digest\n"))
+        } else {
+            let backup = read_file(root, saved) ?? return false
+            if classify(inv, i, backup) != .Official { return false }
+            if op == .Upgrade {
+                if kind != .Legacy { return false }
+                plan.push(copy(previous, now))
+                plan.push(put(stamp, "$digest\n"))
+            } else {
+                if kind != .Managed && kind != .Official { return false }
+                if read_text(root, stamp) != .Some("$digest\n") { return false }
+            }
+            if op == .Remove {
+                plan.push(copy(live, backup))
+                plan.push(delete_file(saved))
+                plan.push(delete_file(stamp))
+                continue
+            }
+            if op == .Rollback {
+                let old = read_file(root, previous) ?? return false
+                if classify(inv, i, old) != .Legacy { return false }
+                plan.push(copy(live, old))
+                continue
+            }
+        }
+        let target = read_file(root, "inputs/preloader") ?? return false
+        if classify(inv, i, target) != .Managed { return false }
+        plan.push(copy(live, target))
+    }
+    true
+}
+
+priv fn copy_profile(root: str, source: str, dest: str, mut plan: Vec<Change>, depth: u64 = 0) -> bool needs { std.sys.Fs } {
+    if depth > 24 || !safe(root, source) || !safe(root, dest) { return false }
+    if !(std.sys.Fs.exists("$root/$source") ?? return false) { return true }
+    let entries = std.sys.Fs.list_lossless("$root/$source") ?? return false
+    if !entries.invalid.is_empty() { return false }
+    for entry in entries.entries {
+        let name = entry.name
+        let from = "$source/$name"
+        let to = "$dest/$name"
+        if !safe(root, from) || !safe(root, to) { return false }
+        if (std.sys.Fs.stat("$root/$from") ?? return false).kind == .Dir {
+            if !copy_profile(root, from, to, mut plan, depth + 1) { return false }
+        } else if name != "ContextError.ini" && !(std.sys.Fs.exists("$root/$to") ?? return false) {
+            let data = read_file(root, from) ?? return false
+            plan.push(copy(to, data))
+        }
+    }
+    true
+}
+
+priv fn installation(root: str, inv: Inventory, op: Stage, fault: u64) -> Commit needs { std.sys.Fs } {
+    let plan = Vec.new<Change>()
+    if op != .Reset && !hooks(root, inv, op, mut plan) { return .Refused }
+    let identity = "$HOME/$IDENTITY"
+    let prior = "$HOME/rollback-03/identity"
+    if op == .Remove || op == .Rollback {
+        if !safe(root, prior) { return .Refused }
+        if std.sys.Fs.exists("$root/$prior") ?? return .Refused {
+            plan.push(copy(identity, read_file(root, prior) ?? return .Refused))
+        } else if op == .Rollback { return .Refused }
+        else { plan.push(delete_file(identity)) }
+        if op == .Remove {
+            for name in [ENGINE, MANIFEST, "settings-03.conf", "cursor-03.conf", "overlay-03.conf", "env-arm64", "state-import-03", GENERATION] {
+                plan.push(delete_file("$HOME/$name"))
+            }
+        } else { plan.push(put("$HOME/generation", "legacy\n")) }
+        return commit(root, plan, fault)
+    }
+    let dll = read_file(root, "inputs/d3d9.dll") ?? return .Refused
+    if hash(dll) != inv.component { return .Refused }
+    let p = defaults()
+    let hive = EMPTY_HIVE
+    if op == .Repair || op == .Reset {
+        if read_text(root, "$HOME/$PREFIX/.generation") != .Some("arm64\n") { return .Refused }
+        p = load_settings(root) ?? return .Refused
+        if op == .Repair { hive = read_text(root, "$HOME/$HIVE") ?? return .Refused }
+    } else if op == .Upgrade {
+        let old = read_text(root, "$HOME/settings.conf") ?? return .Refused
+        p = import_legacy(old)
+        plan.push(copy(prior, read_file(root, identity) ?? return .Refused))
+        for sub in ["AppData/Local/SWTOR/swtor/settings", "Documents/Star Wars - The Old Republic/Screenshots", "Documents/Star Wars - The Old Republic/CombatLogs"] {
+            if !copy_profile(root, "$HOME/prefix/drive_c/users/crossover/$sub", "$HOME/$PREFIX/drive_c/users/player/$sub", mut plan) { return .Refused }
+        }
+    }
+    let settings = settings_changes(p, hive) ?? return .Refused
+    plan.append_cloned(settings)
+    plan.push(copy("$HOME/$ENGINE", dll))
+    plan.push(copy("$HOME/$DLL", dll))
+    plan.push(put("$HOME/$MANIFEST", "${inv.component}  d3d9.dll\n"))
+    plan.push(put(identity, "cz.jandrly.swtoronmac.swtor"))
+    plan.push(put("$HOME/$PREFIX/.generation", "arm64\n"))
+    plan.push(put("$HOME/generation", "arm64\n"))
+    commit(root, plan, fault)
+}
+
+priv fn operate(dir: std.r#test.TempDir, inv: Inventory, op: Stage, fault: u64 = 0, os: u64 = 27, live: bool = false) -> Commit needs { std.sys.Fs, std.sys.Process } {
+    let root = dir.path()
+    if !safe(root, HOME) || !safe(root, WINE) { return .Refused }
+    let lock = "$root/$HOME/.op.lock"
+    let older = "$root/$HOME/.lock"
+    std.sys.Fs.create_dir_mode(lock, 448) ?? return .Refused
+    let release = true
+    defer { if release { std.sys.Fs.remove_tree(lock) ?? () } }
+    std.sys.Fs.create_dir_mode(older, 448) ?? return .Refused
+    defer { if release { std.sys.Fs.remove_tree(older) ?? () } }
+    std.sys.write_text("$lock/pid", "${std.sys.Process.pid()}\n") ?? return .Refused
+    std.sys.Fs.link_os(std.path.OsPath.from_str("$lock/pid"), std.path.OsPath.from_str("$older/backend-pid")) ?? return .Refused
+    let expected: Stage = match op {
+        .Installing => .Install
+        .Upgrade => .Legacy
+        .Repair | .Reset | .Remove | .Rollback => .Ready
+        _ => return .Refused
+    }
+    if inspect(root, os, live) != expected { return .Refused }
+    let status = installation(root, inv, op, fault)
+    if status == .Recovery { release = false }
+    status
+}

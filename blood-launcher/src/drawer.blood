@@ -1,0 +1,298 @@
+namespace swtor
+
+priv fn section(mut v: ui.View<Msg>, name: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(name, ui.Box { gap: 6.0 }) { mut v =>
+        label(mut v, "name", name, 14.0, ACCENT, true, 1.1)
+        let style = v.style(panel_style(rgb(0x231f23), 16.0))
+        v.col("group", ui.Box { pad: ui.Insets.xy(16.0, 0.0), style }, body)
+    }
+}
+
+priv fn graphics(s: State, mut v: ui.View<Msg>) {
+    section(mut v, "DISPLAY") { mut v =>
+        selector(s, mut v, "renderer", "Renderer", ("dx9 dx12", "DirectX 9|DirectX 12"))
+        if s.m.settings.dx9() {
+            line(mut v, "fx")
+            setting(s, mut v, "metalfx", "MetalFX Upscaling", "For DirectX 9, set in-game Anti-Aliasing to Off or Medium.")
+        }
+        line(mut v, "scale")
+        setting(s, mut v, "retina", "Retina Mode", "Renders at 2× pixels (1080p scaling renders at 4K).")
+        line(mut v, "fullscreen")
+        setting(s, mut v, "native_fullscreen", "Native Fullscreen", "Opens the game in its own fullscreen Space.")
+        if s.m.settings.dx9() {
+            line(mut v, "sync")
+            setting(s, mut v, "vsync", "VSync", "Reduces screen tearing and overrides the in-game setting.")
+        }
+    }
+    section(mut v, "PERFORMANCE") { mut v =>
+        selector(s, mut v, "fps_limit", "Frame Rate Limit", ("0 30 40 60 120", "Off|30|40|60|120"))
+        line(mut v, "battery")
+        setting(s, mut v, "fps_limit_battery", "Only on battery")
+    }
+    if s.m.settings.dx9() {
+        section(mut v, "DIRECTX 9") { mut v =>
+            setting(s, mut v, "overlay", "Performance Overlay")
+            if s.m.settings.enabled("overlay") { overlay_settings(s, mut v) }
+        }
+    }
+}
+
+priv fn overlay_settings(s: State, mut v: ui.View<Msg>) {
+    let lines = s.m.settings.value("overlay_lines").split(",")
+    for item in LINES.split(" ") {
+        let active = lines.contains(item)
+        let next = lines.filter { x => x != item }
+        if !active { next.push(item.clone()) }
+        toggle(mut v, item, item, "", active, idle(s.m) && !next.is_empty(), .Edit("overlay_lines", std.text.join(next, ",")))
+    }
+    let places = POSITIONS.split(" ")
+    for i in 0..3 {
+        v.row_ix(i, ui.Box { gap: 6.0 }) { mut v =>
+            for j in 0..3 {
+                let key = places[i * 3 + j]
+                pill(mut v, key, key, .Edit("overlay_position", key.clone()), s.m.settings.value("overlay_position") == key, idle(s.m))
+            }
+        }
+    }
+    for k in ["overlay_x", "overlay_y"] {
+        let n = std.num.parse_i64(s.m.settings.value(k)) ?? 0
+        v.row(k, ui.Box { gap: 16.0, h: .Fixed(46.0), align: .Center }) { mut v =>
+            label(mut v, "offset", "$k   $n", 14.0)
+            for delta in [-10i64, -1i64, 1i64, 10i64] {
+                let value = n + delta
+                pill(mut v, "$delta", if delta > 0 { "+$delta" } else { "$delta" }, .Edit(k.clone(), "$value"), false, idle(s.m) && value >= -4096 && value <= 4096)
+            }
+        }
+    }
+}
+
+priv fn input_settings(s: State, mut v: ui.View<Msg>) {
+    section(mut v, "GAME") { mut v =>
+        setting(s, mut v, "game_mode", "Game Mode")
+        line(mut v, "divider")
+        setting(s, mut v, "metal_hud", "Metal HUD")
+    }
+    section(mut v, "CONTROLS") { mut v =>
+        setting(s, mut v, "physical_keyboard", "Ignore Keyboard Layout for Keybinds")
+        line(mut v, "speed")
+        selector(s, mut v, "mouse_look_speed", "Mouse-Look Speed", ("0.5 1 1.5 2", "0.5×|1×|1.5×|2×"))
+        line(mut v, "size")
+        selector(s, mut v, "cursor_size", "Cursor Size", ("1 1.5 2", "1×|1.5×|2×"))
+    }
+}
+
+priv fn tool(mut v: ui.View<Msg>, name: str, title: str, move msg: Msg, enabled: bool = true, danger: bool = false) {
+    v.row(name, ui.Box { h: .Fixed(52.0), align: .Center, justify: .SpaceBetween }) { mut v =>
+        label(mut v, "name", name, 15.0)
+        pill(mut v, "button", title, move msg, danger, enabled)
+    }
+}
+
+priv fn ask(s: State, mut v: ui.View<Msg>, name: str, title: str, kind: Stage) {
+    let id = v.scope_id().child(name).child("button")
+    tool(mut v, name, title, .Ask(kind, id), can_write(s.m), kind == .Remove)
+}
+
+priv fn tools(s: State, mut v: ui.View<Msg>) {
+    section(mut v, "SWTOR ON MAC") { mut v =>
+        tool(mut v, "Launcher Updates", if s.m.updates.ready { "Update Ready" } else { "Check Now" }, .Check, s.m.live || can_write(s.m))
+        line(mut v, "updates")
+        toggle(mut v, "auto", "Automatic Updates", "Off in development builds", false, false, .Check)
+        line(mut v, "debug")
+        setting(s, mut v, "debug_logging", "Debug Logging")
+        line(mut v, "logs")
+        tool(mut v, "Diagnostics", if s.m.collecting { "Collecting…" } else { "Collect Logs" }, .Collect, !s.m.collecting)
+        line(mut v, "game")
+        tool(mut v, "Game Files", "Open Game Folder", .Link("Game folder"))
+        line(mut v, "engine")
+        tool(mut v, "Engine", "Repair Engine", .Repair, can_write(s.m))
+        line(mut v, "prefix")
+        ask(s, mut v, "Prefix", "Reset Prefix", .Reset)
+        if s.m.previous {
+            line(mut v, "previous")
+            ask(s, mut v, "Previous version", "Roll back to 0.1.x", .Rollback)
+        }
+        line(mut v, "remove")
+        ask(s, mut v, "SWTOR on Mac", "Uninstall", .Remove)
+    }
+    section(mut v, "NEXT COLLECTION ONLY") { mut v =>
+        toggle(mut v, "recipes", "Include DX9 pipeline recipes", "Shader hashes and render states only", s.m.consent, !s.m.collecting, .Consent)
+    }
+}
+
+priv fn paragraph(mut v: ui.View<Msg>, key: str, text: str, width: f32, size: f32 = 14.0) {
+    let font = ui.Font { size_pt: size, face: 16, explicit_face: true, line_height: size * 1.4 }
+    let style = v.style(ui.Style { font, color: .Some(rgb(MUTED)) })
+    let rows = Vec.new<str>()
+    let current = ""
+    for word in text.split(" ") {
+        let test_line = if current.is_empty() { word.clone() } else { "$current $word" }
+        if !current.is_empty() && v.measure_text(test_line, font) > width {
+            rows.push(move current)
+            current = word.clone()
+        } else { current = move test_line }
+    }
+    rows.push(move current)
+    v.col(key, ui.Box { gap: 3.0 }) { mut v =>
+        for i in 0..rows.len() { v.text("$i", rows[i], style) }
+    }
+}
+
+priv fn article(mut v: ui.View<Msg>, text: str) {
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let row = lines[i]
+        if row.starts_with("##") { label(mut v, "$i", row.replace("#", "").trim(), 21.0, PRIMARY, true) }
+        else if !row.is_empty() { paragraph(mut v, "$i", row, 460.0) }
+    }
+}
+
+priv fn extras(s: State, mut v: ui.View<Msg>) {
+    match s.m.panel {
+        .Launcher => section(mut v, "ACCESSIBILITY") { mut v =>
+            toggle(mut v, "motion", "Launcher Animations", "Reduce Motion takes precedence.", s.m.animations, true, .Motion)
+            toggle(mut v, "reduce", "Reduce Motion", "", s.m.reduce_motion, true, .ReduceMotion)
+            toggle(mut v, "opaque", "Reduce Transparency", "", s.m.opaque, true, .Transparency)
+        }
+        .Social => {
+            for group in ["DISCORD", "WEBSITES"] {
+                section(mut v, group) { mut v =>
+                    let names = ["Discord", "Website", "GitHub"]
+                    let icons = ["messages-square", "globe", "code-xml"]
+                    let links = ["Join", "Visit", "View"]
+                    for i in 0..3 {
+                        if (i == 0) != (group == "DISCORD") { continue }
+                        v.row_ix(i, ui.Box { h: .Fixed(60.0), gap: 12.0, align: .Center }) { mut v =>
+                            icon(s, mut v, icons[i], 20.0)
+                            label(mut v, "name", names[i], 15.0)
+                            v.space()
+                            pill(mut v, "link", links[i], .Link(names[i].clone()))
+                        }
+                    }
+                }
+            }
+        }
+        .Patch => {
+            label(mut v, "section", "THE OLD REPUBLIC", 14.0, ACCENT, true)
+            article(mut v, s.res.texts.get("notes") ?? "No cached notes")
+        }
+        .Legal => {
+            if s.detail.is_empty() {
+                section(mut v, "DISCLAIMER") { mut v =>
+                    v.col("text", ui.Box { pad: ui.Insets.xy(0.0, 16.0), gap: 6.0 }) { mut v =>
+                        label(mut v, "name", "SWTOR on Mac", 16.0)
+                        paragraph(mut v, "disclaimer", "SWTOR on Mac is an independent fan-made wrapper. I’m not affiliated with Broadsword or Lucasfilm.", 430.0)
+                    }
+                }
+                section(mut v, "OPEN SOURCE LICENSES") { mut v =>
+                    for name in ["SWTOR on Mac", "Blood", "barlowcondensed", "inter", "lucide-icons", "phosphor-icons", "tabler"] {
+                        let id = v.scope_id().child(name).child("button")
+                        tool(mut v, name, "View", .Inspect(name.clone(), id))
+                    }
+                }
+                let id = v.scope_id().child("settings")
+                pill(mut v, "settings", "Settings", .Open(.Graphics, id))
+            } else {
+                pill(mut v, "back", "All notices", .Close)
+                article(mut v, s.res.texts.get(s.detail) ?? "Unavailable")
+            }
+        }
+        _ => {}
+    }
+}
+
+priv fn tab_bar(s: State, mut v: ui.View<Msg>) {
+    v.row("tabs", ui.Box { h: .Fixed(64.0), pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        let panels = tabs()
+        let icons = ["monitor", "keyboard", "wrench", "app-window"]
+        for i in 0..4 {
+            let item = panels[i]
+            let active = s.m.panel == item
+            let name = tab_name(item)
+            let style = v.style(ui.Style { bg: if active { .Some(rgb(0x32191a)) } else { .None }, hover_bg: .Some(rgb(0x34282b)) })
+            v.col(name, ui.Box { h: .Fill, align: .Center, justify: .End, gap: 6.0, style }) { mut v =>
+                icon(s, mut v, icons[i], 18.0)
+                label(mut v, "tab", name, 12.5, if active { PRIMARY } else { MUTED })
+                let underline = v.style(ui.Style { bg: .Some(if active { rgb(ACCENT) } else { ui.Color.clear() }) })
+                v.rect("underline", ui.Box { h: .Fixed(2.0), style: underline })
+            }
+            v.on_click(.Tab(item))
+            v.describe_click_label(name)
+            v.on_key(.Right, ui.Mods {}, .Tab(panels[(i + 1) % 4]))
+            v.on_key(.Left, ui.Mods {}, .Tab(panels[(i + 3) % 4]))
+        }
+    }
+}
+
+priv fn drawer(s: State, mut v: ui.View<Msg>) {
+    let settings = tabs().contains(s.m.panel)
+    let overlay = v.style(ui.Style { overlay: true, bg: .Some(rgb(0, 0.208)) })
+    v.row("overlay", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.all(12.0), style: overlay }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        if s.m.confirm.is_none() { shortcuts(mut v) }
+        v.rect("scrim", ui.Box { h: .Fill })
+        v.on_click(.Close)
+        v.describe_click_label("Close panel")
+        let alpha: f32 = if s.m.opaque { 1.0 } else { 0.995 }
+        let sheet = v.style(ui.Style {
+            gradient: .Some(ui.Gradient { from: rgb(0x161217, alpha), to: rgb(0x0b090d, alpha), vertical: true }),
+            frost: if s.m.opaque { 0.0 } else { 32.0 }, fade_enter: movable(s.m), animate: movable(s.m),
+            ..panel_style(rgb(0x100e11, alpha), 28.0)
+        })
+        v.col("sheet", ui.Box { w: .Fixed(512.0), h: .Fill, style: sheet }) { mut v =>
+            v.row("header", ui.Box { h: .Fixed(65.0), pad: ui.Insets.xy(22.0, 0.0), align: .Center, justify: .SpaceBetween }) { mut v =>
+                let title = if settings { "Settings" } else { tab_name(s.m.panel) }
+                label(mut v, "title", title, 30.0, PRIMARY, true)
+                pill(mut v, "close", "×", .Close)
+                v.describe_click_label("Close panel")
+            }
+            if settings { tab_bar(s, mut v) }
+            line(mut v, "head")
+            v.scroll(tab_name(s.m.panel), ui.Box { h: .Fill, pad: ui.Insets.xy(22.0, 14.0), gap: 14.0 }) { mut v =>
+                match s.m.panel {
+                    .Graphics => graphics(s, mut v)
+                    .Input => input_settings(s, mut v)
+                    .Tools => tools(s, mut v)
+                    _ => extras(s, mut v)
+                }
+            }
+            line(mut v, "foot")
+            v.row("footer", ui.Box { h: .Fixed(45.0), pad: ui.Insets.xy(22.0, 0.0), align: .Center, justify: .SpaceBetween }) { mut v =>
+                let text = if s.m.collecting { "Preparing a diagnostic archive…" }
+                    else if !s.m.notice.is_empty() { s.m.notice.clone() }
+                    else if !s.m.pending.is_empty() { "Saving…" }
+                    else if s.m.live { "Game running · Read only" }
+                    else if settings { "Changes apply on next launch" }
+                    else if s.m.panel == .Patch { "Installed version 0.3.0-dev.3" }
+                    else if s.m.panel == .Social { "Preview · Links disabled" } else { "Jan Drlý" }
+                label(mut v, "note", text, 12.5, MUTED)
+                if s.m.failed { pill(mut v, "retry", "Dismiss", .RetrySave) }
+                if s.m.panel == .Patch { pill(mut v, "release", "View on GitHub", .Link("GitHub")) }
+            }
+        }
+    }
+}
+
+priv fn confirmation(s: State, mut v: ui.View<Msg>, kind: Stage) {
+    let (title, question, action) = match kind {
+        .Reset => ("Reset prefix?", "Replace the current prefix and keep your SWTOR player data?", "Reset Prefix")
+        .Rollback => ("Roll back to 0.1.x?", "Restore the previous launcher hook and settings?", "Roll back")
+        _ => ("Uninstall SWTOR on Mac?", "Remove the engine and settings and restore the official launcher? I keep your prefix.", "Uninstall")
+    }
+    let style = v.style(ui.Style { overlay: true, bg: .Some(rgb(0x050306, 0.60)) })
+    v.col("modal", ui.Box { h: .Fill, justify: .Center, align: .Center, style }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Close)
+        v.key(.Char { ch: 'q' }, ui.Mods { cmd: true }, .Quit)
+        let dialog = v.style(panel_style(rgb(0x1b171b), 22.0))
+        v.col("dialog", ui.Box { w: .Fixed(392.0), h: .Fixed(212.0), gap: 12.0, pad: ui.Insets.all(24.0), style: dialog }) { mut v =>
+            label(mut v, "title", title, 28.0, PRIMARY, true)
+            paragraph(mut v, "question", question, 340.0)
+            v.space()
+            v.row("buttons", ui.Box { gap: 12.0, justify: .End }) { mut v =>
+                pill(mut v, "cancel", "Cancel", .Close)
+                pill(mut v, "confirm", action, .Confirm(kind), true, can_write(s.m))
+            }
+        }
+        v.describe_dialog()
+    }
+}

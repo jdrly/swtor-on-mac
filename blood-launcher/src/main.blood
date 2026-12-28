@@ -1,0 +1,123 @@
+namespace swtor
+
+priv struct Resources {
+    art: ui.ImageId = ui.ImageId.none()
+    logo: ui.ImageId = ui.ImageId.none()
+    icons: Map<str, ui.ImageId> = Map.new()
+    texts: Map<str, str> = Map.new()
+}
+
+priv fn ramp(x: f32, a: f32, b: f32, left: f32, right: f32) -> f32 {
+    left + (right - left) * ((x - a) / (b - a))
+}
+
+// I composite the two scrims once in the artwork's sRGB space, before GPU upload.
+priv fn shade(mut img: image.Image) {
+    let weights = Vec.new<f32>()
+    for i in 0..img.w.to_u64() {
+        let x = std.num.max(0.0, (i.to_f32() * 1120.0 / img.w.to_f32() - 20.0) / 1100.0)
+        let alpha = if x < 0.25 { ramp(x, 0.0, 0.25, 242.0, 217.0) }
+            else if x < 0.39 { ramp(x, 0.25, 0.39, 217.0, 179.0) }
+            else if x < 0.60 { ramp(x, 0.39, 0.60, 179.0, 0.0) } else { 0.0 }
+        weights.push(1.0 - alpha / 255.0)
+    }
+    let base: [f32; 3] = [9.0, 8.0, 11.0]
+    for j in 0..img.h.to_u64() {
+        let y = j.to_f32() / img.h.to_f32()
+        let alpha = if y < 0.2 { ramp(y, 0.0, 0.2, 80.0, 0.0) }
+            else if y > 0.86 { ramp(y, 0.86, 1.0, 0.0, 160.0) } else { 0.0 }
+        for i in 0..weights.len() {
+            let w = weights[i] * (1.0 - alpha / 255.0)
+            for c in 0..3 {
+                let at = (j * weights.len() + i) * 4 + c
+                let channel = base[c] + (img.pixels[at].to_f32() - base[c]) * w
+                img.pixels[at] = (channel + 0.5).to_u8()
+            }
+        }
+    }
+}
+
+priv fn texture(mut sh: ui.Window, file: str, background: bool = false) -> ui.ImageId needs { std.sys.Fs, ui.WindowHost } {
+    let bytes = std.sys.Fs.read(file) ?? return ui.ImageId.none()
+    let img = image.decode(bytes, image.Caps.default()) ?? return ui.ImageId.none()
+    if background { shade(mut img) }
+    sh.upload_image(img.pixels, img.w.to_u64(), img.h.to_u64())
+}
+
+priv fn resources(mut sh: ui.Window, folder: str, bundled: bool) -> Option<Resources> needs { std.sys.Fs, ui.WindowHost } {
+    let art = if bundled { folder.clone() } else { "../src/assets/launcher/Art" }
+    let res = Resources {
+        art: texture(mut sh, "$folder/background.jpg", true)
+        logo: texture(mut sh, "$art/swtor-logo.png")
+    }
+    if res.art.is_none() || res.logo.is_none() { return .None }
+    for icon in "Discord sliders-horizontal Info play-fill monitor keyboard wrench app-window messages-square globe code-xml".split(" ") {
+        let id = texture(mut sh, "$folder/$icon.png")
+        if id.is_none() { return .None }
+        res.icons.insert(icon.clone(), id)
+    }
+    for name in "inter barlowcondensed Blood tabler lucide-icons phosphor-icons".split(" ") {
+        res.texts.insert(name.clone(), std.sys.Fs.read_text("$folder/$name.txt") ?? "Unavailable")
+    }
+    res.texts.insert("notes", std.sys.Fs.read_text(if bundled { "$folder/0.1.18.1.md" } else { "../release-notes/0.1.18.1.md" }) ?? "No cached notes")
+    res.texts.insert("SWTOR on Mac", std.sys.Fs.read_text(if bundled { "$folder/LICENSE" } else { "../LICENSE" }) ?? "Unavailable")
+    if !sh.font(16, "$folder/inter.ttf", 0) || !sh.font(17, "$folder/barlowcondensed.ttf", 2) { return .None }
+    .Some(move res)
+}
+
+priv fn window(folder: str, bundled: bool, output: str, name: str, scale: ui.BackingScale, small: bool) -> u8 needs { std.sys.Fs, ui.WindowHost } {
+    let mode: ui.SurfaceMode = if output.is_empty() {
+        .Standard { min_w_pt: 760.0, min_h_pt: 540.0 }
+    } else { .Headless { scale } }
+    let w: f32 = if small { 760.0 } else { 1100.0 }
+    let h: f32 = if small { 540.0 } else { 700.0 }
+    let sh = ui.Window.open(w, h, "SWTOR on Mac · Blood preview", .Dark, mode)
+    defer sh.close()
+    if !sh.is_open() { return 2 }
+    let res = resources(mut sh, folder, bundled) ?? return 3
+    let s = State { res: move res, m: fixture(name) }
+    if output.is_empty() {
+        let names = frames()
+        for i in 0..names.len() { if names[i] == name { s.index = i; break } }
+        let scene = ui.Scene.new<Msg>(w, h)
+        ui.dispatch_with(mut scene, mut s, .Begin, draw, on)
+        sh.run_with(mut scene, mut s, 16, draw, on)
+    } else {
+        for frame in frames() {
+            if name != "all" && frame != name { continue }
+            let scene = ui.Scene.new<Msg>(w, h)
+            scene.prefer(.Instant)
+            s.m = fixture(frame)
+            let kind = scene.step_host_with(s, mut sh, draw)
+            let _ = sh.present_offscreen(mut scene, kind, false)
+            let suffix = if small { "small" } else if scale == .Scale1x { "1x" } else { "2x" }
+            if !sh.screenshot("$output/$frame-$suffix.png") { return 4 }
+        }
+    }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let exe = std.sys.Process.self_path() ?? ""
+        let bundled = exe.contains(".app/Contents/MacOS/")
+        let folder = if bundled { std.path.join(std.path.parent(exe) ?? "", "../Resources") } else { "assets" }
+        let args = std.os.args()
+        let first = args.get(0) ?? "ready"
+        if first == "--test-model" { return if demo() ?? false { 0 } else { 5 } }
+        if first == "--version" { std.sys.Stdio.eprintln("0.3.0-dev.3 (Blood preview)"); return 0 }
+        if first == "--render" {
+            let out = args.get(1) ?? return 1
+            if out.is_empty() { return 1 }
+            std.sys.Fs.make_dir_all(out) ?? return 1
+            let name = args.get(2) ?? "all"
+            if name != "all" && !frames().contains(name) { return 1 }
+            for scale in [ui.BackingScale.Scale1x, ui.BackingScale.Retina2x] {
+                let rc = window(folder, bundled, out, name, scale, false)
+                if rc != 0 { return rc }
+            }
+            return window(folder, bundled, out, name, .Scale1x, true)
+        }
+        window(folder, bundled, "", first, .Scale1x, false)
+    }
+}

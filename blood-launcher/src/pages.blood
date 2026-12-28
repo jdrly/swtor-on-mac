@@ -1,0 +1,117 @@
+namespace swtor
+
+@derive(Copy, Eq)
+priv enum Stage {
+    Scan, Unsupported, Missing, Retry, Install, Installing, InstallError, Legacy, Upgrade, Ready, Starting, Running, Blocked, Repair, Fixed, Broken, Reset, Rollback, Remove, Check, Offer, Update, Restart, Later, Updated, Current, Offline
+}
+
+priv struct Page {
+    status: str
+    title: str = ""
+    detail: str = ""
+    steps: Vec<str> = []
+    step: u64 = 0
+    percent: u64 = 0
+    left: str = ""
+    right: str = ""
+}
+
+priv fn page(stage: Stage) -> Page {
+    match stage {
+        .Scan => Page { status: "CHECKING INSTALLATION", title: "Checking your setup", detail: "Looking for the official SWTOR app and an existing installation." }
+        .Unsupported => Page { status: "UNSUPPORTED MACOS", title: "macOS 27 required", detail: "On macOS 26, use SWTOR on Mac v0.1.18.1.", right: "GET V0.1.18.1" }
+        .Missing => Page { status: "SETUP REQUIRED", title: "Official SWTOR app not found", detail: "Install the Mac app from swtor.com and open it once. Then check again here.", left: "CHECK AGAIN", right: "GET SWTOR" }
+        .Retry => Page { status: "SETUP", title: "Check installation", detail: "The launcher couldn’t read the installation status. Try checking again.", right: "TRY AGAIN" }
+        .Install => Page { status: "SETUP", title: "Install SWTOR on Mac", detail: "The official app is ready. Install the engine and set up the launcher to play.", right: "INSTALL" }
+        .Installing => Page { status: "INSTALLING", title: "Installing SWTOR on Mac", steps: ["Check the official app", "Download the engine", "Prepare the prefix", "Install the launcher hook"], step: 3, percent: 54 }
+        .InstallError => Page { status: "INSTALLATION FAILED", title: "Couldn’t install the engine", detail: "The engine download was interrupted. Check your connection and try again.", right: "TRY AGAIN" }
+        .Legacy => Page { status: "PREVIOUS INSTALLATION", title: "Upgrade to 0.3.0", detail: "Bring your existing settings and player data over to the new engine.", right: "UPGRADE TO 0.3.0" }
+        .Upgrade => Page { status: "UPGRADING", title: "Upgrading to 0.3.0", steps: ["Back up the previous installation", "Import settings and player data", "Install the launcher hook"], step: 2, percent: 42 }
+        .Ready => Page { status: "READY", right: "PLAY" }
+        .Starting => Page { status: "STARTING", title: "Starting the game", detail: "Checking your installation before opening the official SWTOR app." }
+        .Running => Page { status: "RUNNING", right: "SHOW GAME" }
+        .Blocked => Page { status: "LAUNCH FAILED", title: "Couldn’t start the game", detail: "The launcher couldn’t verify the engine. Repair it before trying again.", left: "MAINTENANCE", right: "REPAIR ENGINE" }
+        .Repair => Page { status: "REPAIRING", title: "Repairing the engine", steps: ["Check engine components", "Verify settings and prefix", "Restore the launcher hook"], step: 2, percent: 50 }
+        .Fixed => Page { status: "REPAIR COMPLETE", title: "Engine repaired", detail: "The engine and launcher hook are ready. Your settings and player data are unchanged.", left: "MAINTENANCE", right: "PLAY" }
+        .Broken => Page { status: "REPAIR FAILED", title: "Couldn’t repair the engine", detail: "The launcher couldn’t read your settings. Try again or collect logs in Maintenance.", left: "MAINTENANCE", right: "TRY AGAIN" }
+        .Reset => Page { status: "RESETTING PREFIX", title: "Resetting the prefix", steps: ["Save player data", "Prepare a fresh prefix", "Restore player data"], step: 2, percent: 48 }
+        .Rollback => Page { status: "ROLLING BACK", title: "Restoring 0.1.x", steps: ["Check the previous installation", "Restore the launcher hook", "Restore settings"], step: 3, percent: 78 }
+        .Remove => Page { status: "UNINSTALLING", title: "Removing SWTOR on Mac", steps: ["Restore the official launcher", "Remove the engine", "Remove launcher settings"], step: 3, percent: 70 }
+        .Check => Page { status: "CHECKING FOR UPDATES", title: "Launcher updates", detail: "Checking for a newer version of SWTOR on Mac.", right: "CANCEL" }
+        .Offer => Page { status: "UPDATE AVAILABLE", left: "UPDATE TO 0.3.0", right: "PLAY" }
+        .Update => Page { status: "UPDATING", title: "SWTOR on Mac 0.3.0", steps: ["Download update", "Verify signature", "Prepare to restart"], step: 2, percent: 55 }
+        .Restart => Page { status: "UPDATE READY", title: "Restart to finish", detail: "Restart SWTOR on Mac to install version 0.3.0.", left: "LATER", right: "RESTART NOW" }
+        .Later => Page { status: "RESTART PENDING", title: "Waiting for the game to close", detail: "SWTOR on Mac will install version 0.3.0 after you quit the game.", right: "SHOW GAME" }
+        .Updated => Page { status: "UPDATE COMPLETE", title: "SWTOR on Mac is up to date", detail: "Version 0.3.0 is installed and ready to play.", right: "PLAY" }
+        .Current => Page { status: "UP TO DATE", title: "You’re up to date", detail: "SWTOR on Mac 0.3.0 is the latest version.", right: "DONE" }
+        .Offline => Page { status: "UPDATE FAILED", title: "Can’t reach the update server", detail: "Check your internet connection and try again. Your installed version is still available.", left: "NOT NOW", right: "TRY AGAIN" }
+    }
+}
+
+priv fn frames() -> Vec<str> {
+    ["scan", "unsupported", "missing", "retry", "install", "installing", "installError", "legacy", "upgrade", "ready", "starting", "running", "blocked", "graphics", "input", "tools", "legacyTools", "social", "legal", "patch", "logs", "repair", "fixed", "broken", "resetAsk", "reset", "rollbackAsk", "rollback", "uninstallAsk", "remove", "check", "offer", "update", "restart", "later", "updated", "current", "offline"]
+}
+
+priv fn fixture(name: str) -> Model {
+    let m = Model {}
+    m.stage = match name {
+        "scan" => .Scan
+        "unsupported" => .Unsupported
+        "missing" => .Missing
+        "retry" => .Retry
+        "install" => .Install
+        "installing" => .Installing
+        "installError" => .InstallError
+        "legacy" => .Legacy
+        "upgrade" => .Upgrade
+        "ready" => .Ready
+        "starting" => .Starting
+        "running" => .Running
+        "blocked" => .Blocked
+        "repair" => .Repair
+        "fixed" => .Fixed
+        "broken" => .Broken
+        "reset" => .Reset
+        "rollback" => .Rollback
+        "remove" => .Remove
+        "check" => .Check
+        "offer" => .Offer
+        "update" => .Update
+        "restart" => .Restart
+        "later" => .Later
+        "updated" => .Updated
+        "current" => .Current
+        "offline" => .Offline
+        _ => .Ready
+    }
+    m.panel = match name {
+        "graphics" => .Graphics
+        "input" => .Input
+        "tools" => .Tools
+        "legacyTools" => .Tools
+        "logs" => .Tools
+        "social" => .Social
+        "legal" => .Legal
+        "patch" => .Patch
+        "resetAsk" => .Tools
+        "uninstallAsk" => .Tools
+        "rollbackAsk" => .Tools
+        _ => .Closed
+    }
+    m.previous = name == "legacyTools" || name == "rollbackAsk"
+    m.collecting = name == "logs"
+    m.updates = Updates { session: 1, cancellable: name == "check" || name == "update", offered: name == "offer", ready: name == "restart" || name == "later", accepted: name == "later", acknowledgement: name == "offline" || name == "current" }
+    m.confirm = match name {
+        "resetAsk" => .Some(.Reset)
+        "rollbackAsk" => .Some(.Rollback)
+        "uninstallAsk" => .Some(.Remove)
+        _ => .None
+    }
+    if name == "running" || name == "later" { m.live = true; m.elapsed = 5076 }
+    if name == "graphics" {
+        let _ = m.saved.edit("fps_limit", "60")
+        let _ = m.saved.edit("fps_limit_battery", "1")
+        m.settings = m.saved.clone()
+    }
+    move m
+}

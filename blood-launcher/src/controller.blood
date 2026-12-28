@@ -1,0 +1,244 @@
+namespace swtor
+
+priv struct State {
+    res: Resources = Resources {}
+    m: Model = Model {}
+    opener: ui.Id = ui.Id.none()
+    back: ui.Id = ui.Id.none()
+    detail: str = ""
+    tick: u64 = 0
+    epoch: u64 = 0
+    transition: u64 = 0
+    index: u64 = 9
+}
+
+priv enum Msg {
+    Begin
+    Tick(u64)
+    Open(Panel, ui.Id)
+    Tab(Panel)
+    Close
+    Choose(str, str, ui.Id)
+    Edit(str, str)
+    Saved(u64, bool)
+    Quit
+    RetrySave
+    ReduceMotion
+    Prepared(u64, bool, bool)
+    Observe(bool)
+    Action(Stage, bool)
+    Ask(Stage, ui.Id)
+    Confirm(Stage)
+    Inspect(str, ui.Id)
+    Link(str)
+    Consent
+    Collect
+    Motion
+    Transparency
+    Check
+    Repair
+    Advance(u64, Stage)
+    Browse(bool)
+}
+
+priv fn tabs() -> Vec<Panel> { [.Graphics, .Input, .Tools, .Launcher] }
+priv fn tab_name(tab: Panel) -> str {
+    match tab {
+        .Graphics => "Graphics"
+        .Input => "Game & Input"
+        .Tools => "Maintenance"
+        .Launcher => "Launcher"
+        .Patch => "Patch notes"
+        .Legal => "Legal info"
+        .Social => "Social"
+        .Closed => ""
+    }
+}
+
+priv fn tab_id(tab: Panel) -> ui.Id {
+    ui.key("root").child("overlay").child("sheet").child("tabs").child(tab_name(tab))
+}
+
+priv fn schedule(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.epoch += 1
+    let stage = s.m.stage
+    if !s.m.live && !s.m.collecting && !movable(s.m) { return }
+    if stage == .Ready || s.m.live || s.m.collecting || page(stage).right.is_empty() || stage == .Check {
+        cmds.after(std.time.millis(100), .Tick(s.epoch))
+    }
+}
+
+priv fn simulate(mut m: Model, stage: Stage) {
+    match stage {
+        .Check => result(mut m, m.updates.session, .Offer)
+        .Update => {
+            advance(mut m, m.updates.session, 55, true)
+            m.updates.ready = true
+            m.stage = .Restart
+        }
+        .Repair => m.stage = .Fixed
+        .Rollback => { m.stage = .Legacy; m.previous = false }
+        .Upgrade => { m.stage = .Ready; m.previous = true }
+        .Remove => { m.stage = .Install; m.previous = false; m.saved = defaults(); m.settings = m.saved.clone() }
+        .Scan => m.stage = .Install
+        .Starting => observe(mut m, true)
+        .Installing | .Reset => m.stage = .Ready
+        _ => {}
+    }
+}
+
+priv fn action(mut m: Model, stage: Stage, second: bool) {
+    if m.stage != stage || m.confirm.is_some() { return }
+    match stage {
+        .Ready | .Fixed | .Updated | .Offer => {
+            if second { play(mut m) }
+            else if stage == .Offer && can_write(m) {
+                m.updates.offered = false
+                m.updates.cancellable = true
+                m.updates.expected = 100
+                m.stage = .Update
+            }
+        }
+        .Running | .Later => { if m.live { m.focuses += 1; m.notice = "Preview · Show Game requested" } }
+        .Check | .Offline | .Current => {
+            let _ = dismiss(mut m)
+            if second && stage == .Offline { check_updates(mut m) }
+        }
+        .Restart => {
+            if second {
+                m.updates.accepted = true
+                if release_update(mut m, false, false) == .Install {
+                    m.stage = .Updated
+                    m.updates = Updates { session: m.updates.session }
+                }
+            } else { m.stage = if m.live { .Running } else { m.return_stage } }
+        }
+        .Install | .InstallError => m.stage = .Installing
+        .Legacy => m.stage = .Upgrade
+        .Blocked | .Broken => { if can_write(m) { m.stage = .Repair } }
+        .Missing => if second { m.notice = "Preview · swtor.com" } else { m.stage = .Scan }
+        .Unsupported => m.notice = "Preview · 0.1.18.1 download"
+        .Retry => m.stage = .Scan
+        _ => {}
+    }
+}
+
+priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let before = s.m.stage
+    let first = s.m.pending.is_empty()
+    let rearm = false
+    let begin = false
+    match msg {
+        .Begin => begin = true
+        .Browse(next) => {
+            let names = frames()
+            s.index = (s.index + (if next { 1 } else { names.len() - 1 })) % names.len()
+            let revision = s.m.revision
+            s.m = fixture(names[s.index])
+            s.m.revision = revision
+            s.detail = ""
+            s.tick = 0
+            begin = true
+        }
+        .Open(panel, id) => {
+            if s.m.confirm.is_none() {
+                if s.m.panel == .Closed { s.opener = id }
+                s.m.panel = panel
+                s.m.consent = false
+                s.detail = ""
+                cmds.focus(if tabs().contains(panel) { tab_id(panel) }
+                    else { ui.key("root").child("overlay").child("sheet").child("header").child("close") })
+            }
+        }
+        .Tab(tab) => { s.m.panel = tab; cmds.focus(tab_id(tab)) }
+        .Close => {
+            if s.m.confirm.is_some() || !s.detail.is_empty() {
+                s.m.confirm = .None
+                s.detail = ""
+                cmds.focus(s.back)
+            } else if s.m.panel != .Closed {
+                s.m.panel = .Closed
+                s.m.consent = false
+                cmds.focus(s.opener)
+            }
+        }
+        .Inspect(label, id) => { s.detail = label.clone(); s.back = id }
+        .Choose(key, val, id) => { edit(mut s.m, key, val); cmds.focus(id) }
+        .Edit(key, val) => edit(mut s.m, key, val)
+        .Saved(id, ok) => {
+            if !first && s.m.pending[0].id == id {
+                saved(mut s.m, id, ok)
+                if !s.m.pending.is_empty() { cmds.after(std.time.millis(350), .Saved(s.m.pending[0].id, true)) }
+            }
+        }
+        .Quit => cmds.quit()
+        .RetrySave => {
+            if first {
+                s.m.failed = false
+                s.m.notice = ""
+            }
+        }
+        .ReduceMotion => { s.m.reduce_motion = !s.m.reduce_motion; rearm = true }
+        .Prepared(id, ok, live) => prepared(mut s.m, id, ok, live)
+        .Observe(live) => {
+            observe(mut s.m, live)
+            if !live && release_update(mut s.m, false, false) == .Install {
+                s.m.stage = .Updated
+                s.m.updates = Updates {}
+            }
+        }
+        .Action(stage, second) => action(mut s.m, stage, second)
+        .Ask(stage, id) => {
+            if s.m.panel == .Tools && can_write(s.m) {
+                s.m.confirm = .Some(stage)
+                s.back = id
+                cmds.focus(ui.key("root").child("modal").child("dialog").child("buttons").child("cancel"))
+            }
+        }
+        .Confirm(stage) => { let _ = authorize(mut s.m, stage) }
+        .Link(label) => s.m.notice = "Preview · $label"
+        .Consent => s.m.consent = !s.m.consent
+        .Collect => {
+            if !s.m.collecting {
+                s.m.collecting = true
+                let _ = collect("@done\n", [], mut s.m.consent) ?? []
+                rearm = true
+            }
+        }
+        .Motion => { s.m.animations = !s.m.animations; rearm = true }
+        .Transparency => s.m.opaque = !s.m.opaque
+        .Repair => { if can_write(s.m) { s.m.stage = .Repair; s.m.panel = .Closed } }
+        .Check => {
+            if s.m.updates.offered && !s.m.live { s.m.stage = .Offer }
+            else if s.m.updates.ready { s.m.stage = .Restart }
+            else if !s.m.updates.offered { check_updates(mut s.m) }
+            s.m.panel = .Closed
+        }
+        .Tick(epoch) => {
+            if epoch != s.epoch { return move cmds }
+            s.tick += 1
+            if s.m.live && s.tick % 10 == 0 { s.m.elapsed += 1 }
+            if s.m.collecting && s.tick % 20 == 0 {
+                s.m.collecting = false
+                s.m.notice = "Preview · No archive written"
+            }
+            if movable(s.m) || s.m.live || s.m.collecting { cmds.after(std.time.millis(100), .Tick(epoch)) }
+        }
+        .Advance(epoch, stage) => {
+            if s.transition == epoch && s.m.stage == stage { simulate(mut s.m, stage) }
+        }
+    }
+    if first && !s.m.pending.is_empty() { cmds.after(std.time.millis(350), .Saved(s.m.pending[0].id, true)) }
+    if begin && s.m.confirm.is_some() {
+        cmds.focus(ui.key("root").child("modal").child("dialog").child("buttons").child("cancel"))
+    }
+    if before != s.m.stage || rearm || begin {
+        schedule(mut s, mut cmds)
+        if before != s.m.stage || begin {
+            s.transition += 1
+            if s.m.stage == .Starting && s.m.attempt != 0 { cmds.send(.Prepared(s.m.attempt, true, false)) }
+            cmds.after(std.time.millis(1550), .Advance(s.transition, s.m.stage))
+        }
+    }
+    move cmds
+}

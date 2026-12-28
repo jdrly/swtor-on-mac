@@ -1,0 +1,172 @@
+namespace swtor
+
+priv fn utilities(s: State, mut v: ui.View<Msg>) {
+    v.row("utilities", ui.Box { h: .Fixed(60.0), justify: .End, gap: 10.0, pad: ui.Insets { top: 20.0, right: 24.0 } }) { mut v =>
+        let style = v.style(ui.Style { hover_bg: .Some(rgb(0x342528)), ..panel_style(rgb(0x161210, 0.83), 24.0, 0.16) })
+        for item in [Panel.Patch, Panel.Social, Panel.Graphics] {
+            let name = if item == .Graphics { "Settings" } else { tab_name(item) }
+            let width: f32 = if item != .Patch { 40.0 } else if s.m.stage == .Offer { 164.0 } else { 107.0 }
+            v.row(name, ui.Box { w: .Fixed(width), h: .Fill, align: .Center, justify: .Center, style }) { mut v =>
+                match item {
+                    .Patch => label(mut v, "notes", if s.m.stage == .Offer { "What’s new in 0.3.0" } else { "Patch Notes" }, 13.0)
+                    .Social => icon(s, mut v, "Discord", 22.0)
+                    _ => icon(s, mut v, "sliders-horizontal", 18.0)
+                }
+            }
+            let id = v.last_id()
+            v.on_click(.Open(item, id))
+            v.describe_click_label(name)
+        }
+    }
+}
+
+priv fn footer(s: State, mut v: ui.View<Msg>) {
+    v.row("footer", ui.Box { h: .Fixed(32.0), align: .Center, gap: 12.0 }) { mut v =>
+        for link in ["swonmac.com", "onmac.io"] {
+            label(mut v, link, link, 13.0)
+            v.on_click(.Link(link.clone()))
+            label(mut v, "bar-$link", "|", 12.0, 0x645d59)
+        }
+        v.row("legal", ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
+            icon(s, mut v, "Info", 14.0)
+            label(mut v, "label", "Legal info", 13.0, MUTED)
+        }
+        let id = v.last_id()
+        v.on_click(.Open(.Legal, id))
+        v.describe_click_label("Legal info")
+        v.space()
+        label(mut v, "version", if s.m.stage == .Updated { "v0.3.0" } else { "v0.3.0-dev.3" }, 13.0, MUTED)
+    }
+}
+
+priv fn action_button(s: State, mut v: ui.View<Msg>, key: str, title: str, primary: bool) {
+    let bright = primary && title != "CANCEL" && title != "DONE"
+    let style = v.style(ui.Style {
+        radius: 52.0, border_w: 1.0, border: .Some(if bright { rgb(0xff907d, 0.565) } else { rgb(0xffffff, 0.24) }),
+        bg: .Some(if bright { rgb(ACTIVE) } else { rgb(0x271f22) }),
+        gradient: if bright { .Some(ui.Gradient { from: rgb(0xe34030), to: rgb(0x9f1f16), vertical: true }) } else { .None },
+        hover_border: .Some(rgb(0xffffff, 0.86)), pressed_opacity: .Some(0.82), shadow_blur: 20.0, shadow_alpha: 0.25, shadow_dy: 5.0,
+        animate: movable(s.m), scale: if movable(s.m) && v.is_hovered(v.scope_id().child(key)) { 1.015 } else { 1.0 }
+    })
+    v.row(key, ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 8.0, style }) { mut v =>
+        if title == "PLAY" { icon(s, mut v, "play-fill", 17.0) }
+        label(mut v, "title", title, if primary { 20.0 } else { 19.0 }, 0xffffff, true, 0.65)
+    }
+    let id = v.last_id()
+    if title == "MAINTENANCE" { v.on_click(.Open(.Tools, id)) }
+    else { v.on_click(.Action(s.m.stage, primary)) }
+    v.describe_click_label(title)
+}
+
+priv fn wave(s: State, mut v: ui.View<Msg>) {
+    v.row("clock", ui.Box { h: .Fixed(38.0), align: .Center, gap: 16.0 }) { mut v =>
+        label(mut v, "elapsed", elapsed(s.m.elapsed), 22.0)
+        v.row("wave", ui.Box { h: .Fill, w: .Hug, align: .Center, gap: 3.0 }) { mut v =>
+            let style = v.style(ui.Style { bg: .Some(rgb(ACCENT)), radius: 1.5, animate: movable(s.m) })
+            let phase = if movable(s.m) { s.tick % 16 } else { 0 }
+            for i in 0..46 {
+                let t = (i * 13 + i * i * 7 + phase) % 16
+                let h = 4.0 + std.num.min(t, 16 - t).to_f32() * 3.0
+                v.rect("$i", ui.Box { w: .Fixed(2.0), h: .Fixed(h), style })
+                v.decorative()
+            }
+        }
+        v.decorative()
+    }
+}
+
+priv fn task(mut v: ui.View<Msg>, p: Page, small: bool) {
+    label(mut v, "heading", p.title, if small { 28.0 } else { 34.0 }, PRIMARY, true)
+    v.describe_heading()
+    if !p.detail.is_empty() { paragraph(mut v, "detail", p.detail, 350.0, 15.0) }
+    if p.steps.is_empty() { return }
+    for i in 0..p.steps.len() {
+        v.row_ix(i, ui.Box { h: .Fixed(if small { 17.0 } else { 21.0 }), align: .Center, gap: 11.0 }) { mut v =>
+            let color = if i + 1 < p.step { GOOD } else if i + 1 == p.step { ACCENT } else { MUTED }
+            label(mut v, "marker", if i + 1 < p.step { "✓" } else { "●" }, 13.0, color)
+            label(mut v, "step", p.steps[i], 14.0, if i + 1 <= p.step { PRIMARY } else { MUTED })
+        }
+    }
+    let track = v.style(ui.Style { radius: 3.0, bg: .Some(rgb(0x403739)) })
+    v.row("progress", ui.Box { h: .Fixed(6.0), style: track }) { mut v =>
+        let bar = v.style(ui.Style { radius: 3.0, bg: .Some(rgb(ACCENT)) })
+        v.rect("done", ui.Box { w: .Fixed(3.64 * p.percent.to_f32()), h: .Fill, style: bar })
+    }
+    v.describe_range(p.percent.to_f32(), 0.0, 100.0)
+    v.row("count", ui.Box { justify: .SpaceBetween }) { mut v =>
+        label(mut v, "index", "Step ${p.step} of ${p.steps.len()}", 13.0, MUTED)
+        label(mut v, "percentage", "${p.percent}%", 13.0)
+    }
+}
+
+priv fn stage(s: State, mut v: ui.View<Msg>, small: bool) {
+    let p = page(s.m.stage)
+    v.col("stage", ui.Box { w: .Fixed(364.0), h: .Fill }) { mut v =>
+        v.row("status", ui.Box { h: .Fixed(26.0), align: .Center, gap: 8.0 }) { mut v =>
+            let color = match s.m.stage {
+                .Ready | .Fixed | .Current | .Updated => GOOD
+                .Blocked | .Broken | .InstallError | .Offline => ACCENT
+                _ => PRIMARY
+            }
+            let period: u64 = if s.m.live { 16 } else { 28 }
+            let a = if movable(s.m) { 1.0 - std.num.min(s.tick % period, period - s.tick % period).to_f32() / period.to_f32() } else { 1.0 }
+            let dot = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(color, a)) })
+            v.rect("dot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: dot })
+            label(mut v, "label", p.status, 15.0, PRIMARY, true, 1.7)
+            v.describe_live_polite()
+        }
+        v.spacer("to-logo", .Fill, .Fixed(if small { 8.0 } else { 22.0 }))
+        v.image("logo", ui.Size { w: if small { 294.0 } else { 364.0 }, h: if small { 84.0 } else { 104.0 } }, s.res.logo)
+        v.describe_image("Star Wars The Old Republic")
+        v.spacer("to-task", .Fill, .Fixed(if small { 10.0 } else { 18.0 }))
+        let body = v.style(ui.Style { fade_enter: movable(s.m), animate: movable(s.m) })
+        v.scroll(p.status, ui.Box { h: .Fill, gap: if small { 6.0 } else { 11.0 }, style: body }) { mut v =>
+            match s.m.stage {
+                .Ready | .Offer => segments(s, mut v, "renderer", "dx9 dx12", "DirectX 9|DirectX 12", 364.0)
+                .Running => wave(s, mut v)
+                _ => task(mut v, p, small)
+            }
+            if !s.m.notice.is_empty() { label(mut v, "notice", s.m.notice, 13.0) }
+        }
+        if !p.right.is_empty() {
+            v.row("actions", ui.Box { h: .Fixed(52.0), gap: 10.0 }) { mut v =>
+                if !p.left.is_empty() { action_button(s, mut v, "left", p.left, false) }
+                action_button(s, mut v, "right", p.right, true)
+            }
+        }
+    }
+}
+
+priv fn draw(s: State, mut v: ui.View<Msg>) {
+    let w = v.width()
+    let h = v.height()
+    let small = h < 645.0
+    let x: f32 = if w < 900.0 { 32.0 } else { 60.0 }
+    let bg = v.style(ui.Style { bg: .Some(rgb(0x09080b)), radius: 16.0, clip_children: true })
+    v.stack("root", ui.Box { h: .Fill, style: bg }) { mut v =>
+        let width = std.num.max(w * (1120.0 / 1100.0), h * 1.6)
+        v.row("cover", ui.Box { h: .Fill, align: .Center, justify: .End }) { mut v =>
+            v.image("background", ui.Size { w: width, h: width / 1.6 }, s.res.art)
+            v.decorative()
+        }
+        v.col("content", ui.Box { h: .Fill, pad: ui.Insets { left: x, right: x, top: if small { 50.0 } else { 78.0 }, bottom: if small { 10.0 } else { 20.0 } } }) { mut v =>
+            stage(s, mut v, small)
+            v.spacer("gap", .Fill, .Fixed(if small { 12.0 } else { 31.0 }))
+            footer(s, mut v)
+        }
+        utilities(s, mut v)
+        if s.m.panel != .Closed { drawer(s, mut v) }
+        if s.m.confirm is .Some(kind) { confirmation(s, mut v, kind) }
+    }
+    if s.m.panel == .Closed { shortcuts(mut v) }
+    if s.m.live { v.key(.Char { ch: 'e' }, ui.Mods { cmd: true }, .Observe(false)) }
+    v.key(.Escape, ui.Mods {}, .Close)
+}
+
+priv fn shortcuts(mut v: ui.View<Msg>) {
+    let settings = ui.key("root").child("utilities").child("Settings")
+    v.key(.Char { ch: ',' }, ui.Mods { cmd: true }, .Open(.Graphics, settings))
+    v.key(.Char { ch: 'q' }, ui.Mods { cmd: true }, .Quit)
+    v.key(.PageDown, ui.Mods { cmd: true }, .Browse(true))
+    v.key(.PageUp, ui.Mods { cmd: true }, .Browse(false))
+}

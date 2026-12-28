@@ -1,0 +1,187 @@
+namespace swtor
+
+priv const HOME: str = "home/Library/Application Support/SWTOR on Mac"
+priv const WINE: str = "home/Library/Application Support/com.broadsword.swtor/Star Wars - The Old Republic/swtor-precompiled/Libraries/Wine"
+priv const OFFICIAL: str = "Applications/Star Wars - The Old Republic.app"
+priv const PREFIX: str = "prefix-arm64"
+priv const HIVE: str = "prefix-arm64/user.reg"
+
+priv fn hash(data: [u8]) -> str {
+    let digest = std.crypto.sha256(data)
+    let out = ""
+    std.enc.push_hex(mut out, digest, 32)
+    move out
+}
+
+priv fn driver_values(p: Settings, game: bool) -> Map<str, str> {
+    let out = Map.new<str, str>()
+    let fs = if p.enabled("native_fullscreen") { "y" } else { "n" }
+    out.insert("PhysicalKeyboard", if p.enabled("physical_keyboard") { "y" } else { "n" })
+    if game {
+        out.insert("NativeFullscreen", fs.clone())
+        out.insert("RawMouseWhenCursorHidden", "y")
+        out.insert("CursorScale", p.value("cursor_size"))
+        out.insert("CursorScaleFilter", if p.value("cursor_size") == "1" { "" } else { "xbr" })
+    } else {
+        out.insert("RetinaMode", if p.enabled("retina") { "y" } else { "n" })
+        out.insert("NativeFullscreen", "n")
+        out.insert("MonitorBelowHousing", fs.clone())
+    }
+    move out
+}
+
+priv fn sync_driver(hive: str, p: Settings) -> Option<str> {
+    if !hive.starts_with("WINE REGISTRY Version 2\n") || hive.contains("\0") || !hive.ends_with("\n") { return .None }
+    let text = hive.clone()
+    for app in ["", "AppDefaults\\\\swtor.exe\\\\", "AppDefaults\\\\swtor_RC2.exe\\\\"] {
+        let header = "[Software\\\\Wine\\\\${app}Mac Driver]"
+        let keys = driver_values(p, !app.is_empty())
+        let out = ""
+        let inside = false
+        let seen = false
+        let addition = ""
+        for key in keys.keys_view() {
+            let val = keys.get(key) ?? return .None
+            if !val.is_empty() { addition.push("\"$key\"=\"$val\"\n") }
+        }
+        for row in text.lines() {
+            if row.starts_with("[") {
+                inside = std.text.ascii_lower_str(row).starts_with(std.text.ascii_lower_str(header))
+                if inside {
+                    if seen { return .None }
+                    seen = true
+                    out.push("$row\n$addition")
+                    continue
+                }
+            }
+            if inside && row.starts_with("\"") {
+                let key = std.text.ascii_lower_str(row.split("=")[0])
+                let skip = false
+                for field in keys.keys_view() {
+                    if key == std.text.ascii_lower_str("\"$field\"") { skip = true }
+                }
+                if skip { continue }
+            }
+            out.push("$row\n")
+        }
+        if !seen { out.push("\n$header\n$addition") }
+        text = move out
+    }
+    .Some(move text)
+}
+
+priv struct Change {
+    name: str
+    after: Option<Vec<u8>>
+}
+
+priv fn put(name: str, data: str) -> Change {
+    Change { name: name.clone(), after: .Some(std.bytes.of_str(data)) }
+}
+
+priv fn settings_changes(p: Settings, hive: str) -> Option<Vec<Change>> {
+    let updated = sync_driver(hive, p) ?? return .None
+    .Some([
+        put("$HOME/settings-03.conf", p.encode(BASE)),
+        put("$HOME/overlay-03.conf", p.encode(OVERLAY)),
+        put("$HOME/cursor-03.conf", p.encode("cursor_size")),
+        put("$HOME/env-arm64", p.environment()),
+        put("$HOME/$HIVE", updated)
+    ])
+}
+
+// The sandbox is created by the caller, never inferred from HOME or from app arguments.
+priv fn safe(root: str, name: str) -> bool needs { std.sys.Fs } {
+    if root == "/" || !root.starts_with("/") || name.contains("\0") || name.contains("\\") { return false }
+    if (std.sys.Fs.resolve(root) ?? return false) != root { return false }
+    let current = root.clone()
+    for part in name.split("/") {
+        if part.is_empty() || part == ".." || part == "." { return false }
+        current.push("/$part")
+        if std.sys.Fs.exists(current) ?? return false {
+            let st = std.sys.Fs.stat(current) ?? return false
+            if st.kind != .File && st.kind != .Dir { return false }
+        }
+    }
+    true
+}
+
+priv fn read_file(root: str, name: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    if !safe(root, name) { return .None }
+    let st = std.sys.Fs.stat("$root/$name") ?? return .None
+    if st.kind != .File || st.len > 16777216 { return .None }
+    let raw = std.sys.Fs.read_regular_bounded_nofollow("$root/$name", 16777216) ?? return .None
+    let bytes = std.bytes.Bytes.into_vec(move raw)
+    if bytes.len() != st.len { return .None }
+    .Some(move bytes)
+}
+
+priv fn read_text(root: str, name: str) -> Option<str> needs { std.sys.Fs } {
+    let data = read_file(root, name) ?? return .None
+    .Some(std.text.from_utf8(data) ?? return .None)
+}
+
+priv fn load_settings(root: str) -> Option<Settings> needs { std.sys.Fs } {
+    let p = defaults()
+    let groups = [BASE, OVERLAY, "cursor_size"]
+    let files = ["settings-03.conf", "overlay-03.conf", "cursor-03.conf"]
+    for i in 0..files.len() {
+        let name = "$HOME/${files[i]}"
+        if !safe(root, name) { return .None }
+        if i > 0 && !(std.sys.Fs.exists("$root/$name") ?? return .None) { continue }
+        if !p.load(groups[i], read_text(root, name) ?? return .None) { return .None }
+    }
+    .Some(move p)
+}
+
+priv fn snapshot(root: str, name: str) -> Option<Change> needs { std.sys.Fs } {
+    if !safe(root, name) { return .None }
+    let present = std.sys.Fs.exists("$root/$name") ?? return .None
+    let bytes: Option<Vec<u8>> = if present { .Some(read_file(root, name) ?? return .None) } else { .None }
+    .Some(Change { name: name.clone(), after: move bytes })
+}
+
+priv fn publish(root: str, item: Change) -> bool needs { std.sys.Fs } {
+    if !safe(root, item.name) { return false }
+    let file = "$root/${item.name}"
+    if item.after is .Some(bytes) {
+        let parent = std.path.parent(file) ?? return false
+        std.sys.Fs.make_dir_all(parent) ?? return false
+        std.sys.Fs.write_atomic(file, bytes) ?? return false
+    } else if std.sys.Fs.exists(file) ?? return false {
+        std.sys.Fs.remove(file) ?? return false
+    }
+    true
+}
+
+@derive(Copy, Eq)
+priv enum Commit { Done, Refused, Recovery }
+
+priv fn commit(root: str, items: Vec<Change>, fault: u64) -> Commit needs { std.sys.Fs } {
+    let before = Vec.new<Change>()
+    let names = Set.new<str>()
+    for item in items {
+        if !names.insert(item.name.clone()) { return .Refused }
+        let old = snapshot(root, item.name) ?? return .Refused
+        before.push(move old)
+    }
+    let written: u64 = 0
+    for i in 0..items.len() {
+        let current = snapshot(root, items[i].name)
+        let .Some(old) = current else { break }
+        if old.after != before[i].after || !publish(root, items[i]) { break }
+        written += 1
+        let after = snapshot(root, items[i].name)
+        let .Some(actual) = after else { break }
+        if actual.after != items[i].after || fault == written { break }
+        if written == items.len() { return .Done }
+    }
+    let status: Commit = .Refused
+    while written > 0 {
+        written -= 1
+        let current = snapshot(root, items[written].name)
+        let .Some(actual) = current else { status = .Recovery; continue }
+        if actual.after != items[written].after || !publish(root, before[written]) { status = .Recovery }
+    }
+    status
+}

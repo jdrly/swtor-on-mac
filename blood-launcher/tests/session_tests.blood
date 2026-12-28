@@ -1,0 +1,67 @@
+namespace swtor
+
+test "allow one terminal authorization only and fail closed on busy, partial and duplicate output" {
+    let line = "@ready broadsword-mac /$OFFICIAL\n"
+    let prefix = "@protocol 1\n@step verify active Checking the installation\n@step verify done Ready to play\n"
+    let ok = "$prefix$line@done\n"
+    assert authorized(ok, 0) && !authorized(ok, 1)
+    for invalid in ["$prefix$line$line@done\n", "$prefix@notice busy\n$line@done\n", "$ok$line", ok.trim(), ok.replace("1\n", "2\n"), ok.replace("broadsword", "dry-run")] {
+        assert !authorized(invalid, 0)
+    }
+}
+
+test "pass only the selected environment to a disposable process and reap on exit or cancellation" {
+    provide { std.sys.Host } {
+        let p = import_legacy("dx12=on\nmetalfx=quality\noverlay=on\nfpsbattery=on\ndx12fps=120")
+        let args: Vec<str> = ["loader", "start.exe", "/unix", "C:\\client\\swtor.exe", "private", "swtor.exe"]
+        let stock = route(p, args, true, true, true)
+        assert stock.route == .Stock && stock.argv == args
+        let helper = route(p, ["loader", "other.exe", "swtor.exe"], false, false, false)
+        assert helper.route == .Helper && !helper.env.contains("FEX_FOLDCFGDISPATCH=1")
+        for dx12 in [true, false] {
+            for battery in [true, false] {
+                let plan = route(p, args, dx12, battery, false)
+                let cmd = std.sys.command("/usr/bin/printenv")
+                cmd.env = .Some(plan.env.clone())
+                let result = session(move cmd, false)?
+                assert result.is_some()
+                if result is .Some(out) {
+                    assert out.status == .Code(0) && !out.stdout.contains("private")
+                    assert out.stdout.contains("FEX_FOLDCFGDISPATCH=1\n")
+                    if dx12 {
+                        assert plan.argv[2] == "C:\\client\\swtor_RC2.exe" && plan.argv[4] == "swtor.exe"
+                        assert !out.stdout.contains("D9MT_") && !out.stdout.contains("DXVK_")
+                        assert plan.config == (if battery { "d3d12.preferredMaxFrameRate = 120\n" } else { "" })
+                    } else {
+                        assert !out.stdout.contains("\nMULLION_")
+                        assert out.stdout.contains("D9MT_SCENE_SCALE=0.6666667") && out.stdout.contains("D9MT_OVERLAY=")
+                        assert out.stdout.contains(if battery { "D9MT_FPS_CAP=120\n" } else { "D9MT_FPS_CAP=0\n" })
+                        assert out.stdout.contains("d3d9.presentInterval=1;d3d9.allowOutOfRangeVsDefs=True")
+                    }
+                }
+            }
+        }
+        let sleep = std.sys.command("/bin/sleep")
+        sleep.args = ["5"]
+        assert session(move sleep, true)?.is_none()
+    }
+}
+
+test "receipt rechecks both components and the selected environment without printing arguments" {
+    provide { std.sys.Host } {
+        let d = std.r#test.TempDir.with_prefix("blood-prepare")?
+        defer d.close_quiet()
+        let inv = seed(d.path(), false)?
+        assert operate(d, inv, .Installing) == .Done
+        let args: Vec<str> = ["loader", "swtor.exe", "private"]
+        let plan = route(defaults(), args, false, false, false)
+        let id = "0123456789abcdef0123456789abcdef"
+        let report = receipt(d, inv, plan, args, false, false, id) ?? ""
+        assert !report.contains("private") && report.contains("verification=ok")
+        let altered = plan.clone()
+        altered.env.push("DXVK_CONFIG_FILE=override")
+        assert receipt(d, inv, altered, args, false, false, id).is_none()
+        std.sys.write_text("${d.path()}/$HOME/$DLL", "corrupt")?
+        assert receipt(d, inv, plan, args, false, false, id).is_none()
+    }
+}

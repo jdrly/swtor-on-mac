@@ -1,0 +1,18 @@
+namespace swtor
+
+test "read 0.3 files strictly and retain earlier defaults" {
+    let p: Settings = defaults()
+    let text = Settings.encode(p, BASE)
+    assert p.load(BASE, text.replace("vsync=1\n", "").replace("fps_limit=0", "fps_limit=45"))
+    assert p.enabled("vsync") && p.value("fps_limit") == "40"
+    for bad in [text.trim(), "$text\n", "${text}vsync=1\n", "${text}other=1\n", text.replace("dx9", "dx\09")] {
+        assert !p.load(BASE, bad)
+    }
+    assert !p.edit("overlay_lines", "fps,fps")
+    assert !p.edit("overlay_x", "4097")
+    assert !p.edit("cursor_size", "3")
+    let old = import_legacy("dx12=on\ndx12fps=45\nfpslimit=60\ndx12.hud=on\ncursorsize=2\noverlayoffset=-32,+008\nmetalfx=balanced\n")
+    assert !old.dx9() && old.enabled("metal_hud") && old.enabled("metalfx")
+    assert old.value("cursor_size") == "2" && old.value("overlay_y") == "8"
+    assert old.environment().contains("SWTOR_FPS_LIMIT=40\n")
+}

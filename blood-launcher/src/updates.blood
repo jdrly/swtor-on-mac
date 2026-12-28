@@ -1,0 +1,74 @@
+namespace swtor
+
+@derive(Copy, Eq)
+priv enum Reply { Wait, Install, Resume, Cancel, Acknowledge }
+
+@derive(Copy)
+priv struct Updates {
+    session: u64 = 0
+    offered: bool = false
+    received: u64 = 0
+    expected: u64 = 0
+    accepted: bool = false
+    ready: bool = false
+    postponed: bool = false
+    handed_off: bool = false
+    cancellable: bool = false
+    acknowledgement: bool = false
+}
+
+priv fn check_updates(mut m: Model) {
+    if m.updates.accepted || m.updates.ready || m.updates.cancellable || m.updates.acknowledgement { return }
+    m.return_stage = m.stage
+    m.updates = Updates { session: m.updates.session + 1, cancellable: true }
+    m.stage = .Check
+}
+
+priv fn result(mut m: Model, ticket: u64, outcome: Stage) {
+    if ticket != m.updates.session || m.stage != .Check || !m.updates.cancellable { return }
+    if outcome != .Current && outcome != .Offer && outcome != .Offline { return }
+    m.updates.cancellable = false
+    m.updates.offered = outcome == .Offer
+    m.updates.acknowledgement = outcome != .Offer
+    m.stage = if m.live && m.updates.offered { .Running } else { outcome }
+}
+
+priv fn dismiss(mut m: Model) -> Reply {
+    let reply: Reply = if m.updates.cancellable { .Cancel }
+        else if m.updates.acknowledgement { .Acknowledge } else { .Wait }
+    m.updates.cancellable = false
+    m.updates.acknowledgement = false
+    m.stage = if m.live { .Running } else { m.return_stage }
+    reply
+}
+
+priv fn advance(mut m: Model, ticket: u64, bytes: u64, extracting: bool) {
+    if ticket != m.updates.session || m.stage != .Update || !m.updates.cancellable { return }
+    if extracting { m.updates.cancellable = false; return }
+    if bytes <= std.u64.MAX - m.updates.received { m.updates.received += bytes }
+}
+
+// I consume each continuation before returning it to the caller. A relaunch request
+// can arrive synchronously while I am answering the ready-to-install reply.
+priv fn release_update(mut m: Model, busy: bool, uncertain: bool) -> Reply {
+    if !m.updates.accepted { return .Wait }
+    if m.live || busy || uncertain || m.collecting || m.queued || !m.pending.is_empty() || m.failed || m.attempt != 0 {
+        m.stage = .Later
+        return .Wait
+    }
+    if m.updates.ready {
+        m.updates.ready = false
+        m.updates.handed_off = true
+        return .Install
+    }
+    if m.updates.postponed {
+        m.updates.postponed = false
+        m.updates.handed_off = false
+        return .Resume
+    }
+    .Wait
+}
+
+priv fn postpone(mut m: Model) {
+    if m.updates.handed_off { m.updates.postponed = true }
+}

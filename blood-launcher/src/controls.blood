@@ -1,0 +1,97 @@
+namespace swtor
+
+priv const PRIMARY: u32 = 0xf4f1ee
+priv const MUTED: u32 = 0xbdb6b2
+priv const ACCENT: u32 = 0xff3d2e
+priv const ACTIVE: u32 = 0xc42a1e
+priv const GOOD: u32 = 0x76d698
+
+priv fn rgb(hex: u32, alpha: f32 = 1.0) -> ui.Color { ui.Color.from_rgb(hex, alpha) }
+
+priv fn label(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: u32 = PRIMARY, display: bool = false, tracking: f32 = 0.0) {
+    let font = ui.Font { size_pt: size, face: if display { 17 } else { 16 }, explicit_face: true, letter_spacing: tracking, line_height: size * 1.35 }
+    let style = v.style(ui.Style { font, color: .Some(rgb(color)) })
+    v.text(key, text, style)
+}
+
+priv fn icon(s: State, mut v: ui.View<Msg>, name: str, size: f32) {
+    v.image(name, ui.Size { w: size, h: size }, s.res.icons.get(name) ?? ui.ImageId.none())
+    v.decorative()
+}
+
+priv fn panel_style(bg: ui.Color, radius: f32, edge: f32 = 0.12) -> ui.Style {
+    ui.Style { bg: .Some(bg), radius, border_w: 1.0, border: .Some(rgb(0xffffff, edge * 0.26)) }
+}
+
+priv fn pill(mut v: ui.View<Msg>, key: str, text: str, move msg: Msg, danger: bool = false, enabled: bool = true) {
+    let style = v.style(ui.Style {
+        hover_bg: .Some(rgb(0x443738)), pressed_bg: .Some(rgb(ACTIVE)), opacity: if enabled { 1.0 } else { 0.45 },
+        ..panel_style(rgb(0x302a2d), 18.0)
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(32.0), align: .Center, pad: ui.Insets.xy(14.0, 0.0), style }) { mut v =>
+        label(mut v, "text", text, 13.0, if danger { 0xff7868 } else { PRIMARY })
+    }
+    if enabled { v.on_click(move msg); v.describe_click_label(text) }
+}
+
+priv fn segments(s: State, mut v: ui.View<Msg>, key: str, values: str, names: str, width: f32) {
+    let items = values.split(" ")
+    let captions = names.split("|")
+    let enabled = idle(s.m)
+    let style = v.style(panel_style(rgb(0x080709, 0.58), 52.0))
+    v.row(key, ui.Box { w: .Fixed(width), h: .Fixed(38.0), pad: ui.Insets.all(3.0), gap: 2.0, style }) { mut v =>
+        for i in 0..items.len() {
+            let active = items[i] == s.m.settings.value(key)
+            let base = if active { ui.Style { border: .Some(rgb(0xff907d, 0.565)), ..panel_style(rgb(0x70231d), 52.0) } }
+                else { ui.Style { radius: 52.0, hover_bg: .Some(rgb(0x352827)) } }
+            let cell = v.style(base)
+            v.row(items[i], ui.Box { h: .Fill, align: .Center, justify: .Center, style: cell }) { mut v =>
+                label(mut v, "value", captions[i], 14.0, if active { PRIMARY } else { MUTED })
+            }
+            if enabled {
+                v.on_click(.Edit(key.clone(), items[i].clone()))
+                v.describe_click_label(captions[i])
+                v.describe_radio(active)
+                for dir in [ui.KeyIn.Left, ui.KeyIn.Right] {
+                    let ix = (i + (if dir == .Left { items.len() - 1 } else { 1 })) % items.len()
+                    let target = v.scope_id().child(items[ix])
+                    v.on_key(dir, ui.Mods {}, .Choose(key.clone(), items[ix].clone(), target))
+                }
+            }
+        }
+    }
+}
+
+priv fn selector(s: State, mut v: ui.View<Msg>, key: str, text: str, choices: (str, str)) {
+    v.row("row-$key", ui.Box { h: .Fixed(60.0), align: .Center, justify: .SpaceBetween }) { mut v =>
+        label(mut v, "label", text, 15.0)
+        let (values, labels) = choices
+        segments(s, mut v, key, values, labels, 258.0)
+    }
+}
+
+priv fn toggle(mut v: ui.View<Msg>, key: str, name: str, detail: str, active: bool, enabled: bool, move msg: Msg) {
+    let style = v.style(ui.Style { opacity: if enabled { 1.0 } else { 0.52 } })
+    v.row(key, ui.Box { h: .Fixed(if detail.is_empty() { 50.0 } else { 58.0 }), align: .Center, gap: 6.0, style }) { mut v =>
+        v.col("caption", ui.Box { gap: 2.0 }) { mut v =>
+            label(mut v, "label", name, 15.0)
+            if !detail.is_empty() { label(mut v, "hint", detail, 12.5, MUTED) }
+        }
+        let track = v.style(ui.Style { radius: 11.0, bg: .Some(rgb(if active { ACTIVE } else { 0x4b4648 })) })
+        v.row("track", ui.Box { w: .Fixed(40.0), h: .Fixed(22.0), pad: ui.Insets.all(2.0), justify: if active { .End } else { .Start }, style: track }) { mut v =>
+            let knob = v.style(ui.Style { radius: 9.0, bg: .Some(rgb(0xffffff)) })
+            v.rect("knob", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), style: knob })
+        }
+    }
+    if enabled { v.on_click(move msg); v.describe_click_label(name); v.describe_switch(active) }
+}
+
+priv fn setting(s: State, mut v: ui.View<Msg>, key: str, name: str, detail: str = "") {
+    let active = s.m.settings.enabled(key)
+    toggle(mut v, key, name, detail, active, idle(s.m), .Edit(key.clone(), if active { "0" } else { "1" }))
+}
+
+priv fn line(mut v: ui.View<Msg>, key: str) {
+    let rule = v.style(ui.Style { bg: .Some(rgb(0x3a3336)) })
+    v.rect(key, ui.Box { h: .Fixed(1.0), style: rule })
+}

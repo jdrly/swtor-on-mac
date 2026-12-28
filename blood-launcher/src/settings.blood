@@ -1,0 +1,160 @@
+namespace swtor
+
+priv const BASE: str = "renderer vsync metalfx retina native_fullscreen fps_limit fps_limit_battery game_mode metal_hud physical_keyboard mouse_look_speed debug_logging"
+priv const OVERLAY: str = "overlay overlay_lines overlay_position overlay_x overlay_y"
+priv const LINES: str = "fps frametime gpu draws cpu switches version"
+priv const POSITIONS: str = "top-left top-center top-right center-left center center-right bottom-left bottom-center bottom-right"
+
+pub struct Settings { fields: Map<str, str> = Map.new() }
+
+priv fn defaults() -> Settings {
+    let p = Settings {}
+    p.fields.insert("renderer", "dx9")
+    p.fields.insert("vsync", "1")
+    p.fields.insert("metalfx", "0")
+    p.fields.insert("retina", "1")
+    p.fields.insert("native_fullscreen", "1")
+    p.fields.insert("fps_limit", "0")
+    p.fields.insert("fps_limit_battery", "0")
+    p.fields.insert("game_mode", "1")
+    p.fields.insert("metal_hud", "0")
+    p.fields.insert("physical_keyboard", "1")
+    p.fields.insert("mouse_look_speed", "1")
+    p.fields.insert("debug_logging", "0")
+    p.fields.insert("overlay", "0")
+    p.fields.insert("overlay_lines", "fps,frametime,draws,version")
+    p.fields.insert("overlay_position", "top-right")
+    p.fields.insert("overlay_x", "0")
+    p.fields.insert("overlay_y", "0")
+    p.fields.insert("cursor_size", "1")
+    move p
+}
+
+pub fn Settings.value(p: Settings, key: str) -> str { p.fields.get(key) ?? "" }
+pub fn Settings.enabled(p: Settings, key: str) -> bool { p.value(key) == "1" }
+pub fn Settings.dx9(p: Settings) -> bool { p.value("renderer") == "dx9" }
+
+pub fn Settings.edit(mut p: Settings, key: str, val: str) -> bool {
+    if !p.fields.contains(key) { return false }
+    let text = val.clone()
+    let valid = match key {
+        "renderer" => val == "dx9" || val == "dx12"
+        "mouse_look_speed" => "0.5 1 1.5 2".split(" ").contains(val)
+        "cursor_size" => "1 1.5 2".split(" ").contains(val)
+        "fps_limit" => "0 30 40 60 120".split(" ").contains(val)
+        "overlay_position" => POSITIONS.split(" ").contains(val)
+        "overlay_lines" => {
+            let seen = Set.new<str>()
+            for line in val.split(",") {
+                if !LINES.split(" ").contains(line) || !seen.insert(line.clone()) { return false }
+            }
+            !val.is_empty()
+        }
+        "overlay_x" | "overlay_y" => {
+            let digits = if val.starts_with("-") || val.starts_with("+") { 1u64 } else { 0u64 }
+            if val.len() <= digits || val.len() > digits + 4 { return false }
+            let n = std.num.parse_u64(val[digits..val.len()]) ?? return false
+            text = if val.starts_with("-") && n != 0 { "-$n" } else { "$n" }
+            n <= 4096
+        }
+        _ => val == "0" || val == "1"
+    }
+    if valid { p.fields.insert(key.clone(), move text) }
+    valid
+}
+
+pub fn Settings.encode(p: Settings, group: str) -> str {
+    let out = ""
+    for k in group.split(" ") { out.push("$k=${p.value(k)}\n") }
+    move out
+}
+
+pub fn Settings.load(mut p: Settings, group: str, data: str) -> bool {
+    if !data.ends_with("\n") || data.contains("\0") || data.contains("\r") { return false }
+    let keys = group.split(" ")
+    let seen = Set.new<str>()
+    let next = p.clone()
+    for line in data.lines() {
+        let pair = line.split("=")
+        if pair.len() != 2 || !keys.contains(pair[0]) || !seen.insert(pair[0].clone()) { return false }
+        let v = if pair[0] == "fps_limit" && pair[1] == "45" { "40" } else { pair[1].clone() }
+        if !next.edit(pair[0], v) { return false }
+    }
+    for k in keys {
+        if !seen.contains(k) {
+            if k != "vsync" { return false }
+            let _ = next.edit(k, "1")
+        }
+    }
+    p = move next
+    true
+}
+
+priv fn import_legacy(data: str) -> Settings {
+    let p = defaults()
+    let fps = ""
+    let hud = ""
+    for line in data.lines() {
+        let pair = line.split("=")
+        if pair.len() != 2 { continue }
+        let val = match pair[1] { "on" => "1", "off" => "0", _ => pair[1].clone() }
+        let key = match pair[0] {
+            "dx12" => { val = if val == "1" { "dx12" } else { "dx9" }; "renderer" }
+            "dx12fps" => { fps = move val; continue }
+            "dx12.hud" => { hud = move val; continue }
+            "metalfx" => {
+                if "quality balanced performance".split(" ").contains(val) { val = "1" }
+                "metalfx"
+            }
+            "overlayoffset" => {
+                let xy = val.split(",")
+                if xy.len() == 2 {
+                    let _ = p.edit("overlay_x", xy[0])
+                    let _ = p.edit("overlay_y", xy[1])
+                }
+                continue
+            }
+            "vsync" => "vsync"
+            "retina" => "retina"
+            "nativefs" => "native_fullscreen"
+            "fpslimit" => "fps_limit"
+            "fpsbattery" => "fps_limit_battery"
+            "gamemode" => "game_mode"
+            "hud" => "metal_hud"
+            "physkeys" => "physical_keyboard"
+            "mousespeed" => "mouse_look_speed"
+            "debug" => "debug_logging"
+            "overlay" => "overlay"
+            "overlaylines" => "overlay_lines"
+            "overlaypos" => "overlay_position"
+            "cursorsize" => "cursor_size"
+            _ => continue
+        }
+        if key == "fps_limit" && val == "45" { val = "40" }
+        let _ = p.edit(key, val)
+    }
+    if !p.dx9() {
+        let _ = p.edit("fps_limit", if fps == "45" { "40" } else { fps.clone() })
+        let _ = p.edit("metal_hud", hud)
+    }
+    move p
+}
+
+pub fn Settings.environment(p: Settings) -> str {
+    let out = "FEX_HARDWARE_TSO=1\n"
+    out.push("SWTOR_FPS_LIMIT=${p.value("fps_limit")}\n")
+    out.push("MTL_HUD_ENABLED=${p.value("metal_hud")}\n")
+    out.push("SWTOR_RENDERER=${p.value("renderer")}\n")
+    out.push("SWTOR_VSYNC=${p.value("vsync")}\n")
+    out.push("SWTOR_METALFX=${p.value("metalfx")}\n")
+    out.push("SWTOR_NATIVE_FULLSCREEN=${p.value("native_fullscreen")}\n")
+    out.push("SWTOR_FPS_LIMIT_BATTERY=${p.value("fps_limit_battery")}\n")
+    out.push("SWTOR_GAME_MODE=${p.value("game_mode")}\n")
+    out.push("SWTOR_MOUSE_LOOK_SPEED=${p.value("mouse_look_speed")}\n")
+    out.push("SWTOR_DEBUG_LOGGING=${p.value("debug_logging")}\n")
+    out.push("SWTOR_APP_VERSION=0.3.0-dev.3\n")
+    if p.enabled("overlay") {
+        out.push("SWTOR_OVERLAY=${p.value("overlay_lines")}:${p.value("overlay_position")}:${p.value("overlay_x")},${p.value("overlay_y")}\n")
+    }
+    move out
+}

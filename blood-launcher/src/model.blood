@@ -1,0 +1,113 @@
+namespace swtor
+
+@derive(Copy, Eq)
+priv enum Panel { Closed, Graphics, Input, Tools, Launcher, Social, Patch, Legal }
+
+priv struct Edit { id: u64, key: str, value: str }
+
+priv struct Model {
+    stage: Stage = .Ready
+    panel: Panel = .Closed
+    confirm: Option<Stage> = .None
+    previous: bool = false
+    collecting: bool = false
+    consent: bool = false
+    animations: bool = true
+    reduce_motion: bool = false
+    opaque: bool = false
+    saved: Settings = defaults()
+    settings: Settings = defaults()
+    pending: Vec<Edit> = []
+    failed: bool = false
+    queued: bool = false
+    revision: u64 = 0
+    attempt: u64 = 0
+    live: bool = false
+    opens: u64 = 0
+    focuses: u64 = 0
+    elapsed: u64 = 0
+    notice: str = ""
+    return_stage: Stage = .Ready
+    updates: Updates = Updates {}
+}
+
+priv fn movable(m: Model) -> bool { m.animations && !m.reduce_motion }
+
+priv fn idle(m: Model) -> bool {
+    if m.live || m.queued || m.collecting || m.updates.accepted { return false }
+    match m.stage {
+        .Ready | .Fixed | .Updated | .Offer | .Blocked | .Broken => true
+        _ => false
+    }
+}
+
+priv fn edit(mut m: Model, key: str, value: str) {
+    if !idle(m) || m.confirm.is_some() { return }
+    if !m.settings.dx9() && (key == "metalfx" || key == "vsync" || key.starts_with("overlay")) { return }
+    if !m.settings.edit(key, value) { return }
+    m.revision += 1
+    m.pending.push(Edit { id: m.revision, key: key.clone(), value: value.clone() })
+}
+
+priv fn play(mut m: Model) {
+    if !idle(m) || m.confirm.is_some() || m.failed || m.stage == .Blocked || m.stage == .Broken { return }
+    if !m.pending.is_empty() { m.queued = true; return }
+    m.stage = .Starting
+    m.revision += 1
+    m.attempt = m.revision
+    m.notice = ""
+}
+
+priv fn saved(mut m: Model, id: u64, ok: bool) {
+    if m.pending.is_empty() || m.pending[0].id != id { return }
+    let item = m.pending.remove(0) ?? return
+    if ok {
+        let _ = m.saved.edit(item.key, item.value)
+    } else {
+        m.failed = true
+        m.notice = "Couldn’t save settings. Check the values and retry."
+        m.queued = false
+        m.settings = m.saved.clone()
+        for e in m.pending { let _ = m.settings.edit(e.key, e.value) }
+    }
+    if m.pending.is_empty() && m.queued {
+        m.queued = false
+        play(mut m)
+    }
+}
+
+priv fn prepared(mut m: Model, id: u64, valid: bool, already_live: bool) {
+    if m.stage != .Starting || id == 0 || id != m.attempt { return }
+    m.attempt = 0
+    if already_live || m.live { m.live = true; m.stage = .Running; return }
+    if !valid { m.stage = .Blocked; return }
+    m.opens += 1
+}
+
+priv fn observe(mut m: Model, live: bool) {
+    m.live = live
+    m.elapsed = 0
+    m.attempt = 0
+    m.confirm = .None
+    m.queued = false
+    if m.updates.accepted {
+        m.stage = .Later
+    } else if live { m.stage = .Running }
+    else { m.stage = if m.updates.offered { .Offer } else { .Ready } }
+}
+
+priv fn can_write(m: Model) -> bool { idle(m) && !m.failed && m.pending.is_empty() }
+
+priv fn authorize(mut m: Model, action: Stage) -> bool {
+    if m.panel != .Tools || m.confirm != .Some(action) || !can_write(m) { return false }
+    if action != .Reset && action != .Remove && !(action == .Rollback && m.previous) { return false }
+    m.confirm = .None
+    m.panel = .Closed
+    m.stage = action
+    true
+}
+
+priv fn digits(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+priv fn elapsed(seconds: u64) -> str {
+    "${digits(seconds / 3600)}:${digits(seconds / 60 % 60)}:${digits(seconds % 60)}"
+}

@@ -1,0 +1,101 @@
+namespace swtor
+
+priv fn recipe(body: [u8]) -> Option<Vec<u8>> {
+    let vs = body[0]
+    let ps = body[1]
+    if vs < 1 || vs > 2 || ps > 2 || body[2] > 1 || (body[2] == 1 && (vs != 1 || ps != 1)) { return .None }
+    let key = body[56..360]
+    let attrs = key[240].to_u64()
+    let layouts = key[241].to_u64()
+    let colors = key[292].to_u64()
+    let samples: Vec<u8> = [1, 2, 4, 8]
+    if attrs > 20 || layouts > 20 || colors > 4 || !samples.contains(key[293]) || key[294] != 0 || key[295] > 1 { return .None }
+    for i in 296..304 { if key[i] != 0 { return .None } }
+    let out = Vec.filled<u8>(376, 0)
+    for i in 0..3 { out[i] = body[i] }
+    if vs == 1 { for i in 16..36 { out[i] = body[i] } }
+    if ps == 1 { for i in 36..56 { out[i] = body[i] } }
+    for i in 0..(attrs * 8) { if i % 8 != 7 { out[56 + i] = key[i] } }
+    for i in 160..(160 + layouts * 4) { out[56 + i] = key[i] }
+    for i in 240..(244 + colors * 12) { out[56 + i] = key[i] }
+    let blend: Vec<u8> = [0, 0, 0, 0, 0, 15, 1, 0, 0, 1, 0, 0]
+    for i in colors..4 {
+        let start = 244 + i * 12
+        if key[start..start + 12] == blend.view_of() {
+            for j in 0..12 { out[56 + start + j] = blend[j] }
+        }
+    }
+    for i in 292..296 { out[56 + i] = key[i] }
+    .Some(move out)
+}
+
+priv fn recipes(data: [u8]) -> Option<Vec<u8>> {
+    if data.len() < 64 || data.len() > 64 + 16384 * 384 { return .None }
+    let count = std.bytes.load_u32_le(data, 20).to_u64()
+    let signature = std.bytes.load_u64_le(data, 24)
+    if data[0..8] != std.bytes.of_str("D9MTSTC\0").view_of() ||
+        std.bytes.load_u32_le(data, 8) != 1 || std.bytes.load_u32_le(data, 12) != 64 ||
+        std.bytes.load_u32_le(data, 16) != 384 || data.len() != 64 + count * 384 ||
+        (signature != 0xfe527ecd960909b5 && signature != 0x5c03de80f775bb40) ||
+        std.hash.fnv1a(data[0..56]) != std.bytes.load_u64_le(data, 56) { return .None }
+    let items = Vec.new<Vec<u8>>()
+    for i in 0..count {
+        let at = 64 + i * 384
+        let body = data[at + 8..at + 384]
+        if std.hash.fnv1a(body) != std.bytes.load_u64_le(data, at) { return .None }
+        if std.bytes.load_u32_le(body, 8) == 0 { continue }
+        let item = recipe(body) ?? return .None
+        items.push(move item)
+    }
+    if items.is_empty() { return .None }
+    items.sort()
+    let out = Vec.filled<u8>(56, 0)
+    for i in 0..32 { out[i] = data[i] }
+    out.put_u32_le(20, items.len().to_u32())
+    let check = std.hash.fnv1a(out)
+    out.push_u64_le(check)
+    for r in items {
+        out.push_u64_le(std.hash.fnv1a(r))
+        out.append_copy(r)
+    }
+    .Some(move out)
+}
+
+priv fn suspicious_text(data: Vec<u8>, private_words: Vec<str>) -> bool {
+    let start: u64 = 0
+    for i in 0..(data.len() + 1) {
+        if i < data.len() && data[i] >= 32 && data[i] <= 126 { continue }
+        if i - start >= 3 {
+            let text = std.text.ascii_lower_str(std.text.from_utf8(data.slice(start, i)) ?? return true)
+            if text.len() >= 16 || text.contains("/users/") || text.contains("/home/") ||
+                text.contains("token=") || text.contains("login=") || (text.contains("@") && text.contains(".")) { return true }
+            for word in private_words {
+                if word.len() >= 3 && text.contains(std.text.ascii_lower_str(word)) { return true }
+            }
+        }
+        start = i + 1
+    }
+    false
+}
+
+// I export counters, never a free-form log line or an argument. Even a valid
+// checksum cannot establish that an arbitrary cache contains no personal text.
+priv fn collect(log: str, cache: [u8], mut consent: bool, private_words: Vec<str> = []) -> Vec<u8> fails { zip.Error } {
+    let allowed = consent
+    consent = false
+    let failures: u64 = 0
+    let completed: u64 = 0
+    for row in log.lines() {
+        if row.starts_with("@error ") { failures += 1 }
+        if row == "@done" { completed += 1 }
+    }
+    let archive = zip.Archive.new()
+    let summary = "Completed $completed\nFailures $failures\n"
+    archive.put("summary.txt", std.bytes.of_str(summary), .Deflated)?
+    if allowed {
+        if recipes(cache) is .Some(safe) {
+            if !suspicious_text(safe, private_words) { archive.put("swtor.exe.d9mtstate", safe, .Deflated)? }
+        }
+    }
+    zip.Archive.to_bytes(archive)
+}

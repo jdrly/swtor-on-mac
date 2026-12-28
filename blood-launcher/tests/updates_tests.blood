@@ -1,0 +1,54 @@
+namespace swtor
+
+test "ready and delegate resumes are distinct replies, blocked by edits and a new session" {
+    let m = Model {}
+    edit(mut m, "renderer", "dx12")
+    m.updates = Updates { ready: true, accepted: true }
+    assert release_update(mut m, false, false) == .Wait
+    saved(mut m, 1, true)
+    assert release_update(mut m, true, false) == .Wait
+    assert release_update(mut m, false, true) == .Wait
+    assert release_update(mut m, false, false) == .Install
+    assert release_update(mut m, false, false) == .Wait
+    observe(mut m, true)
+    postpone(mut m)
+    assert release_update(mut m, false, false) == .Wait && m.stage == .Later
+    observe(mut m, false)
+    assert release_update(mut m, false, false) == .Resume
+    postpone(mut m)
+    assert release_update(mut m, false, false) == .Wait
+}
+
+test "cancel and acknowledgement are consumed once and stale callbacks cannot replace Running" {
+    let m = fixture("running")
+    check_updates(mut m)
+    let id = m.updates.session
+    assert dismiss(mut m) == .Cancel
+    assert dismiss(mut m) == .Wait && m.stage == .Running
+    check_updates(mut m)
+    result(mut m, id, .Offer)
+    assert m.stage == .Check
+    result(mut m, id + 1, .Offline)
+    assert dismiss(mut m) == .Acknowledge && m.stage == .Running
+    assert dismiss(mut m) == .Wait
+    check_updates(mut m)
+    result(mut m, m.updates.session, .Offer)
+    assert m.stage == .Running && m.updates.offered
+    observe(mut m, false)
+    assert m.stage == .Offer
+}
+
+test "download byte counts stop at extraction, Later grants no restart consent" {
+    let m = fixture("offer")
+    action(mut m, .Offer, false)
+    advance(mut m, 0, 60, false)
+    advance(mut m, 1, 25, false)
+    advance(mut m, 1, 10, true)
+    advance(mut m, 1, 60, false)
+    assert m.updates.received == 25 && !m.updates.cancellable
+    simulate(mut m, .Update)
+    action(mut m, .Restart, false)
+    assert m.updates.ready && !m.updates.accepted && m.stage == .Ready
+    play(mut m)
+    assert m.stage == .Starting && release_update(mut m, false, false) == .Wait
+}

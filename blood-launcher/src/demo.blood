@@ -1,0 +1,67 @@
+namespace swtor
+
+priv fn seed(root: str, legacy: bool) -> Inventory needs { std.sys.Fs } fails { std.sys.IoError } {
+    let inv = Inventory { originals: [], legacy: [], managed: hash("managed"), component: hash("component") }
+    for folder in [HOME, OFFICIAL, "$WINE/bin", "$WINE/bin-real", "inputs"] { std.sys.Fs.make_dir_all("$root/$folder")? }
+    for n in ["wine-preloader", "wine64-preloader"] {
+        let stock = "original $n"
+        let old = "previous $n"
+        inv.originals.push(hash(stock))
+        inv.legacy.push(hash(old))
+        std.sys.write_text("$root/$WINE/bin/$n", if legacy { old.clone() } else { stock.clone() })?
+        if legacy { std.sys.write_text("$root/$WINE/bin-real/$n", stock)? }
+    }
+    std.sys.write_text("$root/inputs/preloader", "managed")?
+    std.sys.write_text("$root/inputs/d3d9.dll", "component")?
+    if legacy {
+        std.sys.write_text("$root/$HOME/settings.conf", "dx12=on\ncursorsize=2\nphyskeys=off\n")?
+        let _ = publish(root, put("$HOME/$IDENTITY", "old identity"))
+        let path = "$root/$HOME/prefix/drive_c/users/crossover/AppData/Local/SWTOR/swtor/settings"
+        std.sys.Fs.make_dir_all(path)?
+        std.sys.write_text("$path/keys.ini", "input")?
+        std.sys.write_text("$path/ContextError.ini", "skip")?
+    }
+    move inv
+}
+
+priv fn demo() -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let dir = std.r#test.TempDir.with_prefix("blood-demo")?
+    defer dir.close_quiet()
+    let root = dir.path()
+    let inv = seed(root, false)?
+    if operate(dir, inv, .Installing) != .Done { return false }
+    let m = Model { stage: inspect(root, 27, false) }
+    if m.stage != .Ready { return false }
+    edit(mut m, "renderer", "dx12")
+    if m.settings.dx9() { return false }
+    edit(mut m, "renderer", "dx9")
+    if !m.settings.enabled("vsync") || m.settings.enabled("metalfx") { return false }
+    edit(mut m, "fps_limit", "60")
+    play(mut m)
+    play(mut m)
+    if !m.queued || m.opens != 0 { return false }
+    std.sys.Stdio.eprintln("Ready > DX12 > DX9 > 60 FPS > Play twice, waiting for saves")
+    while !m.pending.is_empty() {
+        let next = m.saved.clone()
+        if !next.edit(m.pending[0].key, m.pending[0].value) { return false }
+        let hive = read_text(root, "$HOME/$HIVE") ?? return false
+        let plan = settings_changes(next, hive) ?? return false
+        if commit(root, plan, 0) != .Done { return false }
+        let disk = load_settings(root) ?? return false
+        if disk.environment() != next.environment() { return false }
+        let id = m.pending[0].id
+        saved(mut m, id, true)
+    }
+    let args: Vec<str> = ["loader", "swtor.exe"]
+    let plan = route(m.saved, args, false, false, false)
+    let verified = receipt(dir, inv, plan, args, false, false, "0123456789abcdef0123456789abcdef")
+    let id = m.attempt
+    prepared(mut m, id, verified.is_some(), false)
+    if m.stage != .Starting || m.opens != 1 { return false }
+    observe(mut m, true)
+    action(mut m, .Running, true)
+    observe(mut m, false)
+    if m.stage != .Ready || m.focuses != 1 || operate(dir, inv, .Remove) != .Done { return false }
+    std.sys.Stdio.eprintln("Starting > Running > Show Game > Ready, one simulated open and one focus")
+    true
+}
