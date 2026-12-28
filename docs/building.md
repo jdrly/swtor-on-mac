@@ -26,6 +26,11 @@ I can add a curated, metadata-only DX9 pipeline seed at
 out of stand-ins. For a local component override I supply it in the override's
 `d9mt/` directory. I can build without it ([ADR 0015](adr/0015-dx9-pipeline-seed.md)).
 
+I record the optional `d9mt/aarch64-windows/d9mt-prewarm.exe` from the same
+driver build in `MANIFEST`. I install it beside a hard link to `d3d9.dll` in
+`engine-arm64/d9mt/` and verify both with `manifest-arm64.sha256`. I use a C
+compiler for the portable `backend-030` lease tests.
+
 I check that the pinned ntdll, Mac driver, d3dx9 and FEX archives name the same
 Mach9 version and SHA-256 as the engine. I include the lock digest in the component
 manifest and check it at Install and launch to keep Wine and its server compatible.

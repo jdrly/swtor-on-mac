@@ -104,12 +104,12 @@ struct SWTORBackendClient: Sendable {
   }
 
   private func request(
-    _ command: String, _ arguments: [String],
+    _ command: String, _ arguments: [String], environment: [String: String]? = nil,
     progress: @MainActor @Sendable (LauncherProgressBlock) -> Void
   ) async throws -> SWTORFrames {
     let (lines, sink) = AsyncStream<String>.makeStream()
     let timeout: Duration = ["status", "settings-get", "settings-set"].contains(command) ? .seconds(30) : .seconds(1800)
-    async let outcome = stream("backend/main.sh", [command] + arguments, timeout: timeout, lines: sink)
+    async let outcome = stream("backend/main.sh", [command] + arguments, timeout: timeout, lines: sink, environment: environment)
     var frames = SWTORFrames()
     for await line in lines {
       let previous = frames.progress
@@ -124,9 +124,13 @@ struct SWTORBackendClient: Sendable {
     return frames
   }
 
-  func preparePlay() async -> Play {
+  func preparePlay(
+    skip: URL? = nil, progress: @MainActor @Sendable (LauncherProgressBlock) -> Void = { _ in }
+  ) async -> Play {
     do {
-      let frames = try await request("prepare-play", [], progress: { _ in })
+      var environment = ProcessInfo.processInfo.environment
+      environment["SWTOR_PREWARM_SKIP"] = skip?.path
+      let frames = try await request("prepare-play", [], environment: environment, progress: progress)
       guard let (route, url) = frames.ready else { return .blocked("The launcher is not ready.") }
       return .ready(route, url)
     } catch { return .blocked(error.localizedDescription) }

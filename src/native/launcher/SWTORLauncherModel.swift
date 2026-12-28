@@ -12,6 +12,7 @@ final class SWTORLauncherModel: ObservableObject {
   private(set) var saveTask: Task<Bool, Never>?
   private var confirmed = [String: String]()
   private var edits = [(String, String)]()
+  @Published private var skipFile: URL?
   @Published private var busy: String?
   @Published private var progress = LauncherProgressBlock()
   @Published private var session: LauncherSessionBlock?
@@ -186,7 +187,13 @@ final class SWTORLauncherModel: ObservableObject {
         try await self.reload()
         return
       }
-      switch await self.backend.preparePlay() {
+      let skip = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      self.skipFile = skip
+      defer {
+        self.skipFile = nil
+        try? FileManager.default.removeItem(at: skip)
+      }
+      switch await self.backend.preparePlay(skip: skip, progress: { self.progress = $0 }) {
       case .blocked(let reason): throw SWTORFailure(reason)
       case .ready(_, let url):
         guard ProcessInfo.processInfo.environment["SWTOR_ON_MAC_ROOT", default: ""].isEmpty,
@@ -232,7 +239,17 @@ final class SWTORLauncherModel: ObservableObject {
     } else if let busy {
       stage = .init(status: .init(indicator: .spinner, label: busy), header: .heading("SWTOR on Mac"),
                     progress: progress)
-      primary = .busy(busy)
+      if let skipFile, progress.steps.contains(where: { $0.id == "shaders" && $0.state == .current }) {
+        primary = .button("Skip") {
+          guard self.skipFile == skipFile else { return }
+          do {
+            try Data().write(to: skipFile, options: .withoutOverwriting)
+            self.skipFile = nil
+          } catch { self.showError("Couldn’t skip shader optimization.") }
+        }
+      } else {
+        primary = .busy(busy)
+      }
     } else {
       switch status["generation"] {
       case "legacy":

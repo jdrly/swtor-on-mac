@@ -299,6 +299,7 @@ som_ensure_helpers() (
   clang_ver=$(clang --version 2>/dev/null | head -n 2)
   key=$({
     printf 'min=%s\nsdk=%s\nclang=%s\n' "$macos_min" "$sdk" "$clang_ver"
+    printf 'prewarm=%s\n' "$(som_sha256_file "${hold_src%/*}/prewarm.h")"
     printf 'hold=%s\n' "$(som_sha256_file "$hold_src")"
   } | som_sha256_stdin | cut -c1-16)
   dir="$SWTOR_ON_MAC_CACHE_DIR/deps/helpers-$key"

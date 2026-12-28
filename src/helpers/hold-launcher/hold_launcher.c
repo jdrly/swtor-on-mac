@@ -63,6 +63,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include "prewarm.h"
 
 static void vlogf_(FILE *f, const char *fmt, va_list ap)
 {
@@ -100,19 +101,19 @@ static long long now_ms(void)
 
 // Everything except stdio: nothing of the caller's (the launcher's or mac_wine's
 // pipes and sockets) may stay open in a process that outlives it
-static void close_inherited_fds(void)
+static void close_inherited_fds(int keep)
 {
     int size = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, NULL, 0);
     struct proc_fdinfo *fds = size > 0 ? malloc(size) : NULL;
     if (fds) size = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, fds, size);
     if (!fds || size <= 0) {
         for (int fd = 3; fd < 1024; fd++)
-            close(fd);
+            if (fd != keep) close(fd);
         free(fds);
         return;
     }
     for (int i = 0; i < size / (int)sizeof(*fds); i++)
-        if (fds[i].proc_fd > 2) close(fds[i].proc_fd);
+        if (fds[i].proc_fd > 2 && fds[i].proc_fd != keep) close(fds[i].proc_fd);
     free(fds);
 }
 
@@ -256,7 +257,7 @@ static int run_detached(const char *path, char *const argv[], const char *errpat
     pid_t pid = fork();
     if (pid == 0) {
         setsid();
-        close_inherited_fds();
+        close_inherited_fds(-1);
         int null = open("/dev/null", O_RDWR);
         if (null < 0 || dup2(null, 0) < 0 || dup2(null, 1) < 0) _exit(127);
         int err = errpath ? open(errpath, O_WRONLY | O_CREAT | O_APPEND, 0644) : -1;
@@ -352,6 +353,9 @@ static void pass_on(int sig)
 
 static int run_game(const char *holdlog, const char *note, char **argv)
 {
+    const char *runtime = getenv("SWTOR_ENGINE");
+    int lease = -1;
+    if (runtime && *runtime && (lease = game_lease(runtime)) < 0) return 1;
     char attempt[33] = "unknown";
     const char *id = getenv("SWTOR_ATTEMPT_ID");
     if (id && strlen(id) == 32 && strspn(id, "0123456789abcdefABCDEF") == 32)
@@ -371,7 +375,8 @@ static int run_game(const char *holdlog, const char *note, char **argv)
         _exit(127);
     }
     if (pid < 0) {
-        // (no child: the game in this process, as the wrapper ran it before, without the line)
+        // Without a parent to hold the lease, the game itself must keep it.
+        if (lease >= 0 && fcntl(lease, F_SETFD, 0)) return 1;
         sigprocmask(SIG_SETMASK, &old, NULL);
         clear_exception_ports();
         execv(argv[0], argv);
@@ -380,7 +385,7 @@ static int run_game(const char *holdlog, const char *note, char **argv)
     game_pid = pid;
     // While it waits, this process holds nothing of the caller's: a pipe or socket the game
     // closes ends for its other side as if the game were the launcher's child itself.
-    close_inherited_fds();
+    close_inherited_fds(lease);
     int null = open("/dev/null", O_RDWR);
     for (int fd = 0; fd <= 2 && null >= 0; fd++) dup2(null, fd);
     if (null > 2) close(null);
@@ -443,6 +448,7 @@ static void print_paths(void)
 int main(int argc, char **argv)
 {
     unsetenv("WINE_MAC_STEAM_OVERLAY");
+    if (argc >= 5 && !strcmp(argv[1], "--prewarm")) return prewarm(argv[2], argv[3], argv + 4);
     if (argc == 3 && !strcmp(argv[1], "--start-session")) return start_session(argv[2]);
     if (argc >= 5 && !strcmp(argv[1], "--run-game")) return run_game(argv[2], argv[3], argv + 4);
     if (argc == 2 && !strcmp(argv[1], "--lock-backend"))
