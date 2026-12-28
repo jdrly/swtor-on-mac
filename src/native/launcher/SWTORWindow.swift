@@ -116,7 +116,7 @@ struct SWTORWindow: View {
             .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(contrast == .increased ? 0.4 : 0.13)))
             .shadow(color: .black.opacity(0.55), radius: 36, x: -12)
             .padding(12)
-            .disabled(snapshot.modal != nil || navigation.settingsMenuID != nil)
+            .disabled(snapshot.modal != nil)
             .accessibilityHidden(snapshot.modal != nil || navigation.settingsMenuID != nil)
             .transition(.offset(x: 510).combined(with: .opacity)).zIndex(2)
         }
@@ -143,7 +143,7 @@ struct SWTORWindow: View {
       .clipShape(RoundedRectangle(cornerRadius: 16))
     }
     .focusEffectDisabled()
-    .scrollIndicators(.hidden)
+    .scrollIndicators(.never)
     .environment(\.launcherMoving, moving)
     .environmentObject(navigation)
     .environment(\.launcherPalette, palette)
@@ -254,10 +254,11 @@ struct SWTORWindow: View {
         if let cancel = modal.secondaryAction {
           SWTORFocusableButton(action: cancel.action) { Text(cancel.title) }
             .focused($focus, equals: .modalSecondary)
-            .buttonStyle(DialogStyle(primary: false))
+            .buttonStyle(DialogStyle(primary: false, focused: focus == .modalSecondary))
         }
         SWTORFocusableButton(action: modal.primaryAction.action) { Text(modal.primaryAction.title) }
-          .focused($focus, equals: .modalPrimary).buttonStyle(DialogStyle(primary: true))
+          .focused($focus, equals: .modalPrimary)
+          .buttonStyle(DialogStyle(primary: true, focused: focus == .modalPrimary))
       }.padding(.top, 10)
     }
     .padding(24).frame(width: 392)
@@ -314,6 +315,7 @@ private struct UtilityStyle: ButtonStyle {
 
 private struct DialogStyle: ButtonStyle {
   let primary: Bool
+  let focused: Bool
 
   @Environment(\.colorSchemeContrast) private var contrast
 
@@ -321,6 +323,11 @@ private struct DialogStyle: ButtonStyle {
     configuration.label.font(.inter(14, .medium)).frame(maxWidth: .infinity, minHeight: 38)
       .background(primary ? LauncherPalette.swtor.toggleOn : Color.white.opacity(0.08), in: Capsule())
       .overlay(Capsule().strokeBorder(.white.opacity(contrast == .increased ? 0.4 : 0.14))).contentShape(Capsule())
+      .overlay {
+        if focused {
+          Capsule().strokeBorder(LauncherPalette.swtor.accent, lineWidth: 2).padding(-3).allowsHitTesting(false)
+        }
+      }
       .opacity(configuration.isPressed ? 0.75 : 1)
   }
 }
