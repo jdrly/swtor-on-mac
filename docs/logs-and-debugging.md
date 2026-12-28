@@ -12,6 +12,12 @@ and `wine.log`. I use the **DX9 pipeline seed** row in the session report to
 check which seed I supplied. I check d9mt's own log for what it used. With `--skip`
 I leave out early samples, including hitches and memory peaks.
 
+For both clients I check `launch-receipt.txt` for `FEX_FOLDCFGDISPATCH=1`.
+I stop the launch if the setting is missing or changed. The receipt confirms
+what I passed to FEX. I check the FEX build separately because the pinned
+`361851d8` ignores the setting. My local `0.3.0-dev.6` build supports
+[CFG dispatch folding](adr/0010-mach9-arm64.md).
+
 ## What Collect Logs collects
 
 I open **SWTOR on Mac > Collect Logs…** or **Collect Logs** in Settings.

@@ -41,6 +41,7 @@ printf 'wine_pid=%s\nexe=%s\nattempt=%s\n' "$$" "$game" "$attempt" >"$tmp"
 echo generation=arm64 >>"$tmp"
 [ "${FEX_HARDWARE_TSO:-}" = 1 ] || reject FEX_HARDWARE_TSO
 [ "${FEX_HARDWARETSOSYSCALLS:-}" = keep ] || reject FEX_HARDWARETSOSYSCALLS
+[ "${FEX_FOLDCFGDISPATCH:-}" = 1 ] || reject FEX_FOLDCFGDISPATCH
 [ "${WINE_HEAT_WAKE:-}" = eventcount ] || reject WINE_HEAT_WAKE
 [ -z "${WINE_COMPATDB_FILE+x}" ] || reject WINE_COMPATDB_FILE
 [ "${WINE_COMPATDB:-}" = 'exe=*;emulate_modeset=false
@@ -118,7 +119,7 @@ else
 fi
 printf '%s\n' "WINE_COMPATDB=$WINE_COMPATDB" "WINEDLLOVERRIDES=$WINEDLLOVERRIDES" \
   "FEX_HARDWARE_TSO=$FEX_HARDWARE_TSO" "FEX_HARDWARETSOSYSCALLS=$FEX_HARDWARETSOSYSCALLS" \
-  "WINE_HEAT_WAKE=$WINE_HEAT_WAKE" \
+  "FEX_FOLDCFGDISPATCH=$FEX_FOLDCFGDISPATCH" "WINE_HEAT_WAKE=$WINE_HEAT_WAKE" \
   "D9MT_FPS_CAP=${D9MT_FPS_CAP-unset}" \
   "D9MT_SCENE_SCALE=${D9MT_SCENE_SCALE-unset}" "MULLION_CONFIG_FILE=$cap" >>"$tmp"
 

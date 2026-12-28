@@ -21,7 +21,7 @@ except BlockingIOError:
     [ "$WINE_COMPATDB" = 'exe=*;emulate_modeset=false
 exe=rundll32.exe;dll_overrides=mscoree=' ] &&
     [ -z "${!D9MT_*}${SWTOR_OVERLAY+x}${DXVK_CONFIG+x}" ] &&
-    [ -z "${WINE_COMPATDB_FILE+x}${FEX_HARDWARETSOSYSCALLS+x}${!WINE_HEAT_*}" ] &&
+    [ -z "${WINE_COMPATDB_FILE+x}${FEX_HARDWARETSOSYSCALLS+x}${FEX_FOLDCFGDISPATCH+x}${!WINE_HEAT_*}" ] &&
     [ -z "${WINE_MAC_APP_NAME:-}${MTL_HUD_ENABLED+x}${SWTOR_GAME_MODE+x}${WINEDLLOVERRIDES:-}${WINE_MAC_STEAM_OVERLAY+x}" ] && [ "$WINEDEBUG" = -all ] ;;
   --run-game)
     shift 3
@@ -29,6 +29,7 @@ exe=rundll32.exe;dll_overrides=mscoree=' ] &&
     unset SWTOR_ATTEMPT_ID
     case "${SWTOR_ON_MAC_TEST_FAULT:-}" in
       WINE_MAC_STEAM_OVERLAY) export WINE_MAC_STEAM_OVERLAY=1 ;;
+      FEX_FOLDCFGDISPATCH) export FEX_FOLDCFGDISPATCH=0 ;;
       FEX_HARDWARETSOSYSCALLS|WINE_HEAT_WAKE) unset "$SWTOR_ON_MAC_TEST_FAULT" ;;
       WINE_COMPATDB_FILE) export WINE_COMPATDB_FILE=old ;;
       modeset) export WINE_COMPATDB="${WINE_COMPATDB/false/true}" ;;
@@ -81,6 +82,7 @@ printf '%s\n' "$WINE_COMPATDB" >"$HOME/rules"
 [ -z "${WINE_HEAT_EXE+x}${WINE_HEAT_PROF+x}" ] || exit 1
 echo "${WINE_HEAT_WAKE-unset}:${WINE_HEAT_COUNT-unset}:${WINE_HEAT_LOG-unset}" >"$HOME/heat"
 echo "${FEX_HARDWARETSOSYSCALLS-unset}" >"$HOME/syscalls"
+echo "${FEX_FOLDCFGDISPATCH-unset}" >"$HOME/fold"
 case "$1:$2" in start.exe:/exec|start:/unix) echo started; shift 2 ;; esac
 [ "$2" = "--session=SecretCanary" ] || exit 1
 echo "${WINE_MACDRV_MOUSE_SCALE:-}:${DXVK_LOG_LEVEL:-}:${D9MT_PROFILE:-}" >"$HOME/driver"
@@ -95,7 +97,7 @@ STUB
   echo 'exe=*;emulate_modeset=false
 exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
   for exe in reg.exe swtor.exe swtor_RC2.exe; do
-    WINE_COMPATDB=old WINE_COMPATDB_FILE=old FEX_HARDWARETSOSYSCALLS=old \
+    WINE_COMPATDB=old WINE_COMPATDB_FILE=old FEX_HARDWARETSOSYSCALLS=old FEX_FOLDCFGDISPATCH=0 \
       WINE_HEAT_WAKE=skip WINE_HEAT_COUNT=detail WINE_HEAT_LOG=old WINE_HEAT_EXE=old WINE_HEAT_PROF=1 \
       HOME=$d WINE_MAC_STEAM_OVERLAY=1 WINEDLLOVERRIDES=old WINE_MAC_APP_NAME=old DXVK_LOG_LEVEL=old D9MT_PROFILE=1 \
       "$BASH" "$wrapper" wine64 "C:\\$exe" --session=SecretCanary swtor.exe >"$d/stdout"
@@ -105,10 +107,12 @@ exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
       check "helper inherits only the session rules" cmp "$d/session-rule" "$d/rules"
       check "helper clears inherited heat settings" grep -Fxq unset:unset:unset "$d/heat"
       check "helper clears syscall policy" grep -Fxq unset "$d/syscalls"
+      check "helper clears CFG dispatch folding" grep -Fxq unset "$d/fold"
     else
       check "$exe gets the session and both game rules" cmp "$d/game-rules" "$d/rules"
       check "$exe requests eventcount without counters" grep -Fxq eventcount:unset:unset "$d/heat"
       check "$exe keeps TSO across syscalls" grep -Fxq keep "$d/syscalls"
+      check "$exe requests CFG dispatch folding" grep -Fxq 1 "$d/fold"
     fi
     check "$exe clears the Steam overlay" grep -q '^:' "$d/debug"
     check "$exe fullscreen diagnostics" grep -q ":$debug$" "$d/debug"
@@ -371,6 +375,7 @@ fx_recipes() {
   local -x USER=UserCanary PATH="$d/bin:$PATH" SWTOR_ON_MAC_ROOT=$d
   mkdir -p "$state"
   python3 -I - "$d" <<'PY'
+from hashlib import sha1
 from pathlib import Path
 from struct import pack
 import sys
@@ -381,12 +386,12 @@ def fnv(data):
         h = (h ^ b) * 1099511628211 % (1 << 64)
     return pack('<Q', h)
 
-def cache(clean):
-    header = pack('<8sIIIIQI20s', b'D9MTSTC\0', 1, 64, 384, 1 if clean else 2,
+def cache(clean, count=1):
+    header = pack('<8sIIIIQI20s', b'D9MTSTC\0', 1, 64, 384, count if clean else count + 1,
                   0x5c03de80f775bb40, 0 if clean else 123, b'' if clean else b'HeaderCanary')
-    out = header + fnv(header)
-    for i in range(1 if clean else 2):
-        fields = (0, 0, 0, 0) if clean else (3, 100, 4 if not i else 0, 1234567)
+    entries = []
+    for i in range(count if clean else count + 1):
+        fields = (0, 0, 0, 0) if clean else (3, 100, 4 if i < count else 0, 1234567)
         head = pack('<4BIII', 1, 1, 1, *fields)
         state = bytearray(304)
         state[:8] = pack('<IHBB', 30, 0, 3, 0 if clean else 255)
@@ -396,19 +401,25 @@ def cache(clean):
         state[293] = 4
         if not clean:
             state[8:16] = b'Unneeded'
-        body = head + bytes([i + 1]) * 40 + state + (bytes(16) if clean else b'ReservedCanary!!')
-        out += fnv(body) + body
-    return out
+        hashes = sha1(f"31-{2*i}".encode()).digest() + sha1(f"31-{2*i+1}".encode()).digest()
+        body = head + hashes + state + (bytes(16) if clean else b'ReservedCanary!!')
+        entries.append(body)
+    if clean:
+        entries.sort()
+    return header + fnv(header) + b"".join(fnv(b) + b for b in entries)
 
 root = Path(sys.argv[1])
 raw = cache(False)
 (root / 'valid').write_bytes(raw)
+(root / 'large').write_bytes(cache(False, 512))
+(root / 'large-clean').write_bytes(cache(True, 512))
 (root / 'expected').write_bytes(cache(True))
 (root / 'header').write_bytes(raw[:56] + bytes(8) + raw[64:])
 (root / 'entry').write_bytes(raw[:-1] + b'?')
 (root / 'truncated').write_bytes(raw[:-1])
-body = raw[72:88] + b'AccountCanary' + raw[101:448]
-(root / 'private').write_bytes(raw[:64] + fnv(body) + body + raw[448:])
+for name, text in [('private', b'AccountCanary'), ('profile', b'UserCanary'), ('path', b'/Users/jd/'), ('token', b'--session=Secret')]:
+    body = raw[72:88] + text.ljust(40, b'\0') + raw[128:448]
+    (root / name).write_bytes(raw[:64] + fnv(body) + body + raw[448:])
 PY
   cp "$d/valid" "$state/$name"
   for variant in "$state" "$logs"; do
@@ -424,7 +435,17 @@ PY
   check "cache unmodified" cmp "$d/valid" "$state/$name"
   unzip -Z1 "$zip" >"$d/files"
   check "opt-in excludes sidecars" eval '! grep -E "[.](journal|shaders|seedskip)" "$d/files"'
-  for variant in missing linked header entry truncated private; do
+  cp "$d/large" "$state/$name"
+  echo 'owner jd' >"$logs/owner.log"
+  USER=jd
+  zip=$("$BASH" "$r/collect-logs.sh" --include-recipes "$d" 2>"$d/errors")
+  unzip -p "$zip" "*/$name" >"$d/export"
+  check "512 learned recipes survive a short user name" cmp "$d/large-clean" "$d/export"
+  for variant in jd JD; do
+    check "hash bytes include $variant as a word" env LC_ALL=C grep -awq "$variant" "$d/large-clean"
+  done
+  check "short user name still redacted in logs" eval 'unzip -p "$zip" "*/logs/owner.log" | piped "owner NAME"'
+  for variant in missing linked header entry truncated private profile path token; do
     rm -f "$state/$name"
     case $variant in
       missing) ;;
@@ -457,7 +478,7 @@ fx_collect_logs_030() {
   echo 'Path: /Users/USER/Library/Application Support/GW2 on Mac/*/wine.app/Contents/MacOS/wine' >"$diag/wine-other.hang"
   echo OtherCanary >>"$diag/wine-other.hang"
   printf '#!/bin/sh\necho HostCanary\n' >"$d/bin/hostname"
-  printf '#!/bin/sh\ncase "$1" in -un) echo admin ;; *) exec /usr/bin/id "$@" ;; esac\n' >"$d/bin/id"
+  printf '#!/bin/sh\ncase "$1:$USER" in -un:jd) echo jd ;; -un:*) echo admin ;; *) exec /usr/bin/id "$@" ;; esac\n' >"$d/bin/id"
   chmod +x "$d/bin/hostname" "$d/bin/id"
   mkdir "$som/prefix-arm64/drive_c/users/core" "$som/prefix-arm64/drive_c/users/core-PrivateCanary"
   printf '%s\n' 'C:\prefix\drive_c\users\admin\Desktop' '/Volumes/Backup/Users/admin/Desktop' 'core score core-PrivateCanary' >"$logs/paths.log"

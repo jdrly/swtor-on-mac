@@ -95,9 +95,11 @@ awk 'length($0) >= 4' "$work/names" >"$literals"
 } | awk 'length >= 2 && tolower($0) !~ /^(admin|user|users|mac|test|game|wine|guest|root|home|apple|swtor|shared|crossover)$/ {
   print length($0) "\t" $0 }' | sort -rn | cut -f2- | uniq >"$literals_short"
 
-redact() {  # [launcher] stdin → stdout (launcher: also launcher_rules)
+redact() {  # [launcher|recipes] stdin → stdout
+  local words=$literals_short
+  if [ "${1:-}" = recipes ]; then words=$work/recipe-words; fi
   SOM_HOME_PATH="$HOME" SOM_ROOT_HOME="$H" SOM_USER="$(id -un)" SOM_NAME="$(id -F 2>/dev/null)" SOM_ACCOUNTS="$accounts" \
-  LC_ALL=C awk -v litfile="$literals" -v shortfile="$literals_short" -v launcher="${1:+1}" '
+  LC_ALL=C awk -v litfile="$literals" -v shortfile="$words" -v mode="${1:-}" '
     # Replace w with r in s, ignoring case; only where w is a whole word if whole is set.
     function rep(s, w, r, whole,    ls, lw, res, p, n, before, after, last) {
       if (w == "") return s
@@ -202,12 +204,13 @@ redact() {  # [launcher] stdin → stdout (launcher: also launcher_rules)
       s = rep(s, home, "~", 0)
       if (length(fullname) >= 3) s = rep(s, fullname, "NAME", 1)
       for (i = 1; i <= n; i++) if (length(accounts[i]) >= 2) s = rep(s, accounts[i], "ACCOUNT", 1)
-      if (launcher) s = launcher_rules(s)
+      if (mode == "launcher") s = launcher_rules(s)
       for (i = 1; i <= nl; i++) s = rep(s, lit[i], "NAME", 0)
       for (i = 1; i <= ns; i++) s = rep(s, short[i], "NAME", 1)
       s = rep(s, "/Users/" user, "/Users/USER", 1)
       s = rep(s, "\\users\\" user, "\\users\\USER", 1)
-      if (length(user) >= 2 && !(tolower(user) in common)) s = rep(s, user, "USER", 1)
+      if (length(user) >= 2 && !(tolower(user) in common) && !(mode == "recipes" && user ~ /^[[:graph:]][[:graph:]]$/))
+        s = rep(s, user, "USER", 1)
       # the launcher'"'"'s session token (its registry calls) and session, JWT-style tokens
       # (a value in quotes, also JSON-escaped ones, \"...\", is one value with its spaces)
       gsub("--registry-token[ \t]+-t[ \t]+\\\\*\"[^\"]*\"", "--registry-token -t TOKEN", s)
@@ -1006,13 +1009,22 @@ case "$btm_late:$btm_st" in
   *) btm="not read (ran out of time)" ;;
 esac
 
+recipe_file=""
 if [ "$recipes" = 1 ]; then
+  # I ignore two-byte ASCII login names in rebuilt hashes in both checks. I still check paths.
+  recipe_words() {
+    SOM_USER="$(id -un)" awk '
+      !(/^[[:graph:]][[:graph:]]$/ && (tolower($0) == tolower(ENVIRON["USER"]) ||
+                                       tolower($0) == tolower(ENVIRON["SOM_USER"])))' "$literals_short"
+  }
   # I avoid triggering the macOS developer tools installer when Python is unavailable.
   if { [ "$(command -v python3)" != /usr/bin/python3 ] || [ "$(uname -s)" != Darwin ] || xcode-select -p >/dev/null 2>&1; } &&
      python3 -I "$RES/backend/sanitize-recipes.py" "$H" >"$work/recipes" 2>/dev/null &&
      tr -s '\000' '\n' <"$work/recipes" >"$work/recipe-lines" &&
-     redact <"$work/recipe-lines" >"$work/recipe-check" && cmp -s "$work/recipe-lines" "$work/recipe-check" &&
+     recipe_words >"$work/recipe-words" &&
+     redact recipes <"$work/recipe-lines" >"$work/recipe-check" && cmp -s "$work/recipe-lines" "$work/recipe-check" &&
      mv "$work/recipes" "$out/swtor.exe.d9mtstate"; then
+    recipe_file="$out/swtor.exe.d9mtstate"
     recipe_note="included sanitized recipes"
   else
     recipe_note="skipped (state unavailable, no safe learned recipes or Python unavailable)"
@@ -1217,8 +1229,10 @@ found_token() {
 }
 ( cd "$out" && find . -type f ) | sed 's|^\./||' | while IFS= read -r rel; do
   f="$out/$rel"
+  words=$literals_short
+  if [ "$f" = "$recipe_file" ]; then words=$work/recipe-words; fi
   if { [ -s "$literals" ] && found_name "$f" -i -F -f "$literals"; } ||
-     { [ -s "$literals_short" ] && found_name "$f" -i -w -F -f "$literals_short"; } ||
+     { [ -s "$words" ] && found_name "$f" -i -w -F -f "$words"; } ||
      found -F -e "$HOME/" -e "$H/" -e "/Users/$(id -un)/" "$f" ||
      found_token "$f"; then
     rm -f "$f"
