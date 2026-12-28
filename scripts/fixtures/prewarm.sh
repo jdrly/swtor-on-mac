@@ -33,6 +33,7 @@ STUB
 #!/bin/bash
 set -eu
 echo called >>"$HOME/preps"
+[ -z "${!FEX_*}${!WINE_HEAT_*}" ]
 som="$HOME/Library/Application Support/SWTOR on Mac"
 cache="$HOME/Library/Caches/SWTOR on Mac/arm64/d9mt"
 dir="$HOME/Library/Application Support/com.broadsword.swtor/Star Wars - The Old Republic/game/swtor/retailclient"

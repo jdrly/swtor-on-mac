@@ -157,6 +157,21 @@ fx_030_seed() {
   fx_030_launch Battery "$game"
 }
 
+fx_030_jit() {
+  local pair key fault
+  for pair in "${FX_GAME_JIT[@]}"; do
+    check "$1 receipt records $pair" grep -Fxq "$pair" "$receipt"
+  done
+  for pair in "${FX_GAME_JIT[@]}"; do
+    key=${pair%%=*}
+    for fault in "$key" "missing-$key"; do fx_030_reject "$game" "$key"; done
+  done
+  fault=FEX_DISKCACHE
+  fx_030_reject "$game" "$fault"
+  fault=""
+  fx_030_launch Battery "$game"
+}
+
 fx_030_receipt() {
   local receipt="$d/home/Library/Logs/SWTOR on Mac/launch-receipt.txt" config=$cache/mullion/session.conf
   local settings="$prefix/$user/$localdata/swtor/settings" system=$prefix/drive_c/windows/system32
@@ -190,8 +205,7 @@ fx_030_receipt() {
   sed -n '/^WINE_COMPATDB=/,/^WINEDLLOVERRIDES=/{ /^WINEDLLOVERRIDES=/d; s/^WINE_COMPATDB=//; p; }' "$receipt" >"$d/receipt-rules"
   check "receipt preserves the four literal rules" cmp "$d/rules" "$d/receipt-rules"
   check "receipt records the wake policy" grep -Fxq WINE_HEAT_WAKE=eventcount "$receipt"
-  check "receipt records the syscall policy" grep -Fxq FEX_HARDWARETSOSYSCALLS=keep "$receipt"
-  check "DX9 receipt requests CFG dispatch folding" grep -Fxq FEX_FOLDCFGDISPATCH=1 "$receipt"
+  fx_030_jit DX9
   check "DX9 literal rules" cmp "$d/rules" "$d/home/rules"
   check "DX9 scale and cap, no inherited options" grep -Fxq '0.6666667:40::' "$d/home/options"
   check "receipt identifies the Wine process" grep -Fxq "wine_pid=$(cat "$d/home/pid")" "$receipt"
@@ -243,7 +257,7 @@ fx_030_receipt() {
   check "DX12 clears seed" grep -Fxq unset "$d/home/seed"
   check "no overlay in DX12 header" eval '! grep -q "^SWTOR on Mac overlay:" "${receipt%/*}/wine.log"'
   check "DX12 isolated shader folder" test -d "$cache/mullion/swtor_RC2.exe"
-  check "DX12 receipt requests CFG dispatch folding" grep -Fxq FEX_FOLDCFGDISPATCH=1 "$receipt"
+  fx_030_jit DX12
   check "DX12 literal rules" cmp "$d/rules" "$d/home/rules"
   check "DX12 config and debug level, no d9mt" grep -Fxq "::Z:$config:debug" "$d/home/options"
   echo 'd3d12.preferredMaxFrameRate = 120' >"$d/cap"
@@ -308,7 +322,7 @@ mkdir "$prefix/dosdevices"
   mv "$d/bridge" "$bridge"
   for fault in heat modeset duplicate mono mullion; do fx_030_reject "$game" WINE_COMPATDB; done
   for fault in d9mt overlay D9MT_STATE_CACHE_SEED; do fx_030_reject "$game" d9mt; done
-  for fault in FEX_HARDWARETSOSYSCALLS FEX_FOLDCFGDISPATCH WINE_HEAT_WAKE WINE_COMPATDB_FILE WINE_MAC_STEAM_OVERLAY MULLION_SHADER_CACHE_PATH MULLION_USE_DEFAULT_METAL_CACHE; do
+  for fault in WINE_HEAT_WAKE WINE_COMPATDB_FILE WINE_MAC_STEAM_OVERLAY MULLION_SHADER_CACHE_PATH MULLION_USE_DEFAULT_METAL_CACHE; do
     fx_030_reject "$game" "$fault"
   done
   fault=""
