@@ -96,6 +96,7 @@ fx_030_launch() {
   PATH="$d:$PATH" POWER=$1 HOME="$d/home" SWTOR_ON_MAC_TEST_FAULT="$fault" \
     WINE_HEAT_WAKE=skip WINE_HEAT_EXE=old FEX_DISKCACHE=1 D9MT_SCENE_SCALE=old D9MT_PROFILE=old \
     MULLION_SHADER_CACHE_PATH=old MULLION_USE_DEFAULT_METAL_CACHE=old DXMT_CACHE_DIR=old D9MT_STATE_CACHE=old \
+    D9MT_STATE_CACHE_SEED=/inherited \
     SWTOR_OVERLAY=old D9MT_OVERLAY=old D9MT_OVERLAY_POS=old D9MT_OVERLAY_OFFSET=old D9MT_OVERLAY_SCALE=old \
     DXVK_CONFIG=old DXVK_CONFIG_FILE=old DXVK_TEST=old SWTOR_VSYNC=0 \
     MULLION_CONFIG_FILE=old MULLION_CONFIG=old MULLION_LOG_LEVEL=old DXMT_TEST=old \
@@ -109,6 +110,51 @@ fx_030_reject() {
   else
     check "receipt refused $2" grep -Fxq "verification=failed: $2" "$receipt"
   fi
+}
+
+fx_030_seed() {
+  local seed=d9mt/swtor-seed-common.d9mtstate fault="" hash
+  local staged=$som/engine-arm64/$seed log=${receipt%/*}/wine.log
+  check "no seed inherited" grep -Fxq unset "$d/home/seed"
+  check "no seed in receipt" grep -Fxq state_cache_seed=none "$receipt"
+  check "no seed in header" grep -Fxq 'SWTOR on Mac state_cache_seed=none' "$log"
+  fault=D9MT_STATE_CACHE_SEED
+  fx_030_reject "$game" "$fault"
+  fault=""
+  echo fixture >"$payload/$seed"
+  fx_030 fail repair
+  check "unlisted seed refused" grep -Fxq '@error DX9 seed mismatch' "$out"
+  "$BASH" scripts/stage-components.sh --after-signing "$payload"
+  fx_030 ok repair
+  hash=$(som_sha256_file "$payload/$seed")
+  check "seed in bundle" grep -Fxq "$hash  $seed" "$payload/MANIFEST"
+  check "seed in engine" grep -Fxq "$hash  ./$seed" "$som/manifest-arm64.sha256"
+  fx_030_launch Battery "$game"
+  check "only the installed seed" grep -Fxq "$staged" "$d/home/seed"
+  check "verified seed in receipt" grep -Fxq "state_cache_seed=bundled:${hash:0:12}" "$receipt"
+  check "verified seed in header" grep -Fxq "SWTOR on Mac state_cache_seed=bundled:${hash:0:12}" "$log"
+  "$resources/session-report.sh" "$log" >"$d/report"
+  check "verified seed in report" grep -Eq "^  +DX9 pipeline seed +bundled:${hash:0:12}$" "$d/report"
+  for fault in D9MT_STATE_CACHE_SEED no-seed; do fx_030_reject "$game" D9MT_STATE_CACHE_SEED; done
+  fault=""
+  mv "$staged" "$d/original-seed"
+  fx_030_reject "$game" components
+  ln -s "$d/original-seed" "$staged"
+  fx_030_reject "$game" D9MT_STATE_CACHE_SEED
+  rm "$staged"
+  echo changed >"$staged"
+  fx_030_reject "$game" components
+  cp "$som/manifest-arm64.sha256" "$d/inventory"
+  sed "s|^.*  ./$seed$|$(som_sha256_file "$staged")  ./$seed|" "$d/inventory" >"$som/manifest-arm64.sha256"
+  fx_030_reject "$game" components
+  mv "$d/inventory" "$som/manifest-arm64.sha256"
+  mv "$d/original-seed" "$staged"
+  mv "${staged%/*}" "$d/linked"
+  ln -s "$d/linked" "${staged%/*}"
+  fx_030_reject "$game" D9MT_STATE_CACHE_SEED
+  rm "${staged%/*}"
+  mv "$d/linked" "${staged%/*}"
+  fx_030_launch Battery "$game"
 }
 
 fx_030_receipt() {
@@ -126,6 +172,7 @@ fx_030_receipt() {
   check "no overlay header by default" eval '! grep -q "^SWTOR on Mac overlay:" "${receipt%/*}/wine.log"'
   check "standard cursor omitted" eval '! grep -q "^SWTOR on Mac cursor size:" "${receipt%/*}/wine.log"'
   check "DX9 state cache verified" grep -Fxq state_cache=isolated "$receipt"
+  fx_030_seed
   check "local revision in receipt" grep -Fxq d9mt_revision=abcdef0123456789 "$receipt"
   check "local revision in header" grep -Fq ', d9mt abcdef0,' "${receipt%/*}/wine.log"
   echo 'heat pid 123 exe swtor.exe mode count skip seconds 1.0 threads 1 eventcount' >"${receipt%/*}/heat-123.log"
@@ -179,6 +226,7 @@ fx_030_receipt() {
   done
   mv "$d/valid-env" "$som/env-arm64"
   fx_030_launch Battery reg.exe
+  check "helper clears seed" grep -Fxq unset "$d/home/seed"
   check "helper clears overlay and HUD" grep -Fxq ':::' "$d/home/overlay"
   fx_030 ok settings-set metal_hud 0
   fx_030 ok prepare-play
@@ -191,6 +239,7 @@ fx_030_receipt() {
   touch "$bs/game/swtor_RC2.exe"
   fx_030_launch Battery "$game"
   check "DX12 clears overlay" grep -Fxq ':::0' "$d/home/overlay"
+  check "DX12 clears seed" grep -Fxq unset "$d/home/seed"
   check "no overlay in DX12 header" eval '! grep -q "^SWTOR on Mac overlay:" "${receipt%/*}/wine.log"'
   check "DX12 isolated shader folder" test -d "$cache/mullion/swtor_RC2.exe"
   check "DX12 literal rules" cmp "$d/rules" "$d/home/rules"
@@ -256,7 +305,7 @@ mkdir "$prefix/dosdevices"
   check "wrong bridge named" grep -Fq 'mismatch: ' "$receipt"
   mv "$d/bridge" "$bridge"
   for fault in heat modeset duplicate mono mullion; do fx_030_reject "$game" WINE_COMPATDB; done
-  for fault in d9mt overlay; do fx_030_reject "$game" d9mt; done
+  for fault in d9mt overlay D9MT_STATE_CACHE_SEED; do fx_030_reject "$game" d9mt; done
   for fault in FEX_HARDWARETSOSYSCALLS WINE_HEAT_WAKE WINE_COMPATDB_FILE WINE_MAC_STEAM_OVERLAY MULLION_SHADER_CACHE_PATH MULLION_USE_DEFAULT_METAL_CACHE; do
     fx_030_reject "$game" "$fault"
   done
@@ -524,6 +573,7 @@ fi
 case "$1" in *swtor.exe) ;; *) [ -z "${DXVK_CONFIG+x}${!D9MT_OVERLAY*}" ] || exit 1 ;; esac
 echo "${D9MT_OVERLAY:-}:${D9MT_OVERLAY_POS:-}:${D9MT_OVERLAY_OFFSET:-}:${MTL_HUD_ENABLED:-}" >"$HOME/overlay"
 echo "$$" >"$HOME/pid"
+echo "${D9MT_STATE_CACHE_SEED-unset}" >"$HOME/seed"
 printf '%s\n' "${WINE_COMPATDB:-}" >"$HOME/rules"
 printf '%s:%s:%s:%s\n' "${D9MT_SCENE_SCALE:-}" "${D9MT_FPS_CAP:-}" "${MULLION_CONFIG_FILE:-}" "${MULLION_LOG_LEVEL:-}" >"$HOME/options"
 printf '%s\n' "$WINEPREFIX" "${D9MT_AIR_CACHE:-}" "${D9MT_FPS_CAP:-}" "${WINE_MAC_APP_BUNDLE_ID:-helper}" "$@" >"$HOME/launch"

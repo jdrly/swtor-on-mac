@@ -463,6 +463,7 @@ analyze() {
     /^SWTOR on Mac frame rate limit: / { fpsl = $0; sub(/^SWTOR on Mac frame rate limit: /, "", fpsl) }
     /^SWTOR on Mac overlay: / { overlay = $0; sub(/^SWTOR on Mac overlay: /, "", overlay) }
     /^SWTOR on Mac cursor size: (1[.]5|2)x$/ { cursor_size = $NF }
+    /^SWTOR on Mac state_cache_seed=(none|bundled:[0-9a-f]+)$/ { seed = $NF }
     /D9MT: flush cap / { dflc = $0; sub(/.*D9MT: flush cap /, "", dflc) }
     # Native fullscreen: the wrapper names the setting; the Mac driver of the app logs its
     # NATIVEFS lines (channel nativefs, which the wrapper turns on with the setting)
@@ -903,6 +904,7 @@ analyze() {
       }
       if (cfgenv != "") print "config_env=" cfgenv
       if (nhz) printf "sm3_hazards=%d shaders (%s)\n", nhz, hzl
+      if (seed != "") print seed
       if (scoff != "") print "statecache=" scoff
       else if (scload != "") print "statecache=" scload
       if (scpw != "") print "statecache_prewarm=" scpw
@@ -1111,6 +1113,7 @@ report() {
   row "DXVK_CONFIG" config_env
   row "Pass splits per frame" split
   row "Pipeline state cache" statecache
+  row "  DX9 pipeline seed" state_cache_seed
   row "  prewarm" statecache_prewarm
   row "  pipelines the game needed" statecache_use
   row "  guard (ended during a prewarm)" statecache_guard

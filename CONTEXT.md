@@ -153,6 +153,16 @@ d9mt's record of the pipelines the game used, which it builds again in the backg
 game loads (`D9MT_STATE_CACHE`, `state/` in d9mt's per-user cache folder). Uninstall leaves d9mt's
 caches (README, *What to expect*; docs/how-it-works.md, *What it changes*).
 
+**DX9 pipeline recipe**
+I identify a DirectX 9 pipeline by its shader origins, hashes, link choice and
+render state. I can include learned recipes in one Collect Logs zip with explicit
+consent ([ADR 0015](docs/adr/0015-dx9-pipeline-seed.md)).
+
+**DX9 pipeline seed**
+I can bundle a read-only set of common recipes in `swtor-seed-common.d9mtstate`
+so d9mt can prepare pipelines before the first draw. I record its verified hash
+in the launch receipt ([ADR 0015](docs/adr/0015-dx9-pipeline-seed.md)).
+
 ## Settings and diagnostics
 
 **Performance Overlay**

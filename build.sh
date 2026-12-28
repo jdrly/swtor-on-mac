@@ -300,6 +300,7 @@ LAUNCHER_STAMP=$({
   som_hash_tree src/native
   som_hash_tree src/AppIcon.icon
   printf '%s\n' "$component_mode" "$(som_sha256_file prebuilt.lock)" "$(som_sha256_file scripts/stage-components.sh)"
+  if [ -d src/d9mt ]; then som_hash_tree src/d9mt; fi
   if [ -n "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ]; then som_hash_tree "$SWTOR_ON_MAC_COMPONENTS_DIR"; fi
   som_hash_tree src/helpers
   som_hash_tree src/assets/launcher

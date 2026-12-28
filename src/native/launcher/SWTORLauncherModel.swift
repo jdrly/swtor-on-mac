@@ -18,6 +18,7 @@ final class SWTORLauncherModel: ObservableObject {
   @Published private var status = [String: String]()
   @Published private(set) var values = [String: String]()
   @Published private var modal: LauncherModal?
+  @Published var showLogOptions = false
   @Published private var offeredVersion: String?
 
   var shouldPostponeRelaunch: Bool { busy != nil || session != nil || saveTask != nil }
@@ -203,13 +204,13 @@ final class SWTORLauncherModel: ObservableObject {
   private static let collecting = "Collecting logs"
   var collectingLogs: Bool { busy == Self.collecting }
 
-  func collectLogs() {
+  func collectLogs(includeRecipes: Bool = false) {
     perform(Self.collecting) {
       let limit = NSScreen.screens.first.map {
         "\($0.maximumFramesPerSecond) " + String(format: "%.1f %.1f", $0.minimumRefreshInterval * 1000,
                                                  $0.maximumRefreshInterval * 1000)
       }
-      let archive = try await self.backend.collectLogs(screenLimit: limit)
+      let archive = try await self.backend.collectLogs(screenLimit: limit, includeRecipes: includeRecipes)
       NSWorkspace.shared.activateFileViewerSelecting([archive])
     }
   }

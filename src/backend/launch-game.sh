@@ -28,6 +28,14 @@ publish() {
 }
 reject() { publish "failed: $1"; exit 1; }
 
+safe_path() {
+  local p=$1
+  while [ -n "$p" ] && [ "$p" != "$HOME" ]; do
+    [ ! -L "$p" ] || return 1
+    p=${p%/*}
+  done
+}
+
 printf 'wine_pid=%s\nexe=%s\nattempt=%s\n' "$$" "$game" "$attempt" >"$tmp"
 [ "$(cat "$som/generation")" = arm64 ] || reject generation
 echo generation=arm64 >>"$tmp"
@@ -42,6 +50,7 @@ exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_ov
 [ -z "${WINE_MAC_STEAM_OVERLAY+x}" ] || reject WINE_MAC_STEAM_OVERLAY
 [ -z "${DXVK_CONFIG_FILE+x}" ] || reject DXVK_CONFIG_FILE
 cap='unset'
+seed=d9mt/swtor-seed-common.d9mtstate
 if [ "$game" = swtor.exe ]; then
   [ "${WINEDLLOVERRIDES:-}" = d3d9=n,b ] || reject WINEDLLOVERRIDES
   [ "${D9MT_FPS_CAP:-}" = "$fps" ] || reject D9MT_FPS_CAP
@@ -75,8 +84,13 @@ if [ "$game" = swtor.exe ]; then
   [ "${D9MT_SCENE_SCALE:-}" = "$scale" ] || reject D9MT_SCENE_SCALE
   [ -z "${!MULLION_*}" ] || reject Mullion
   state=$cache/d9mt/state
-  [ "${D9MT_STATE_CACHE:-}" = "$state" ] && [ "${D9MT_STATE_CACHE_MAX:-}" = 2048 ] &&
-    [ -z "${D9MT_STATE_CACHE_SEED+x}" ] || reject D9MT_STATE_CACHE
+  [ "${D9MT_STATE_CACHE:-}" = "$state" ] && [ "${D9MT_STATE_CACHE_MAX:-}" = 2048 ] || reject D9MT_STATE_CACHE
+  safe_path "$engine/$seed" || reject D9MT_STATE_CACHE_SEED
+  if [ -e "$engine/$seed" ]; then
+    [ "${D9MT_STATE_CACHE_SEED:-}" = "$engine/$seed" ] && [ -f "$engine/$seed" ] || reject D9MT_STATE_CACHE_SEED
+  else
+    [ -z "${D9MT_STATE_CACHE_SEED+x}" ] || reject D9MT_STATE_CACHE_SEED
+  fi
   for p in "$HOME/Library/Caches" "${cache%/*}" "$cache" "$cache/d9mt" "$state" "$state"/swtor.exe.d9mtstate{,.journal}; do
     [ ! -L "$p" ] || reject D9MT_STATE_CACHE
   done
@@ -128,6 +142,7 @@ check_d3dx game "$dir"
 
 # Hash fixed relative names in one pass. Never take paths from the manifest or log home paths.
 check_files() (
+  [ ! -L "$som/manifest-arm64.sha256" ] && [ -f "$som/manifest-arm64.sha256" ] || exit 1
   cd "$engine" || exit 1
   lib=wine.app/Contents/SharedSupport/wine/lib/wine
   dxmt=$lib/dxgi/dxmt
@@ -136,17 +151,20 @@ check_files() (
     "$lib"/aarch64-windows/{d3dx9_43,libarm64ecfex,xtajit64,d9mtmetal}.dll
     "$dxmt"/aarch64-unix/winemetal.so "$dxmt"/aarch64-windows/{d3d12,d3d12core,dxgi,winemetal,d3d11,d3d10core}.dll
     ../prefix-arm64/drive_c/windows/system32/d3d9.dll)
+  if [ -n "${D9MT_STATE_CACHE_SEED+x}" ]; then files+=("$seed"); fi
   for file in "${files[@]}"; do
     [ -f "$file" ] && [ ! -L "$file" ] || { echo "missing or linked: $file"; exit 1; }
   done
   [ ! "$lib/aarch64-unix/d9mtmetal.so" -ef "$dxmt/aarch64-unix/winemetal.so" ] || exit 1
   if [ "$(uname -s)" = Darwin ]; then sha=(shasum -a 256); else sha=(sha256sum); fi
-  "${sha[@]}" "${files[@]}" | awk -v count="${#files[@]}" '
+  "${sha[@]}" "${files[@]}" | awk -v count="${#files[@]}" -v seed="$seed" -v game="$game" '
     FILENAME == "components.sha256" {
+      if ($2 == "./" seed) { payload = $1; payloadCount++ }
       if ($2 == "./fex/aarch64-windows/libwow64fex.dll" && length($1) == 64 && $1 ~ /^[a-f0-9]+$/) wow = $1
       next
     }
     FILENAME == "MANIFEST" {
+      if ($2 == seed) { bundled = $1; bundledCount++; next }
       if (/^(ntdll|macdrv|d3dx9|fex|d9mt|mullion)_revision=(unknown|[0-9a-f]+)$/ || /^wine_eventcount=(yes|no)$/) {
         split($0, meta, "=")
         if (++seen[meta[1]] > 1 || length(meta[2]) > 40) failed = 1
@@ -157,9 +175,13 @@ check_files() (
       staged[name] = $1
       next
     }
-    FILENAME != "-" { expected[$2] = $1; next }
+    FILENAME != "-" {
+      if ($2 == "./" seed) installedCount++
+      expected[$2] = $1; next
+    }
     {
       print
+      if ($2 == seed) actual = $1
       path = ($2 ~ /\/system32\/d3d9.dll$/ ? "./d3d9.dll" : "./" $2)
       name = $2; sub(/^.*\//, "", name)
       if (name == "xtajit64.dll") name = "libarm64ecfex.dll"
@@ -168,6 +190,12 @@ check_files() (
       }
     }
     END {
+      if (game == "swtor.exe") {
+        present = (actual != "")
+        if (failed || bundledCount+0 != present || installedCount+0 != present || payloadCount+0 != present ||
+            actual != bundled || actual != payload) failed = 1
+        else print "state_cache_seed=" (present ? "bundled:" substr(actual, 1, 12) : "none")
+      }
       # I ship the WOW64 DLL in the payload but leave the Mach9 WOW64 runtime alone.
       if (!wow || wow != staged["libwow64fex.dll"]) failed = 1
       else print wow "  payload/libwow64fex.dll"
@@ -224,6 +252,7 @@ header() {
   awk -v app="${SWTOR_APP_VERSION:-unknown}" -v game="$game" -v attempt="$attempt" \
       -v started="$(date '+%Y-%m-%d %H:%M:%S')" '
     /^mach9_version=/ { sub(/^mach9_version=/, ""); mach9 = $0 }
+    /^state_cache_seed=/ { seed = $0 }
     /_revision=|^wine_eventcount=/ || $2 ~ /\.(dll|so)$/ { components = components "SWTOR on Mac component: " $0 "\n" }
     /_revision=/ {
       split($0, key, "_")
@@ -242,6 +271,7 @@ header() {
         print "SWTOR on Mac DirectX 12: swtor_RC2.exe, driver mullion (dxgi=dxmt), Mullion " pin["mullion"]
         print "SWTOR on Mac driver files: d3d12.dll " d12 ", winemetal.so " metal
       } else print "SWTOR on Mac d9mt files: d3d9.dll " d9 ", d9mtmetal.so " bridge
+      if (seed != "") print "SWTOR on Mac " seed
       if (ENVIRON["D9MT_OVERLAY"] != "") {
         split(ENVIRON["D9MT_OVERLAY_OFFSET"], offset, ",")
         printf "SWTOR on Mac overlay: %s at %s %+d,%+d\n", ENVIRON["D9MT_OVERLAY"], ENVIRON["D9MT_OVERLAY_POS"], offset[1], offset[2]
