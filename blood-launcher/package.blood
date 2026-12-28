@@ -4,7 +4,8 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: [
             "NSDate", "distantFuture", "timeIntervalSinceNow", "NSApplication", "NSUserDefaults",
-            "NSString", "NSImage", "NSWorkspace", "NSURL", "sharedApplication", "standardUserDefaults",
+            "isActive", "NSScreen", "screens", "maximumFramesPerSecond", "minimumRefreshInterval",
+            "maximumRefreshInterval", "NSString", "NSImage", "NSWorkspace", "NSURL", "sharedApplication", "standardUserDefaults",
             "stringWithUTF8String:", "stringForKey:", "isEqualToString:", "setObject:forKey:", "alloc",
             "initWithContentsOfFile:", "release", "setApplicationIconImage:", "sharedWorkspace",
             "accessibilityDisplayShouldReduceMotion", "accessibilityDisplayShouldReduceTransparency",

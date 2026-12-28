@@ -43,6 +43,7 @@ test "shader stream tolerates split lines and authorizes only the official termi
     let f = Frames {}
     assert feed(mut f, op, "@protocol 1\n@step shaders act")
     assert feed(mut f, op, "ive Optimizing shaders...\n@progress 0.500000 Optimizing shaders (3/6)\n")
+    assert feed(mut f, op, "@progress shaders 0.5 Optimizing shaders (3/6)\n")
     assert f.shaders && f.progress == 0.5 && f.detail == "Optimizing shaders (3/6)"
     assert feed(mut f, op, "@step shaders done Continuing to Play\n")
     assert !f.shaders && !complete(f, op, true)
@@ -90,4 +91,23 @@ test "the launcher picker switches artwork without queuing a game setting" {
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     click(mut w, mut s, 935.0, 248.0)
     assert s.icon_change && s.chosen == "revan" && s.m.pending.is_empty()
+}
+
+test "temporary Play refusals retry Play and only an explicit repair reason replaces the engine" {
+    provide { AppKit } {
+        for reason in ["Close the launcher and game first", "Another operation is in progress.", "Repair the engine"] {
+            let s = State { real: true }
+            play(mut s.m)
+            let first = s.m.attempt
+            apply_result(mut s, "prepare-play", Frames { error: reason.clone() })
+            assert s.m.stage == .Blocked && request(s).is_empty()
+            let sh = ui.FakeShell {}
+            let w = ui.Scene.open<Msg>(512, 1100.0, 700.0)
+            w.prefer(.Instant)
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            click(mut w, mut s, 345.0, 590.0)
+            if reason == "Repair the engine" { assert request(s) == "repair" }
+            else { assert request(s) == "prepare-play" && s.m.attempt > first }
+        }
+    }
 }

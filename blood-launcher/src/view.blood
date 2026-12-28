@@ -107,6 +107,7 @@ priv fn stage(s: State, mut v: ui.View<Msg>, small: bool) {
     } else if s.m.stage == .Later && !s.m.live {
         Page { status: "RESTART PENDING", title: "Finishing current work", detail: "The update will continue when the launcher is idle." }
     } else { page(s.m.stage) }
+    if s.real && s.m.stage == .Blocked && s.retry_play { p.right = "TRY AGAIN" }
     if s.real && !s.m.notice.is_empty() && (s.m.stage == .InstallError || s.m.stage == .Broken || s.m.stage == .Blocked || s.m.stage == .Retry) {
         p.detail = ""
     }

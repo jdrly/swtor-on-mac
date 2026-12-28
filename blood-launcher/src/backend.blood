@@ -113,7 +113,7 @@ priv fn request(s: State) -> str {
     }
 }
 
-priv fn backend_command(folder: str, op: str, s: State, skip: str) -> std.sys.Command needs { std.sys.Env } {
+priv fn backend_command(folder: str, op: str, s: State, skip: str, screen: Option<str> = .None) -> std.sys.Command needs { std.sys.Env } {
     let cmd = std.sys.command(if op == "logs" { "$folder/collect-logs.sh" } else { "$folder/backend/main.sh" })
     if op != "logs" { cmd.args.push(op.clone()) }
     else if s.recipes { cmd.args.push("--include-recipes") }
@@ -126,8 +126,9 @@ priv fn backend_command(folder: str, op: str, s: State, skip: str) -> std.sys.Co
         if std.sys.Env.var_non_empty(key) is .Some(val) { env.push("$key=$val") }
     }
     if op == "prepare-play" { env.push("SWTOR_PREWARM_SKIP=$skip") }
+    if screen is .Some(limit) { env.push("SWTOR_SCREEN_LIMIT=$limit") }
     cmd.env = .Some(move env)
-    cmd.timeout_ns = if op == "status" || op.starts_with("settings-") { 30000000000 } else if op == "logs" { 300000000000 } else { 1800000000000 }
+    cmd.timeout_ns = if op == "status" || op == "settings-get" { 30000000000 } else if op == "logs" { 300000000000 } else { 0 }
     move cmd
 }
 
@@ -141,13 +142,13 @@ priv struct Job {
 }
 
 priv fn spawn_job(move cmd: std.sys.Command, op: str) -> Job needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
-    let deadline = std.sys.Clock.now() + cmd.timeout_ns
+    let deadline = if cmd.timeout_ns == 0 { 0 } else { std.sys.Clock.now() + cmd.timeout_ns }
     let child = std.sys.spawn_io(cmd, session_options())?
     Job { child: move child, op: op.clone(), deadline }
 }
 
 priv fn drain(mut job: Job) -> bool needs { std.sys.Clock } fails { std.sys.IoError } {
-    if std.sys.Clock.now() >= job.deadline { fail std.sys.io(.TimedOut, "backend") }
+    if job.deadline != 0 && std.sys.Clock.now() >= job.deadline { fail std.sys.io(.TimedOut, "backend") }
     if !job.eof {
         let chunk = std.bytes.Bytes.new()
         let n = try { job.child.read_stdout_within(mut chunk, 0)? } catch {

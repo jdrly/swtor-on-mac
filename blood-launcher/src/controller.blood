@@ -11,6 +11,8 @@ priv struct State {
     progress: f32 = 0.0
     progress_label: str = ""
     focus_game: bool = false
+    retry_play: bool = false
+    foreground: bool = true
     drawer_amount: f32 = 1.0
     modal_amount: f32 = 1.0
     interactive: bool = false
@@ -208,7 +210,12 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         .Observe(live) => observe(mut s.m, live)
         .Action(stage, second) => {
             if s.real && stage == .Running { s.focus_game = true }
-            else if !s.real || !s.m.collecting { action(mut s.m, stage, second) }
+            else if s.real && stage == .Blocked && s.retry_play {
+                if s.m.stage == .Blocked && can_write(s.m) && s.m.confirm.is_none() {
+                    s.m.stage = .Ready
+                    play(mut s.m)
+                }
+            } else if !s.real || !s.m.collecting { action(mut s.m, stage, second) }
         }
         .Ask(stage, id) => {
             if s.m.panel == .Tools && can_write(s.m) {

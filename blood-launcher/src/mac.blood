@@ -18,6 +18,12 @@ priv extern service AppKit {
     @objc_class("NSWorkspace") fn workspace() -> Ref;
     @objc_class("NSURL") fn url() -> Ref;
     @objc("sharedApplication") fn shared(cls: Ref) -> Ref;
+    @objc("isActive") fn active(app: Ref) -> bool;
+    @objc_class("NSScreen") fn screen() -> Ref;
+    @objc("screens") fn displays(cls: Ref) -> Ref;
+    @objc("maximumFramesPerSecond") fn fps(obj: Ref) -> i64;
+    @objc("minimumRefreshInterval") fn fastest(obj: Ref) -> f64;
+    @objc("maximumRefreshInterval") fn slowest(obj: Ref) -> f64;
     @objc("standardUserDefaults") fn defaults(cls: Ref) -> Ref;
     @objc("stringWithUTF8String:") fn utf8(cls: Ref, value: std.ffi.CStr) -> Ref;
     @objc("stringForKey:") fn read(obj: Ref, key: Ref) -> Option<Ref>;
@@ -126,11 +132,30 @@ priv fn reveal(archive: str) needs { AppKit } {
     }
 }
 
+priv fn millis_text(seconds: f64) -> str {
+    let n = (seconds * 10000.0 + 0.5).to_u64()
+    "${n / 10}.${n % 10}"
+}
+
+priv fn screen_limit() -> Option<str> needs { AppKit } {
+    if std.os.target() is .MacOs {
+        let pool = AppKit.push()
+        defer AppKit.pop(pool)
+        let screens = AppKit.displays(AppKit.screen())
+        if AppKit.count(screens) > 0 {
+            let display = AppKit.at(screens, 0)
+            return .Some("${AppKit.fps(display)} ${millis_text(AppKit.fastest(display))} ${millis_text(AppKit.slowest(display))}")
+        }
+    }
+    .None
+}
+
 priv fn preferences(mut s: State) needs { AppKit } {
     if std.os.target() is .MacOs {
         let pool = AppKit.push()
         defer AppKit.pop(pool)
         let ws = AppKit.desktop(AppKit.workspace())
+        s.foreground = AppKit.active(AppKit.shared(AppKit.application()))
         s.m.system_motion = AppKit.reduced(ws)
         s.system_opaque = AppKit.opaque(ws)
     }

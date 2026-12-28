@@ -23,7 +23,6 @@ priv fn apply_result(mut s: State, op: str, f: Frames) needs { AppKit } {
                 s.m.saved = settings.clone()
                 s.m.settings = settings.clone()
                 s.m.stage = .Ready
-                if session_present(false) { observe(mut s.m, true) }
             }
         }
         "settings-set" => {
@@ -31,6 +30,7 @@ priv fn apply_result(mut s: State, op: str, f: Frames) needs { AppKit } {
             saved(mut s.m, id, ok)
         }
         "prepare-play" => {
+            s.retry_play = !f.error.starts_with("Repair ")
             let id = s.m.attempt
             let existing = ok && f.ready && session_present(true)
             prepared(mut s.m, id, ok && f.ready, existing)
@@ -56,6 +56,7 @@ priv struct Driver {
     started: u64 = 0
     checked: u64 = 0
     observed: u64 = 0
+    watch_until: u64 = 0
     disarm: bool = false
     idle: u64
     applied: str = "republic"
@@ -67,11 +68,12 @@ priv fn interpolate(value: f32, target: f32, delta: f32) -> f32 {
 
 priv fn frame(mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: State, folder: str, busy: bool) -> bool needs { AppKit, ui.WindowHost, std.sys.Clock } {
     let now = std.sys.Clock.now()
+    let active_before = s.foreground
     if (!busy && !d.disarm) || now - d.checked >= 500000000 {
         let motion = s.m.system_motion
         let opaque = s.system_opaque
         preferences(mut s)
-        if motion != s.m.system_motion || opaque != s.system_opaque { w.invalidate() }
+        if active_before != s.foreground || motion != s.m.system_motion || opaque != s.system_opaque { w.invalidate() }
         d.checked = now
     }
     let delta = if d.previous == 0 { 0.0 } else { std.num.min(32.0, (now - d.previous).to_f32() / 1000000.0) }
@@ -84,19 +86,27 @@ priv fn frame(mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: Sta
         } else { d.applied = s.chosen.clone() }
         w.invalidate()
     }
+    let woke = s.foreground && !active_before
+    if s.real && !busy && s.m.stage == .Ready && (woke || now - d.observed >= 1000000000) {
+        d.observed = now
+        if session_present(false) { observe(mut s.m, true); w.invalidate() }
+    }
+    let animated = s.foreground && movable(s.m)
     if s.real && s.m.live {
         if d.started == 0 { d.started = now }
         if s.focus_game || now - d.observed >= 1000000000 {
             let present = session_present(s.focus_game)
             s.focus_game = false
             d.observed = now
-            if !present && now - d.started > 10000000000 { observe(mut s.m, false); d.started = 0 }
-            else { s.m.elapsed = (now - d.started) / 1000000000 }
+            if !present && now - d.started > 10000000000 {
+                observe(mut s.m, false)
+                d.started = 0
+                d.watch_until = now + 60000000000
+            } else { s.m.elapsed = (now - d.started) / 1000000000 }
             w.invalidate()
         }
-        if movable(s.m) { s.tick = now / 50000000; w.invalidate() }
+        if animated && s.tick != now / 50000000 { s.tick = now / 50000000; w.invalidate() }
     }
-    let animated = movable(s.m)
     w.prefer(if animated { .Full } else { .Instant })
     let open: f32 = if s.m.panel == .Closed || (s.closing && s.m.confirm.is_none()) { 0.0 } else { 1.0 }
     let confirm: f32 = if s.m.confirm.is_some() && !s.closing { 1.0 } else { 0.0 }
@@ -127,7 +137,7 @@ priv fn frame(mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: Sta
         let _ = sh.present(mut w, kind, active)
         d.disarm = active
     }
-    let delay: u64 = if active || sh.has_pending_submit() { 8 } else if busy { 25 } else if s.real && s.m.live { 1000 } else { d.idle }
+    let delay: u64 = if active || sh.has_pending_submit() { 8 } else if busy { 25 } else if s.real && (s.m.live || now < d.watch_until) { 1000 } else { d.idle }
     sh.poll_inputs_with(delay, mut d.events, mut w, mut s, ui.OutlineText {}, draw, on)
 }
 
@@ -192,7 +202,7 @@ priv fn desktop(mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: State, folder: s
         let dir = std.r#test.TempDir.with_prefix("swtor-request") ?? return 8
         defer dir.close_quiet()
         let skip = "${dir.path()}/skip"
-        let cmd = backend_command(folder, op, s, skip)
+        let cmd = backend_command(folder, op, s, skip, if op == "logs" { screen_limit() } else { .None })
         let job = spawn_job(move cmd, op) ?? {
             apply_result(mut s, op, Frames { error: "Couldn’t start the bundled backend." })
             w.invalidate()
