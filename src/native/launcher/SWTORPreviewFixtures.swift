@@ -67,13 +67,21 @@ enum SWTORPreview: String, CaseIterable {
 
 extension SWTORLauncherModel {
   // Sparkle owns the interactive update prompts. I render their stage counterparts offline.
-  func updateFixture(_ state: SWTORPreview, play: LauncherPrimaryAction) -> (LauncherStageState, LauncherActionBar) {
+  func updateFixture(_ state: SWTORPreview, play: LauncherPrimaryAction, liveProgress: LauncherProgressBlock?) -> (LauncherStageState, LauncherActionBar) {
     func screen(_ status: String, _ heading: String, _ text: String, _ action: String,
                 _ secondary: String? = nil, tone: LauncherTone = .good) -> (LauncherStageState, LauncherActionBar) {
       let stage = LauncherStageState(status: .init(indicator: state == .check ? .spinner : .dot, label: status, tone: tone),
                                      header: .heading(heading), bodyText: text)
-      return (stage, .init(primary: state == .updated ? play : .button(action) {},
-                           secondary: secondary.map { LauncherSecondaryAction(title: $0) {} }))
+      let target: SWTORPreview = state == .restart ? .updated : state == .offline ? .check : .ready
+      let primary = state == .updated ? play : LauncherPrimaryAction.button(action) {
+        self.debug?.show(target, animated: true, on: self)
+      }
+      let alternate = secondary.map { title in
+        LauncherSecondaryAction(title: title) {
+          self.debug?.show(state == .restart ? .later : .ready, animated: false, on: self)
+        }
+      }
+      return (stage, .init(primary: primary, secondary: alternate))
     }
     switch state {
     case .check: return screen("Checking for updates", "Launcher updates", "Checking for a newer version of SWTOR on Mac.", "Cancel", tone: .accent)
@@ -85,7 +93,7 @@ extension SWTORLauncherModel {
         .init(id: "restart", title: "Prepare to restart", state: .pending),
       ])
       return (.init(status: .init(indicator: .spinner, label: "Updating"), header: .heading("SWTOR on Mac 0.3.0"),
-                    progress: progress), .init(primary: .busy("Updating")))
+                    progress: liveProgress ?? progress), .init(primary: .busy("Updating")))
     case .updated: return screen("Update complete", "SWTOR on Mac is up to date", "Version 0.3.0 is installed and ready to play.", "Play")
     case .current: return screen("Up to date", "You’re up to date", "SWTOR on Mac 0.3.0 is the latest version.", "Done")
     default: return screen("Update failed", "Can’t reach the update server", "Check your internet connection and try again. Your installed version is still available.", "Try Again", "Not Now", tone: .danger)

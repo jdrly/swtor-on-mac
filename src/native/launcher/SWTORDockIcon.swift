@@ -21,8 +21,17 @@ enum SWTORDockIcon: String, CaseIterable {
   }
 }
 
-struct SWTORDockPicker: View {
+struct SWTORStoredDockPicker: View {
   @AppStorage(SWTORDockIcon.key) private var selection = SWTORDockIcon.republic
+
+  var body: some View {
+    SWTORDockPicker(selection: $selection, apply: { $0.apply() })
+  }
+}
+
+struct SWTORDockPicker: View {
+  @Binding var selection: SWTORDockIcon
+  let apply: (SWTORDockIcon) -> Void
   @Environment(\.colorSchemeContrast) private var contrast
 
   var body: some View {
@@ -34,7 +43,7 @@ struct SWTORDockPicker: View {
           let shape = RoundedRectangle(cornerRadius: 16)
           SWTORFocusableButton {
             selection = icon
-            icon.apply()
+            apply(icon)
           } label: {
             VStack(spacing: 2) {
               if let image = icon.image {

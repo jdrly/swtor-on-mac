@@ -4,12 +4,19 @@ import SwiftUI
 @MainActor
 final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
   static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
-  private let model = SWTORLauncherModel()
+  private let model: SWTORLauncherModel
+  private var flows: SWTORDebugPanel?
   private var window: NSWindow?
+
+  private init(debugFlows: Bool) {
+    model = SWTORLauncherModel(debugFlows: debugFlows)
+    super.init()
+  }
 
   static func main() throws {
     let args = Array(CommandLine.arguments.dropFirst())
-    switch args.first {
+    let debugFlows = args.contains("--debug-flows")
+    switch debugFlows ? nil : args.first {
     case "--version": print(version)
     case "--render" where args.count == 2:
       try SWTORPreview.render(to: URL(fileURLWithPath: args[1], isDirectory: true))
@@ -29,7 +36,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     case let arg? where arg.hasPrefix("--"): exit(2)
     default:
       let app = NSApplication.shared
-      let delegate = SWTORApp()
+      let delegate = SWTORApp(debugFlows: debugFlows)
       app.delegate = delegate
       app.setActivationPolicy(.regular)
       withExtendedLifetime(delegate) { app.run() }
@@ -37,9 +44,12 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    if model.debug != nil, let resources = Bundle.main.resourceURL { Kit.resources = resources }
     precondition(Kit.registerFonts(), "Missing Barlow Condensed")
     NSApp.appearance = NSAppearance(named: .darkAqua)
-    SWTORDockIcon(rawValue: UserDefaults.standard.string(forKey: SWTORDockIcon.key) ?? "")?.apply()
+    if model.debug == nil {
+      SWTORDockIcon(rawValue: UserDefaults.standard.string(forKey: SWTORDockIcon.key) ?? "")?.apply()
+    }
     let menu = NSMenu()
     let main = NSMenu()
     menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = main
@@ -69,17 +79,30 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     window.setContentSize(size)
     window.center()
     self.window = window
+    if let debug = model.debug {
+      window.isRestorable = false
+      flows = SWTORDebugPanel(model: model, debug: debug, window: window, menu: menu)
+      flows?.arrange()
+    }
     model.start()
     window.makeKeyAndOrderFront(nil)
+    flows?.place()
     NSApp.activate()
   }
 
   private struct Root: View {
     @ObservedObject var model: SWTORLauncherModel
     var body: some View {
-      SWTORWindow(model: model, navigation: model.navigation)
-        .sheet(isPresented: $model.showLogOptions) { LogOptions(model: model).focusEffectDisabled() }
-        .preferredColorScheme(.dark)
+      Group {
+        if model.debug != nil {
+          SWTORWindow(model: model, navigation: model.navigation)
+            .environment(\.openURL, OpenURLAction { _ in .discarded })
+        } else {
+          SWTORWindow(model: model, navigation: model.navigation)
+        }
+      }
+      .sheet(isPresented: $model.showLogOptions) { LogOptions(model: model).focusEffectDisabled() }
+      .preferredColorScheme(.dark)
     }
   }
 
@@ -113,14 +136,25 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     model.windowVisible = window?.occlusionState.contains(.visible) == true
   }
 
-  func windowWillClose(_ notification: Notification) { model.windowVisible = false }
+  func windowDidResize(_ notification: Notification) { flows?.place() }
+  func windowDidMove(_ notification: Notification) { flows?.place() }
+  func windowDidChangeScreen(_ notification: Notification) { flows?.place() }
+  func windowDidMiniaturize(_ notification: Notification) { flows?.hide() }
+  func windowDidDeminiaturize(_ notification: Notification) { flows?.place() }
+
+  func windowWillClose(_ notification: Notification) {
+    model.windowVisible = false
+    model.debug?.show(.ready, animated: false, on: model)
+    flows?.hide()
+  }
 
   func applicationDidBecomeActive(_ notification: Notification) {
-    if !model.shouldPostponeRelaunch { model.refresh() }
+    if model.debug == nil && !model.shouldPostponeRelaunch { model.refresh() }
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     window?.makeKeyAndOrderFront(nil)
+    flows?.place()
     return true
   }
 
@@ -140,10 +174,11 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     model.openSettings()
   }
 
-  @objc private func check() { model.updater.check() }
+  @objc private func check() { model.checkForUpdates() }
   @objc private func logs() {
     guard model.job == nil, model.snapshot.modal == nil else { return }
     window?.makeKeyAndOrderFront(nil)
+    if model.debug != nil { model.runDebugFlow(.logs); return }
     model.openSettings(tab: "settings-maintenance")
     model.showLogOptions = true
   }

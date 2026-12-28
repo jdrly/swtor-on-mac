@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SWTORDrawer: View {
   let social: Bool
+  let debug: SWTORDebugFlows?
   let settings: LauncherSettingsModel
   @ObservedObject var navigation: LauncherNavigationState
   let focus: FocusState<LauncherFocusTarget?>.Binding
@@ -33,7 +34,10 @@ struct SWTORDrawer: View {
             links("Discord", LauncherProfile.swtor.discordLinks)
             links("Websites", LauncherProfile.swtor.websiteLinks)
           } else if let tab = selected {
-            if tab.id == "settings-launcher" { SWTORDockPicker() }
+            if tab.id == "settings-launcher" {
+              if let debug { DebugDockPicker(debug: debug) }
+              else { SWTORStoredDockPicker() }
+            }
             ForEach(tab.sections) { section in
               VStack(alignment: .leading, spacing: 7) {
                 LauncherDrawerSectionHeader(title: section.title)
@@ -143,7 +147,7 @@ struct SWTORDrawer: View {
             SWTORIcon(link.symbolName, 19).foregroundStyle(palette.accent)
             Text(link.title).font(.inter(15, .medium))
             Spacer()
-            Button { NSWorkspace.shared.open(link.url) } label: {
+            Button { if debug == nil { NSWorkspace.shared.open(link.url) } } label: {
               HStack(spacing: 5) { Text(link.actionLabel); SWTORIcon("arrow-up-right", 13) }
             }
             .buttonStyle(LauncherDrawerPillButtonStyle(width: 92))
@@ -154,6 +158,11 @@ struct SWTORDrawer: View {
       }
     }
   }
+}
+
+private struct DebugDockPicker: View {
+  @ObservedObject var debug: SWTORDebugFlows
+  var body: some View { SWTORDockPicker(selection: $debug.dock, apply: { _ in }) }
 }
 
 struct SWTORCheckboxStyle: ToggleStyle {

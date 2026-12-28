@@ -81,9 +81,10 @@ extension SWTORLauncherModel {
 
   private var updates: LauncherSettingsRow {
     .init(id: "updates", title: "Automatic Updates",
-          kind: .toggle(isOn: updater.automatic, enabled: !updater.development) { automatic in
+          kind: .toggle(isOn: debug?.automatic ?? updater.automatic, enabled: debug != nil || !updater.development) { automatic in
             self.objectWillChange.send()
-            self.updater.automatic = automatic
+            if let debug = self.debug { debug.automatic = automatic }
+            else { self.updater.automatic = automatic }
           })
   }
 
@@ -96,6 +97,7 @@ extension SWTORLauncherModel {
   }
 
   private func openFolder() {
+    guard debug == nil else { showError("Opening folders is disabled in Debug Flows."); return }
     let root = ProcessInfo.processInfo.environment["SWTOR_ON_MAC_ROOT"] ?? ""
     let home = root.isEmpty ? FileManager.default.homeDirectoryForCurrentUser : URL(fileURLWithPath: root + "/home")
     let folder = home.appendingPathComponent("Library/Application Support/com.broadsword.swtor/Star Wars - The Old Republic")
@@ -104,7 +106,7 @@ extension SWTORLauncherModel {
 
   func settings(legacy: Bool) -> LauncherSettingsModel {
     var tools = [
-      action("Launcher Updates", "Check Now", enabled: true) { self.updater.check() },
+      action("Launcher Updates", "Check Now", enabled: true) { self.checkForUpdates() },
       updates,
       toggle("debug_logging", "Debug Logging"),
       diagnostics,
@@ -132,7 +134,7 @@ extension SWTORLauncherModel {
     if dx9 {
       display.append(toggle("vsync", "VSync", subtitle: "Reduces screen tearing and overrides the in-game setting."))
     }
-    return .init(footerCaption: collectingLogs ? "Preparing a diagnostic archive…" : "Changes apply on next launch", tabs: [
+    return .init(footerCaption: debugLogProgress ?? (collectingLogs ? "Preparing a diagnostic archive…" : "Changes apply on next launch"), tabs: [
       .init(id: "settings-graphics", title: "Graphics", symbolName: "monitor", sections: [
         .init(id: "display", title: "Display", rows: display),
         .init(id: "performance", title: "Performance", rows: [
@@ -159,7 +161,7 @@ extension SWTORLauncherModel {
           .init(id: "animations", title: "Launcher Animations", subtitle: "Waveform, status pulse and transitions.",
                 kind: .toggle(isOn: animations) { enabled in
             self.animations = enabled
-            UserDefaults.standard.set(enabled, forKey: "LauncherAnimations")
+            if self.debug == nil { UserDefaults.standard.set(enabled, forKey: "LauncherAnimations") }
           }),
         ]),
       ]),

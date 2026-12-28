@@ -226,7 +226,7 @@ struct SWTORWindow: View {
     let footer = max(44, LauncherShellMetrics.drawerHeight - LauncherShellMetrics.drawerFooterDividerY) + 1
     switch kind {
     case .settings, .social:
-      SWTORDrawer(social: kind == .social, settings: snapshot.settings, navigation: navigation,
+      SWTORDrawer(social: kind == .social, debug: model.debug, settings: snapshot.settings, navigation: navigation,
                   focus: $focus, actionFocus: $actionFocus, returnAction: $returnAction, close: close)
     case .legal:
       LauncherLegalDrawerView(profile: .swtor, model: snapshot.legal, selectedLicenseID: Binding(
@@ -237,7 +237,7 @@ struct SWTORWindow: View {
         .modifier(SWTORScrollIndicator(footer: footer))
     case .patchNotes:
       LauncherReleasesDrawerView(profile: .swtor, model: snapshot.releases, width: 512, height: height,
-                                 focus: $focus, onOpenURL: { NSWorkspace.shared.open($0) }, onClose: close)
+                                 focus: $focus, onOpenURL: { if model.debug == nil { NSWorkspace.shared.open($0) } }, onClose: close)
         .modifier(SWTORScrollIndicator(footer: footer))
         .id(snapshot.releases.offeredVersion)
     }

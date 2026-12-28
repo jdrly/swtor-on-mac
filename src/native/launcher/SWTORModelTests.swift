@@ -238,6 +238,115 @@ enum SWTORModelTests {
     await model.job?.value
     try check(try calls().suffix(2) == ["called --include-recipes", "called"], "recipe consent covers one zip")
 
+    let beforeDebug = try calls()
+    let demo = SWTORLauncherModel(resources: directory, debugFlows: true)
+    guard let flows = demo.debug else { throw SWTORFailure("Missing Debug Flows") }
+    demo.start()
+    demo.refresh()
+    func press(_ expected: String) throws {
+      guard case .button(let label, _, _, true, let action) = demo.snapshot.actions.primary.kind,
+            label == expected else { throw SWTORFailure("Expected " + expected + " in " + flows.screen.rawValue) }
+      action()
+    }
+    func advance(to screen: SWTORPreview) throws {
+      for _ in 0..<120 {
+        if flows.screen == screen { return }
+        flows.advance(on: demo)
+      }
+      throw SWTORFailure("Debug flow stopped at " + flows.screen.rawValue + " before " + screen.rawValue)
+    }
+
+    for screen in SWTORPreview.allCases {
+      flows.show(screen, animated: false, on: demo)
+      let snapshot = demo.snapshot
+      try check(!flows.active && !snapshot.stage.status.label.isEmpty && snapshot.releases.state != .idle,
+                "offline jump to " + screen.entry.title)
+    }
+    demo.runDebugFlow(.install)
+    flows.advance(on: demo)
+    try check((demo.snapshot.stage.progress?.fraction ?? 0) > 0, "install progress")
+    try press("Cancel")
+    flows.advance(on: demo)
+    try check(flows.screen == .install && !flows.active, "cancel stops the installer")
+    flows.failNext = true
+    try press("Install")
+    try advance(to: .installError)
+    try check(!flows.failNext, "one-shot failure")
+    try press("Try Again")
+    try advance(to: .ready)
+    demo.set("renderer", "dx12")
+    demo.set("cursor_size", "2")
+    demo.setDebugRenderer("dx9")
+    try press("Play")
+    try advance(to: .shaders)
+    try check(demo.snapshot.stage.progress?.detail == "Optimizing shaders (0/1155)", "shader count starts at zero")
+    flows.advance(on: demo)
+    try press("Skip")
+    try check(flows.screen == .running && demo.snapshot.stage.session != nil, "Skip starts simulated session")
+    try press("Exit Game")
+    try check(demo.canConfigure && demo.values["cursor_size"] == "2", "settings survive simulated play")
+    demo.runDebugFlow(.play)
+    try advance(to: .shaders)
+    for _ in 0..<100 where demo.snapshot.stage.progress?.fraction != 1 { flows.advance(on: demo) }
+    try check(demo.snapshot.stage.progress?.detail == "Optimizing shaders (1155/1155)", "last shader")
+    try advance(to: .running)
+    demo.runDebugFlow(.repair)
+    try advance(to: .repair)
+    try advance(to: .fixed)
+    try advance(to: .ready)
+
+    demo.checkForUpdates()
+    try check(flows.screen == .check, "fake update check")
+    try advance(to: .offer)
+    demo.snapshot.actions.secondary?.action()
+    flows.advance(on: demo)
+    try check(flows.screen == .update && (demo.snapshot.stage.progress?.fraction ?? 0) > 0, "download update")
+    try advance(to: .restart)
+    try press("Restart Now")
+    try check(flows.screen == .updated, "restart completes in memory")
+    demo.runDebugFlow(.offline)
+    try press("Try Again")
+    try press("Cancel")
+    demo.runDebugFlow(.current)
+    try press("Done")
+
+    demo.runDebugFlow(.logs)
+    try check(demo.showLogOptions, "real options sheet")
+    demo.collectLogs(includeRecipes: true)
+    try check(demo.collectingLogs && flows.recipes && !demo.showLogOptions, "simulated recipe consent")
+    try advance(to: .maintenance)
+    try check(demo.snapshot.modal?.title == "Logs collected", "log completion")
+    for (flow, stage, end) in [(SWTORDebugFlow.reset, SWTORPreview.reset, SWTORPreview.ready),
+                               (.uninstall, .remove, .install), (.rollback, .rollback, .legacy)] {
+      demo.runDebugFlow(flow)
+      try check(demo.snapshot.modal?.secondaryAction?.title == "Cancel", "debug confirmation")
+      demo.snapshot.modal?.primaryAction.action()
+      try check(flows.screen == stage, "confirmed debug action")
+      try advance(to: end)
+    }
+    let desktop = CGRect(x: -1440, y: 30, width: 1440, height: 800)
+    for left in [-1440, -1100] {
+      let canvas = CGRect(x: left, y: 30, width: 1100, height: 700)
+      guard let panel = SWTORDebugLayout.panelFrame(beside: canvas, in: desktop) else {
+        throw SWTORFailure("Missing debug panel beside the launcher")
+      }
+      try check(desktop.contains(panel) && !canvas.intersects(panel), "debug panel stays beside the window")
+    }
+    try check(SWTORDebugLayout.panelFrame(beside: desktop, in: desktop) == nil, "menu fallback at full width")
+
+    demo.runDebugFlow(.install)
+    for _ in 0..<100 where demo.snapshot.stage.progress?.fraction == 0 {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try check((demo.snapshot.stage.progress?.fraction ?? 0) > 0, "automatic debug timer")
+    flows.show(.minimumShaders, animated: false, on: demo)
+    try await Task.sleep(for: .milliseconds(150))
+    try check(demo.snapshot.stage.progress?.fraction == 0.5 && !flows.active, "instant jump stops the timer")
+    try press("Skip")
+    try press("Exit Game")
+    try check(demo.job == nil && demo.refreshTask == nil && demo.saveTask == nil && (try calls()) == beforeDebug,
+              "no real backend, settings or archive jobs in Debug Flows")
+
     func overlayRows() -> [String]? {
       model.snapshot.settings.tabs[0].sections.first { $0.id == "overlay" }?.rows.map { $0.id }
     }
