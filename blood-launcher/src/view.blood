@@ -100,18 +100,30 @@ priv fn task(mut v: ui.View<Msg>, p: Page, small: bool) {
 }
 
 priv fn stage(s: State, mut v: ui.View<Msg>, small: bool) {
-    let p = page(s.m.stage)
+    let p = if s.m.stage == .Later && !s.m.live {
+        Page { status: "RESTART PENDING", title: "Finishing current work", detail: "The update will continue when the launcher is idle." }
+    } else { page(s.m.stage) }
     v.col("stage", ui.Box { w: .Fixed(364.0), h: .Fill }) { mut v =>
         v.row("status", ui.Box { h: .Fixed(26.0), align: .Center, gap: 8.0 }) { mut v =>
-            let color = match s.m.stage {
-                .Ready | .Fixed | .Current | .Updated => GOOD
-                .Blocked | .Broken | .InstallError | .Offline => ACCENT
-                _ => PRIMARY
+            let color: u32 = match s.m.stage {
+                .Ready | .Fixed | .Current | .Updated | .Running | .Restart => GOOD
+                .Unsupported | .Missing | .Install | .Legacy | .Offer | .Later => 0xffbe69
+                .Blocked | .Broken | .InstallError | .Offline | .Retry => 0xff6556
+                _ => 0
             }
-            let period: u64 = if s.m.live { 16 } else { 28 }
-            let a = if movable(s.m) { 1.0 - std.num.min(s.tick % period, period - s.tick % period).to_f32() / period.to_f32() } else { 1.0 }
-            let dot = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(color, a)) })
-            v.rect("dot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: dot })
+            if color == 0 {
+                let animate = movable(s.m)
+                v.canvas("spinner", ui.Size { w: 15.0, h: 15.0 }, |mut c, _| {
+                    let stroke = ui.canvas.StrokeStyle { width: 1.25, ink: rgb(0xff7466), caps: ui.CAP_ROUND }
+                    if animate { stroke.drift = .Spin { rad_per_s: 6.2831853 } }
+                    c.arc(ui.canvas.Pt.new(7.5, 7.5), 6.25, 0.0, 4.712389, stroke)
+                })
+            } else {
+                let period: u64 = if s.m.live { 16 } else { 28 }
+                let a = if movable(s.m) { 1.0 - std.num.min(s.tick % period, period - s.tick % period).to_f32() / period.to_f32() } else { 1.0 }
+                let dot = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(color, a)) })
+                v.rect("dot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: dot })
+            }
             label(mut v, "label", p.status, 15.0, PRIMARY, true, 1.7)
             v.describe_live_polite()
         }
@@ -148,6 +160,15 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
         v.row("cover", ui.Box { h: .Fill, align: .Center, justify: .End }) { mut v =>
             v.image("background", ui.Size { w: width, h: width / 1.6 }, s.res.art)
             v.decorative()
+        }
+        if w < 900.0 {
+            let shade = rgb(0x09080b, 0.87)
+            let solid = v.style(ui.Style { bg: .Some(shade) })
+            let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: shade, to: rgb(0x09080b, 0.0), vertical: false }) })
+            v.row("contrast", ui.Box { h: .Fill }) { mut v =>
+                v.rect("left", ui.Box { w: .Fixed(380.0), h: .Fill, style: solid })
+                v.rect("fade", ui.Box { w: .Fixed(140.0), h: .Fill, style: fade })
+            }
         }
         v.col("content", ui.Box { h: .Fill, pad: ui.Insets { left: x, right: x, top: if small { 50.0 } else { 78.0 }, bottom: if small { 10.0 } else { 20.0 } } }) { mut v =>
             stage(s, mut v, small)

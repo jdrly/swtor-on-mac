@@ -125,12 +125,16 @@ priv fn paragraph(mut v: ui.View<Msg>, key: str, text: str, width: f32, size: f3
     let style = v.style(ui.Style { font, color: .Some(rgb(MUTED)) })
     let rows = Vec.new<str>()
     let current = ""
-    for word in text.split(" ") {
+    let words = text.split(" ")
+    for i in 0..words.len() {
+        let pair = i + 2 == words.len() && words[i].len() + words[i + 1].len() < 24
+        let word = if pair { "${words[i]} ${words[i + 1]}" } else { words[i].clone() }
         let test_line = if current.is_empty() { word.clone() } else { "$current $word" }
         if !current.is_empty() && v.measure_text(test_line, font) > width {
             rows.push(move current)
             current = word.clone()
         } else { current = move test_line }
+        if pair { break }
     }
     rows.push(move current)
     v.col(key, ui.Box { gap: 3.0 }) { mut v =>
@@ -138,12 +142,29 @@ priv fn paragraph(mut v: ui.View<Msg>, key: str, text: str, width: f32, size: f3
     }
 }
 
-priv fn article(mut v: ui.View<Msg>, text: str) {
-    let lines = text.lines()
-    for i in 0..lines.len() {
-        let row = lines[i]
-        if row.starts_with("##") { label(mut v, "$i", row.replace("#", "").trim(), 21.0, PRIMARY, true) }
-        else if !row.is_empty() { paragraph(mut v, "$i", row, 460.0) }
+priv fn article(mut v: ui.View<Msg>, text: str, notes: bool = false) {
+    let rows = text.lines()
+    let body = ""
+    for i in 0..(rows.len() + 1) {
+        let row = rows.get(i) ?? ""
+        if row.is_empty() || row.starts_with("##") || row.starts_with("- ") {
+            if !body.is_empty() { paragraph(mut v, "body-$i", body, 460.0); body = "" }
+            if row.starts_with("##") { label(mut v, "$i", row.replace("#", "").trim(), 21.0, PRIMARY, true); continue }
+            if row.is_empty() { continue }
+        }
+        let line = row.clone()
+        if notes {
+            line = line.replace("`", "").replace("*", "")
+            if line.starts_with("- ") { line = "• ${line[2..line.len()]}" }
+            let parts = line.split("](")
+            line = parts[0].replace("[", "")
+            for j in 1..parts.len() {
+                let tail = parts[j].split(")")
+                if tail.len() > 1 { line.push(tail[1].replace("[", "")) }
+            }
+        }
+        if !body.is_empty() { body.push(" ") }
+        body.push(line.trim())
     }
 }
 
@@ -174,7 +195,7 @@ priv fn extras(s: State, mut v: ui.View<Msg>) {
         }
         .Patch => {
             label(mut v, "section", "THE OLD REPUBLIC", 14.0, ACCENT, true)
-            article(mut v, s.res.texts.get("notes") ?? "No cached notes")
+            article(mut v, s.res.texts.get("notes") ?? "No cached notes", true)
         }
         .Legal => {
             if s.detail.is_empty() {
@@ -185,9 +206,11 @@ priv fn extras(s: State, mut v: ui.View<Msg>) {
                     }
                 }
                 section(mut v, "OPEN SOURCE LICENSES") { mut v =>
-                    for name in ["SWTOR on Mac", "Blood", "barlowcondensed", "inter", "lucide-icons", "phosphor-icons", "tabler"] {
-                        let id = v.scope_id().child(name).child("button")
-                        tool(mut v, name, "View", .Inspect(name.clone(), id))
+                    let files = ["SWTOR on Mac", "Blood", "barlowcondensed", "inter", "lucide-icons", "phosphor-icons", "tabler"]
+                    let names = ["SWTOR on Mac · zlib", "Blood · MIT", "Barlow Condensed · OFL", "Inter · OFL", "Lucide · ISC and MIT", "Phosphor · MIT", "Tabler · MIT"]
+                    for i in 0..files.len() {
+                        let id = v.scope_id().child(names[i]).child("button")
+                        tool(mut v, names[i], "View", .Inspect(files[i].clone(), id))
                     }
                 }
                 let id = v.scope_id().child("settings")
@@ -283,14 +306,26 @@ priv fn confirmation(s: State, mut v: ui.View<Msg>, kind: Stage) {
     v.col("modal", ui.Box { h: .Fill, justify: .Center, align: .Center, style }) { mut v =>
         v.key(.Escape, ui.Mods {}, .Close)
         v.key(.Char { ch: 'q' }, ui.Mods { cmd: true }, .Quit)
-        let dialog = v.style(panel_style(rgb(0x1b171b), 22.0))
+        let dialog = v.style(ui.Style {
+            gradient: .Some(ui.Gradient { from: rgb(0x241e22), to: rgb(0x151215), vertical: true }),
+            ..panel_style(rgb(0x1b171b), 22.0)
+        })
         v.col("dialog", ui.Box { w: .Fixed(392.0), h: .Fixed(212.0), gap: 12.0, pad: ui.Insets.all(24.0), style: dialog }) { mut v =>
-            label(mut v, "title", title, 28.0, PRIMARY, true)
+            label(mut v, "title", title, 20.0, PRIMARY, false, -0.55)
             paragraph(mut v, "question", question, 340.0)
             v.space()
-            v.row("buttons", ui.Box { gap: 12.0, justify: .End }) { mut v =>
-                pill(mut v, "cancel", "Cancel", .Close)
-                pill(mut v, "confirm", action, .Confirm(kind), true, can_write(s.m))
+            v.row("buttons", ui.Box { h: .Fixed(38.0), gap: 10.0 }) { mut v =>
+                for cancel in [true, false] {
+                    let text = if cancel { "Cancel" } else { action.clone() }
+                    let style = v.style(panel_style(rgb(if cancel { 0x332e31 } else { ACTIVE }), 38.0))
+                    v.row(if cancel { "cancel" } else { "confirm" }, ui.Box { h: .Fill, align: .Center, justify: .Center, style }) { mut v =>
+                        label(mut v, "label", text, 14.0)
+                    }
+                    if cancel || can_write(s.m) {
+                        v.on_click(if cancel { .Close } else { .Confirm(kind) })
+                        v.describe_click_label(text)
+                    }
+                }
             }
         }
         v.describe_dialog()

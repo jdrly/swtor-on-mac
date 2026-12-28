@@ -61,10 +61,8 @@ priv fn tab_id(tab: Panel) -> ui.Id {
 
 priv fn schedule(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.epoch += 1
-    let stage = s.m.stage
-    if !s.m.live && !s.m.collecting && !movable(s.m) { return }
-    if stage == .Ready || s.m.live || s.m.collecting || page(stage).right.is_empty() || stage == .Check {
-        cmds.after(std.time.millis(100), .Tick(s.epoch))
+    if s.m.live || s.m.collecting || (s.m.stage == .Ready && movable(s.m)) {
+        cmds.after(std.time.millis(if movable(s.m) { 100 } else { 1000 }), .Tick(s.epoch))
     }
 }
 
@@ -105,13 +103,8 @@ priv fn action(mut m: Model, stage: Stage, second: bool) {
             if second && stage == .Offline { check_updates(mut m) }
         }
         .Restart => {
-            if second {
-                m.updates.accepted = true
-                if release_update(mut m, false, false) == .Install {
-                    m.stage = .Updated
-                    m.updates = Updates { session: m.updates.session }
-                }
-            } else { m.stage = if m.live { .Running } else { m.return_stage } }
+            if second { m.updates.accepted = true }
+            else { m.stage = if m.live { .Running } else { m.return_stage } }
         }
         .Install | .InstallError => m.stage = .Installing
         .Legacy => m.stage = .Upgrade
@@ -180,13 +173,7 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         }
         .ReduceMotion => { s.m.reduce_motion = !s.m.reduce_motion; rearm = true }
         .Prepared(id, ok, live) => prepared(mut s.m, id, ok, live)
-        .Observe(live) => {
-            observe(mut s.m, live)
-            if !live && release_update(mut s.m, false, false) == .Install {
-                s.m.stage = .Updated
-                s.m.updates = Updates {}
-            }
-        }
+        .Observe(live) => observe(mut s.m, live)
         .Action(stage, second) => action(mut s.m, stage, second)
         .Ask(stage, id) => {
             if s.m.panel == .Tools && can_write(s.m) {
@@ -216,17 +203,22 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         }
         .Tick(epoch) => {
             if epoch != s.epoch { return move cmds }
-            s.tick += 1
-            if s.m.live && s.tick % 10 == 0 { s.m.elapsed += 1 }
-            if s.m.collecting && s.tick % 20 == 0 {
+            let previous = s.tick
+            s.tick += if movable(s.m) { 1 } else { 10 }
+            if s.m.live && s.tick / 10 != previous / 10 { s.m.elapsed += 1 }
+            if s.m.collecting && s.tick / 20 != previous / 20 {
                 s.m.collecting = false
                 s.m.notice = "Preview · No archive written"
             }
-            if movable(s.m) || s.m.live || s.m.collecting { cmds.after(std.time.millis(100), .Tick(epoch)) }
+            rearm = true
         }
         .Advance(epoch, stage) => {
             if s.transition == epoch && s.m.stage == stage { simulate(mut s.m, stage) }
         }
+    }
+    if s.m.updates.accepted && release_update(mut s.m, false, false) == .Install {
+        s.m.stage = .Updated
+        s.m.updates = Updates { session: s.m.updates.session }
     }
     if first && !s.m.pending.is_empty() { cmds.after(std.time.millis(350), .Saved(s.m.pending[0].id, true)) }
     if begin && s.m.confirm.is_some() {

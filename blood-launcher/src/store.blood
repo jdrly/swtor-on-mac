@@ -90,7 +90,6 @@ priv fn settings_changes(p: Settings, hive: str) -> Option<Vec<Change>> {
     ])
 }
 
-// The sandbox is created by the caller, never inferred from HOME or from app arguments.
 priv fn safe(root: str, name: str) -> bool needs { std.sys.Fs } {
     if root == "/" || !root.starts_with("/") || name.contains("\0") || name.contains("\\") { return false }
     if (std.sys.Fs.resolve(root) ?? return false) != root { return false }

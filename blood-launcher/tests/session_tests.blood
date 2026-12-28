@@ -20,7 +20,7 @@ test "pass only the selected environment to a disposable process and reap on exi
         assert helper.route == .Helper && !helper.env.contains("FEX_FOLDCFGDISPATCH=1")
         for dx12 in [true, false] {
             for battery in [true, false] {
-                let plan = route(p, args, dx12, battery, false)
+                let plan = route(p, args, dx12, battery, false, true)
                 let cmd = std.sys.command("/usr/bin/printenv")
                 cmd.env = .Some(plan.env.clone())
                 let result = session(move cmd, false)?
@@ -34,6 +34,9 @@ test "pass only the selected environment to a disposable process and reap on exi
                         assert plan.config == (if battery { "d3d12.preferredMaxFrameRate = 120\n" } else { "" })
                     } else {
                         assert !out.stdout.contains("\nMULLION_")
+                        assert out.stdout.contains("SWTOR_VSYNC=1\n") && out.stdout.contains("SWTOR_METALFX=1\n")
+                        assert out.stdout.contains("SWTOR_OVERLAY=fps,frametime,draws,version:top-right:0,0\n")
+                        assert out.stdout.contains("D9MT_STATE_CACHE_SEED=$HOME/$SEED\n")
                         assert out.stdout.contains("D9MT_SCENE_SCALE=0.6666667") && out.stdout.contains("D9MT_OVERLAY=")
                         assert out.stdout.contains(if battery { "D9MT_FPS_CAP=120\n" } else { "D9MT_FPS_CAP=0\n" })
                         assert out.stdout.contains("d3d9.presentInterval=1;d3d9.allowOutOfRangeVsDefs=True")

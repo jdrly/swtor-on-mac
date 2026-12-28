@@ -15,9 +15,11 @@ priv fn leaf(path: str) -> str {
     parts.pop() ?? ""
 }
 
-priv fn route(p: Settings, args: Vec<str>, available: bool, battery: bool, fallback: bool) -> Launch {
+priv const SEED: str = "engine-arm64/d9mt/swtor-seed-common.d9mtstate"
+
+priv fn route(p: Settings, args: Vec<str>, available: bool, battery: bool, fallback: bool, seed_present: bool = false) -> Launch {
     if fallback || args.len() < 2 { return Launch { route: .Stock, argv: args.clone() } }
-    let plan = Launch { route: .Helper, argv: args.slice(1, args.len()), env: ["SWTOR_WRAPPED=1", "FEX_HARDWARE_TSO=1", "WINEDEBUG=-all"] }
+    let plan = Launch { route: .Helper, argv: args.slice(1, args.len()), env: ["SWTOR_WRAPPED=1", "FEX_HARDWARE_TSO=1"] }
     let cache = "home/Library/Caches/SWTOR on Mac/arm64"
     plan.env.push("WINEPREFIX=$HOME/$PREFIX")
     plan.env.push("SWTOR_ENGINE=$HOME/engine-arm64/wine.app/Contents/SharedSupport/wine")
@@ -32,10 +34,12 @@ priv fn route(p: Settings, args: Vec<str>, available: bool, battery: bool, fallb
     let program = plan.argv.get(index) ?? ""
     let game = leaf(program)
     if game != "swtor.exe" && game != "swtor_RC2.exe" {
+        plan.env.push("WINEDEBUG=-all")
         plan.env.push(compat.clone())
         plan.env.push("WINEDLLOVERRIDES=d3d9=b")
         return move plan
     }
+    plan.env.push(if p.enabled("native_fullscreen") { "WINEDEBUG=-all,warn+nativefs" } else { "WINEDEBUG=-all" })
     let dx12 = game == "swtor_RC2.exe" || (!p.dx9() && available)
     if dx12 && game == "swtor.exe" {
         plan.argv[index] = "${program[0..program.len() - game.len()]}swtor_RC2.exe"
@@ -67,6 +71,9 @@ priv fn route(p: Settings, args: Vec<str>, available: bool, battery: bool, fallb
     } else {
         plan.route = .D9
         plan.env.push("WINEDLLOVERRIDES=d3d9=n,b")
+        plan.env.push("SWTOR_VSYNC=${p.value("vsync")}")
+        plan.env.push("SWTOR_METALFX=${p.value("metalfx")}")
+        if seed_present { plan.env.push("D9MT_STATE_CACHE_SEED=$HOME/$SEED") }
         plan.env.push("D9MT_FPS_CAP=$fps")
         plan.env.push("D9MT_AIR_CACHE=$cache/d9mt/air-cache.sqlite3")
         plan.env.push("D9MT_PSO_ARCHIVE_DIR=$cache/d9mt/pso")
@@ -75,6 +82,7 @@ priv fn route(p: Settings, args: Vec<str>, available: bool, battery: bool, fallb
         plan.env.push("DXVK_CONFIG=d3d9.presentInterval=${p.value("vsync")};d3d9.allowOutOfRangeVsDefs=True")
         if p.enabled("metalfx") { plan.env.push("D9MT_SCENE_SCALE=0.6666667") }
         if p.enabled("overlay") {
+            plan.env.push("SWTOR_OVERLAY=${p.value("overlay_lines")}:${p.value("overlay_position")}:${p.value("overlay_x")},${p.value("overlay_y")}")
             plan.env.push("D9MT_OVERLAY=${p.value("overlay_lines")}")
             plan.env.push("D9MT_OVERLAY_POS=${p.value("overlay_position")}")
             plan.env.push("D9MT_OVERLAY_OFFSET=${p.value("overlay_x")},${p.value("overlay_y")}")
@@ -105,7 +113,10 @@ priv fn receipt(dir: std.r#test.TempDir, inv: Inventory, plan: Launch, args: Vec
     let hive = read_text(root, "$HOME/$HIVE") ?? return .None
     if sync_driver(hive, p) != .Some(hive.clone()) { return .None }
     if read_text(root, "$HOME/$IDENTITY") != .Some("cz.jandrly.swtoronmac.swtor") { return .None }
-    let expected = route(p, args, dx12, battery, false)
+    if !safe(root, "$HOME/$SEED") { return .None }
+    let seeded = std.sys.Fs.exists("$root/$HOME/$SEED") ?? return .None
+    if seeded && (std.sys.Fs.stat("$root/$HOME/$SEED") ?? return .None).kind != .File { return .None }
+    let expected = route(p, args, dx12, battery, false, seeded)
     if plan.route != expected.route || plan.env != expected.env || plan.config != expected.config || plan.argv != expected.argv { return .None }
     if plan.route != .D9 && plan.route != .D12 { return .None }
     for file in [DLL, ENGINE] {

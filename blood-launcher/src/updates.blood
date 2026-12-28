@@ -48,8 +48,6 @@ priv fn advance(mut m: Model, ticket: u64, bytes: u64, extracting: bool) {
     if bytes <= std.u64.MAX - m.updates.received { m.updates.received += bytes }
 }
 
-// I consume each continuation before returning it to the caller. A relaunch request
-// can arrive synchronously while I am answering the ready-to-install reply.
 priv fn release_update(mut m: Model, busy: bool, uncertain: bool) -> Reply {
     if !m.updates.accepted { return .Wait }
     if m.live || busy || uncertain || m.collecting || m.queued || !m.pending.is_empty() || m.failed || m.attempt != 0 {

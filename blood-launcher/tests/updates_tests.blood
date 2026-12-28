@@ -52,3 +52,20 @@ test "download byte counts stop at extraction, Later grants no restart consent" 
     play(mut m)
     assert m.stage == .Starting && release_update(mut m, false, false) == .Wait
 }
+
+test "the window resumes a restart after collection and retires a check on game exit" {
+    let w = ui.Scene.open<Msg>(512, 1100.0, 700.0)
+    let s = State { m: fixture("restart") }
+    ui.dispatch_with(mut w, mut s, .Collect, draw, on)
+    ui.dispatch_with(mut w, mut s, .Action(.Restart, true), draw, on)
+    assert s.m.stage == .Later && s.m.collecting
+    for i in 0..20 { ui.dispatch_with(mut w, mut s, .Tick(s.epoch), draw, on) }
+    assert s.m.stage == .Updated && !s.m.collecting && !s.m.updates.accepted
+    s.m = fixture("running")
+    ui.dispatch_with(mut w, mut s, .Check, draw, on)
+    let old = s.transition
+    ui.dispatch_with(mut w, mut s, .Observe(false), draw, on)
+    ui.dispatch_with(mut w, mut s, .Check, draw, on)
+    ui.dispatch_with(mut w, mut s, .Advance(old, .Check), draw, on)
+    assert s.m.stage == .Check && s.transition != old
+}

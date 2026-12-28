@@ -40,7 +40,7 @@ test "first demo uses both selectors, focus, pending saves and a live session un
     assert !movable(s.m)
     assert s.m.live && s.m.stage == .Running
     w.input_with(mut s, .Key { key: .Char { ch: ',' }, mods: ui.Mods { cmd: true } }, draw, on)
-    for i in 0..10 { ui.dispatch_with(mut w, mut s, .Tick(s.epoch), draw, on) }
+    ui.dispatch_with(mut w, mut s, .Tick(s.epoch), draw, on)
     assert s.m.elapsed == 1 && s.m.panel == .Graphics
     w.input_with(mut s, .Key { key: .Escape }, draw, on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)

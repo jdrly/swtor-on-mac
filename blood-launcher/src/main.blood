@@ -11,7 +11,6 @@ priv fn ramp(x: f32, a: f32, b: f32, left: f32, right: f32) -> f32 {
     left + (right - left) * ((x - a) / (b - a))
 }
 
-// I composite the two scrims once in the artwork's sRGB space, before GPU upload.
 priv fn shade(mut img: image.Image) {
     let weights = Vec.new<f32>()
     for i in 0..img.w.to_u64() {

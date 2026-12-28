@@ -78,8 +78,6 @@ priv fn suspicious_text(data: Vec<u8>, private_words: Vec<str>) -> bool {
     false
 }
 
-// I export counters, never a free-form log line or an argument. Even a valid
-// checksum cannot establish that an arbitrary cache contains no personal text.
 priv fn collect(log: str, cache: [u8], mut consent: bool, private_words: Vec<str> = []) -> Vec<u8> fails { zip.Error } {
     let allowed = consent
     consent = false

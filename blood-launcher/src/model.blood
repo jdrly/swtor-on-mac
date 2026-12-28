@@ -85,6 +85,7 @@ priv fn prepared(mut m: Model, id: u64, valid: bool, already_live: bool) {
 }
 
 priv fn observe(mut m: Model, live: bool) {
+    if m.stage == .Check || m.updates.acknowledgement { let _ = dismiss(mut m) }
     m.live = live
     m.elapsed = 0
     m.attempt = 0
