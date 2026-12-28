@@ -14,7 +14,7 @@
           "name": "Revan"
         }
       ],
-      "specular": true,
+      "specular": false,
       "translucency": {
         "enabled": false,
         "value": 0
