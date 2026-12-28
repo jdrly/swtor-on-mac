@@ -769,6 +769,7 @@ STANDIN
   check "helpers get no game identity" grep -Fxq helper "$d/home/launch"
   check "only current runtime controls" eval '[ "$(grep -Ec "^(D9MT_|MULLION_)" "$som/env-arm64")" = 0 ]'
   fx_030_receipt
+  fx_prewarm
   fx_mac_driver n n n 2 >"$d/large.reg"
   fx_030 ok install
   check "reinstall keeps the large cursor" cmp "$d/large.reg" "$prefix/mac-driver.reg"

@@ -46,3 +46,4 @@ This table is the status source of truth. Update both it and the ADR's frontmatt
 | [0013](0013-arm64-dx9-overlay-and-shaders.md) | I keep the DirectX 9 overlay optional and restore shader compatibility | `accepted` |
 | [0014](0014-arm64-cursor-size.md) | I preserve Cursor Size when switching 0.3 builds | `accepted` |
 | [0015](0015-dx9-pipeline-seed.md) | I verify the bundled DX9 pipeline seed and ask before exporting recipes | `accepted` |
+| [0016](0016-offline-dx9-prewarm.md) | I prepare DirectX 9 shaders before opening the launcher | `accepted` |

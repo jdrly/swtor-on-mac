@@ -66,6 +66,7 @@ components_match() {
 
 stage_components() {
   local tree=$WORK/engine lib dst file lock_hash helper=$BACKEND/../helpers/hold-launcher
+  local tool=d9mt/aarch64-windows/d9mt-prewarm.exe tool_hash=""
   local seed=d9mt/swtor-seed-common.d9mtstate seed_hash=""
   proto_step engine active "Checking components"
   if ! components_match; then
@@ -84,6 +85,16 @@ stage_components() {
       $2 == seed { if (++seen > 1 || $0 != hash) exit 1 }
       END { if (!seen && hash != "") exit 1 }
     ' "$SOURCE/MANIFEST" || die "DX9 seed mismatch"
+    if [ -e "$SOURCE/$tool" ]; then
+      [ -s "$SOURCE/$tool" ] || die "Empty DX9 helper"
+      mkdir -p "$tree/d9mt"
+      install -m 644 "$SOURCE/$tool" "$tree/d9mt/d9mt-prewarm.exe"
+      tool_hash=$(cd "$tree" && "${SHA[@]}" <d9mt/d9mt-prewarm.exe)
+    fi
+    awk -v tool="$tool" -v hash="${tool_hash%% *}" '
+      $2 == tool { if (++seen > 1 || $1 != hash) exit 1 }
+      END { if (!seen && hash != "") exit 1 }
+    ' "$SOURCE/MANIFEST" || die "DX9 helper mismatch"
     if [ -n "$ROOT" ] && [ -n "${SWTOR_ON_MAC_COMPONENT_SOURCE:-}" ]; then
       cp -RP "$SOURCE/wine.app" "$tree/"
       helper=$SOURCE/hold-launcher
@@ -107,6 +118,7 @@ stage_components() {
       "$SOURCE/fex/aarch64-windows/libarm64ecfex.dll" "$SOURCE/d9mt/aarch64-windows/d9mtmetal.dll" "$lib/aarch64-windows/"
     install -m 644 "$SOURCE/fex/aarch64-windows/libarm64ecfex.dll" "$lib/aarch64-windows/xtajit64.dll"
     install -m 644 "$SOURCE/d9mt/aarch64-windows/d3d9.dll" "$tree/d3d9.dll"
+    if [ -n "$tool_hash" ]; then ln "$tree/d3d9.dll" "$tree/d9mt/d3d9.dll"; fi
     install -m 755 "$SOURCE/mullion/aarch64-unix/winemetal.so" "$dst/aarch64-unix/"
     for file in d3d12 d3d12core d3d11 d3d10core dxgi winemetal; do
       install -m 644 "$SOURCE/mullion/aarch64-windows/$file.dll" "$dst/aarch64-windows/"

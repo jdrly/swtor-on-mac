@@ -42,6 +42,7 @@ for kind in $kinds; do
   fi
 done
 
+prewarm=d9mt/aarch64-windows/d9mt-prewarm.exe
 seed=d9mt/swtor-seed-common.d9mtstate
 files="wine/ntdll/ntdll.so wine/macdrv/winemac.so wine/d3dx9/d3dx9_43.dll
 fex/aarch64-windows/libarm64ecfex.dll fex/aarch64-windows/libwow64fex.dll fex/aarch64-unix/libarm64ecfex.so
@@ -58,6 +59,7 @@ validate() {
   [ -d "$root" ] && [ ! -L "$root" ] || die "missing component tree"
   unsafe=$(find "$root" ! -type d ! -type f -print)
   [ -z "$unsafe" ] || die "unexpected link or special file"
+  if [ -e "$root/$prewarm" ]; then [ -s "$root/$prewarm" ] || die "empty DX9 helper"; fi
   if [ -e "$root/$seed" ]; then
     [ -f "$root/$seed" ] && [ -s "$root/$seed" ] || die "invalid DX9 seed"
   fi
@@ -101,6 +103,7 @@ manifest() (
   for file in $files; do
     case "$file" in *.dll|*.so) binaries+=("$file") ;; esac
   done
+  if [ -f "$prewarm" ]; then binaries+=("$prewarm"); fi
   if [ -f "$seed" ]; then binaries+=("$seed"); fi
   if [ "$(uname -s)" = Darwin ]; then shasum -a 256 "${binaries[@]}"
   else sha256sum "${binaries[@]}"; fi
