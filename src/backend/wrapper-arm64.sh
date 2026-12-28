@@ -78,6 +78,7 @@ if [ "$game" != swtor.exe ] && [ "$game" != swtor_RC2.exe ]; then
   exec "$runtime/bin/wine" "$@"
 fi
 export FEX_HARDWARETSOSYSCALLS=keep
+export FEX_FOLDCFGDISPATCH=1
 export WINE_HEAT_WAKE=eventcount
 
 heat_logs_safe() (
