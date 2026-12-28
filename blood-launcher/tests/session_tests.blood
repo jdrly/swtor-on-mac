@@ -1,5 +1,10 @@
 namespace swtor
 
+priv fn authorized(text: str, code: u8) -> bool {
+    let frames = Frames {}
+    feed(mut frames, "prepare-play", text) && complete(frames, "prepare-play", code == 0)
+}
+
 test "allow one terminal authorization only and fail closed on busy, partial and duplicate output" {
     let line = "@ready broadsword-mac /$OFFICIAL\n"
     let prefix = "@protocol 1\n@step verify active Checking the installation\n@step verify done Ready to play\n"

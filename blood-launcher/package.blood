@@ -1,7 +1,22 @@
 Package {
     name: "swtor"
     entry: "swtor.main"
+    ffi: .Some { value: Ffi {
+        symbols: [
+            "NSDate", "distantFuture", "timeIntervalSinceNow", "NSApplication", "NSUserDefaults",
+            "NSString", "NSImage", "NSWorkspace", "NSURL", "sharedApplication", "standardUserDefaults",
+            "stringWithUTF8String:", "stringForKey:", "isEqualToString:", "setObject:forKey:", "alloc",
+            "initWithContentsOfFile:", "release", "setApplicationIconImage:", "sharedWorkspace",
+            "accessibilityDisplayShouldReduceMotion", "accessibilityDisplayShouldReduceTransparency",
+            "fileURLWithPath:", "openURL:", "selectFile:inFileViewerRootedAtPath:", "runningApplications",
+            "count", "objectAtIndex:", "bundleIdentifier", "executableURL", "bundleURL",
+            "lastPathComponent", "lowercaseString", "isTerminated", "activateWithOptions:",
+            "objc_autoreleasePoolPush", "objc_autoreleasePoolPop"
+        ]
+        macos: Link { frameworks: ["AppKit", "Foundation"] }
+    } }
     deps: [
+        Dep { name: "motion", source: .Blood },
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "image", source: .Blood },
         Dep { name: "zip", source: .Blood }

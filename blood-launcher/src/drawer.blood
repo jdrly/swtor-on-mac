@@ -95,13 +95,13 @@ priv fn ask(s: State, mut v: ui.View<Msg>, name: str, title: str, kind: Stage) {
 
 priv fn tools(s: State, mut v: ui.View<Msg>) {
     section(mut v, "SWTOR ON MAC") { mut v =>
-        tool(mut v, "Launcher Updates", if s.m.updates.ready { "Update Ready" } else { "Check Now" }, .Check, s.m.live || can_write(s.m))
+        tool(mut v, "Launcher Updates", if s.m.updates.ready { "Update Ready" } else { "Check Now" }, .Check, !s.real && (s.m.live || can_write(s.m)))
         line(mut v, "updates")
         toggle(mut v, "auto", "Automatic Updates", "Off in development builds", false, false, .Check)
         line(mut v, "debug")
         setting(s, mut v, "debug_logging", "Debug Logging")
         line(mut v, "logs")
-        tool(mut v, "Diagnostics", if s.m.collecting { "Collecting…" } else { "Collect Logs" }, .Collect, !s.m.collecting)
+        tool(mut v, "Diagnostics", if s.m.collecting { "Collecting…" } else { "Collect Logs" }, .Collect, !s.m.collecting && request(s).is_empty())
         line(mut v, "game")
         tool(mut v, "Game Files", "Open Game Folder", .Link("Game folder"))
         line(mut v, "engine")
@@ -168,12 +168,41 @@ priv fn article(mut v: ui.View<Msg>, text: str, notes: bool = false) {
     }
 }
 
+priv fn picker(s: State, mut v: ui.View<Msg>) {
+    let keys = dock_keys()
+    let names = ["Old Republic", "Revan", "Darth Malgus", "Darth Jadus"]
+    label(mut v, "icon-title", "APP ICON", 14.0, ACCENT, true, 1.1)
+    for row in 0..2 {
+        v.row("icons-$row", ui.Box { h: .Fixed(116.0), gap: 12.0 }) { mut v =>
+            for i in (row * 2)..(row * 2 + 2) {
+                let key = keys[i]
+                let selected = s.chosen == key
+                let style = v.style(ui.Style {
+                    border: .Some(if selected { rgb(ACCENT) } else { rgb(0xffffff, 0.12) }),
+                    border_w: 2.0, radius: 16.0, bg: .Some(rgb(if selected { 0x331d1d } else { 0x221f22 })),
+                    hover_bg: .Some(rgb(0x413135)), pressed_opacity: .Some(0.8), animate: movable(s.m)
+                })
+                v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 7.0, style }) { mut v =>
+                    icon(s, mut v, key, 76.0)
+                    label(mut v, "title", names[i], 14.0, if selected { PRIMARY } else { MUTED })
+                }
+                v.on_click(.Dock(key.clone()))
+                v.describe_click_label(names[i])
+                v.describe_radio(selected)
+            }
+        }
+    }
+}
+
 priv fn extras(s: State, mut v: ui.View<Msg>) {
     match s.m.panel {
-        .Launcher => section(mut v, "ACCESSIBILITY") { mut v =>
-            toggle(mut v, "motion", "Launcher Animations", "Reduce Motion takes precedence.", s.m.animations, true, .Motion)
-            toggle(mut v, "reduce", "Reduce Motion", "", s.m.reduce_motion, true, .ReduceMotion)
-            toggle(mut v, "opaque", "Reduce Transparency", "", s.m.opaque, true, .Transparency)
+        .Launcher => {
+            picker(s, mut v)
+            section(mut v, "ACCESSIBILITY") { mut v =>
+                toggle(mut v, "motion", "Launcher Animations", "Reduce Motion takes precedence.", s.m.animations, true, .Motion)
+                toggle(mut v, "reduce", "Reduce Motion", "", s.m.reduce_motion || s.m.system_motion, !s.m.system_motion, .ReduceMotion)
+                toggle(mut v, "opaque", "Reduce Transparency", "", s.m.opaque || s.system_opaque, !s.system_opaque, .Transparency)
+            }
         }
         .Social => {
             for group in ["DISCORD", "WEBSITES"] {
@@ -225,6 +254,15 @@ priv fn extras(s: State, mut v: ui.View<Msg>) {
 }
 
 priv fn tab_bar(s: State, mut v: ui.View<Msg>) {
+    v.stack("navigation", ui.Box { h: .Fixed(64.0) }) { mut v =>
+        let panels = tabs()
+        let pos: f32 = 0.0
+        for i in 0..4 { if s.m.panel == panels[i] { pos = i.to_f32() } }
+        let x = v.spring("selected", pos, motion.GLIDE)
+        v.row("indicator", ui.Box { h: .Fill, pad: ui.Insets { left: 10.0 + 123.0 * x, top: 3.0, bottom: 3.0 } }) { mut v =>
+            let bg = v.style(panel_style(rgb(0x381d1e), 14.0))
+            v.rect("pill", ui.Box { h: .Fill, w: .Fixed(123.0), style: bg })
+        }
     v.row("tabs", ui.Box { h: .Fixed(64.0), pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
         let panels = tabs()
         let icons = ["monitor", "keyboard", "wrench", "app-window"]
@@ -232,7 +270,7 @@ priv fn tab_bar(s: State, mut v: ui.View<Msg>) {
             let item = panels[i]
             let active = s.m.panel == item
             let name = tab_name(item)
-            let style = v.style(ui.Style { bg: if active { .Some(rgb(0x32191a)) } else { .None }, hover_bg: .Some(rgb(0x34282b)) })
+            let style = v.style(ui.Style { radius: 14.0, hover_bg: .Some(rgb(0x514042, 0.35)), pressed_opacity: .Some(0.78) })
             v.col(name, ui.Box { h: .Fill, align: .Center, justify: .End, gap: 6.0, style }) { mut v =>
                 icon(s, mut v, icons[i], 18.0)
                 label(mut v, "tab", name, 12.5, if active { PRIMARY } else { MUTED })
@@ -245,21 +283,25 @@ priv fn tab_bar(s: State, mut v: ui.View<Msg>) {
             v.on_key(.Left, ui.Mods {}, .Tab(panels[(i + 3) % 4]))
         }
     }
+    }
 }
 
 priv fn drawer(s: State, mut v: ui.View<Msg>) {
     let settings = tabs().contains(s.m.panel)
-    let overlay = v.style(ui.Style { overlay: true, bg: .Some(rgb(0, 0.208)) })
-    v.row("overlay", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.all(12.0), style: overlay }) { mut v =>
+    let amount = s.drawer_amount
+    let shift = 524.0 * (1.0 - amount) * (1.0 - amount) * (1.0 - amount)
+    let gap = v.width() - 536.0 + shift
+    let overlay = v.style(ui.Style { overlay: true, bg: .Some(rgb(0, 0.208 * amount)) })
+    v.row("overlay", ui.Box { h: .Fill, justify: .Start, pad: ui.Insets.all(12.0), style: overlay }) { mut v =>
         v.key(.Escape, ui.Mods {}, .Close)
         if s.m.confirm.is_none() { shortcuts(mut v) }
-        v.rect("scrim", ui.Box { h: .Fill })
+        v.rect("scrim", ui.Box { w: .Fixed(gap), h: .Fill })
         v.on_click(.Close)
         v.describe_click_label("Close panel")
-        let alpha: f32 = if s.m.opaque { 1.0 } else { 0.995 }
+        let alpha: f32 = if s.frost { 0.83 } else { 1.0 }
         let sheet = v.style(ui.Style {
             gradient: .Some(ui.Gradient { from: rgb(0x161217, alpha), to: rgb(0x0b090d, alpha), vertical: true }),
-            frost: if s.m.opaque { 0.0 } else { 32.0 }, fade_enter: movable(s.m), animate: movable(s.m),
+            opacity: amount,
             ..panel_style(rgb(0x100e11, alpha), 28.0)
         })
         v.col("sheet", ui.Box { w: .Fixed(512.0), h: .Fill, style: sheet }) { mut v =>
@@ -271,7 +313,8 @@ priv fn drawer(s: State, mut v: ui.View<Msg>) {
             }
             if settings { tab_bar(s, mut v) }
             line(mut v, "head")
-            v.scroll(tab_name(s.m.panel), ui.Box { h: .Fill, pad: ui.Insets.xy(22.0, 14.0), gap: 14.0 }) { mut v =>
+            let tab = v.style(ui.Style { fade_enter: movable(s.m), fade_exit: movable(s.m) })
+            v.scroll(tab_name(s.m.panel), ui.Box { h: .Fill, style: tab, pad: ui.Insets.xy(22.0, 14.0), gap: 14.0 }) { mut v =>
                 match s.m.panel {
                     .Graphics => graphics(s, mut v)
                     .Input => input_settings(s, mut v)
@@ -302,11 +345,12 @@ priv fn confirmation(s: State, mut v: ui.View<Msg>, kind: Stage) {
         .Rollback => ("Roll back to 0.1.x?", "Restore the previous launcher hook and settings?", "Roll back")
         _ => ("Uninstall SWTOR on Mac?", "Remove the engine and settings and restore the official launcher? I keep your prefix.", "Uninstall")
     }
-    let style = v.style(ui.Style { overlay: true, bg: .Some(rgb(0x050306, 0.60)) })
+    let style = v.style(ui.Style { overlay: true, opacity: s.modal_amount, bg: .Some(rgb(0x050306, 0.60)) })
     v.col("modal", ui.Box { h: .Fill, justify: .Center, align: .Center, style }) { mut v =>
         v.key(.Escape, ui.Mods {}, .Close)
         v.key(.Char { ch: 'q' }, ui.Mods { cmd: true }, .Quit)
         let dialog = v.style(ui.Style {
+            scale: 0.92 + 0.08 * s.modal_amount,
             gradient: .Some(ui.Gradient { from: rgb(0x241e22), to: rgb(0x151215), vertical: true }),
             ..panel_style(rgb(0x1b171b), 22.0)
         })

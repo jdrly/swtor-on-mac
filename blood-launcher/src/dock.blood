@@ -1,0 +1,43 @@
+namespace swtor
+
+priv fn dock_keys() -> Vec<str> { ["republic", "revan", "malgus", "jadus"] }
+
+priv fn mask(x: f32, y: f32) -> f32 {
+    let a = x * x
+    let b = y * y
+    a * a * a + b * b * b
+}
+
+priv fn dock_art(source: image.Image) -> image.Image fails { image.Error } {
+    let tile = image.resize(source, 824, 824)?
+    let pixels = Vec.filled<u8>(1024 * 1024 * 4, 0)
+    for y in 56u64..980u64 {
+        for x in 56u64..968u64 {
+            let at = (1024 * y + x) * 4
+            let dx = (x.to_f32() - 511.5) / 412.0
+            let dy = (y.to_f32() - 511.5) / 412.0
+            let dist = mask(dx, dy - 0.024)
+            let shadow = std.num.clamp((1.42 - dist) * 100.0, 0.0, 48.0)
+            pixels[at + 3] = shadow.to_u8()
+            if x < 100 || x >= 924 || y < 100 || y >= 924 { continue }
+            let weight = std.num.clamp((1.0 - mask(dx, dy)) * 69.0 + 0.5, 0.0, 1.0)
+            if weight == 0.0 { continue }
+            let pos = ((y - 100) * 824 + x - 100) * 4
+            for i in 0..3 { pixels[at + i] = tile.pixels[pos + i] }
+            pixels[at + 3] = (weight * 255.0 + (1.0 - weight) * shadow + 0.5).to_u8()
+        }
+    }
+    image.Image { w: 1024, h: 1024, pixels: move pixels }
+}
+
+priv fn make_icons(folder: str, out: str) -> u8 needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all(out) ?? return 1
+    for key in dock_keys() {
+        let bytes = std.sys.Fs.read("$folder/dock-$key.png") ?? return 2
+        let src = image.decode(bytes, image.Caps.default()) ?? return 3
+        let icon = dock_art(src) ?? return 4
+        let png = image.png_encode(icon) ?? return 5
+        std.sys.Fs.write_atomic("$out/icon-$key.png", png) ?? return 6
+    }
+    0
+}

@@ -53,7 +53,8 @@ priv fn action_button(s: State, mut v: ui.View<Msg>, key: str, title: str, prima
         label(mut v, "title", title, if primary { 20.0 } else { 19.0 }, 0xffffff, true, 0.65)
     }
     let id = v.last_id()
-    if title == "MAINTENANCE" { v.on_click(.Open(.Tools, id)) }
+    if s.shaders { if !s.skipping { v.on_click(.Skip) } }
+    else if title == "MAINTENANCE" { v.on_click(.Open(.Tools, id)) }
     else { v.on_click(.Action(s.m.stage, primary)) }
     v.describe_click_label(title)
 }
@@ -66,7 +67,8 @@ priv fn wave(s: State, mut v: ui.View<Msg>) {
             let phase = if movable(s.m) { s.tick % 16 } else { 0 }
             for i in 0..46 {
                 let t = (i * 13 + i * i * 7 + phase) % 16
-                let h = 4.0 + std.num.min(t, 16 - t).to_f32() * 3.0
+                let target = 4.0 + std.num.min(t, 16 - t).to_f32() * 3.0
+                let h = v.spring("bar-$i", target, motion.SWIFT)
                 v.rect("$i", ui.Box { w: .Fixed(2.0), h: .Fixed(h), style })
                 v.decorative()
             }
@@ -100,9 +102,19 @@ priv fn task(mut v: ui.View<Msg>, p: Page, small: bool) {
 }
 
 priv fn stage(s: State, mut v: ui.View<Msg>, small: bool) {
-    let p = if s.m.stage == .Later && !s.m.live {
+    let p = if s.shaders {
+        Page { status: "STARTING", title: "Optimizing shaders...", detail: s.progress_label.clone(), right: if s.skipping { "SKIPPING…" } else { "SKIP" } }
+    } else if s.m.stage == .Later && !s.m.live {
         Page { status: "RESTART PENDING", title: "Finishing current work", detail: "The update will continue when the launcher is idle." }
     } else { page(s.m.stage) }
+    if s.real && !s.m.notice.is_empty() && (s.m.stage == .InstallError || s.m.stage == .Broken || s.m.stage == .Blocked || s.m.stage == .Retry) {
+        p.detail = ""
+    }
+    if s.real && p.right.is_empty() && !p.steps.is_empty() {
+        p.steps = []
+        p.percent = 0
+        p.detail = s.progress_label.clone()
+    }
     v.col("stage", ui.Box { w: .Fixed(364.0), h: .Fill }) { mut v =>
         v.row("status", ui.Box { h: .Fixed(26.0), align: .Center, gap: 8.0 }) { mut v =>
             let color: u32 = match s.m.stage {
@@ -120,8 +132,9 @@ priv fn stage(s: State, mut v: ui.View<Msg>, small: bool) {
                 })
             } else {
                 let period: u64 = if s.m.live { 16 } else { 28 }
-                let a = if movable(s.m) { 1.0 - std.num.min(s.tick % period, period - s.tick % period).to_f32() / period.to_f32() } else { 1.0 }
-                let dot = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(color, a)) })
+                let a = if s.m.stage == .Running && movable(s.m) { 1.0 - std.num.min(s.tick % period, period - s.tick % period).to_f32() / period.to_f32() } else { 1.0 }
+                let alpha = if s.m.stage == .Running && movable(s.m) { v.spring("pulse", a, motion.SWIFT) } else { 1.0 }
+                let dot = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(color, alpha)) })
                 v.rect("dot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: dot })
             }
             label(mut v, "label", p.status, 15.0, PRIMARY, true, 1.7)
@@ -137,6 +150,16 @@ priv fn stage(s: State, mut v: ui.View<Msg>, small: bool) {
                 .Ready | .Offer => segments(s, mut v, "renderer", "dx9 dx12", "DirectX 9|DirectX 12", 364.0)
                 .Running => wave(s, mut v)
                 _ => task(mut v, p, small)
+            }
+            if s.shaders || (s.real && s.progress > 0.0) {
+                let fraction = v.spring("fraction", s.progress, motion.SWIFT)
+                let track = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(0x403739)) })
+                v.row("live-progress", ui.Box { h: .Fixed(7.0), style: track }) { mut v =>
+                    let fill = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(ACCENT)) })
+                    v.rect("done", ui.Box { w: .Fixed(364.0 * fraction), h: .Fill, style: fill })
+                }
+                v.describe_range(s.progress, 0.0, 1.0)
+                label(mut v, "percent", "${(s.progress * 100.0).to_u64()}%", 14.0)
             }
             if !s.m.notice.is_empty() { label(mut v, "notice", s.m.notice, 13.0) }
         }
@@ -154,12 +177,16 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
     let h = v.height()
     let small = h < 645.0
     let x: f32 = if w < 900.0 { 32.0 } else { 60.0 }
-    let bg = v.style(ui.Style { bg: .Some(rgb(0x09080b)), radius: 16.0, clip_children: true })
+    let bg = v.style(ui.Style { bg: if s.frost { .None } else { .Some(rgb(0x09080b)) }, radius: 16.0, clip_children: true })
     v.stack("root", ui.Box { h: .Fill, style: bg }) { mut v =>
         let width = std.num.max(w * (1120.0 / 1100.0), h * 1.6)
-        v.row("cover", ui.Box { h: .Fill, align: .Center, justify: .End }) { mut v =>
-            v.image("background", ui.Size { w: width, h: width / 1.6 }, s.res.art)
-            v.decorative()
+        let visible = if s.frost { w - 524.0 * (1.0 - (1.0 - s.drawer_amount) * (1.0 - s.drawer_amount) * (1.0 - s.drawer_amount)) } else { w }
+        let clip = v.style(ui.Style { clip_children: true })
+        v.row("art", ui.Box { w: .Fixed(visible), h: .Fill, style: clip }) { mut v =>
+            v.row("cover", ui.Box { w: .Fixed(w), h: .Fill, align: .Center, justify: .End }) { mut v =>
+                v.image("background", ui.Size { w: width, h: width / 1.6 }, s.res.art)
+                v.decorative()
+            }
         }
         if w < 900.0 {
             let shade = rgb(0x09080b, 0.87)
@@ -175,12 +202,12 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
             v.spacer("gap", .Fill, .Fixed(if small { 12.0 } else { 31.0 }))
             footer(s, mut v)
         }
-        utilities(s, mut v)
+        if !s.frost { utilities(s, mut v) }
         if s.m.panel != .Closed { drawer(s, mut v) }
         if s.m.confirm is .Some(kind) { confirmation(s, mut v, kind) }
     }
     if s.m.panel == .Closed { shortcuts(mut v) }
-    if s.m.live { v.key(.Char { ch: 'e' }, ui.Mods { cmd: true }, .Observe(false)) }
+    if !s.real && s.m.live { v.key(.Char { ch: 'e' }, ui.Mods { cmd: true }, .Observe(false)) }
     v.key(.Escape, ui.Mods {}, .Close)
 }
 

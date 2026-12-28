@@ -1,0 +1,93 @@
+namespace swtor
+
+priv fn sandbox_request(s: State, root: str) -> Frames needs { std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let op = request(s)
+    let cmd = backend_command("../src", op, s, "")
+    cmd.env = .Some(["PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=$root/home", "SWTOR_ON_MAC_ROOT=$root"])
+    let job = spawn_job(move cmd, op)?
+    while !(drain(mut job) ?? { job.child.abort(); return Frames { error: "pipe" } }) { std.time.sleep(std.time.millis(2)) }
+    finish_job(move job)
+}
+
+test "the real backend streams isolated status and settings through the window job" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("blood-backend")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        std.sys.Fs.make_dir_all("$root/home")?
+        let s = State { real: true, m: fixture("scan") }
+        let status = sandbox_request(s, root)?
+        assert status.error.is_empty() && status_stage(status) == .Missing
+        s.loading = true
+        let first = sandbox_request(s, root)?
+        assert first.error.is_empty() && read_settings(first).is_some()
+        if std.os.target() is .Linux {
+            s.m.stage = .Ready
+            for key in ["cursor_size", "overlay", "overlay_x"] {
+                let value = if key == "cursor_size" { "1.5" } else if key == "overlay" { "1" } else { "-7" }
+                edit(mut s.m, key, value)
+                let result = sandbox_request(s, root)?
+                assert result.error.is_empty()
+                saved(mut s.m, s.m.revision, true)
+            }
+            s.m.stage = .Scan
+            let last = sandbox_request(s, root)?
+            let p = read_settings(last) ?? defaults()
+            assert p.value("cursor_size") == "1.5" && p.enabled("overlay") && p.value("overlay_x") == "-7"
+        }
+    }
+}
+
+test "shader stream tolerates split lines and authorizes only the official terminal result" {
+    let op = "prepare-play"
+    let f = Frames {}
+    assert feed(mut f, op, "@protocol 1\n@step shaders act")
+    assert feed(mut f, op, "ive Optimizing shaders...\n@progress 0.500000 Optimizing shaders (3/6)\n")
+    assert f.shaders && f.progress == 0.5 && f.detail == "Optimizing shaders (3/6)"
+    assert feed(mut f, op, "@step shaders done Continuing to Play\n")
+    assert !f.shaders && !complete(f, op, true)
+    assert feed(mut f, op, "@ready broadsword-mac /$OFFICIAL\n@done\n")
+    assert complete(f, op, true) && !complete(f, op, false)
+    assert !feed(mut f, op, "@done\n")
+    for line in ["@notice busy", "@notice dry-run", "@ready broadsword-mac /other.app", "@progress 1.5 invalid", "@error broken"] {
+        let bad = Frames {}
+        assert !feed(mut bad, op, "@protocol 1\n$line\n@done\n")
+    }
+}
+
+test "the shader button signals just this Play request and preview never requests a backend" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("blood-skip")?
+        defer dir.close_quiet()
+        let skip = "${dir.path()}/skip"
+        let s = State { shaders: true }
+        play(mut s.m)
+        assert request(s).is_empty()
+        s.real = true
+        assert request(s) == "prepare-play"
+        let cmd = backend_command("/Bundle", request(s), s, skip)
+        assert (cmd.env ?? []).contains("SWTOR_PREWARM_SKIP=$skip")
+        let sh = ui.FakeShell {}
+        let w = ui.Scene.open<Msg>(512, 1100.0, 700.0)
+        w.prefer(.Instant)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        click(mut w, mut s, 220.0, 590.0)
+        assert s.skip && !std.sys.Fs.exists(skip)?
+        signal_skip(mut s, skip)
+        assert s.skipping && std.sys.Fs.exists(skip)?
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        click(mut w, mut s, 220.0, 590.0)
+        assert !s.skip
+    }
+}
+
+test "the launcher picker switches artwork without queuing a game setting" {
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<Msg>(512, 1100.0, 700.0)
+    w.prefer(.Instant)
+    let s = State {}
+    s.m.panel = .Launcher
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    click(mut w, mut s, 935.0, 248.0)
+    assert s.icon_change && s.chosen == "revan" && s.m.pending.is_empty()
+}

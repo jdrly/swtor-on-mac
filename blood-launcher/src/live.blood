@@ -1,0 +1,204 @@
+namespace swtor
+
+priv fn apply_result(mut s: State, op: str, f: Frames) needs { AppKit } {
+    let ok = f.error.is_empty()
+    s.progress_label = ""
+    s.progress = 0.0
+    s.shaders = false
+    s.skipping = false
+    s.skip = false
+    if !s.m.failed || !ok { s.m.notice = f.error.clone() }
+    match op {
+        "status" => {
+            s.m.previous = (f.values.get("legacy") ?? "") == "1"
+            let stage: Stage = if ok { status_stage(f) } else { .Retry }
+            s.loading = stage == .Ready
+            s.m.stage = if s.loading { .Scan } else { stage }
+        }
+        "settings-get" => {
+            s.loading = false
+            s.m.stage = .Retry
+            if !ok { return }
+            if read_settings(f) is .Some(settings) {
+                s.m.saved = settings.clone()
+                s.m.settings = settings.clone()
+                s.m.stage = .Ready
+                if session_present(false) { observe(mut s.m, true) }
+            }
+        }
+        "settings-set" => {
+            let id = s.m.pending[0].id
+            saved(mut s.m, id, ok)
+        }
+        "prepare-play" => {
+            let id = s.m.attempt
+            let existing = ok && f.ready && session_present(true)
+            prepared(mut s.m, id, ok && f.ready, existing)
+            if s.m.stage == .Starting {
+                if open_official() { observe(mut s.m, true) }
+                else { s.m.stage = .Blocked; s.m.notice = "Couldn’t open the official app." }
+            }
+        }
+        "logs" => {
+            s.m.collecting = false
+            s.recipes = false
+            if ok { reveal(f.archive); s.m.notice = "Diagnostic archive saved" }
+        }
+        _ => {
+            s.m.stage = if ok { .Scan } else if op == "install" { .InstallError } else if op == "repair" { .Broken } else { .Retry }
+        }
+    }
+}
+
+priv struct Driver {
+    events: Vec<ui.engine.HostEvent>
+    previous: u64 = 0
+    started: u64 = 0
+    checked: u64 = 0
+    observed: u64 = 0
+    disarm: bool = false
+    idle: u64
+    applied: str = "republic"
+}
+
+priv fn interpolate(value: f32, target: f32, delta: f32) -> f32 {
+    if value < target { std.num.min(target, value + delta) } else { std.num.max(target, value - delta) }
+}
+
+priv fn frame(mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: State, folder: str, busy: bool) -> bool needs { AppKit, ui.WindowHost, std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if (!busy && !d.disarm) || now - d.checked >= 500000000 {
+        let motion = s.m.system_motion
+        let opaque = s.system_opaque
+        preferences(mut s)
+        if motion != s.m.system_motion || opaque != s.system_opaque { w.invalidate() }
+        d.checked = now
+    }
+    let delta = if d.previous == 0 { 0.0 } else { std.num.min(32.0, (now - d.previous).to_f32() / 1000000.0) }
+    d.previous = now
+    if s.icon_change {
+        s.icon_change = false
+        if s.real && dock(folder, s.chosen, true).is_empty() {
+            s.chosen = d.applied.clone()
+            s.m.notice = "Couldn’t load that Dock icon."
+        } else { d.applied = s.chosen.clone() }
+        w.invalidate()
+    }
+    if s.real && s.m.live {
+        if d.started == 0 { d.started = now }
+        if s.focus_game || now - d.observed >= 1000000000 {
+            let present = session_present(s.focus_game)
+            s.focus_game = false
+            d.observed = now
+            if !present && now - d.started > 10000000000 { observe(mut s.m, false); d.started = 0 }
+            else { s.m.elapsed = (now - d.started) / 1000000000 }
+            w.invalidate()
+        }
+        if movable(s.m) { s.tick = now / 50000000; w.invalidate() }
+    }
+    let animated = movable(s.m)
+    w.prefer(if animated { .Full } else { .Instant })
+    let open: f32 = if s.m.panel == .Closed || (s.closing && s.m.confirm.is_none()) { 0.0 } else { 1.0 }
+    let confirm: f32 = if s.m.confirm.is_some() && !s.closing { 1.0 } else { 0.0 }
+
+    if s.drawer_amount != open || s.modal_amount != confirm {
+        s.drawer_amount = if animated { interpolate(s.drawer_amount, open, delta / 245.0) } else { open }
+        s.modal_amount = if animated { interpolate(s.modal_amount, confirm, delta / 160.0) } else { confirm }
+        w.invalidate()
+    }
+    if s.closing && s.drawer_amount == open && s.modal_amount == confirm {
+        s.interactive = false
+        s.closing = false
+        ui.dispatch_with(mut w, mut s, .Close, draw, on)
+        s.interactive = true
+    }
+    let moving = s.drawer_amount != open || s.modal_amount != confirm || (s.real && s.m.live && animated)
+    let frost = std.os.macos() && s.drawer_amount > 0.0 && !s.m.opaque && !s.system_opaque
+    if frost != s.frost {
+        let knobs = ui.GlassKnobs.off()
+        if frost { knobs.frost_opacity = 1.0 }
+        let applied = sh.set_glass(knobs)
+        s.frost = frost && applied
+        w.invalidate()
+    }
+    let kind = w.step_host_with(s, mut sh, draw)
+    let active = moving || w.wants_frame()
+    if !(kind is .Idle) || sh.has_pending_submit() || active != d.disarm {
+        let _ = sh.present(mut w, kind, active)
+        d.disarm = active
+    }
+    let delay: u64 = if active || sh.has_pending_submit() { 8 } else if busy { 25 } else if s.real && s.m.live { 1000 } else { d.idle }
+    sh.poll_inputs_with(delay, mut d.events, mut w, mut s, ui.OutlineText {}, draw, on)
+}
+
+priv fn signal_skip(mut s: State, skip: str) needs { std.sys.Fs } {
+    s.skip = false
+    s.skipping = try { std.sys.write_text(skip, "")?; true } catch { std.sys.IoError { .. } => false }
+    if !s.skipping { s.m.notice = "Couldn’t skip shader optimization." }
+}
+
+priv fn run_job(move job: Job, mut d: Driver, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: State, folder: str, skip: str) -> bool needs { AppKit, ui.WindowHost, std.sys.Clock, std.sys.Process, std.sys.Fs } {
+    let visible = true
+    loop {
+        let finished = drain(mut job) ?? {
+            job.child.abort()
+            apply_result(mut s, job.op, Frames { error: "Backend timed out or disconnected." })
+            w.invalidate()
+            return visible
+        }
+        if finished { break }
+        if s.shaders != job.frames.shaders || s.progress_label != job.frames.detail || s.progress != job.frames.progress {
+            s.shaders = job.frames.shaders
+            s.progress = job.frames.progress
+            s.progress_label = job.frames.detail.clone()
+            w.invalidate()
+        }
+        if visible { visible = frame(mut d, mut sh, mut w, mut s, folder, true) }
+        else { std.time.sleep(std.time.millis(20)) }
+        if job.op == "prepare-play" && (s.skip || !visible) && s.shaders && !s.skipping {
+            signal_skip(mut s, skip)
+            w.invalidate()
+        }
+    }
+    let op = job.op.clone()
+    let result = finish_job(move job)
+    if visible { apply_result(mut s, op, result); w.invalidate() }
+    visible
+}
+
+priv fn desktop(mut sh: ui.Window, mut w: ui.Scene<Msg>, mut s: State, folder: str) -> u8 needs { AppKit, ui.WindowHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Env } {
+    let ev = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
+    let driver = Driver { events: Vec.filled<ui.engine.HostEvent>(32, ev), idle: idle_wait() }
+    if s.real {
+        s.chosen = dock(folder, "republic", false)
+        if s.chosen.is_empty() { return 7 }
+        driver.applied = s.chosen.clone()
+    }
+    s.drawer_amount = if s.m.panel == .Closed || (s.closing && s.m.confirm.is_none()) { 0.0 } else { 1.0 }
+    s.modal_amount = if s.m.confirm.is_none() { 0.0 } else { 1.0 }
+    s.interactive = true
+    ui.dispatch_with(mut w, mut s, .Begin, draw, on)
+    loop {
+        let op = request(s)
+        if op.is_empty() {
+            if !frame(mut driver, mut sh, mut w, mut s, folder, false) { break }
+            continue
+        }
+        if op == "prepare-play" && session_present(true) {
+            observe(mut s.m, true)
+            w.invalidate()
+            continue
+        }
+        let dir = std.r#test.TempDir.with_prefix("swtor-request") ?? return 8
+        defer dir.close_quiet()
+        let skip = "${dir.path()}/skip"
+        let cmd = backend_command(folder, op, s, skip)
+        let job = spawn_job(move cmd, op) ?? {
+            apply_result(mut s, op, Frames { error: "Couldn’t start the bundled backend." })
+            w.invalidate()
+            continue
+        }
+        if !run_job(move job, mut driver, mut sh, mut w, mut s, folder, skip) { break }
+    }
+    0
+}

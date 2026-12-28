@@ -1,16 +1,26 @@
-# PURE Blood v2 preview
+# PURE Blood v2 comparison build
 
-I built this separate app for a side-by-side comparison of the updated launcher design. **I simulate the installation, saves, links, game, clock and updater in the window.** Play cannot start a real session. I use a new temporary tree for the filesystem demo. I don't read an existing install, invoke a backend script, contact a feed or write a diagnostic archive from the UI.
+**I use the real 0.3 installation when I open this app normally on macOS.** Settings, Play, installation, repair and maintenance can change the same files as the main app. I quit the other launcher first. Removing the comparison app leaves those changes in place.
 
-I keep all launcher code in Blood. I use Blood's own `ui` host for native windows, text, accessibility and drawing. The pinned upstream package compiles its platform sources, including Objective-C on Mac. I package only the resulting executable and resources.
+I use `--preview` for isolated UI comparisons. That mode simulates operations and keeps icon choices in memory. Rendering, Linux launches and the model demo also stay isolated.
 
 ## My local Mac build
 
-I start in the repository root on Apple Silicon with macOS 15 or later, Xcode 27 selected, GitHub CLI and a Developer ID Application certificate with its private key. The simulated 0.3 installer still requires macOS 27. I use a separate bundle identifier, a temporary output directory and no update feed. I run this block in Bash or zsh. It stops before launch if signing fails. With multiple certificates I set `SWTOR_ON_MAC_SIGN_IDENTITY` to the exact Developer ID Application name first.
+I start at the repository root on Apple Silicon with macOS 27, Xcode 27 selected, GitHub CLI and a Developer ID Application certificate with its private key. With multiple certificates I set `SWTOR_ON_MAC_SIGN_IDENTITY` to the exact identity first. I quit any running Blood preview. I run this block in Bash or zsh.
+
+I use the standard signed build in `dist` to stage the matching backend, signed helpers, components and licenses. I copy only the resources I need. The preview has its own executable, bundle ID and Dock icon. This block only replaces `/Applications/SWTOR Blood Preview.app` and leaves the previous preview in the printed directory.
 
 ```sh
 (
   set -eu
+  unset SWTOR_ON_MAC_STANDIN SWTOR_ON_MAC_ADHOC SWTOR_ON_MAC_ROOT SWTOR_ON_MAC_DRY_RUN
+  identity="${SWTOR_ON_MAC_SIGN_IDENTITY:-}"
+  if [ -z "$identity" ]; then
+    identity=$(security find-identity -v -p codesigning | awk -F'"' '/"Developer ID Application: / {print $2}')
+  fi
+  case "$identity" in "Developer ID Application: "*) ;; *) exit 1 ;; esac
+  export SWTOR_ON_MAC_SIGN_IDENTITY="$identity" SWTOR_ON_MAC_VERSION=0.3.0-dev.3
+  ./build.sh --sign
   cd blood-launcher
   tools="$HOME/.cache/blood/mac-0.0.25"
   mkdir -p "$tools"
@@ -33,46 +43,62 @@ I start in the repository root on Apple Silicon with macOS 15 or later, Xcode 27
   res="$app/Contents/Resources"
   icons="$out/AppIcon.iconset"
   mkdir -p "$app/Contents/MacOS" "$res" "$icons"
-  blood build --dev -o "$exe"
+  blood build --dev -o "$out/SWTORBlood"
+  "$out/SWTORBlood" --make-icons "$out/icons"
+  install -m 755 "$out/SWTORBlood" "$exe"
+  source_dir="../dist/SWTOR on Mac.app/Contents/Resources"
+  for item in backend components-arm64 helpers scripts Licenses prebuilt.lock som.sh collect-logs.sh session-report.sh app.properties VERSIONS; do
+    ditto "$source_dir/$item" "$res/$item"
+  done
+  test ! -e "$res/components-arm64/STANDIN"
+  test -x "$res/backend/main.sh"
+  test -x "$res/collect-logs.sh"
+  test -x "$res/helpers/hold-launcher"
+  cp "$out"/icons/icon-*.png "$res/"
   cp Info.plist "$app/Contents/"
   cp assets/*.png assets/*.ttf assets/*.txt assets/background.jpg "$res/"
   cp "$tools/THIRD-PARTY-NOTICES.md" "$tools/UNICODE-LICENSE.txt" "$res/"
   cp ../src/assets/launcher/Art/swtor-logo.png ../LICENSE ../release-notes/0.1.18.1.md "$res/"
   for n in 16 32 128 256 512; do
-    sips -z "$n" "$n" assets/AppIcon.png --out "$icons/icon_${n}x${n}.png" >/dev/null
-    sips -z "$((n*2))" "$((n*2))" assets/AppIcon.png --out "$icons/icon_${n}x${n}@2x.png" >/dev/null
+    sips -z "$n" "$n" "$res/icon-republic.png" --out "$icons/icon_${n}x${n}.png" >/dev/null
+    sips -z "$((n*2))" "$((n*2))" "$res/icon-republic.png" --out "$icons/icon_${n}x${n}@2x.png" >/dev/null
   done
   iconutil -c icns -o "$res/AppIcon.icns" "$icons"
-  identity="${SWTOR_ON_MAC_SIGN_IDENTITY:-}"
-  if [ -z "$identity" ]; then
-    identity=$(security find-identity -v -p codesigning | awk -F'"' '/"Developer ID Application: / {print $2}')
-  fi
-  case "$identity" in "Developer ID Application: "*) ;; *) exit 1 ;; esac
   codesign --force --options runtime --timestamp --sign "$identity" "$app"
   codesign --verify --deep --strict --verbose=2 "$app"
-  printf 'Preview in %s\n' "$out"
   "$exe" --test-model
-  open -n "$app"
+  target="/Applications/SWTOR Blood Preview.app"
+  printf 'Build and backup directory: %s\n' "$out"
+  if [ -e "$target" ]; then mv "$target" "$out/previous.app"; fi
+  ditto "$app" "$target"
+  codesign --verify --deep --strict --verbose=2 "$target"
 )
 ```
 
-I only use this build locally. For the image set I set `out` to the printed directory, then run the following from any directory.
+I use this local build for comparison only. To start in **simulation**, I run the following command.
 
 ```sh
-exe="$out/SWTOR Blood Preview.app/Contents/MacOS/SWTORBlood"
-"$exe" --render "$out/screens"
-"$exe" graphics
+open -n "/Applications/SWTOR Blood Preview.app" --args --preview launcher
 ```
 
-I can replace `graphics` with any name in `src/pages.blood` or append one name to the render command. I use the same view to render all 38 states at 1100 × 700 points at 1× and 2× and at 760 × 540 at 1×. I keep those 114 images out of git.
+I can replace `launcher` with `shaders` or any name from `src/pages.blood`. I test keyboard navigation with Command-comma, arrow keys and Escape. I switch DX12 back to DX9, check VSync and MetalFX, choose 60 FPS and click Play twice. I check the elapsed time under Graphics. Command-E simulates exit. Command-Page Down and Command-Page Up cycle fixtures. I use Ctrl on Linux.
 
-## My comparison
+To render without launching a session I use the following commands.
 
-1. I switch Ready to DirectX 12 and press Command-comma. In Graphics I check the selection, switch back to DirectX 9 and check VSync on and MetalFX off. I select 60 FPS and press Escape.
-2. I click Play twice while a save is pending. I expect Starting once, then Running. I open Graphics and check the elapsed time continues. I close the drawer, click Show Game and check the focus notice. Command-E simulates exit. I expect Ready again.
-3. I use Command-Page Down and Command-Page Up to cycle through fixtures. I use the arrow keys on tabs and Escape to dismiss details, confirmations and drawers. I try Reduce Motion and Reduce Transparency in Launcher. I use Command-Q to quit. I use Ctrl for Command on Linux.
+```sh
+exe="/Applications/SWTOR Blood Preview.app/Contents/MacOS/SWTORBlood"
+out=$(mktemp -d)
+"$exe" --render "$out"
+"$exe" --render "$out" launcher
+"$exe" --render "$out" shaders
+```
 
-I use the neutral crest and the 1600 × 1000 background from the updated launcher design. The artwork differs from the original 0.3 background. I still need a distribution rights review before release. I rasterize the SVG glyphs for `ui`, use the existing logo, and composite the artwork scrims before upload. I include Inter, Barlow Condensed, Blood and icon notices in `assets`. I see differences in Inter weight, text metrics and spacing, blur, shadows and the two-stop action gradient. I approximate motion with fades, hover feedback, a status pulse and the 46-bar waveform. I haven't matched spring travel, spinner timing, every line wrap or native window chrome. I use fixture copy and bundled patch notes. I haven't tested VoiceOver, system accessibility preferences or Metal rendering. I slow the clock timer to one second with motion off. I haven’t wired window occlusion to pause decorative ticks.
+## What I check on the Mac
+
+* I open the bundle normally for live mode. I switch among the four full-size picker tiles under Settings > Launcher and relaunch. I expect the saved `LauncherDockIcon` choice to return. My icon generator fits the artwork to 824 × 824 inside a 1024 × 1024 canvas with a soft shadow. I use the same Republic output for the ICNS and the default runtime icon.
+* I check the drawer, tabs, switches, status, progress and confirmations on a ProMotion display. I use the Blood UI host's display link with an 8 ms active poll and a distant-future wait at rest. The host puts an NSVisualEffectView behind the window. I expose it through the drawer region. I check the opaque fallback with Reduce Transparency, and compare Launcher Animations off with macOS Reduce Motion. I verify frame pacing and idle CPU in Instruments.
+* I compare status, Retina Cursor Size and DX9 Performance Overlay with 0.3. I spawn the bundled `backend/main.sh` directly from Blood with a pipe for protocol 1. In this branch `som.sh` is the background-item diagnostic shim. I open the official app through NSWorkspace only after the backend authorizes its exact path, finishes and exits successfully. During a shader pass I expect Optimizing shaders, streamed progress and a Skip button that signals the current request via `SWTOR_PREWARM_SKIP`. I use `collect-logs.sh` directly for Collect Logs and pass optional recipe consent once.
+* I keep all launcher-owned runtime source in Blood. I use its built-in Objective-C selectors and the locked UI package's platform host. I reuse the 0.3 backend and hooks. The model experiments below stay separate. I haven't connected Sparkle or the preview links, tested VoiceOver, or confirmed native window behavior, Dock presentation, live operations or timing on Apple hardware. I check running apps by bundle and executable name. I can miss a game with only a temporary executable alias. I still need artwork rights review before distribution.
 
 ## What I verified on Linux
 
@@ -92,16 +118,16 @@ mkdir "$out/objects"
 (cd "$out/objects" && clang -target arm64-apple-macos15 -Wno-override-module -c "$out"/mac.ll/*.ll)
 ```
 
-I passed check, lint, 16 tests, the Linux development build and the model demo. I compiled the Apple Silicon IR to arm64 Mach-O objects. I haven't linked the Mac UI host, built or signed the bundle on macOS, or run the commands above on a Mac.
+I passed check, lint, 20 tests, the Linux development build and the model demo. I compiled the Apple Silicon IR to arm64 Mach-O objects. I haven't linked the Mac UI host, built or signed the bundle on macOS, or run the commands above on a Mac.
 
-I built the locked package headless on Linux. For actual rendering, Blood rejected the external UI package's access to my non-system WebGPU header. I staged the same locked package sources as local workspace members outside this checkout, removed external-source and callback grants from that copy of the manifest and used unchanged launcher sources. I used wgpu-native 29, FreeType, HarfBuzz and Vulkan. I checked 114 PNG dimensions and exercised the demo in Xvfb. Ctrl-Q exited cleanly. Destroying the X11 window externally with `xdotool windowclose` triggered a wgpu surface validation abort. I haven't verified window-manager close or a stock desktop Linux setup.
+I built the locked package headless on Linux. For actual rendering, Blood rejected the external UI package's access to my non-system WebGPU header. I staged the same locked package sources as local workspace members outside this checkout, removed external-source and callback grants from that copy of the manifest and used unchanged launcher sources. I used wgpu-native 29, FreeType, HarfBuzz and Vulkan. I checked 120 PNG dimensions and exercised the demo in Xvfb. Ctrl-Q exited cleanly. Destroying the X11 window externally with `xdotool windowclose` triggered a wgpu surface validation abort. I haven't verified window-manager close or a stock desktop Linux setup.
 
-## Sandbox boundaries
+## Isolated model tests
 
 * I test both selectors, focus, double Play during a save, failed saves, stale results and a second session with the UI scene and model. I use `--test-model` to exercise real files, ordered edits, launch checks and removal in a private temporary directory.
 * I check the 0.3 settings, overlay, cursor, environment and Mac Driver keys. I use synthetic inputs for both hooks, a component, its manifest and the app identity. I test install, one legacy profile, repair, reset of selected prefix files, rollback and removal. I take both lock directories, hard-link the PID, reject symlinks, replace files atomically and undo successful writes in reverse on injected failure. Empty directories can remain. I don't implement descriptor-relative locking, recovery after process death, stale-owner recovery, full prefix replacement, engine acquisition, real identity verification or cache migration.
-* I test the preloader's argument selection and renderer environment with simulated paths, DX12 availability, AC and battery. I request `FEX_FOLDCFGDISPATCH=1` only for game routes. The pinned FEX can ignore it. I recheck a simulated receipt against disk. I exercise child exit and cancellation with `printenv` and `sleep`. I haven't implemented native app activation, the attached server, signal forwarding, inherited game descriptors or process observation. I supply a synthetic attempt ID to the receipt. I omit the process environment’s attempt ID, optional app icon and heat log settings.
-* I build an in-memory ZIP with counters only. With one-use consent I validate and rebuild v1 DX9 recipes, sort them, strip counters and padding and check for suspicious text. I exclude raw logs, shaders and journals. My text checks are heuristic. I haven't audited real account data or enabled export from disk.
+* I test the preloader's argument selection and renderer environment with simulated paths, DX12 availability, AC and battery. I request `FEX_FOLDCFGDISPATCH=1` only for game routes. The pinned FEX can ignore it. I recheck a simulated receipt against disk. I exercise child exit and cancellation with `printenv` and `sleep`. I leave the attached server, signal forwarding and inherited game descriptors to the existing backend. I supply a synthetic attempt ID to the receipt. I omit the process environment’s attempt ID, optional app icon and heat log settings.
+* I build an in-memory ZIP with counters only. With one-use consent I validate and rebuild v1 DX9 recipes, sort them, strip counters and padding and check for suspicious text. I exclude raw logs, shaders and journals. My text checks are heuristic. I haven't audited real account data. The live build delegates export to the bundled collector.
 * I test update tickets, cancellation, progress, acknowledgement, postponement and single use of the install and resume replies. I simulate success in the window. I haven't persisted update preferences or verified signed feeds, installed versions, quit handling with a staged update or a real restart.
 
 ## Why I stopped two integration paths

@@ -55,6 +55,11 @@ priv fn resources(mut sh: ui.Window, folder: str, bundled: bool) -> Option<Resou
         if id.is_none() { return .None }
         res.icons.insert(icon.clone(), id)
     }
+    for key in dock_keys() {
+        let id = texture(mut sh, "$folder/dock-$key.png")
+        if id.is_none() { return .None }
+        res.icons.insert(key.clone(), id)
+    }
     for name in "inter barlowcondensed Blood tabler lucide-icons phosphor-icons".split(" ") {
         res.texts.insert(name.clone(), std.sys.Fs.read_text("$folder/$name.txt") ?? "Unavailable")
     }
@@ -64,7 +69,7 @@ priv fn resources(mut sh: ui.Window, folder: str, bundled: bool) -> Option<Resou
     .Some(move res)
 }
 
-priv fn window(folder: str, bundled: bool, output: str, name: str, scale: ui.BackingScale, small: bool) -> u8 needs { std.sys.Fs, ui.WindowHost } {
+priv fn window(folder: str, bundled: bool, output: str, name: str, scale: ui.BackingScale, small: bool, real: bool = false) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, AppKit, ui.WindowHost } {
     let mode: ui.SurfaceMode = if output.is_empty() {
         .Standard { min_w_pt: 760.0, min_h_pt: 540.0 }
     } else { .Headless { scale } }
@@ -74,19 +79,22 @@ priv fn window(folder: str, bundled: bool, output: str, name: str, scale: ui.Bac
     defer sh.close()
     if !sh.is_open() { return 2 }
     let res = resources(mut sh, folder, bundled) ?? return 3
-    let s = State { res: move res, m: fixture(name) }
+    let s = State { real, res: move res, m: fixture(name) }
+    if name == "launcher" { s.m.panel = .Launcher }
+    if name == "shaders" { s.m.stage = .Starting; s.shaders = true; s.progress = 0.45; s.progress_label = "Optimizing shaders (45/100)" }
     if output.is_empty() {
         let names = frames()
         for i in 0..names.len() { if names[i] == name { s.index = i; break } }
         let scene = ui.Scene.new<Msg>(w, h)
-        ui.dispatch_with(mut scene, mut s, .Begin, draw, on)
-        sh.run_with(mut scene, mut s, 16, draw, on)
+        return desktop(mut sh, mut scene, mut s, folder)
     } else {
-        for frame in frames() {
+        let renders = frames()
+        if name == "launcher" || name == "shaders" { renders.push(name.clone()) }
+        for frame in renders {
             if name != "all" && frame != name { continue }
             let scene = ui.Scene.new<Msg>(w, h)
             scene.prefer(.Instant)
-            s.m = fixture(frame)
+            if frame != "launcher" && frame != "shaders" { s.m = fixture(frame) }
             let kind = scene.step_host_with(s, mut sh, draw)
             let _ = sh.present_offscreen(mut scene, kind, false)
             let suffix = if small { "small" } else if scale == .Scale1x { "1x" } else { "2x" }
@@ -97,12 +105,13 @@ priv fn window(folder: str, bundled: bool, output: str, name: str, scale: ui.Bac
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost } {
+    provide { std.sys.Host, ui.WindowHost, AppKit } {
         let exe = std.sys.Process.self_path() ?? ""
         let bundled = exe.contains(".app/Contents/MacOS/")
         let folder = if bundled { std.path.join(std.path.parent(exe) ?? "", "../Resources") } else { "assets" }
         let args = std.os.args()
         let first = args.get(0) ?? "ready"
+        if first == "--make-icons" { return make_icons(folder, args.get(1) ?? return 1) }
         if first == "--test-model" { return if demo() ?? false { 0 } else { 5 } }
         if first == "--version" { std.sys.Stdio.eprintln("0.3.0-dev.3 (Blood preview)"); return 0 }
         if first == "--render" {
@@ -110,13 +119,16 @@ pub fn main() -> u8 {
             if out.is_empty() { return 1 }
             std.sys.Fs.make_dir_all(out) ?? return 1
             let name = args.get(2) ?? "all"
-            if name != "all" && !frames().contains(name) { return 1 }
+            if name != "all" && name != "launcher" && name != "shaders" && !frames().contains(name) { return 1 }
             for scale in [ui.BackingScale.Scale1x, ui.BackingScale.Retina2x] {
                 let rc = window(folder, bundled, out, name, scale, false)
                 if rc != 0 { return rc }
             }
             return window(folder, bundled, out, name, .Scale1x, true)
         }
-        window(folder, bundled, "", first, .Scale1x, false)
+        let real = bundled && std.os.macos() && args.is_empty()
+        if real && (std.sys.Env.var_non_empty("SWTOR_ON_MAC_ROOT").is_some() || std.sys.Env.var_non_empty("SWTOR_ON_MAC_DRY_RUN").is_some()) { return 9 }
+        let name = if real { "scan" } else if first == "--preview" { args.get(1) ?? "ready" } else { first.clone() }
+        window(folder, bundled, "", name, .Scale1x, false, real)
     }
 }

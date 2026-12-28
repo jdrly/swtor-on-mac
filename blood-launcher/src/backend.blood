@@ -1,0 +1,171 @@
+namespace swtor
+
+priv struct Frames {
+    line: Vec<u8> = []
+    values: Map<str, str> = Map.new()
+    started: bool = false
+    done: bool = false
+    ready: bool = false
+    error: str = ""
+    archive: str = ""
+    shaders: bool = false
+    detail: str = ""
+    progress: f32 = 0.0
+}
+
+priv fn receive(mut f: Frames, op: str, line: str) -> bool {
+    if line.contains("\r") || line.contains("\0") { return false }
+    if op == "logs" { f.archive = line.clone(); return true }
+    if !f.started { f.started = line == "@protocol 1"; return f.started }
+    if f.done { return false }
+    if line == "@done" { f.done = true; return true }
+    if f.ready { return false }
+    if line == "@notice busy" { f.error = "Another operation is in progress."; return false }
+    if line == "@notice changing" { f.error = "The launcher is updating."; return false }
+    if line.starts_with("@error ") { f.error = line[7..line.len()].clone(); return false }
+    if line.starts_with("@ready ") {
+        f.ready = op == "prepare-play" && !f.shaders && line == "@ready broadsword-mac /$OFFICIAL"
+        return f.ready
+    }
+    let parts = line.split(" ")
+    if parts.len() < 3 { return false }
+    if parts[0] == "@kv" {
+        if op != "status" && op != "settings-get" { return false }
+        let key = parts[1]
+        if key.is_empty() || f.values.contains(key) || f.values.len() >= 32 { return false }
+        f.values.insert(key.clone(), line[5 + key.len()..line.len()].clone())
+        return true
+    }
+    if parts[0] == "@step" && parts.len() >= 4 {
+        if parts[2] != "active" && parts[2] != "done" { return false }
+        f.shaders = parts[1] == "shaders" && parts[2] == "active"
+        f.detail = line[8 + parts[1].len() + parts[2].len()..line.len()].clone()
+        if f.shaders { f.progress = 0.0 }
+        return true
+    }
+    if parts[0] == "@progress" {
+        let i: u64 = if parts[1] == "shaders" { 2 } else { 1 }
+        let fraction = std.num.parse_f32(parts[i]) ?? return false
+        if !(fraction >= 0.0 && fraction <= 1.0) { return false }
+        f.progress = fraction
+        if parts.len() > i + 1 { f.detail = std.text.join(parts.slice(i + 1, parts.len()), " ") }
+        return true
+    }
+    false
+}
+
+priv fn feed(mut f: Frames, op: str, data: [u8]) -> bool {
+    for b in data {
+        if b == 10 {
+            let text = std.text.from_utf8(f.line) ?? return false
+            f.line = []
+            if !receive(mut f, op, text) { return false }
+        } else {
+            if f.line.len() >= 8192 { return false }
+            f.line.push(b)
+        }
+    }
+    true
+}
+
+priv fn complete(f: Frames, op: str, ok: bool) -> bool {
+    if !ok || !f.line.is_empty() || !f.error.is_empty() { return false }
+    if op == "logs" { return f.archive.starts_with("/") && f.archive.ends_with(".zip") }
+    f.started && f.done && f.ready == (op == "prepare-play")
+}
+
+priv fn read_settings(f: Frames) -> Option<Settings> {
+    let p = defaults()
+    let keys = "$BASE $OVERLAY cursor_size".split(" ")
+    if f.values.len() != keys.len() { return .None }
+    for k in keys {
+        if !p.edit(k, f.values.get(k) ?? return .None) { return .None }
+    }
+    .Some(move p)
+}
+
+priv fn status_stage(f: Frames) -> Stage {
+    let app = f.values.get("official_app") ?? return .Retry
+    if app == "missing" { return .Missing }
+    if app != "/$OFFICIAL" { return .Retry }
+    match f.values.get("generation") ?? "" {
+        "arm64" => .Ready
+        "none" => .Install
+        "legacy" => .Legacy
+        _ => .Retry
+    }
+}
+
+priv fn request(s: State) -> str {
+    if !s.real { return "" }
+    if !s.m.pending.is_empty() { return "settings-set" }
+    if s.m.collecting { return "logs" }
+    match s.m.stage {
+        .Scan => if s.loading { "settings-get" } else { "status" }
+        .Starting => if s.m.attempt != 0 { "prepare-play" } else { "" }
+        .Installing => "install"
+        .Upgrade => "migrate"
+        .Repair => "repair"
+        .Remove => "uninstall"
+        .Rollback => "rollback"
+        .Reset => "reset-prefix"
+        _ => ""
+    }
+}
+
+priv fn backend_command(folder: str, op: str, s: State, skip: str) -> std.sys.Command needs { std.sys.Env } {
+    let cmd = std.sys.command(if op == "logs" { "$folder/collect-logs.sh" } else { "$folder/backend/main.sh" })
+    if op != "logs" { cmd.args.push(op.clone()) }
+    else if s.recipes { cmd.args.push("--include-recipes") }
+    if op == "settings-set" {
+        cmd.args.push(s.m.pending[0].key.clone())
+        cmd.args.push(s.m.pending[0].value.clone())
+    }
+    let env: Vec<str> = ["PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
+    for key in ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG"] {
+        if std.sys.Env.var_non_empty(key) is .Some(val) { env.push("$key=$val") }
+    }
+    if op == "prepare-play" { env.push("SWTOR_PREWARM_SKIP=$skip") }
+    cmd.env = .Some(move env)
+    cmd.timeout_ns = if op == "status" || op.starts_with("settings-") { 30000000000 } else if op == "logs" { 300000000000 } else { 1800000000000 }
+    move cmd
+}
+
+priv struct Job {
+    child: std.sys.IoChild
+    op: str
+    frames: Frames = Frames {}
+    eof: bool = false
+    bad: bool = false
+    deadline: u64
+}
+
+priv fn spawn_job(move cmd: std.sys.Command, op: str) -> Job needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    let deadline = std.sys.Clock.now() + cmd.timeout_ns
+    let child = std.sys.spawn_io(cmd, session_options())?
+    Job { child: move child, op: op.clone(), deadline }
+}
+
+priv fn drain(mut job: Job) -> bool needs { std.sys.Clock } fails { std.sys.IoError } {
+    if std.sys.Clock.now() >= job.deadline { fail std.sys.io(.TimedOut, "backend") }
+    if !job.eof {
+        let chunk = std.bytes.Bytes.new()
+        let n = try { job.child.read_stdout_within(mut chunk, 0)? } catch {
+            std.sys.IoError { kind, .. } => {
+                if kind is .TimedOut { return false }
+                fail std.sys.io(kind, "backend")
+            }
+        }
+        job.eof = n == 0
+        if !job.bad && !feed(mut job.frames, job.op, chunk.view_of()) { job.bad = true }
+    }
+    job.eof && job.child.try_wait()?.is_some()
+}
+
+priv fn finish_job(move job: Job) -> Frames needs { std.sys.Process } {
+    let status = job.child.close_exit() ?? std.sys.Exit.Unknown
+    if job.bad || !complete(job.frames, job.op, status == .Code(0)) {
+        if job.frames.error.is_empty() { job.frames.error = "Backend operation failed." }
+    }
+    move job.frames
+}

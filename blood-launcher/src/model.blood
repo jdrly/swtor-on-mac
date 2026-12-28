@@ -13,6 +13,7 @@ priv struct Model {
     collecting: bool = false
     consent: bool = false
     animations: bool = true
+    system_motion: bool = false
     reduce_motion: bool = false
     opaque: bool = false
     saved: Settings = defaults()
@@ -31,7 +32,7 @@ priv struct Model {
     updates: Updates = Updates {}
 }
 
-priv fn movable(m: Model) -> bool { m.animations && !m.reduce_motion }
+priv fn movable(m: Model) -> bool { m.animations && !m.reduce_motion && !m.system_motion }
 
 priv fn idle(m: Model) -> bool {
     if m.live || m.queued || m.collecting || m.updates.accepted { return false }

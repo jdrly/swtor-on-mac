@@ -77,8 +77,9 @@ priv fn toggle(mut v: ui.View<Msg>, key: str, name: str, detail: str, active: bo
             label(mut v, "label", name, 15.0)
             if !detail.is_empty() { label(mut v, "hint", detail, 12.5, MUTED) }
         }
-        let track = v.style(ui.Style { radius: 11.0, bg: .Some(rgb(if active { ACTIVE } else { 0x4b4648 })) })
-        v.row("track", ui.Box { w: .Fixed(40.0), h: .Fixed(22.0), pad: ui.Insets.all(2.0), justify: if active { .End } else { .Start }, style: track }) { mut v =>
+        let amount = v.spring("position", if active { 1.0 } else { 0.0 }, motion.SWIFT)
+        let track = v.style(ui.Style { radius: 11.0, pressed_opacity: .Some(0.75), inherit_hover: true, bg: .Some(ui.Color.mix_srgb(rgb(0x4b4648), rgb(ACTIVE), amount)) })
+        v.row("track", ui.Box { w: .Fixed(40.0), h: .Fixed(22.0), pad: ui.Insets { left: 2.0 + 18.0 * amount, top: 2.0 }, style: track }) { mut v =>
             let knob = v.style(ui.Style { radius: 9.0, bg: .Some(rgb(0xffffff)) })
             v.rect("knob", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), style: knob })
         }

@@ -1,6 +1,23 @@
 namespace swtor
 
 priv struct State {
+    chosen: str = "republic"
+    icon_change: bool = false
+    system_opaque: bool = false
+    frost: bool = false
+    shaders: bool = false
+    skip: bool = false
+    skipping: bool = false
+    progress: f32 = 0.0
+    progress_label: str = ""
+    focus_game: bool = false
+    drawer_amount: f32 = 1.0
+    modal_amount: f32 = 1.0
+    interactive: bool = false
+    closing: bool = false
+    real: bool = false
+    loading: bool = false
+    recipes: bool = false
     res: Resources = Resources {}
     m: Model = Model {}
     opener: ui.Id = ui.Id.none()
@@ -14,6 +31,8 @@ priv struct State {
 
 priv enum Msg {
     Begin
+    Dock(str)
+    Skip
     Tick(u64)
     Open(Panel, ui.Id)
     Tab(Panel)
@@ -56,12 +75,12 @@ priv fn tab_name(tab: Panel) -> str {
 }
 
 priv fn tab_id(tab: Panel) -> ui.Id {
-    ui.key("root").child("overlay").child("sheet").child("tabs").child(tab_name(tab))
+    ui.key("root").child("overlay").child("sheet").child("navigation").child("tabs").child(tab_name(tab))
 }
 
 priv fn schedule(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.epoch += 1
-    if s.m.live || s.m.collecting || (s.m.stage == .Ready && movable(s.m)) {
+    if s.m.live || s.m.collecting {
         cmds.after(std.time.millis(if movable(s.m) { 100 } else { 1000 }), .Tick(s.epoch))
     }
 }
@@ -117,13 +136,22 @@ priv fn action(mut m: Model, stage: Stage, second: bool) {
 }
 
 priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    if s.closing {
+        match msg {
+            .Tick(_) | .Advance(_, _) | .Saved(_, _) | .Prepared(_, _, _) | .Quit => {}
+            _ => return move cmds
+        }
+    }
     let before = s.m.stage
     let first = s.m.pending.is_empty()
     let rearm = false
     let begin = false
     match msg {
         .Begin => begin = true
+        .Dock(key) => { if dock_keys().contains(key) { s.chosen = key.clone(); s.icon_change = true } }
+        .Skip => { if s.shaders && !s.skipping { if s.real { s.skip = true } else { s.skipping = true } } }
         .Browse(next) => {
+            if s.real { return move cmds }
             let names = frames()
             s.index = (s.index + (if next { 1 } else { names.len() - 1 })) % names.len()
             let revision = s.m.revision
@@ -145,6 +173,10 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         }
         .Tab(tab) => { s.m.panel = tab; cmds.focus(tab_id(tab)) }
         .Close => {
+            if s.interactive && movable(s.m) && s.detail.is_empty() && s.m.panel != .Closed {
+                s.closing = true
+                return move cmds
+            }
             if s.m.confirm.is_some() || !s.detail.is_empty() {
                 s.m.confirm = .None
                 s.detail = ""
@@ -174,7 +206,10 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         .ReduceMotion => { s.m.reduce_motion = !s.m.reduce_motion; rearm = true }
         .Prepared(id, ok, live) => prepared(mut s.m, id, ok, live)
         .Observe(live) => observe(mut s.m, live)
-        .Action(stage, second) => action(mut s.m, stage, second)
+        .Action(stage, second) => {
+            if s.real && stage == .Running { s.focus_game = true }
+            else if !s.real || !s.m.collecting { action(mut s.m, stage, second) }
+        }
         .Ask(stage, id) => {
             if s.m.panel == .Tools && can_write(s.m) {
                 s.m.confirm = .Some(stage)
@@ -186,9 +221,10 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         .Link(label) => s.m.notice = "Preview · $label"
         .Consent => s.m.consent = !s.m.consent
         .Collect => {
-            if !s.m.collecting {
+            if !s.m.collecting && (!s.real || request(s).is_empty()) {
                 s.m.collecting = true
-                let _ = collect("@done\n", [], mut s.m.consent) ?? []
+                if s.real { s.recipes = s.m.consent; s.m.consent = false }
+                else { let _ = collect("@done\n", [], mut s.m.consent) ?? [] }
                 rearm = true
             }
         }
@@ -196,6 +232,7 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         .Transparency => s.m.opaque = !s.m.opaque
         .Repair => { if can_write(s.m) { s.m.stage = .Repair; s.m.panel = .Closed } }
         .Check => {
+            if s.real { return move cmds }
             if s.m.updates.offered && !s.m.live { s.m.stage = .Offer }
             else if s.m.updates.ready { s.m.stage = .Restart }
             else if !s.m.updates.offered { check_updates(mut s.m) }
@@ -213,9 +250,10 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
             rearm = true
         }
         .Advance(epoch, stage) => {
-            if s.transition == epoch && s.m.stage == stage { simulate(mut s.m, stage) }
+            if s.transition == epoch && s.m.stage == stage { s.shaders = false; simulate(mut s.m, stage) }
         }
     }
+    if s.real { return move cmds }
     if s.m.updates.accepted && release_update(mut s.m, false, false) == .Install {
         s.m.stage = .Updated
         s.m.updates = Updates { session: s.m.updates.session }
@@ -229,7 +267,11 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         if before != s.m.stage || begin {
             s.transition += 1
             if s.m.stage == .Starting && s.m.attempt != 0 { cmds.send(.Prepared(s.m.attempt, true, false)) }
-            cmds.after(std.time.millis(1550), .Advance(s.transition, s.m.stage))
+            match s.m.stage {
+                .Check | .Update | .Repair | .Rollback | .Upgrade | .Remove | .Scan | .Starting | .Installing | .Reset =>
+                    cmds.after(std.time.millis(1550), .Advance(s.transition, s.m.stage))
+                _ => {}
+            }
         }
     }
     move cmds

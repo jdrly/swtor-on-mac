@@ -92,17 +92,6 @@ priv fn route(p: Settings, args: Vec<str>, available: bool, battery: bool, fallb
     move plan
 }
 
-priv fn authorized(text: str, code: u8) -> bool {
-    if code != 0 || !text.ends_with("\n") || text.contains("\r") || text.contains("\0") { return false }
-    let rows = text.lines()
-    if rows.len() < 3 || rows[0] != "@protocol 1" || rows[rows.len() - 1] != "@done" { return false }
-    if rows[rows.len() - 2] != "@ready broadsword-mac /$OFFICIAL" { return false }
-    for i in 1..(rows.len() - 2) {
-        if rows[i] != "@step verify active Checking the installation" && rows[i] != "@step verify done Ready to play" { return false }
-    }
-    true
-}
-
 priv fn receipt(dir: std.r#test.TempDir, inv: Inventory, plan: Launch, args: Vec<str>, battery: bool, dx12: bool, attempt: str) -> Option<str> needs { std.sys.Fs } {
     if attempt.len() != 32 || !std.enc.is_lower_hex(attempt) { return .None }
     let root = dir.path()

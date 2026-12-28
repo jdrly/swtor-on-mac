@@ -1,0 +1,146 @@
+namespace swtor
+
+@derive(Copy)
+@repr(transparent)
+priv struct Ref { priv raw: u64 }
+
+@target(os: "macos")
+priv extern service AppKit {
+    fn push() -> u64 = "objc_autoreleasePoolPush";
+    fn pop(pool: u64) = "objc_autoreleasePoolPop";
+    @objc_class("NSDate") fn date() -> Ref;
+    @objc("distantFuture") fn future(cls: Ref) -> Ref;
+    @objc("timeIntervalSinceNow") fn seconds(date: Ref) -> f64;
+    @objc_class("NSApplication") fn application() -> Ref;
+    @objc_class("NSUserDefaults") fn preferences() -> Ref;
+    @objc_class("NSString") fn string() -> Ref;
+    @objc_class("NSImage") fn image_class() -> Ref;
+    @objc_class("NSWorkspace") fn workspace() -> Ref;
+    @objc_class("NSURL") fn url() -> Ref;
+    @objc("sharedApplication") fn shared(cls: Ref) -> Ref;
+    @objc("standardUserDefaults") fn defaults(cls: Ref) -> Ref;
+    @objc("stringWithUTF8String:") fn utf8(cls: Ref, value: std.ffi.CStr) -> Ref;
+    @objc("stringForKey:") fn read(obj: Ref, key: Ref) -> Option<Ref>;
+    @objc("isEqualToString:") fn equal(obj: Ref, value: Ref) -> bool;
+    @objc("setObject:forKey:") fn save(obj: Ref, value: Ref, key: Ref);
+    @objc("alloc") fn alloc(cls: Ref) -> Ref;
+    @objc("initWithContentsOfFile:") fn load(obj: Ref, path: Ref) -> Option<Ref>;
+    @objc("release") fn release(obj: Ref);
+    @objc("setApplicationIconImage:") fn icon(obj: Ref, image: Ref);
+    @objc("sharedWorkspace") fn desktop(cls: Ref) -> Ref;
+    @objc("accessibilityDisplayShouldReduceMotion") fn reduced(obj: Ref) -> bool;
+    @objc("accessibilityDisplayShouldReduceTransparency") fn opaque(obj: Ref) -> bool;
+    @objc("fileURLWithPath:") fn file(cls: Ref, path: Ref) -> Ref;
+    @objc("openURL:") fn open(obj: Ref, url: Ref) -> bool;
+    @objc("selectFile:inFileViewerRootedAtPath:") fn reveal(obj: Ref, file: Ref, root: Ref) -> bool;
+    @objc("runningApplications") fn apps(obj: Ref) -> Ref;
+    @objc("count") fn count(obj: Ref) -> u64;
+    @objc("objectAtIndex:") fn at(obj: Ref, i: u64) -> Ref;
+    @objc("bundleIdentifier") fn identifier(obj: Ref) -> Option<Ref>;
+    @objc("executableURL") fn executable(obj: Ref) -> Option<Ref>;
+    @objc("bundleURL") fn bundle(obj: Ref) -> Option<Ref>;
+    @objc("lastPathComponent") fn filename(obj: Ref) -> Ref;
+    @objc("lowercaseString") fn lower(obj: Ref) -> Ref;
+    @objc("isTerminated") fn terminated(obj: Ref) -> bool;
+    @objc("activateWithOptions:") fn focus(obj: Ref, options: u64) -> bool;
+}
+
+priv fn ns(value: str) -> Ref needs { AppKit } {
+    provide { std.mem.Arena } {
+        AppKit.utf8(AppKit.string(), std.ffi.CStr.from_str(value) ?? c"")
+    }
+}
+
+priv fn dock(folder: str, choice: str, save: bool) -> str needs { AppKit } {
+    if std.os.target() is .MacOs {
+        let pool = AppKit.push()
+        defer AppKit.pop(pool)
+        let defaults = AppKit.defaults(AppKit.preferences())
+        let key = ns("LauncherDockIcon")
+        let name = choice.clone()
+        if !save {
+            if AppKit.read(defaults, key) is .Some(value) {
+                for item in dock_keys() { if AppKit.equal(value, ns(item)) { name = item.clone() } }
+            }
+        }
+        let icon = AppKit.load(AppKit.alloc(AppKit.image_class()), ns("$folder/icon-$name.png")) ?? return ""
+        defer AppKit.release(icon)
+        AppKit.icon(AppKit.shared(AppKit.application()), icon)
+        if save { AppKit.save(defaults, ns(name), key) }
+        return move name
+    }
+    choice.clone()
+}
+
+priv fn session_present(focus: bool) -> bool needs { AppKit } {
+    if std.os.target() is .MacOs {
+        let pool = AppKit.push()
+        defer AppKit.pop(pool)
+        let apps = AppKit.apps(AppKit.desktop(AppKit.workspace()))
+        let launcher: Option<Ref> = .None
+        let ids = [ns("cz.jandrly.swtoronmac.swtor"), ns("cz.jandrly.swtoronmac.game"), ns("com.bioware.starwars-theoldrepubliclauncher"), ns("com.solidstatenetworks.host")]
+        let names = [ns("swtor.exe"), ns("swtor_rc2.exe"), ns("star wars - the old republic launcher"), ns("Star Wars - The Old Republic.app")]
+        for i in 0..AppKit.count(apps) {
+            let item = AppKit.at(apps, i)
+            if AppKit.terminated(item) { continue }
+            let game = false
+            if AppKit.identifier(item) is .Some(id) {
+                game = AppKit.equal(id, ids[0]) || AppKit.equal(id, ids[1])
+                if AppKit.equal(id, ids[2]) || AppKit.equal(id, ids[3]) { launcher = .Some(item) }
+            }
+            if AppKit.executable(item) is .Some(url) {
+                let name = AppKit.lower(AppKit.filename(url))
+                if AppKit.equal(name, names[2]) { launcher = .Some(item) }
+                game = game || AppKit.equal(name, names[0]) || AppKit.equal(name, names[1])
+            }
+            if game {
+                if focus { let _ = AppKit.focus(item, 2) }
+                return true
+            }
+            if AppKit.bundle(item) is .Some(url) {
+                if AppKit.equal(AppKit.filename(url), names[3]) { launcher = .Some(item) }
+            }
+        }
+        if launcher is .Some(item) {
+            if focus { let _ = AppKit.focus(item, 2) }
+            return true
+        }
+    }
+    false
+}
+
+priv fn open_official() -> bool needs { AppKit } {
+    if std.os.target() is .MacOs {
+        let pool = AppKit.push()
+        defer AppKit.pop(pool)
+        return AppKit.open(AppKit.desktop(AppKit.workspace()), AppKit.file(AppKit.url(), ns("/$OFFICIAL")))
+    }
+    false
+}
+
+priv fn reveal(archive: str) needs { AppKit } {
+    if std.os.target() is .MacOs {
+        let pool = AppKit.push()
+        defer AppKit.pop(pool)
+        let _ = AppKit.reveal(AppKit.desktop(AppKit.workspace()), ns(archive), ns(""))
+    }
+}
+
+priv fn preferences(mut s: State) needs { AppKit } {
+    if std.os.target() is .MacOs {
+        let pool = AppKit.push()
+        defer AppKit.pop(pool)
+        let ws = AppKit.desktop(AppKit.workspace())
+        s.m.system_motion = AppKit.reduced(ws)
+        s.system_opaque = AppKit.opaque(ws)
+    }
+}
+
+priv fn idle_wait() -> u64 needs { AppKit } {
+    if std.os.target() is .MacOs {
+        let pool = AppKit.push()
+        defer AppKit.pop(pool)
+        return (AppKit.seconds(AppKit.future(AppKit.date())) * 1000.0).to_u64()
+    }
+    86400000
+}
