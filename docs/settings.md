@@ -9,7 +9,8 @@ with **Cmd+,** and use the arrow keys to switch tabs. **Escape** closes the
 confirmation, license text or drawer in front of me. It leaves the game running.
 I open **Patch Notes** and **Social** from the top right and **Legal info**
 from the footer. While the game runs, I see the elapsed time and **Show Game**.
-I turn off the waveform and transitions in **Settings > Launcher** or with
+I choose the Dock icon in **Settings > Launcher**. I can turn off the waveform
+and transitions there or with
 Reduce Motion in macOS.
 
 ## Graphics in 0.3

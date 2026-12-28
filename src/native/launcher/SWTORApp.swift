@@ -39,6 +39,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     precondition(Kit.registerFonts(), "Missing Barlow Condensed")
     NSApp.appearance = NSAppearance(named: .darkAqua)
+    SWTORDockIcon(rawValue: UserDefaults.standard.string(forKey: SWTORDockIcon.key) ?? "")?.apply()
     let menu = NSMenu()
     let main = NSMenu()
     menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = main

@@ -75,7 +75,14 @@ extension SWTORLauncherModel {
     switch state {
     case .check: return screen("Checking for updates", "Launcher updates", "Checking for a newer version of SWTOR on Mac.", "Cancel", tone: .accent)
     case .restart: return screen("Update ready", "Restart to finish", "Restart SWTOR on Mac to install version 0.3.0.", "Restart Now", "Later")
-    case .later: return screen("Restart pending", "Waiting for the game to close", "SWTOR on Mac will install version 0.3.0 after you quit the game.", "Show Game", tone: .warning)
+    case .update:
+      let progress = LauncherProgressBlock(fraction: 0.55, detail: "Step 2 of 3", steps: [
+        .init(id: "download", title: "Download update", state: .done),
+        .init(id: "verify", title: "Verify signature", state: .current),
+        .init(id: "restart", title: "Prepare to restart", state: .pending),
+      ])
+      return (.init(status: .init(indicator: .spinner, label: "Updating"), header: .heading("SWTOR on Mac 0.3.0"),
+                    progress: progress), .init(primary: .busy("Updating")))
     case .updated: return screen("Update complete", "SWTOR on Mac is up to date", "Version 0.3.0 is installed and ready to play.", "Play")
     case .current: return screen("Up to date", "You’re up to date", "SWTOR on Mac 0.3.0 is the latest version.", "Done")
     default: return screen("Update failed", "Can’t reach the update server", "Check your internet connection and try again. Your installed version is still available.", "Try Again", "Not Now", tone: .danger)

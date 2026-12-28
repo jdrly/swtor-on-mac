@@ -77,7 +77,7 @@ final class SWTORLauncherModel: ObservableObject {
         case "Checking": status = [:]; result = .retry(message)
         case "Starting": result = .blocked(message)
         case "Installing": result = .installError(message)
-        case "Repairing": result = .broken(message)
+        case "Repairing": result = status.isEmpty ? .retry(message) : .broken(message)
         default: showError(message)
         }
       }
@@ -190,9 +190,14 @@ final class SWTORLauncherModel: ObservableObject {
     }
     if let confirmation {
       let dismiss: @MainActor () -> Void = { [weak self] in self?.modal = nil }
-      let title = command == "uninstall" ? "Uninstall SWTOR on Mac?" : label + "?"
+      let title: String
+      switch command {
+      case "uninstall": title = "Uninstall SWTOR on Mac?"
+      case "reset-prefix": title = "Reset prefix?"
+      default: title = label + "?"
+      }
       modal = .init(id: command, title: title, body: .message(confirmation),
-                    primaryAction: .init(title: label, role: .destructive) { [weak self] in
+                    primaryAction: .init(title: command == "rollback" ? "Roll back" : label, role: .destructive) { [weak self] in
                       dismiss()
                       self?.change(command, label: label)
                     }, secondaryAction: .init(title: "Cancel", role: .secondary, action: dismiss),
@@ -261,7 +266,7 @@ final class SWTORLauncherModel: ObservableObject {
 
   var snapshot: LauncherSnapshot {
     let (stage, bar) = stageAndActions
-    let actions = LauncherActionBar(primary: bar.primary, secondary: bar.secondary ?? (busy == nil ? updateAction : nil))
+    let actions = LauncherActionBar(primary: bar.primary, secondary: bar.secondary ?? (busy == nil && updater.waitingVersion == nil ? updateAction : nil))
     return .init(stage: stage, actions: actions,
                  settings: settings(legacy: status["legacy"] == "1"), legal: .swtor,
                  releases: previewReleases ?? .github(profile: .swtor, offeredVersion: offeredVersion), modal: modal)
@@ -306,7 +311,6 @@ final class SWTORLauncherModel: ObservableObject {
         label = busy
         heading = "Starting the game"
         detail = "Checking your installation before opening the official SWTOR app."
-      case "Updating": label = busy; heading = "SWTOR on Mac 0.3.0"
       case "Installing": label = busy; heading = "Installing SWTOR on Mac"
       case "Upgrading": label = busy; heading = "Upgrading to " + SWTORApp.version
       case "Repairing": label = busy; heading = "Repairing the engine"
@@ -320,7 +324,7 @@ final class SWTORLauncherModel: ObservableObject {
 
     switch result {
     case .retry(let reason):
-      return task("Setup", "Check installation", reason, retryScan)
+      return task("Setup", "Check installation", reason, retryScan, tone: .danger)
     case .installError(let reason):
       let step = progress.steps.last { $0.state == .current || $0.state == .failed }
       return task("Installation failed", "Couldn’t install the engine", (step.map { $0.title + ". " } ?? "") + reason,
@@ -359,10 +363,10 @@ final class SWTORLauncherModel: ObservableObject {
                   .button("Install", icon: .init("download")) { self.change("install", label: "Installing") })
     case "arm64":
       return (.init(status: .init(label: offeredVersion == nil ? "Ready" : "Update available",
-                                  tone: offeredVersion == nil ? .good : .accent),
+                                  tone: offeredVersion == nil ? .good : .warning),
                     header: .logo, pinnedContent: AnyView(renderer)), .init(primary: play))
     default:
-      return task("Setup", "Check installation", "The launcher couldn’t read the installation status.", retryScan)
+      return task("Setup", "Check installation", "The launcher couldn’t read the installation status.", retryScan, tone: .danger)
     }
   }
 
@@ -438,8 +442,11 @@ extension SWTORLauncherModel {
     case .rollback: progress("Roll back to 0.1.x", ["Check the previous installation", "Restore the launcher hook", "Restore settings"], 3, 0.78)
     case .remove: progress("Uninstall", ["Restore the official launcher", "Remove the engine", "Remove launcher settings"], 3, 0.7)
     case .offer: model.offeredVersion = "0.3.0"
-    case .update: progress("Updating", ["Download update", "Verify signature", "Prepare to restart"], 2, 0.55)
-    case .check, .restart, .later, .updated, .current, .offline: model.previewUpdate = preview
+    case .later:
+      model.sessionChanged(.init(elapsedText: "01:24:36"))
+      model.offeredVersion = "0.3.0"
+      _ = model.updater.postpone(version: "0.3.0") {}
+    case .check, .restart, .update, .updated, .current, .offline: model.previewUpdate = preview
     case .ready, .readyDX9, .readyDX12, .unsupported, .minimum: break
     }
     return model

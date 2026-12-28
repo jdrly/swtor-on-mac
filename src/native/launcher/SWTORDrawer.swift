@@ -9,6 +9,7 @@ struct SWTORDrawer: View {
   @Binding var returnAction: String?
   let close: @MainActor () -> Void
   @FocusState private var tabFocus: String?
+  @Environment(\.colorSchemeContrast) private var contrast
   private let palette = LauncherPalette.swtor
 
   var body: some View {
@@ -19,7 +20,7 @@ struct SWTORDrawer: View {
         Spacer()
         Button(action: close) {
           Image(systemName: "xmark").frame(width: 30, height: 30)
-            .background(.white.opacity(0.07), in: Circle()).overlay(Circle().strokeBorder(.white.opacity(0.16)))
+            .background(.white.opacity(0.07), in: Circle()).overlay(Circle().strokeBorder(.white.opacity(contrast == .increased ? 0.4 : 0.16)))
         }
         .buttonStyle(.plain).accessibilityLabel("Close drawer").focused(focus, equals: .drawerClose)
       }
@@ -32,6 +33,7 @@ struct SWTORDrawer: View {
             links("Discord", LauncherProfile.swtor.discordLinks)
             links("Websites", LauncherProfile.swtor.websiteLinks)
           } else if let tab = selected {
+            if tab.id == "settings-launcher" { SWTORDockPicker() }
             ForEach(tab.sections) { section in
               VStack(alignment: .leading, spacing: 7) {
                 LauncherDrawerSectionHeader(title: section.title)
@@ -60,7 +62,7 @@ struct SWTORDrawer: View {
       }
       .id(selected?.id)
       Divider()
-      Text(social ? "Links open in your browser" : settings.footerCaption)
+      Text(social ? "Links open in your browser" : selected?.id == "settings-launcher" ? "Changes apply immediately" : settings.footerCaption)
         .font(.inter(12.5)).foregroundStyle(palette.textMuted)
         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 22).frame(height: 44)
     }
@@ -93,13 +95,17 @@ struct SWTORDrawer: View {
           }
           .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).focused($tabFocus, equals: tab.id)
+        .buttonStyle(.plain).focusable().focused($tabFocus, equals: tab.id)
+        .onKeyPress(.space) {
+          navigation.selectedSettingsTabID = tab.id
+          return .handled
+        }
         .accessibilityAddTraits(active ? .isSelected : [])
       }
     }
     .padding(.horizontal, 10)
     .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
-      guard let i = settings.tabs.firstIndex(where: { $0.id == tabFocus }) else { return .ignored }
+      guard let i = settings.tabs.firstIndex(where: { $0.id == (tabFocus ?? selected?.id) }) else { return .ignored }
       let next = i + (press.key == .leftArrow ? -1 : 1)
       if settings.tabs.indices.contains(next) {
         tabFocus = settings.tabs[next].id
@@ -162,6 +168,7 @@ struct SWTORSegments: View {
   let selection: String
   let select: @MainActor (String) -> Void
   @FocusState private var focus: String?
+  @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.isEnabled) private var enabled
 
   var body: some View {
@@ -176,15 +183,20 @@ struct SWTORSegments: View {
             .overlay(Capsule().strokeBorder(active ? LauncherPalette.swtor.buttonStroke : .clear))
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain).focused($focus, equals: option.id)
+        .buttonStyle(.plain).focusable(enabled).focused($focus, equals: option.id)
+        .onKeyPress(.space) {
+          guard enabled else { return .ignored }
+          select(option.id)
+          return .handled
+        }
         .accessibilityAddTraits(active ? .isSelected : [])
       }
     }
     .padding(3).background(.black.opacity(0.32), in: Capsule())
-    .overlay(Capsule().strokeBorder(.white.opacity(0.14))).opacity(enabled ? 1 : 0.45)
+    .overlay(Capsule().strokeBorder(.white.opacity(contrast == .increased ? 0.4 : 0.14))).opacity(enabled ? 1 : 0.45)
     .accessibilityElement(children: .contain).accessibilityLabel(label)
     .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
-      guard enabled, let i = options.firstIndex(where: { $0.id == focus }) else { return .ignored }
+      guard enabled, let i = options.firstIndex(where: { $0.id == (focus ?? selection) }) else { return .ignored }
       let next = i + (press.key == .leftArrow ? -1 : 1)
       if options.indices.contains(next) {
         focus = options[next].id

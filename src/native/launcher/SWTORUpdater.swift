@@ -56,13 +56,12 @@ final class SWTORUpdater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDel
 
   func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
                untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
-    guard postpone(installHandler) else { return false }
-    waitingVersion = item.displayVersionString
-    return true
+    postpone(version: item.displayVersionString, installHandler)
   }
 
-  func postpone(_ resume: @escaping () -> Void) -> Bool {
+  func postpone(version: String? = nil, _ resume: @escaping () -> Void) -> Bool {
     guard shouldPostponeRelaunch else { return false }
+    waitingVersion = version
     pending = resume
     return true
   }

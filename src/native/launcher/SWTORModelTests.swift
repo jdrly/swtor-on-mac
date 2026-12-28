@@ -259,6 +259,20 @@ enum SWTORModelTests {
     try check(writer.values == saved && writer.snapshot.stage.status.label == "Repair complete",
               "all settings survive repair and reload")
 
+    try "echo '@protocol 1'; test \"$1\" = repair || exit 1; echo '@done'".write(to: script, atomically: true, encoding: .utf8)
+    writer.change("repair", label: "Repairing")
+    await writer.job?.value
+    guard case .button("Try Again", _, _, true, let retry) = writer.snapshot.actions.primary.kind else {
+      throw SWTORFailure("No retry after status read failed")
+    }
+    retry()
+    try check(writer.job != nil && writer.snapshot.stage.status.label == "Checking installation",
+              "retry checks installation after a successful repair with unreadable status")
+    await writer.job?.value
+    let pending = SWTORLauncherModel.preview(.later)
+    try check(pending.snapshot.stage.status.label == "Restart pending" && title(pending) == "Show Game" &&
+              pending.snapshot.actions.secondary == nil, "no second update offer while waiting")
+
     try check(SWTORMotion.elapsed(-1) == "00:00:00" && SWTORMotion.elapsed(5076) == "01:24:36" &&
               SWTORMotion.bars.count == 46, "session clock and waveform")
     for visible in [false, true] {

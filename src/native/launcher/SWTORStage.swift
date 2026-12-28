@@ -62,7 +62,7 @@ struct SWTORStage: View {
         .scrollBounceBehavior(.basedOnSize)
         .padding(.top, compact ? 18 : 67).padding(.bottom, 10)
       }
-      actionBar.frame(height: 52)
+      actionBar.frame(height: actions.secondary == nil ? 52 : 114)
     }
   }
 
@@ -130,7 +130,7 @@ struct SWTORStage: View {
         }
       } else { Color.clear.frame(height: 52) }
     case .button(let title, let icon, _, let enabled, let action):
-      HStack(spacing: 10) {
+      VStack(spacing: 12) {
         if let secondary = actions.secondary {
           Button(action: secondary.action) {
             HStack(spacing: 6) {
@@ -157,6 +157,8 @@ struct SWTORStage: View {
 }
 
 private struct StageButton: ButtonStyle {
+  @Environment(\.isEnabled) private var enabled
+  @Environment(\.colorSchemeContrast) private var contrast
   let primary: Bool
   let moving: Bool
   private let palette = LauncherPalette.swtor
@@ -164,7 +166,7 @@ private struct StageButton: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.font(.custom(Kit.displayFont, fixedSize: primary ? 20 : 19)).tracking(0.65)
       .lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(.white)
-      .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 52)
+      .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: primary ? 52 : 50)
       .background {
         if primary {
           Capsule().fill(LinearGradient(colors: [palette.buttonTop, palette.buttonMid, palette.buttonBottom],
@@ -172,9 +174,9 @@ private struct StageButton: ButtonStyle {
             .shadow(color: palette.buttonShadow, radius: 16, y: 6)
         } else { Capsule().fill(.white.opacity(0.09)) }
       }
-      .overlay(Capsule().strokeBorder(primary ? palette.buttonStroke : .white.opacity(0.22)))
+      .overlay(Capsule().strokeBorder(primary ? palette.buttonStroke : .white.opacity(contrast == .increased ? 0.45 : 0.22)))
       .contentShape(Capsule())
       .scaleEffect(moving && configuration.isPressed ? 0.97 : 1)
-      .opacity(configuration.isPressed ? 0.8 : 1)
+      .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.55)
   }
 }

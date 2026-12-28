@@ -24,6 +24,8 @@ struct SWTORIcon: View {
 }
 
 struct SWTORWindow: View {
+  @Environment(\.kitChrome) private var chrome
+  @Environment(\.colorSchemeContrast) private var contrast
   @ObservedObject var model: SWTORLauncherModel
   @ObservedObject var navigation: LauncherNavigationState
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -41,6 +43,9 @@ struct SWTORWindow: View {
       let size = proxy.size
       ZStack(alignment: .topTrailing) {
         backdrop(size)
+          .overlay(alignment: .topLeading) {
+            if chrome == .picture { TrafficLights().padding(19) }
+          }
         VStack(spacing: 0) {
           HStack {
             Color.clear.frame(minWidth: 96).contentShape(Rectangle()).gesture(WindowDragGesture())
@@ -48,6 +53,7 @@ struct SWTORWindow: View {
           }
           .frame(height: 40).padding(.top, 20).padding(.trailing, 24)
           SWTORStage(stage: snapshot.stage, actions: snapshot.actions, moving: moving, compact: size.height < 640)
+            .disabled(model.collectingLogs)
             .id(snapshot.stage.status.label)
             .transition(.opacity)
             .frame(width: 364)
@@ -69,7 +75,7 @@ struct SWTORWindow: View {
                              startPoint: .topLeading, endPoint: .bottomTrailing)
             }
             .clipShape(RoundedRectangle(cornerRadius: 28))
-            .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(0.13)))
+            .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(contrast == .increased ? 0.4 : 0.13)))
             .shadow(color: .black.opacity(0.55), radius: 36, x: -12)
             .padding(12)
             .disabled(snapshot.modal != nil).accessibilityHidden(snapshot.modal != nil)
@@ -132,15 +138,15 @@ struct SWTORWindow: View {
           .font(.inter(13, .medium)).lineLimit(1).padding(.horizontal, 16)
           .truncationMode(.tail)
       }
-      .focused($focus, equals: .stagePatchNotes)
+      .focusable().focused($focus, equals: .stagePatchNotes)
       Button { navigation.openDrawer(.social, from: .topSocial) } label: {
         SWTORIcon("brand-discord-filled", 22).frame(width: 40)
       }
-      .accessibilityLabel("Social").help("Social").focused($focus, equals: .topSocial)
+      .accessibilityLabel("Social").help("Social").focusable().focused($focus, equals: .topSocial)
       Button { model.openSettings() } label: {
         SWTORIcon("sliders-horizontal", 18).frame(width: 40)
       }
-      .accessibilityLabel("Settings").help("Settings").focused($focus, equals: .topSettings)
+      .accessibilityLabel("Settings").help("Settings").focusable().focused($focus, equals: .topSettings)
     }
     .buttonStyle(UtilityStyle()).layoutPriority(1)
   }
@@ -155,7 +161,7 @@ struct SWTORWindow: View {
         HStack(spacing: 6) { SWTORIcon("info", 14); Text("Legal info") }
           .font(.inter(13)).foregroundStyle(palette.textMuted)
       }
-      .focused($focus, equals: .footerLegal)
+      .focusable().focused($focus, equals: .footerLegal)
       Spacer()
       Text("v" + SWTORApp.version).font(.inter(13)).foregroundStyle(palette.textMuted)
     }
@@ -192,35 +198,39 @@ struct SWTORWindow: View {
       }
       HStack(spacing: 10) {
         if let cancel = modal.secondaryAction {
-          Button(cancel.title, action: cancel.action).focused($focus, equals: .modalSecondary)
+          Button(cancel.title, action: cancel.action).focusable().focused($focus, equals: .modalSecondary)
             .buttonStyle(DialogStyle(primary: false))
         }
         Button(modal.primaryAction.title, action: modal.primaryAction.action)
-          .focused($focus, equals: .modalPrimary).buttonStyle(DialogStyle(primary: true))
+          .focusable().focused($focus, equals: .modalPrimary).buttonStyle(DialogStyle(primary: true))
       }.padding(.top, 10)
     }
     .padding(24).frame(width: 392)
     .background(Color(rgba: 0x1C181CFF), in: RoundedRectangle(cornerRadius: 22))
-    .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(0.16)))
+    .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(contrast == .increased ? 0.4 : 0.16)))
     .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
   }
 }
 
 private struct UtilityStyle: ButtonStyle {
+  @Environment(\.colorSchemeContrast) private var contrast
+
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.frame(height: 40)
       .background(Color(rgba: configuration.isPressed ? 0x302724EE : 0x161210B3), in: Capsule())
-      .overlay(Capsule().strokeBorder(.white.opacity(0.16))).contentShape(Capsule())
+      .overlay(Capsule().strokeBorder(.white.opacity(contrast == .increased ? 0.4 : 0.16))).contentShape(Capsule())
   }
 }
 
 private struct DialogStyle: ButtonStyle {
   let primary: Bool
 
+  @Environment(\.colorSchemeContrast) private var contrast
+
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.font(.inter(14, .medium)).frame(maxWidth: .infinity, minHeight: 38)
       .background(primary ? LauncherPalette.swtor.toggleOn : Color.white.opacity(0.08), in: Capsule())
-      .overlay(Capsule().strokeBorder(.white.opacity(0.14))).contentShape(Capsule())
+      .overlay(Capsule().strokeBorder(.white.opacity(contrast == .increased ? 0.4 : 0.14))).contentShape(Capsule())
       .opacity(configuration.isPressed ? 0.75 : 1)
   }
 }

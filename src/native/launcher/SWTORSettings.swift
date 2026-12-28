@@ -110,7 +110,7 @@ extension SWTORLauncherModel {
       action("Game Files", "Open Game Folder", enabled: true) { self.openFolder() },
       action("Engine", "Repair Engine", enabled: canConfigure) { self.change("repair", label: "Repairing") },
       action("Prefix", "Reset Prefix", enabled: canConfigure) {
-        self.change("reset-prefix", label: "Reset Prefix", confirmation: "Replace the prefix and keep SWTOR player data?")
+        self.change("reset-prefix", label: "Reset Prefix", confirmation: "Replace the current prefix and keep your SWTOR player data?")
       },
     ]
     if legacy {
@@ -154,8 +154,8 @@ extension SWTORLauncherModel {
       .init(id: "settings-maintenance", title: "Maintenance", symbolName: "wrench",
             sections: [.init(id: "tools", title: "SWTOR on Mac", rows: tools)]),
       .init(id: "settings-launcher", title: "Launcher", symbolName: "app-window", sections: [
-        .init(id: "appearance", title: "Appearance", rows: [
-          .init(id: "animations", title: "Launcher Animations", subtitle: "Respects Reduce Motion in macOS.",
+        .init(id: "motion", title: "Motion", rows: [
+          .init(id: "animations", title: "Launcher Animations", subtitle: "Waveform, status pulse and transitions.",
                 kind: .toggle(isOn: animations) { enabled in
             self.animations = enabled
             UserDefaults.standard.set(enabled, forKey: "LauncherAnimations")
