@@ -5,8 +5,10 @@ The main window, the Play SWTOR button and the Settings window in detail. The [R
 ## Launcher in 0.3
 
 I use one resizable window for setup, Play and maintenance. I open Graphics
-with **Cmd+,** and use the arrow keys to switch tabs. **Escape** closes the
-confirmation, license text or drawer in front of me. It leaves the game running.
+with **Cmd+,** and use the arrow keys to switch tabs. In **Cursor Size** and
+overlay **Position**, I use the up and down arrows and press **Return** to
+choose an option. **Escape** closes the open menu, confirmation, license
+text or drawer in front of me. It leaves the game running.
 I open **Patch Notes** and **Social** from the top right and **Legal info**
 from the footer. While the game runs, I see the elapsed time and **Show Game**.
 I choose the Dock icon in **Settings > Launcher**. When I quit, the Dock

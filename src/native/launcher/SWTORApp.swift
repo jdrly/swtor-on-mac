@@ -78,7 +78,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @ObservedObject var model: SWTORLauncherModel
     var body: some View {
       SWTORWindow(model: model, navigation: model.navigation)
-        .sheet(isPresented: $model.showLogOptions) { LogOptions(model: model) }
+        .sheet(isPresented: $model.showLogOptions) { LogOptions(model: model).focusEffectDisabled() }
         .preferredColorScheme(.dark)
     }
   }

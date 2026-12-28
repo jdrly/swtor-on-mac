@@ -60,6 +60,7 @@ struct SWTORStage: View {
           .frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 10)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .modifier(SWTORScrollIndicator(trailing: 1))
         .padding(.top, compact ? 18 : 67).padding(.bottom, 10)
       }
       if case .button = actions.primary.kind, let progress = stage.progress {
@@ -139,7 +140,7 @@ struct SWTORStage: View {
     case .button(let title, let icon, _, let enabled, let action):
       VStack(spacing: 12) {
         if let secondary = actions.secondary {
-          Button(action: secondary.action) {
+          SWTORFocusableButton(action: secondary.action) {
             HStack(spacing: 6) {
               if secondary.title.hasPrefix("Update to ") { SWTORIcon("download") }
               Text(secondary.title.uppercased())
@@ -147,7 +148,7 @@ struct SWTORStage: View {
           }
           .buttonStyle(StageButton(primary: false, moving: moving)).disabled(!secondary.enabled)
         }
-        Button(action: action) {
+        SWTORFocusableButton(action: action) {
           HStack(spacing: 8) {
             if let icon { SWTORIcon(icon.symbolName) }
             Text(title.uppercased())

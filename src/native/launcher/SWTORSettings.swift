@@ -40,7 +40,8 @@ extension SWTORLauncherModel {
     return HStack(spacing: 6) {
       Text(axis)
       TextField(axis, value: value, format: .number.grouping(.never))
-        .labelsHidden().multilineTextAlignment(.trailing).frame(width: 64)
+        .textFieldStyle(.plain).labelsHidden().multilineTextAlignment(.trailing)
+        .padding(5).frame(width: 64).background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
     }
   }
 

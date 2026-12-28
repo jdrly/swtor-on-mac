@@ -327,6 +327,15 @@ enum SWTORModelTests {
       try check(dialog.navigation.selectedSettingsTabID == SWTORPreview.graphics.rawValue, "Settings opens Graphics")
       try check(dialog.dismiss() == .topSettings && dialog.navigation.activeDrawer == nil, "restore Settings focus")
     }
+    let dropdown = SWTORLauncherModel.preview(.input)
+    dropdown.navigation.settingsMenuID = "cursor_size"
+    try check(dropdown.dismiss() == nil && dropdown.navigation.settingsMenuID == nil &&
+              dropdown.navigation.activeDrawer == .settings, "Escape closes only the open dropdown")
+    try check(SWTORScrollThumb(viewport: 100, content: 100, offset: 0) == nil, "no thumb for fitting content")
+    let middle = SWTORScrollThumb(viewport: 100, content: 200, offset: 50)
+    try check(middle?.height == 50 && middle?.top == 25, "thumb tracks scroll fraction")
+    let end = SWTORScrollThumb(viewport: 100, content: 1000, offset: 910)
+    try check(end?.height == 24 && end?.top == 76, "minimum thumb stays inside the track on bounce")
     let legal = SWTORLauncherModel.preview(.license)
     try check(legal.dismiss() == .licenseRow("swtor") && legal.navigation.activeDrawer == .legal &&
               legal.dismiss() == .footerLegal, "return to notice, then footer")

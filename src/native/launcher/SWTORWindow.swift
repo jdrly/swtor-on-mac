@@ -1,8 +1,30 @@
 import SwiftUI
 
+private enum LauncherMovingKey: EnvironmentKey {
+  static let defaultValue = false
+}
+
+extension EnvironmentValues {
+  var launcherMoving: Bool {
+    get { self[LauncherMovingKey.self] }
+    set { self[LauncherMovingKey.self] = newValue }
+  }
+}
+
 extension Font {
-  static func inter(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-    .custom("Inter", fixedSize: size).weight(weight)
+  enum InterWeight: Int { case regular = 400, medium = 500, semibold = 600, bold = 700 }
+
+  @MainActor private static let interDescriptor: CTFontDescriptor = {
+    let url = Kit.resources.appendingPathComponent("Fonts/Inter.ttf")
+    let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor]
+    guard let descriptor = descriptors?.first else { preconditionFailure("Missing Inter") }
+    return descriptor
+  }()
+
+  @MainActor static func inter(_ size: CGFloat, _ weight: InterWeight = .regular) -> Font {
+    let wght = 0x77676874 as NSNumber
+    let descriptor = CTFontDescriptorCreateCopyWithVariation(interDescriptor, wght, CGFloat(weight.rawValue))
+    return Font(CTFontCreateWithFontDescriptor(descriptor, size, nil))
   }
 }
 
@@ -30,8 +52,8 @@ struct SWTORFocusableButton<Label: View>: View {
 
   var body: some View {
     Button(action: action, label: label)
-      .focusable(enabled)
-      .onKeyPress(.space, phases: .down) { _ in
+      .focusable(enabled).focusEffectDisabled()
+      .onKeyPress(keys: [.space, .return], phases: .down) { _ in
         guard enabled else { return .ignored }
         action()
         return .handled
@@ -94,7 +116,8 @@ struct SWTORWindow: View {
             .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(contrast == .increased ? 0.4 : 0.13)))
             .shadow(color: .black.opacity(0.55), radius: 36, x: -12)
             .padding(12)
-            .disabled(snapshot.modal != nil).accessibilityHidden(snapshot.modal != nil)
+            .disabled(snapshot.modal != nil || navigation.settingsMenuID != nil)
+            .accessibilityHidden(snapshot.modal != nil || navigation.settingsMenuID != nil)
             .transition(.offset(x: 510).combined(with: .opacity)).zIndex(2)
         }
         if let modal = snapshot.modal {
@@ -108,8 +131,20 @@ struct SWTORWindow: View {
         }
       }
       .frame(width: size.width, height: size.height)
+      .overlayPreferenceValue(LauncherMenuAnchor.self) { menu in
+        if let menu, navigation.settingsMenuID == menu.id, snapshot.modal == nil {
+          GeometryReader { proxy in
+            Color.clear.contentShape(Rectangle()).onTapGesture { navigation.settingsMenuID = nil }
+            LauncherSettingsMenuPanel(menu: menu, trigger: proxy[menu.bounds], height: proxy.size.height)
+              .accessibilityAddTraits(.isModal)
+          }
+        }
+      }
       .clipShape(RoundedRectangle(cornerRadius: 16))
     }
+    .focusEffectDisabled()
+    .scrollIndicators(.hidden)
+    .environment(\.launcherMoving, moving)
     .environmentObject(navigation)
     .environment(\.launcherPalette, palette)
     .foregroundStyle(palette.textPrimary)
@@ -124,6 +159,7 @@ struct SWTORWindow: View {
     }
     .onChange(of: snapshot.modal?.id) { _, id in
       if id != nil {
+        navigation.settingsMenuID = nil
         focus = snapshot.modal?.secondaryAction == nil ? .modalPrimary : .modalSecondary
       } else if navigation.activeDrawer != nil, let action = returnAction {
         actionFocus = action
@@ -175,19 +211,19 @@ struct SWTORWindow: View {
       Divider().frame(height: 13)
       SWTORFocusableButton { navigation.openDrawer(.legal, from: .footerLegal) } label: {
         HStack(spacing: 6) { SWTORIcon("info", 14); Text("Legal info") }
-          .font(.inter(13)).foregroundStyle(palette.textMuted)
       }
       .focused($focus, equals: .footerLegal)
       Spacer()
-      Text("v" + SWTORApp.version).font(.inter(13)).foregroundStyle(palette.textMuted)
+      Text("v" + SWTORApp.version).foregroundStyle(palette.textMuted)
     }
-    .buttonStyle(.plain).font(.inter(13, .semibold)).tint(palette.textPrimary).frame(height: 32)
+    .buttonStyle(FooterLinkStyle()).font(.inter(13, .medium)).frame(height: 32)
   }
 
   private func close() { focus = navigation.closeDrawer() }
 
   @ViewBuilder
   private func drawer(_ kind: LauncherDrawerKind, _ snapshot: LauncherSnapshot, height: CGFloat) -> some View {
+    let footer = max(44, LauncherShellMetrics.drawerHeight - LauncherShellMetrics.drawerFooterDividerY) + 1
     switch kind {
     case .settings, .social:
       SWTORDrawer(social: kind == .social, settings: snapshot.settings, navigation: navigation,
@@ -198,9 +234,11 @@ struct SWTORWindow: View {
         set: { if let id = $0 { navigation.openLicense(id) } else { focus = navigation.closeLicense() } }
       ), returnScrollID: navigation.legalReturnScrollID, width: 512, height: height, focus: $focus,
          onClose: close, onOpenSettings: { model.openSettings() })
+        .modifier(SWTORScrollIndicator(footer: footer))
     case .patchNotes:
       LauncherReleasesDrawerView(profile: .swtor, model: snapshot.releases, width: 512, height: height,
                                  focus: $focus, onOpenURL: { NSWorkspace.shared.open($0) }, onClose: close)
+        .modifier(SWTORScrollIndicator(footer: footer))
         .id(snapshot.releases.offeredVersion)
     }
   }
@@ -227,6 +265,41 @@ struct SWTORWindow: View {
     .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(contrast == .increased ? 0.4 : 0.16)))
     .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
   }
+}
+
+private struct FooterLinkStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
+      .modifier(FooterHover())
+  }
+}
+
+private struct FooterHover: ViewModifier {
+  @Environment(\.launcherMoving) private var moving
+  @Environment(\.isEnabled) private var enabled
+  @Environment(\.isFocused) private var focused
+  @State private var hovered = false
+
+  func body(content: Content) -> some View {
+    content
+      .foregroundStyle(hovered || focused ? LauncherPalette.swtor.accent : LauncherPalette.swtor.textPrimary)
+      .contentShape(Rectangle())
+      .background { if enabled { LinkCursor() } }
+      .onHover { hovered = $0 }
+      .animation(moving ? .easeOut(duration: 0.14) : nil, value: hovered)
+  }
+}
+
+private struct LinkCursor: NSViewRepresentable {
+  final class CursorView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func resetCursorRects() {
+      addCursorRect(bounds, cursor: NSCursor.pointingHand)
+    }
+  }
+
+  func makeNSView(context: Context) -> CursorView { CursorView() }
+  func updateNSView(_ view: CursorView, context: Context) {}
 }
 
 private struct UtilityStyle: ButtonStyle {

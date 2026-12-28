@@ -23,6 +23,13 @@ enum SWTORDockIcon: String, CaseIterable {
     }
     // I match the bundle icon’s 824 pt artwork on a 1024 pt canvas.
     NSApp.applicationIconImage = NSImage(size: NSSize(width: 1024, height: 1024), flipped: false) { @Sendable rect in
+      NSGraphicsContext.saveGraphicsState()
+      defer { NSGraphicsContext.restoreGraphicsState() }
+      let shadow = NSShadow()
+      shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
+      shadow.shadowOffset = NSSize(width: 0, height: -12)
+      shadow.shadowBlurRadius = 24
+      shadow.set()
       image.draw(in: rect.insetBy(dx: 100, dy: 100))
       return true
     }

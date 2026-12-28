@@ -60,6 +60,7 @@ struct SWTORDrawer: View {
         }
         .padding(.horizontal, 22).padding(.vertical, social ? 22 : 14)
       }
+      .modifier(SWTORScrollIndicator())
       .id(selected?.id)
       Divider()
       Text(social ? "Links open in your browser" : selected?.id == "settings-launcher" ? "Changes apply immediately" : settings.footerCaption)
@@ -76,7 +77,7 @@ struct SWTORDrawer: View {
     HStack(spacing: 0) {
       ForEach(settings.tabs) { tab in
         let active = tab.id == selected?.id
-        Button {
+        SWTORFocusableButton {
           navigation.selectedSettingsTabID = tab.id
           tabFocus = tab.id
         } label: {
@@ -95,11 +96,7 @@ struct SWTORDrawer: View {
           }
           .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).focusable().focused($tabFocus, equals: tab.id)
-        .onKeyPress(.space) {
-          navigation.selectedSettingsTabID = tab.id
-          return .handled
-        }
+        .buttonStyle(.plain).focused($tabFocus, equals: tab.id)
         .accessibilityAddTraits(active ? .isSelected : [])
       }
     }
@@ -122,10 +119,7 @@ struct SWTORDrawer: View {
       Toggle(row.title, isOn: Binding(get: { on }, set: { change($0) }))
         .toggleStyle(LauncherSwitchToggleStyle()).disabled(!enabled).accessibilityLabel(row.title)
     case .menu(let options, let selection, let enabled, let select):
-      Picker(row.title, selection: Binding(get: { selection }, set: { select($0) })) {
-        ForEach(options) { option in Text(option.label).tag(option.id) }
-      }
-      .labelsHidden().frame(width: 160).disabled(!enabled).accessibilityLabel(row.title)
+      SWTORDropdown(id: row.id, title: row.title, options: options, selection: selection, enabled: enabled, select: select)
     case .action(let labels, let phase, let tap):
       Button {
         returnAction = row.id
@@ -162,11 +156,60 @@ struct SWTORDrawer: View {
   }
 }
 
+private struct SWTORDropdown: View {
+  let id: String
+  let title: String
+  let options: [LauncherMenuOption]
+  let selection: String
+  let enabled: Bool
+  let select: @MainActor (String) -> Void
+  @EnvironmentObject private var navigation: LauncherNavigationState
+  @Environment(\.colorSchemeContrast) private var contrast
+  @FocusState private var focused: Bool
+  @State private var hovered = false
+
+  var body: some View {
+    let open = navigation.settingsMenuID == id
+    let label = options.first { $0.id == selection }?.label ?? selection
+    let shape = RoundedRectangle(cornerRadius: 10)
+    let border = Color.white.opacity(contrast == .increased ? 0.4 : hovered ? 0.28 : 0.14)
+    SWTORFocusableButton { navigation.settingsMenuID = id } label: {
+      HStack {
+        Text(label).lineLimit(1)
+        Spacer()
+        Image(systemName: "chevron.down").font(.system(size: 11, weight: .medium))
+      }
+      .font(.inter(14, .medium)).padding(.horizontal, 12).frame(width: 160, height: 32)
+      .background(.white.opacity(hovered || open ? 0.12 : 0.06), in: shape)
+      .overlay(shape.strokeBorder(open || focused ? LauncherPalette.swtor.accent : border))
+      .contentShape(shape)
+    }
+    .buttonStyle(.plain).focused($focused)
+    .disabled(!enabled).opacity(enabled ? 1 : 0.45)
+    .onHover { hovered = $0 }
+    .accessibilityLabel(title).accessibilityValue(label)
+    .anchorPreference(key: LauncherMenuAnchor.self, value: .bounds) { bounds in
+      open && enabled ? .init(id: id, bounds: bounds, options: options, selectionID: selection, onSelect: select) : nil
+    }
+    .onChange(of: open) { _, isOpen in
+      if !isOpen && enabled { focused = true }
+    }
+    .onChange(of: enabled) { _, available in
+      if open && !available { navigation.settingsMenuID = nil }
+    }
+    .onDisappear {
+      if navigation.settingsMenuID == id { navigation.settingsMenuID = nil }
+    }
+  }
+}
+
 struct SWTORSegments: View {
   let label: String
   let options: [LauncherSegment<String>]
   let selection: String
   let select: @MainActor (String) -> Void
+  @Namespace private var pill
+  @Environment(\.launcherMoving) private var moving
   @FocusState private var focus: String?
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.isEnabled) private var enabled
@@ -175,23 +218,25 @@ struct SWTORSegments: View {
     HStack(spacing: 2) {
       ForEach(options) { option in
         let active = option.id == selection
-        Button { select(option.id) } label: {
+        SWTORFocusableButton { select(option.id) } label: {
           Text(option.label).font(.inter(14, active ? .medium : .regular))
             .foregroundStyle(active ? .white : LauncherPalette.swtor.textMuted)
             .frame(maxWidth: .infinity, minHeight: 32)
-            .background(active ? LauncherPalette.swtor.toggleOn.opacity(0.5) : Color.clear, in: Capsule())
-            .overlay(Capsule().strokeBorder(active ? LauncherPalette.swtor.buttonStroke : .clear))
+            .background {
+              if active {
+                Capsule().fill(LauncherPalette.swtor.toggleOn.opacity(0.5))
+                  .overlay(Capsule().strokeBorder(LauncherPalette.swtor.buttonStroke))
+                  .matchedGeometryEffect(id: "selection", in: pill)
+                  .transition(.identity)
+              }
+            }
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain).focusable(enabled).focused($focus, equals: option.id)
-        .onKeyPress(.space) {
-          guard enabled else { return .ignored }
-          select(option.id)
-          return .handled
-        }
+        .buttonStyle(.plain).focused($focus, equals: option.id)
         .accessibilityAddTraits(active ? .isSelected : [])
       }
     }
+    .animation(moving ? .easeInOut(duration: 0.18) : nil, value: selection)
     .padding(3).background(.black.opacity(0.32), in: Capsule())
     .overlay(Capsule().strokeBorder(.white.opacity(contrast == .increased ? 0.4 : 0.14))).opacity(enabled ? 1 : 0.45)
     .accessibilityElement(children: .contain).accessibilityLabel(label)

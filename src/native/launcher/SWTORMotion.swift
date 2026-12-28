@@ -13,3 +13,16 @@ enum SWTORMotion {
   static let bars = [7, 12, 16, 11, 9, 14, 18, 24, 19, 13, 9, 12, 16, 12, 9, 7, 10, 15, 11, 14, 18, 12, 16,
                      21, 25, 16, 12, 9, 13, 18, 14, 11, 16, 21, 25, 17, 12, 8, 11, 16, 12, 8, 10, 16, 21, 25]
 }
+
+struct SWTORScrollThumb: Equatable {
+  let viewport: CGFloat
+  let height: CGFloat
+  let top: CGFloat
+
+  init?(viewport: CGFloat, content: CGFloat, offset: CGFloat) {
+    guard viewport > 0, content > viewport else { return nil }
+    self.viewport = viewport
+    height = min(viewport, max(24, viewport * viewport / content))
+    top = (viewport - height) * min(1, max(0, offset / (content - viewport)))
+  }
+}
