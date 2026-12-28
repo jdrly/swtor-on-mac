@@ -26,6 +26,8 @@ BACKEND="$(cd "$(dirname "$0")" && pwd)"
 . "$BACKEND/lib/migrate.sh"
 # shellcheck source=src/backend/lib/lifecycle.sh
 . "$BACKEND/lib/lifecycle.sh"
+# shellcheck source=src/backend/lib/prewarm.sh
+. "$BACKEND/lib/prewarm.sh"
 # shellcheck source=src/backend/lib/play.sh
 . "$BACKEND/lib/play.sh"
 
@@ -35,8 +37,9 @@ trap 'exit 1' HUP TERM INT
 exec 2>/dev/null
 command=${1:-}
 case "$command" in
+  prepare-play) [ "$#" = 1 ] || { [ "$#" = 2 ] && [ "$2" = --skip-prewarm ]; } || die "Unexpected argument" ;;
   settings-set) [ "$#" = 3 ] || die "Expected a key and value" ;;
-  status|settings-get|prepare-play|install|repair|reset-prefix|migrate|rollback|uninstall)
+  status|settings-get|install|repair|reset-prefix|migrate|rollback|uninstall)
     [ "$#" = 1 ] || die "Unexpected argument" ;;
   *) die "Unknown command $command" ;;
 esac
@@ -63,13 +66,14 @@ case "$command" in
     check_session
     case "$command" in
       install|migrate|repair) install_backend "$command" ;;
-      prepare-play) prepare_play ;;
+      prepare-play) prepare_play "${2:-}" ;;
       reset-prefix)
         check_floor
         require_arm64
         verify_prefix
         components_match || die "Repair the engine"
         settings_load
+        reset_prewarm
         new_prefix reset
         install_d3d9
         sync_mac_driver ;;

@@ -62,6 +62,9 @@ struct SWTORStage: View {
         .scrollBounceBehavior(.basedOnSize)
         .padding(.top, compact ? 18 : 67).padding(.bottom, 10)
       }
+      if case .button = actions.primary.kind, let progress = stage.progress {
+        progressBar(progress).padding(.bottom, 20)
+      }
       actionBar.frame(height: actions.secondary == nil ? 52 : 114)
     }
   }
@@ -102,32 +105,36 @@ struct SWTORStage: View {
     }
   }
 
+  private func progressBar(_ progress: LauncherProgressBlock) -> some View {
+    VStack(spacing: 12) {
+      HStack {
+        Text(progress.detail ?? progress.steps.last?.title ?? stage.status.label)
+          .font(.inter(13)).foregroundStyle(palette.textMuted).lineLimit(1)
+        Spacer()
+        if let fraction = progress.fraction {
+          Text(fraction, format: .percent.precision(.fractionLength(0))).font(.inter(15, .medium))
+        }
+      }
+      if let fraction = progress.fraction {
+        Capsule().fill(.white.opacity(0.16)).frame(height: 6)
+          .overlay(alignment: .leading) {
+            GeometryReader { proxy in
+              Capsule().fill(LinearGradient(colors: [palette.buttonMid, palette.accent],
+                                            startPoint: .leading, endPoint: .trailing))
+                .frame(width: proxy.size.width * fraction)
+            }
+          }
+          .accessibilityElement().accessibilityLabel("Progress").accessibilityValue(Text(fraction, format: .percent))
+      }
+    }
+  }
+
   @ViewBuilder
   private var actionBar: some View {
     switch actions.primary.kind {
     case .busy:
       if let progress = stage.progress {
-        VStack(spacing: 12) {
-          HStack {
-            Text(progress.detail ?? progress.steps.last?.title ?? stage.status.label)
-              .font(.inter(13)).foregroundStyle(palette.textMuted).lineLimit(1)
-            Spacer()
-            if let fraction = progress.fraction {
-              Text(fraction, format: .percent.precision(.fractionLength(0))).font(.inter(15, .medium))
-            }
-          }
-          if let fraction = progress.fraction {
-            Capsule().fill(.white.opacity(0.16)).frame(height: 6)
-              .overlay(alignment: .leading) {
-                GeometryReader { proxy in
-                  Capsule().fill(LinearGradient(colors: [palette.buttonMid, palette.accent],
-                                                startPoint: .leading, endPoint: .trailing))
-                    .frame(width: proxy.size.width * fraction)
-                }
-              }
-              .accessibilityElement().accessibilityLabel("Progress").accessibilityValue(Text(fraction, format: .percent))
-          }
-        }
+        progressBar(progress)
       } else { Color.clear.frame(height: 52) }
     case .button(let title, let icon, _, let enabled, let action):
       VStack(spacing: 12) {

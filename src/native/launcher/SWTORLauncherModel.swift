@@ -17,6 +17,7 @@ final class SWTORLauncherModel: ObservableObject {
   @Published private var result: ResultStage?
   private var previewUpdate: SWTORPreview?
   private var previewReleases: LauncherReleasesModel?
+  @Published private var skipFile: URL?
   @Published private var busy: String?
   @Published private var progress = LauncherProgressBlock()
   @Published private var session: LauncherSessionBlock?
@@ -222,7 +223,13 @@ final class SWTORLauncherModel: ObservableObject {
         try await self.reload()
         return
       }
-      switch await self.backend.preparePlay() {
+      let skip = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      self.skipFile = skip
+      defer {
+        self.skipFile = nil
+        try? FileManager.default.removeItem(at: skip)
+      }
+      switch await self.backend.preparePlay(skip: skip, progress: { self.progress = $0 }) {
       case .blocked(let reason): throw SWTORFailure(reason)
       case .ready(_, let url):
         guard ProcessInfo.processInfo.environment["SWTOR_ON_MAC_ROOT", default: ""].isEmpty,
@@ -272,6 +279,18 @@ final class SWTORLauncherModel: ObservableObject {
                  releases: previewReleases ?? .github(profile: .swtor, offeredVersion: offeredVersion), modal: modal)
   }
 
+  private var optimizingShaders: Bool {
+    progress.steps.contains { $0.id == "shaders" && $0.state == .current }
+  }
+
+  private func skipShaders(_ file: URL) {
+    guard skipFile == file, optimizingShaders else { return }
+    do {
+      try Data().write(to: file, options: .withoutOverwriting)
+      skipFile = nil
+    } catch { showError("Couldn’t skip shader optimization.") }
+  }
+
   private var stageAndActions: (LauncherStageState, LauncherActionBar) {
     func task(_ label: String, _ heading: String, _ text: String, _ primary: LauncherPrimaryAction,
               tone: LauncherTone = .warning, secondary: LauncherSecondaryAction? = nil)
@@ -310,6 +329,14 @@ final class SWTORLauncherModel: ObservableObject {
       case "Starting":
         label = busy
         heading = "Starting the game"
+        if optimizingShaders {
+          let stage = LauncherStageState(status: .init(indicator: .spinner, label: busy),
+                                         header: .heading(heading), progress: progress)
+          let primary = skipFile.map { file in
+            LauncherPrimaryAction.button("Skip") { self.skipShaders(file) }
+          }
+          return (stage, .init(primary: primary ?? .busy(busy)))
+        }
         detail = "Checking your installation before opening the official SWTOR app."
       case "Installing": label = busy; heading = "Installing SWTOR on Mac"
       case "Upgrading": label = busy; heading = "Upgrading to " + SWTORApp.version
@@ -407,6 +434,13 @@ extension SWTORLauncherModel {
       progress("Upgrading", ["Back up the previous installation", "Import settings and player data",
                               "Install the launcher hook"], 2, 0.42)
     case .starting: model.busy = "Starting"
+    case .shaders, .minimumShaders:
+      model.busy = "Starting"
+      model.skipFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      model.progress = .init(fraction: 0.5, detail: "Optimizing shaders (125/250)", steps: [
+        .init(id: "verify", title: "Installation verified", state: .done),
+        .init(id: "shaders", title: "Optimizing shaders...", state: .current),
+      ])
     case .running, .runningSettings:
       model.session = .init(elapsedText: "01:24:36")
       if preview == .runningSettings { model.openSettings() }

@@ -6,7 +6,7 @@ enum SWTORPreview: String, CaseIterable {
   case readyDX9 = "ready-dx9"
   case readyDX12 = "ready-dx12"
   case scan, missing, retry, install, installing, installError, legacy, upgrade
-  case ready, starting, running, blocked, collecting, repair, fixed, broken
+  case ready, starting, shaders, minimumShaders, running, blocked, collecting, repair, fixed, broken
   case resetAsk, reset, rollbackAsk, rollback, uninstallAsk, remove
   case check, offer, update, restart, later, updated, current, offline
   case legacyTools, social, legal, patch, launcher, license, runningSettings, minimumGraphics
@@ -25,7 +25,7 @@ enum SWTORPreview: String, CaseIterable {
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
     var pictures = [(URL, Int, Int)]()
     for preview in SWTORPreview.allCases {
-      let small = preview == .minimum || preview == .minimumGraphics
+      let small = preview == .minimum || preview == .minimumGraphics || preview == .minimumShaders
       let width = small ? 760 : 1100
       let height = small ? 540 : 700
       let file = output.appendingPathComponent(preview.rawValue + ".png")

@@ -22,6 +22,7 @@ REPO="$PWD"
 . scripts/cache-env.sh
 pass=0 fail=0
 . scripts/fixtures/backend-030.sh
+. scripts/fixtures/prewarm.sh
 . scripts/fixtures/session-report.sh
 . scripts/fixtures/session-report-dx12.sh
 . scripts/fixtures/job-sandbox.sh

@@ -48,7 +48,7 @@ install_backend() {
   mkdir -p "${CACHE%/*}"
   ensure_dir "$CACHE"
   for dir in d9mt mullion fex; do ensure_dir "$CACHE/$dir"; done
-  if [ "$mode" = repair ]; then import_state repair; fi
+  if [ "$mode" = repair ]; then reset_prewarm; import_state repair; fi
   write_env
   stage_identity
   proto_step hook active "Checking the launcher hook"
@@ -61,6 +61,7 @@ install_backend() {
 uninstall() {
   local item
   require_arm64
+  reset_prewarm
   update_hook uninstall
   restore_identity
   for item in "$ENGINE" "$MANIFEST" "$SETTINGS" "$OVERLAY_SETTINGS" "$CURSOR_SETTINGS" "$ENV_FILE" "$GENERATION" "$STATE_IMPORT"; do

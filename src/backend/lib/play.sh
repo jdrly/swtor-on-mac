@@ -20,5 +20,6 @@ prepare_play() {
   write_env
   update_hook play
   sync_mac_driver
-  proto_step verify "done" "Ready to play"
+  proto_step verify "done" "Installation verified"
+  if [ "${1:-}" != --skip-prewarm ]; then prewarm || true; fi
 }

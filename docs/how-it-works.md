@@ -2,6 +2,18 @@
 
 What SWTOR on Mac changes on disk, how its wrapper runs the game, and how it handles launcher updates. The [README](../README.md#how-it-hooks-into-the-official-app) has the short version.
 
+## Optimizing shaders in 0.3
+
+Before opening Broadsword's launcher I can use d9mt to prepare DirectX 9 pipelines
+from local `shaders/shaders.bin`, `swtor.exe` and learned or bundled recipes.
+I skip preparation on DirectX 12, without the helper or inputs, or below 512 MiB free.
+I can choose **Skip** to keep partial work and play, or use `prepare-play --skip-prewarm`.
+
+I record both AIR and PSO cache writes in `~/Library/Caches/SWTOR on Mac/arm64/d9mt/.prewarm-stamp`.
+I check the macOS build, GPU, driver, helper, seed and game file sizes and modification
+times before reuse. I keep `.prewarm-attempt` after failure to avoid repeated attempts.
+I remove both markers and `prefix-prewarm-arm64` on Repair Engine, Reset Prefix or Uninstall.
+
 ## What it changes
 
 In Broadsword's install (`~/Library/Application Support/com.broadsword.swtor/Star Wars - The

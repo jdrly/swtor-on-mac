@@ -23,6 +23,22 @@ struct SWTORIcon: View {
   }
 }
 
+struct SWTORFocusableButton<Label: View>: View {
+  let action: @MainActor () -> Void
+  @ViewBuilder let label: () -> Label
+  @Environment(\.isEnabled) private var enabled
+
+  var body: some View {
+    Button(action: action, label: label)
+      .focusable(enabled)
+      .onKeyPress(.space, phases: .down) { _ in
+        guard enabled else { return .ignored }
+        action()
+        return .handled
+      }
+  }
+}
+
 struct SWTORWindow: View {
   @Environment(\.kitChrome) private var chrome
   @Environment(\.colorSchemeContrast) private var contrast
@@ -133,20 +149,20 @@ struct SWTORWindow: View {
 
   private func utilities(_ version: String?) -> some View {
     HStack(spacing: 10) {
-      Button { navigation.openDrawer(.patchNotes, from: .stagePatchNotes) } label: {
+      SWTORFocusableButton { navigation.openDrawer(.patchNotes, from: .stagePatchNotes) } label: {
         Text(version.map { "What’s new in " + $0 } ?? "Patch Notes")
           .font(.inter(13, .medium)).lineLimit(1).padding(.horizontal, 16)
           .truncationMode(.tail)
       }
-      .focusable().focused($focus, equals: .stagePatchNotes)
-      Button { navigation.openDrawer(.social, from: .topSocial) } label: {
+      .focused($focus, equals: .stagePatchNotes)
+      SWTORFocusableButton { navigation.openDrawer(.social, from: .topSocial) } label: {
         SWTORIcon("brand-discord-filled", 22).frame(width: 40)
       }
-      .accessibilityLabel("Social").help("Social").focusable().focused($focus, equals: .topSocial)
-      Button { model.openSettings() } label: {
+      .accessibilityLabel("Social").help("Social").focused($focus, equals: .topSocial)
+      SWTORFocusableButton { model.openSettings() } label: {
         SWTORIcon("sliders-horizontal", 18).frame(width: 40)
       }
-      .accessibilityLabel("Settings").help("Settings").focusable().focused($focus, equals: .topSettings)
+      .accessibilityLabel("Settings").help("Settings").focused($focus, equals: .topSettings)
     }
     .buttonStyle(UtilityStyle()).layoutPriority(1)
   }
@@ -157,11 +173,11 @@ struct SWTORWindow: View {
       Divider().frame(height: 13)
       Link("onmac.io", destination: URL(string: "https://onmac.io")!)
       Divider().frame(height: 13)
-      Button { navigation.openDrawer(.legal, from: .footerLegal) } label: {
+      SWTORFocusableButton { navigation.openDrawer(.legal, from: .footerLegal) } label: {
         HStack(spacing: 6) { SWTORIcon("info", 14); Text("Legal info") }
           .font(.inter(13)).foregroundStyle(palette.textMuted)
       }
-      .focusable().focused($focus, equals: .footerLegal)
+      .focused($focus, equals: .footerLegal)
       Spacer()
       Text("v" + SWTORApp.version).font(.inter(13)).foregroundStyle(palette.textMuted)
     }
@@ -198,11 +214,12 @@ struct SWTORWindow: View {
       }
       HStack(spacing: 10) {
         if let cancel = modal.secondaryAction {
-          Button(cancel.title, action: cancel.action).focusable().focused($focus, equals: .modalSecondary)
+          SWTORFocusableButton(action: cancel.action) { Text(cancel.title) }
+            .focused($focus, equals: .modalSecondary)
             .buttonStyle(DialogStyle(primary: false))
         }
-        Button(modal.primaryAction.title, action: modal.primaryAction.action)
-          .focusable().focused($focus, equals: .modalPrimary).buttonStyle(DialogStyle(primary: true))
+        SWTORFocusableButton(action: modal.primaryAction.action) { Text(modal.primaryAction.title) }
+          .focused($focus, equals: .modalPrimary).buttonStyle(DialogStyle(primary: true))
       }.padding(.top, 10)
     }
     .padding(24).frame(width: 392)

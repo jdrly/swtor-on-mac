@@ -17,7 +17,15 @@ enum SWTORDockIcon: String, CaseIterable {
   @MainActor var image: NSImage? { Kit.art("dock-" + rawValue + ".png") }
 
   @MainActor func apply() {
-    NSApp.applicationIconImage = self == .republic ? nil : image
+    guard self != .republic, let image else {
+      NSApp.applicationIconImage = nil
+      return
+    }
+    // I match the bundle icon’s 824 pt artwork on a 1024 pt canvas.
+    NSApp.applicationIconImage = NSImage(size: NSSize(width: 1024, height: 1024), flipped: false) { @Sendable rect in
+      image.draw(in: rect.insetBy(dx: 100, dy: 100))
+      return true
+    }
   }
 }
 
@@ -32,7 +40,7 @@ struct SWTORDockPicker: View {
         ForEach(SWTORDockIcon.allCases, id: \.self) { icon in
           let current = icon == selection
           let shape = RoundedRectangle(cornerRadius: 16)
-          Button {
+          SWTORFocusableButton {
             selection = icon
             icon.apply()
           } label: {
@@ -54,7 +62,7 @@ struct SWTORDockPicker: View {
             }
             .contentShape(shape)
           }
-          .buttonStyle(.plain).focusable().accessibilityAddTraits(current ? .isSelected : [])
+          .buttonStyle(.plain).accessibilityAddTraits(current ? .isSelected : [])
         }
       }
       Text("Choose which icon appears in the Dock.").font(.inter(12.5)).foregroundStyle(LauncherPalette.swtor.textMuted)
