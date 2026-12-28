@@ -114,7 +114,7 @@ If two sources conflict, report the conflict instead of silently choosing one.
 
 - In this project a finding is a `Blocker` by default when it can **leave Broadsword's install in
   a state Uninstall can't restore**, **put account data into a log or the Collect Logs zip**, or
-  **break the update path** (the feed, its signature, *Update to X.Y.Z*). A player can't
+  **break the update path** (the feed, its signature, *Upgrade to X.Y.Z*). A player can't
   recover from those by installing the next version.
 - A finding describes **one problem with one fix boundary**, not one affected file.
 - Findings stay in the pull request as review threads; never commit a review ledger. Decisions
@@ -124,11 +124,12 @@ If two sources conflict, report the conflict instead of silently choosing one.
 
 A change is done only when all of these hold:
 
-- [ ] `scripts/verify.sh` passes, and a run on Linux lists what is still pending on a Mac. A native
-      change also passes `./build.sh` (Xcode 27) and the launcher model test on a Mac.
-- [ ] A change to `src/backend/`, the helper or Collect Logs passes `scripts/test-sandbox.sh` on a
-      Mac (it needs the official SWTOR Mac app installed, and touches only a sandbox). A change to
-      updates (Sparkle, the feed) is tested with `scripts/test-update.sh`.
+- [ ] `scripts/verify.sh` passes. A change to the launcher, the helper or Collect Logs needs it on a
+      Mac too, for the build, launcher model, previews, Mac fixtures and `scripts/test-btm.sh`. On
+      Linux, list its `NOT RUN (macOS only)` lines in the PR as pending.
+- [ ] A change to `src/backend/` passes `scripts/test-sandbox.sh` on a Mac (it needs the official
+      SWTOR Mac app installed). A change to updates (Sparkle, the feed) is tested with
+      `scripts/test-update.sh`.
 - [ ] A bug fix has a regression check that fails without the fix: a fixture group in
       `scripts/fixtures/` or a `test-sandbox.sh` step where they can reach it, otherwise a manual
       check written in the PR.
@@ -162,11 +163,9 @@ Describe the change in the project's own terms, and keep these out:
 
 ## Never do these things
 
-- Test against the real install when the sandbox can do it: use `SWTOR_ON_MAC_ROOT` and
-  `SWTOR_ON_MAC_DRY_RUN` ([docs/testing.md](docs/testing.md)).
 - Change anything in Broadsword's install beyond what *What it changes* in
   [docs/how-it-works.md](docs/how-it-works.md) lists.
-- Bundle the Wine engine in the app (ADR-0006).
+- Bundle the Wine engine in the app (ADR 0010).
 - Put a development build into the update feed or a regular release.
 - Tell players to contact Broadsword or SWTOR customer support about SWTOR on Mac.
 - Add a dependency without my approval.

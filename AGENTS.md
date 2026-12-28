@@ -30,9 +30,8 @@ the docs are silent, use your judgement and say in the pull request what you cho
 - Test the installer in a sandbox (`SWTOR_ON_MAC_ROOT`, `SWTOR_ON_MAC_DRY_RUN`,
   `scripts/test-sandbox.sh`), never against the real install. Keep the game and Wine windows off
   my screen: I may be playing.
-- Run `scripts/verify.sh` while iterating. On Linux, report its `NOT RUN (macOS only)` lines as
-  pending. Fix real review findings directly, add only regression tests that earn their place, and
-  repeat benchmarks only when a change can affect performance.
+- Fix real review findings directly, add only regression tests that earn their place, and repeat
+  benchmarks only when a change can affect performance.
 - Sign every build that leaves `dist/`: `./build.sh --install` or `scripts/restage-mac.sh` for a
   local install (Developer ID), `scripts/release.sh --dev --no-release` for a DMG to share (signed,
   notarized and stapled).
