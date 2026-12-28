@@ -64,7 +64,6 @@ prewarm() (
   safe_path "$tool" >/dev/null
   [ -f "$tool" ] || return 0
   if [ -n "$ROOT" ]; then
-    # In a sandbox I only run the fixture harness, never an engine binary.
     supervisor=$ROOT/mock-hold
     wine=$ROOT/mock-prewarm
     server=$ROOT/mock-server

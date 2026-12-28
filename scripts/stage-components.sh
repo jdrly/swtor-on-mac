@@ -59,7 +59,7 @@ validate() {
   [ -d "$root" ] && [ ! -L "$root" ] || die "missing component tree"
   unsafe=$(find "$root" ! -type d ! -type f -print)
   [ -z "$unsafe" ] || die "unexpected link or special file"
-  if [ -e "$root/$prewarm" ]; then [ -s "$root/$prewarm" ] || die "empty DX9 helper"; fi
+  if [ -e "$root/$prewarm" ]; then [ -f "$root/$prewarm" ] && [ -s "$root/$prewarm" ] || die "empty DX9 helper"; fi
   if [ -e "$root/$seed" ]; then
     [ -f "$root/$seed" ] && [ -s "$root/$seed" ] || die "invalid DX9 seed"
   fi

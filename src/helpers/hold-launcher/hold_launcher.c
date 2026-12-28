@@ -354,8 +354,8 @@ static void pass_on(int sig)
 static int run_game(const char *holdlog, const char *note, char **argv)
 {
     const char *runtime = getenv("SWTOR_ENGINE");
-    int lease = runtime ? game_lease(runtime) : -1;
-    if (runtime && lease < 0) return 1;
+    int lease = -1;
+    if (runtime && *runtime && (lease = game_lease(runtime)) < 0) return 1;
     char attempt[33] = "unknown";
     const char *id = getenv("SWTOR_ATTEMPT_ID");
     if (id && strlen(id) == 32 && strspn(id, "0123456789abcdefABCDEF") == 32)
@@ -375,7 +375,8 @@ static int run_game(const char *holdlog, const char *note, char **argv)
         _exit(127);
     }
     if (pid < 0) {
-        // (no child: the game in this process, as the wrapper ran it before, without the line)
+        // Without a parent to hold the lease, the game itself must keep it.
+        if (lease >= 0 && fcntl(lease, F_SETFD, 0)) return 1;
         sigprocmask(SIG_SETMASK, &old, NULL);
         clear_exception_ports();
         execv(argv[0], argv);

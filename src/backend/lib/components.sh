@@ -86,7 +86,7 @@ stage_components() {
       END { if (!seen && hash != "") exit 1 }
     ' "$SOURCE/MANIFEST" || die "DX9 seed mismatch"
     if [ -e "$SOURCE/$tool" ]; then
-      [ -s "$SOURCE/$tool" ] || die "Empty DX9 helper"
+      [ -f "$SOURCE/$tool" ] && [ -s "$SOURCE/$tool" ] || die "Empty DX9 helper"
       mkdir -p "$tree/d9mt"
       install -m 644 "$SOURCE/$tool" "$tree/d9mt/d9mt-prewarm.exe"
       tool_hash=$(cd "$tree" && "${SHA[@]}" <d9mt/d9mt-prewarm.exe)

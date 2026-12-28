@@ -11,7 +11,8 @@ fx_prewarm() {
 #include <string.h>
 int main(int argc, char **argv) {
     if (argc == 4 && !strcmp(argv[1], "game")) {
-        if (game_lease(argv[2]) < 0) return 1;
+        int lease = game_lease(argv[2]);
+        if (lease < 0 || !(fcntl(lease, F_GETFD) & FD_CLOEXEC)) return 1;
         fclose(fopen(argv[3], "w"));
         for (int i = 0; i < 500 && !access(argv[3], F_OK); i++) usleep(10000);
         return 0;
@@ -21,8 +22,12 @@ int main(int argc, char **argv) {
 C
   cat >"$d/mock-server" <<'STUB'
 #!/bin/bash
-[ "$1" = -w ] && [ "$WINEPREFIX" = "$HOME/Library/Application Support/SWTOR on Mac/prefix-prewarm-arm64" ] &&
-  echo waited >>"$HOME/waits"
+[ "$WINEPREFIX" = "$HOME/Library/Application Support/SWTOR on Mac/prefix-prewarm-arm64" ] || exit 1
+case "$1" in
+  -w) if [ -e "$HOME/stuck" ]; then exec sleep 30; fi; echo waited >>"$HOME/waits" ;;
+  -k) rm "$HOME/stuck" ;;
+  *) exit 1 ;;
+esac
 STUB
   cat >"$d/mock-prewarm" <<'STUB'
 #!/bin/bash
@@ -51,7 +56,7 @@ case "$code" in
   wait|ignore)
     if [ "$code" = wait ]; then trap 'exit 5' INT; else trap '' INT; fi
     touch "$HOME/running"
-    for ((i=0;i<200;i++)); do sleep 0.02; done
+    for ((i=0;i<400;i++)); do sleep 0.02; done
     exit 1 ;;
   bad) air=0; code=0 ;;
   *) air=1 ;;
@@ -125,6 +130,7 @@ STUB
   done
   echo wait >"$d/home/code"
   SWTOR_ON_MAC_TEST_BUILD=cancel
+  touch "$d/home/stuck"
   for code in skip game; do
     rm -f "$d/home/running" "$d/home/waits"
     fx_030 ok prepare-play &
@@ -135,7 +141,7 @@ STUB
     else
       "$d/mock-hold" game "$runtime" "$d/live" &
       local player=$!
-      for ((i=0;i<300;i++)); do [ ! -e "$d/live" ] || break; sleep 0.01; done
+      for ((i=0;i<900;i++)); do [ ! -e "$d/live" ] || break; sleep 0.01; done
       check "server joined before game" test -s "$d/home/waits"
       rm "$d/live"
       wait "$player"
