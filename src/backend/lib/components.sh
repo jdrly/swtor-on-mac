@@ -69,12 +69,21 @@ stage_components() {
   local tree=$WORK/engine lib dst file lock_hash helper=$BACKEND/../helpers/hold-launcher
   local tool=d9mt/aarch64-windows/d9mt-prewarm.exe tool_hash=""
   local seed=d9mt/swtor-seed-common.d9mtstate seed_hash=""
+  local dx12_seed=mullion/swtor-dx12-seed.bin
   proto_step engine active "Checking components"
   if ! components_match; then
     [ -d "$SOURCE" ] && [ ! -L "$SOURCE" ] || die "Missing component payload"
     component_inventory >"$WORK/payload" || die "Invalid component payload"
     lock_hash=$(cd "$SOURCE" && "${SHA[@]}" VERSION)
     grep -Fxq "$lock_hash" "$SOURCE/MANIFEST" || die "Component lock mismatch"
+    if [ -e "$SOURCE/$dx12_seed" ]; then
+      [ -f "$SOURCE/$dx12_seed" ] && [ -s "$SOURCE/$dx12_seed" ] || die "Invalid DX12 seed"
+    fi
+    awk -v seed="$dx12_seed" '
+      NR == FNR { if ($2 == "./" seed) hash = $1; next }
+      $2 == seed { if (++seen > 1 || !hash || $0 != hash "  " seed) exit 1 }
+      END { if (hash && !seen) exit 1 }
+    ' "$WORK/payload" "$SOURCE/MANIFEST" || die "DX12 seed mismatch"
     mkdir "$tree"
     if [ -e "$SOURCE/$seed" ]; then
       [ -f "$SOURCE/$seed" ] && [ -s "$SOURCE/$seed" ] || die "Invalid DX9 seed"

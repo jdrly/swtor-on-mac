@@ -65,6 +65,7 @@ exe=rundll32.exe;dll_overrides=mscoree=
       D9MT_STATE_CACHE) export D9MT_STATE_CACHE=/other ;;
       D9MT_STATE_CACHE_SEED) export D9MT_STATE_CACHE_SEED=/other ;;
       no-seed) unset D9MT_STATE_CACHE_SEED ;;
+      extra-cap) printf '\n' >>"${MULLION_CONFIG_FILE#Z:}" ;;
       MULLION_SHADER_CACHE_PATH|MULLION_USE_DEFAULT_METAL_CACHE) unset "$SWTOR_ON_MAC_TEST_FAULT" ;;
     esac
     export HELD=1
@@ -243,7 +244,15 @@ exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
   rm "$logs"
   mv "$d/logs" "$logs"
   printf '%s\n' SWTOR_RENDERER=dx12 SWTOR_NATIVE_FULLSCREEN=0 SWTOR_DEBUG_LOGGING=1 >"$som/env-arm64"
+  local PATH="$d/bin:$PATH" rate
+  printf '%s\n' '#!/bin/sh' 'if [ "$RATE" = fail ]; then echo 165; exit 1; fi' 'echo "$RATE"' >"$d/bin/osascript"
+  chmod +x "$d/bin/osascript"
   touch "$d/swtor_RC2.exe"
+  for rate in 30:60 144:144 360:240 invalid:60 fail:60; do
+    HOME=$d RATE=${rate%:*} "$BASH" "$wrapper" wine64 "$d/swtor.exe" --session=SecretCanary
+    echo "d3d12.preferredMaxFrameRate = ${rate#*:}" >"$d/cap"
+    check "DX12 display rate ${rate%:*}" cmp "$d/cap" "$cache/mullion/session.conf"
+  done
   HOME=$d SWTOR_NATIVE_FULLSCREEN=1 "$BASH" "$wrapper" wine64 "$d/swtor.exe" --session=SecretCanary
   check "nativefs stays off with fullscreen disabled" grep -Fxq ':-all' "$d/debug"
   check "the sibling client starts with dx12 selected" grep -Fxq "$d/swtor_RC2.exe" "$d/out"
@@ -296,7 +305,7 @@ PY
 }
 
 fx_prebuilt_lock() {
-  local -x SWTOR_ON_MAC_KIT_DIR="" SWTOR_ON_MAC_COMPONENTS_DIR="" RELEASE_DIR=release
+  local -x SWTOR_ON_MAC_KIT_DIR="" SWTOR_ON_MAC_COMPONENTS_DIR="" SWTOR_ON_MAC_DX12_SEED="" RELEASE_DIR=release
   local d=$1 src=$1/staged flags rc kind archive hash path
   local components="$d/dist/SWTOR on Mac.app/Contents/Resources/components-arm64"
   mkdir -p "$d/scripts" "$components"
@@ -369,10 +378,23 @@ fx_prebuilt_lock() {
   check "d9mt binaries, version, licenses and notices preserved" diff -r "$src/d9mt" "$d/verified/d9mt"
   mkdir -p "$d/src/d9mt"
   echo fixture >"$d/src/d9mt/swtor-seed-common.d9mtstate"
-  SWTOR_ON_MAC_CACHE_DIR="$d/cache" "$d/scripts/stage-components.sh" --bundle "$d/seeded"
+  local dx12_seed=mullion/swtor-dx12-seed.bin
+  echo fixture12 >"$d/private seed"
+  SWTOR_ON_MAC_CACHE_DIR="$d/cache" SWTOR_ON_MAC_DX12_SEED="$d/private seed" \
+    "$d/scripts/stage-components.sh" --bundle "$d/seeded"
   local seed_hash
   seed_hash=$(som_sha256_file "$d/src/d9mt/swtor-seed-common.d9mtstate")
   check "bundle inventories my optional seed" grep -Fxq "$seed_hash  d9mt/swtor-seed-common.d9mtstate" "$d/seeded/MANIFEST"
+  seed_hash=$(som_sha256_file "$d/private seed")
+  check "bundle inventories the DX12 seed" grep -Fxq "$seed_hash  $dx12_seed" "$d/seeded/MANIFEST"
+  cp "$d/stripped" "$d/seeded/d9mt/aarch64-unix/d9mtmetal.so"
+  cp "$d/CacheReader" "$d/seeded/mullion/aarch64-unix/winemetal.so"
+  "$d/scripts/stage-components.sh" --after-signing "$d/seeded"
+  check "release verifies both seeds" "$d/scripts/stage-components.sh" --verify-release "$d/seeded" 2>"$d/error"
+  echo changed >>"$d/seeded/$dx12_seed"
+  if "$d/scripts/stage-components.sh" --verify-release "$d/seeded" 2>"$d/error"; then
+    bad "accepted changed DX12 seed"
+  else check "release detects changed DX12 seed" grep -q 'manifest mismatch' "$d/error"; fi
   cp "$d/stripped" "$d/verified/d9mt/aarch64-unix/d9mtmetal.so"
   cp "$d/CacheReader" "$d/verified/mullion/aarch64-unix/winemetal.so"
   if "$d/scripts/stage-components.sh" --verify-release "$d/verified" 2>"$d/error"; then
@@ -409,7 +431,13 @@ fx_prebuilt_lock() {
   else check "old Wine lacks eventcount" grep -q eventcount "$d/error"; fi
   echo ' eventcount' >>"$src/wine/ntdll/ntdll.so"
   echo 'commit: abcdef0123456789' >"$src/d9mt/VERSION"
+  touch "$src/$dx12_seed"
+  if SWTOR_ON_MAC_COMPONENTS_DIR="$src" "$d/scripts/stage-components.sh" --bundle "$d/empty" 2>"$d/error"; then
+    bad "accepted empty DX12 seed"
+  else check "local seed must be nonempty" grep -q 'invalid DX12 seed' "$d/error"; fi
+  cp "$d/private seed" "$src/$dx12_seed"
   SWTOR_ON_MAC_COMPONENTS_DIR="$src" "$d/scripts/stage-components.sh" --bundle "$d/local"
+  check "local DX12 seed hash" grep -Fxq "$seed_hash  $dx12_seed" "$d/local/MANIFEST"
   echo signature >>"$d/local/d9mt/aarch64-unix/d9mtmetal.so"
   "$d/scripts/stage-components.sh" --after-signing "$d/local"
   hash=$(som_sha256_file "$d/local/d9mt/aarch64-unix/d9mtmetal.so")

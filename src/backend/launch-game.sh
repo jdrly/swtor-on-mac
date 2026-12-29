@@ -5,7 +5,12 @@ umask 077
 game=$1 dir=$2 fps=$3 attempt=$4
 shift 4
 case "$game" in swtor.exe|swtor_RC2.exe) ;; *) exit 1 ;; esac
-case "$fps" in 0|30|40|60|120) ;; *) exit 1 ;; esac
+case "$fps" in
+  0|30|40|60|120) ;;
+  *)
+    [ "$game" = swtor_RC2.exe ] && [ "${SWTOR_VSYNC:-}" = 1 ] &&
+      [[ $fps =~ ^[1-9][0-9]{1,2}$ ]] && [ "$fps" -ge 60 ] && [ "$fps" -le 240 ] || exit 1 ;;
+esac
 case "$attempt" in *[!0-9a-f]*) exit 1 ;; esac
 [ "${#attempt}" = 32 ] || exit 1
 som="$HOME/Library/Application Support/SWTOR on Mac"
@@ -135,7 +140,7 @@ else
   echo mullion_cache=isolated >>"$tmp"
   [ -z "${MULLION_CONFIG+x}" ] || reject MULLION_CONFIG
   if [ "$fps" = 0 ]; then
-    [ -z "${MULLION_CONFIG_FILE+x}" ] && [ ! -e "$config" ] || reject MULLION_CONFIG_FILE
+    [ -z "${MULLION_CONFIG_FILE+x}" ] && [ ! -e "$config" ] && [ ! -L "$config" ] || reject MULLION_CONFIG_FILE
   else
     cap="d3d12.preferredMaxFrameRate = $fps"
     [ "${MULLION_CONFIG_FILE:-}" = "Z:$config" ] && [ -f "$config" ] && [ ! -L "$config" ] &&
