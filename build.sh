@@ -262,7 +262,7 @@ stage_metadata() {
   fi
   som_mktemp "${TMPDIR:-/tmp}/som-vers.XXXXXX"
   printf 'app %s\ncomponents %s\nsparkle %s\nsdk %s\nsource %s\n' "$APP_VERSION" \
-    "$(som_sha256_file prebuilt.lock)" "$SPARKLE_VERSION" "$sdk" "$SOURCE" >"$som_part"
+    "$(som_sha256_file "$R/prebuilt.lock")" "$SPARKLE_VERSION" "$sdk" "$SOURCE" >"$som_part"
   write_file_if_changed "$R/VERSIONS" "$som_part"
   som_part=""
 }
@@ -286,8 +286,8 @@ stage_bundle() {
   install -m 755 scripts/session-report.sh "$R/session-report.sh"
   mkdir -p "$R/scripts"
   install -m 755 scripts/stage-components.sh scripts/cache-env.sh "$R/scripts/"
-  install -m 644 prebuilt.lock "$R/"
   scripts/stage-components.sh "$component_mode" "$R/components-arm64"
+  install -m 644 "$R/components-arm64/VERSION" "$R/prebuilt.lock"
   mkdir -p "$R/Fonts" "$R/Art"
   install -m 644 "$KIT/Resources/Fonts/BarlowCondensed-Bold.ttf" "$R/Fonts/"
   install -m 644 src/assets/launcher/Fonts/Inter.ttf "$R/Fonts/"

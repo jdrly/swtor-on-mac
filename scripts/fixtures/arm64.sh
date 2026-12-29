@@ -332,6 +332,101 @@ PY
   check "distinct classes with shared imports and debug symbols" python3 -I "$checker" "$d/CacheReader" "$d/MullionCacheReader"
 }
 
+fx_local_mach9() {
+  local d=$1 src=$1/source app="$1/SWTOR on Mac.app" sub hash expected
+  local resources="$app/Contents/Resources" payload="$app/Contents/Resources/components-arm64"
+  local -x SWTOR_ON_MAC_COMPONENTS_DIR=$src SWTOR_ON_MAC_DX12_SEED="" SWTOR_ON_MAC_STANDIN=0 SWTOR_ON_MAC_VERSION=0.3.0-dev.1
+  mkdir -p "$d"
+  "$BASH" scripts/stage-components.sh --standin "$src"
+  rm "$src/STANDIN"
+  fx_objc_classes "$d"
+  cp "$d/CacheReader" "$src/d9mt/aarch64-unix/d9mtmetal.so"
+  cp "$d/MullionCacheReader" "$src/mullion/aarch64-unix/winemetal.so"
+  echo eventcount >>"$src/wine/ntdll/ntdll.so"
+  mkdir -p "$d/wine/wine.app"
+  echo fixture >"$d/wine/wine.app/version"
+  tar -cJf "$d/next.tar.xz" -C "$d" wine/wine.app
+  hash=$(som_sha256_file "$d/next.tar.xz")
+  mkdir -p "$d/cache/downloads/$hash"
+  mv "$d/next.tar.xz" "$d/cache/downloads/$hash/"
+  sed -e 's/^mach9_version=.*/mach9_version=v0.9.0/' -e 's|^mach9_url=.*|mach9_url=https://github.com/fixture/next.tar.xz|' \
+    -e "s/^mach9_sha256=.*/mach9_sha256=$hash/" prebuilt.lock >"$src/VERSION"
+  expected="engine: Mach9 v0.9.0 (next.tar.xz, sha256 $hash)"
+  for sub in wine/ntdll wine/macdrv wine/d3dx9 fex; do
+    echo "$expected" >"$src/$sub/VERSION"
+  done
+  echo "engine: Mach9 v0.8.1 (next.tar.xz, sha256 $hash)" >"$src/wine/ntdll/VERSION"
+  if "$BASH" scripts/stage-components.sh --bundle "$d/mixed" 2>"$d/error"; then
+    bad "accepted local Mach9 mismatch"
+  else check "local Mach9 mismatch commits nothing" eval '[ ! -e "$d/mixed" ] && grep -q "wine/ntdll.*Mach9" "$d/error"'; fi
+  echo "$expected" >"$src/wine/ntdll/VERSION"
+  echo mach9_version=v0.9.0 >>"$src/VERSION"
+  if "$BASH" scripts/stage-components.sh --bundle "$d/invalid" 2>"$d/error"; then
+    bad "accepted duplicate local pin"
+  else check "local lock parsed strictly" grep -q 'duplicate pin' "$d/error"; fi
+  sed '$d' "$src/VERSION" >"$d/valid"
+  mv "$d/valid" "$src/VERSION"
+  ./build.sh --stage-only "$app"
+  check "local Mach9 VERSION preserved" cmp -s "$src/VERSION" "$payload/VERSION"
+  check "Install fetches the same Mach9" cmp -s "$src/VERSION" "$resources/prebuilt.lock"
+  check "build records the local lock digest" grep -Fxq "components $(som_sha256_file "$src/VERSION")" "$resources/VERSIONS"
+  if cmp -s "$src/VERSION" "$resources/prebuilt.lock"; then
+    SWTOR_ON_MAC_CACHE_DIR="$d/cache" "$BASH" "$resources/scripts/stage-components.sh" --mach9 "$d/install"
+    SWTOR_ON_MAC_CACHE_DIR="$d/cache" "$BASH" scripts/stage-components.sh --mach9 "$payload/VERSION" "$d/eval"
+    check "Install and eval unpack the same local Mach9" diff -r "$d/install/wine" "$d/eval/wine"
+  fi
+  if "$BASH" scripts/stage-components.sh --verify-release "$payload" 2>"$d/error"; then
+    bad "accepted LOCAL release"
+  else ok "LOCAL excluded from releases"; fi
+  rm "$payload/fex/VERSION"
+  if "$BASH" scripts/stage-components.sh --after-signing "$payload" 2>"$d/error"; then
+    bad "accepted LOCAL without FEX engine"
+  else check "LOCAL rechecked after signing" grep -q 'fex.*Mach9' "$d/error"; fi
+  cp "$src/fex/VERSION" "$payload/fex/"
+  if [ "$(uname -s)" = Darwin ]; then return 0; fi
+  if [ ! -x scripts/eval-built-app.sh ]; then bad "missing built-app eval"; return; fi
+
+  local runtime=$d/mock/wine.app/Contents/SharedSupport/wine bin output=$d/output
+  local -a smoke=("$BASH" scripts/eval-built-app.sh --mach9-dir "$d/mock" "$app")
+  bin=$runtime/bin
+  mkdir -p "$bin" "$runtime/lib/wine/"{,dxgi/dxmt/}aarch64-{windows,unix} "$app/Contents/MacOS"
+  echo launcher >"$app/Contents/MacOS/SWTORonMac"
+  chmod +x "$app/Contents/MacOS/SWTORonMac"
+  printf '%s\n' '#!/bin/bash' '[ "$1" = -k ] || exit 1' >"$bin/wineserver"
+  printf 'echo "$WINEPREFIX" >>%q\n' "$d/stopped" >>"$bin/wineserver"
+  printf '%s\n' '#!/bin/bash' 'echo "wine client error:0: version mismatch 997/1001." >&2' 'exit 1' >"$bin/wine64"
+  chmod +x "$bin/wine64" "$bin/wineserver"
+  cp -R "$app" "$d/before"
+  if "${smoke[@]}" >"$output" 2>&1; then bad "accepted protocol mismatch"
+  else check "eval names version mismatch" grep -q 'version mismatch 997/1001' "$output"; fi
+  printf '%s\n' '#!/bin/bash' 'exit 9' >"$bin/wine64"
+  if "${smoke[@]}" >"$output" 2>&1; then bad "accepted exit 9"
+  else check "eval rejects silent nonzero exit" grep -q 'exit 9' "$output"; fi
+  printf '%s\n' '#!/bin/bash' 'echo "dyld: Library not loaded" >&2' >"$bin/wine64"
+  if "${smoke[@]}" >"$output" 2>&1; then bad "accepted loader error with exit 0"
+  else check "eval catches dyld on success" grep -q dyld "$output"; fi
+  cat >"$bin/wine64" <<'STUB'
+#!/bin/bash
+set -eu
+[ "$*" = "cmd /c exit 0" ] && [ "$WINEPREFIX" = "$HOME/prefix" ] || exit 1
+lib=${0%/bin/wine64}/lib/wine
+grep -q eventcount "$lib/aarch64-unix/ntdll.so"
+cmp "$lib/aarch64-windows/libarm64ecfex.dll" "$lib/aarch64-windows/xtajit64.dll"
+test -s "$lib/dxgi/dxmt/aarch64-unix/winemetal.so"
+test -s "$lib/aarch64-unix/d9mtmetal.so"
+STUB
+  WINEPREFIX="$d/foreign" check "eval passes isolated handshake" "${smoke[@]}"
+  check "eval stops each server and removes prefix" eval '[ "$(wc -l <"$d/stopped")" -eq 4 ] && [ ! -e "$(tail -1 "$d/stopped")" ]'
+  check "eval leaves app unchanged" diff -r "$d/before" "$app"
+  echo stale >"$payload/wine/macdrv/VERSION"
+  if "${smoke[@]}" >"$output" 2>&1; then bad "eval accepted stale engine"
+  else check "eval rejects stale engine" grep -q 'macdrv.*Mach9' "$output"; fi
+  cp "$src/wine/macdrv/VERSION" "$payload/wine/macdrv/"
+  echo stale >>"$payload/MANIFEST"
+  if "$BASH" scripts/eval-built-app.sh --skip-wine "$app" >"$output" 2>&1; then bad "eval repaired stale manifest"
+  else check "static eval rejects stale manifest" grep -q 'manifest mismatch' "$output"; fi
+}
+
 fx_prebuilt_lock() {
   local -x SWTOR_ON_MAC_KIT_DIR="" SWTOR_ON_MAC_COMPONENTS_DIR="" SWTOR_ON_MAC_DX12_SEED="" RELEASE_DIR=release
   local d=$1 src=$1/staged flags rc kind archive hash path
@@ -483,6 +578,7 @@ fx_prebuilt_lock() {
   rc=0
   SWTOR_ON_MAC_COMPONENTS_DIR="$src" "$d/scripts/stage-components.sh" "$d/bad" 2>"$d/error" || rc=$?
   check "linked bridge refused" eval '[ "$rc" = 1 ] && [ ! -e "$d/bad" ]'
+  fx_local_mach9 "$d/mach9"
 }
 
 fx_som_shim() {

@@ -10,37 +10,41 @@ die() { echo "stage-components: $*" >&2; exit 1; }
 
 mode=full
 case "${1:-}" in
-  --bundle|--mach9|--standin|--after-signing|--verify-release) mode=$1; shift ;;
+  --bundle|--mach9|--standin|--after-signing|--verify-release|--verify-bundle) mode=$1; shift ;;
 esac
+if [ "$mode" = --mach9 ] && [ "$#" = 2 ]; then lock=$1; shift; fi
 [ "$#" = 1 ] && [ -n "$1" ] || die "expected a staging directory"
 dest=${1%/}
 kinds="mach9 ntdll macdrv fex d3dx9 d9mt mullion"
-seen=" "
-while IFS= read -r line || [ -n "$line" ]; do
-  case "$line" in ''|'#'*) continue ;; *=*) ;; *) die "bad lock line" ;; esac
-  key=${line%%=*} value=${line#*=}
-  [[ $key =~ ^[a-z0-9]+_(url|sha256|version)$ ]] || die "bad lock key"
-  case "$seen" in *" $key "*) die "duplicate pin" ;; esac
-  case "$key" in
-    mach9_version) [[ $value =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "invalid version" ;;
-    *)
-      case " $kinds " in *" ${key%_*} "*) ;; *) die "unknown component" ;; esac
-      case "$key" in
-        *_url) [[ -z $value || $value =~ ^https://github\.com/[A-Za-z0-9_./-]+\.tar\.xz$ ]] || die "invalid URL" ;;
-        *_sha256) [[ -z $value || $value =~ ^[0-9a-f]{64}$ ]] || die "invalid SHA-256" ;;
-        *) die "unknown pin" ;;
-      esac ;;
-  esac
-  seen="$seen$key "
-  printf -v "$key" '%s' "$value"
-done <"$lock"
-for kind in $kinds; do
-  url=${kind}_url sha=${kind}_sha256
-  [[ $seen = *" $url "* && $seen = *" $sha "* && $seen = *" mach9_version "* ]] || die "missing lock key"
-  if [ -z "${!url}" ] || [ -z "${!sha}" ]; then
-    die "missing $kind URL or SHA-256"
-  fi
-done
+read_lock() {
+  local line key value kind url sha seen=" "
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; *=*) ;; *) die "bad lock line" ;; esac
+    key=${line%%=*} value=${line#*=}
+    [[ $key =~ ^[a-z0-9]+_(url|sha256|version)$ ]] || die "bad lock key"
+    case "$seen" in *" $key "*) die "duplicate pin" ;; esac
+    case "$key" in
+      mach9_version) [[ $value =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "invalid version" ;;
+      *)
+        case " $kinds " in *" ${key%_*} "*) ;; *) die "unknown component" ;; esac
+        case "$key" in
+          *_url) [[ -z $value || $value =~ ^https://github\.com/[A-Za-z0-9_./-]+\.tar\.xz$ ]] || die "invalid URL" ;;
+          *_sha256) [[ -z $value || $value =~ ^[0-9a-f]{64}$ ]] || die "invalid SHA-256" ;;
+          *) die "unknown pin" ;;
+        esac ;;
+    esac
+    seen="$seen$key "
+    printf -v "$key" '%s' "$value"
+  done <"$1"
+  for kind in $kinds; do
+    url=${kind}_url sha=${kind}_sha256
+    [[ $seen = *" $url "* && $seen = *" $sha "* && $seen = *" mach9_version "* ]] || die "missing lock key"
+    if [ -z "${!url}" ] || [ -z "${!sha}" ]; then
+      die "missing $kind URL or SHA-256"
+    fi
+  done
+}
+read_lock "$lock"
 
 prewarm=d9mt/aarch64-windows/d9mt-prewarm.exe
 seed=d9mt/swtor-seed-common.d9mtstate
@@ -72,8 +76,12 @@ validate() {
   done
   [ ! "$root/d9mt/aarch64-unix/d9mtmetal.so" -ef "$root/mullion/aarch64-unix/winemetal.so" ] || die "shared bridge"
   [ ! -e "$root/d9mt/aarch64-unix/winemetal.so" ] || die "obsolete bridge"
-  if [ "${2:-}" = local ] || [ -e "$root/LOCAL" ] || [ -e "$root/STANDIN" ]; then return 0; fi
-  cmp -s "$lock" "$root/VERSION" || die "component lock changed"
+  if [ "${2:-}" = local ] || [ -e "$root/LOCAL" ] || [ "$mode" = --verify-bundle ]; then
+    read_lock "$root/VERSION"
+  elif [ ! -e "$root/STANDIN" ]; then
+    cmp -s "$lock" "$root/VERSION" || die "component lock changed"
+  fi
+  if [ -e "$root/STANDIN" ]; then return 0; fi
   # shellcheck disable=SC2154 # I set the validated lock keys with printf -v.
   expected="engine: Mach9 $mach9_version (${mach9_url##*/}, sha256 $mach9_sha256)"
   for sub in wine/ntdll wine/macdrv wine/d3dx9 fex; do
@@ -124,11 +132,14 @@ if [ "$mode" = --after-signing ]; then
   write_manifest "$dest"
   exit 0
 fi
-if [ "$mode" = --verify-release ]; then
+if [ "$mode" = --verify-release ] || [ "$mode" = --verify-bundle ]; then
   validate "$dest"
-  markers=$(find "$dest" -name STANDIN -o -name LOCAL)
-  [ -z "$markers" ] || die "development components"
+  if [ "$mode" = --verify-release ]; then
+    markers=$(find "$dest" -name STANDIN -o -name LOCAL)
+    [ -z "$markers" ] || die "development components"
+  fi
   manifest "$dest" | cmp -s - "$dest/MANIFEST" || die "component manifest mismatch"
+  if [ -e "$dest/STANDIN" ]; then exit 0; fi
   python3 -I "$here/check-objc-collisions.py" --warn "$dest/d9mt/aarch64-unix/d9mtmetal.so" "$dest/mullion/aarch64-unix/winemetal.so"
   exit 0
 fi
@@ -162,7 +173,7 @@ elif [ "$mode" != --mach9 ]; then
   fi
 fi
 if [ "$mode" != --mach9 ]; then
-  cp "$lock" "$tmp/VERSION"
+  if [ "$mode" = --standin ] || [ -z "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ]; then cp "$lock" "$tmp/VERSION"; fi
   validate "$tmp"
   asset=$here/../src/$seed
   if [ "$mode" != --standin ] && [ -z "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ] && { [ -e "$asset" ] || [ -L "$asset" ]; }; then
@@ -182,6 +193,11 @@ if [ "$mode" != --mach9 ]; then
   write_manifest "$tmp"
 fi
 if [ "$mode" = --mach9 ] || { [ "$mode" = full ] && [ -z "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ]; }; then
+  # For an explicit app lock I keep cache misses in the evaluation's scratch directory.
+  if [ "$mode" = --mach9 ] && [ "$lock" != "$here/../prebuilt.lock" ] &&
+     [ ! -f "$SWTOR_ON_MAC_CACHE_DIR/downloads/$mach9_sha256/${mach9_url##*/}" ]; then
+    SWTOR_ON_MAC_CACHE_DIR=$dest.cache
+  fi
   archive=$(fetch mach9)
   tar -xJf "$archive" -C "$tmp" wine/wine.app
 fi
