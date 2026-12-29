@@ -25,6 +25,11 @@ final class SWTORLauncherModel: ObservableObject {
   @Published private var status = [String: String]()
   @Published private(set) var values = [String: String]()
   @Published private var modal: LauncherModal?
+  private let preferences: UserDefaults?
+  private static let recipeKey = "IncludeSanitizedDX9Recipes"
+  @Published var includeRecipes: Bool {
+    didSet { preferences?.set(includeRecipes, forKey: Self.recipeKey) }
+  }
   @Published var showLogOptions = false
   @Published private var offeredVersion: String?
 
@@ -32,7 +37,9 @@ final class SWTORLauncherModel: ObservableObject {
   var canConfigure: Bool { supported && status["generation"] == "arm64" && busy == nil && session == nil }
 
   init(resources: URL = Bundle.main.resourceURL!,
-       version: String? = nil, debugFlows: Bool = false) {
+       version: String? = nil, debugFlows: Bool = false, preferences: UserDefaults? = nil) {
+    self.preferences = debugFlows ? nil : (preferences ?? .standard)
+    includeRecipes = self.preferences?.bool(forKey: Self.recipeKey) ?? false
     debug = debugFlows ? SWTORDebugFlows() : nil
     if debugFlows {
       backend = nil
@@ -250,12 +257,13 @@ final class SWTORLauncherModel: ObservableObject {
   }
 
   func play() {
-    guard supported, busy == nil else { return }
+    guard supported, busy == nil, session?.active != false else { return }
     if let debug {
       debug.show(session == nil ? .starting : .ready, animated: true, on: self)
       return
     }
     guard let monitor, let backend else { return }
+    let focus = monitor.focusGeneration
     perform("Starting") {
       if monitor.show() { return }
       guard self.status["generation"] == "arm64" else {
@@ -276,9 +284,7 @@ final class SWTORLauncherModel: ObservableObject {
           throw SWTORFailure("Cannot launch outside the official app.")
         }
         if monitor.show() { return }
-        let app = try await NSWorkspace.shared.openApplication(at: url, configuration: .init())
-        monitor.update(app)
-        monitor.refresh()
+        try await monitor.openLauncher(url, focus: focus)
       }
     }
   }
@@ -286,7 +292,10 @@ final class SWTORLauncherModel: ObservableObject {
   private static let collecting = "Collecting logs"
   var collectingLogs: Bool { busy == Self.collecting }
 
-  func collectLogs(includeRecipes: Bool = false) {
+  func collectLogs(optIn: Bool = false) {
+    guard busy == nil else { return }
+    if optIn { includeRecipes = true }
+    let includeRecipes = self.includeRecipes
     if let debug {
       debug.recipes = includeRecipes
       debug.show(.collecting, animated: true, on: self)
@@ -323,7 +332,7 @@ final class SWTORLauncherModel: ObservableObject {
 
   var snapshot: LauncherSnapshot {
     let (stage, bar) = stageAndActions
-    let actions = LauncherActionBar(primary: bar.primary, secondary: bar.secondary ?? (busy == nil && waitingVersion == nil ? updateAction : nil))
+    let actions = LauncherActionBar(primary: bar.primary, secondary: bar.secondary ?? (busy == nil && session?.active != false && waitingVersion == nil ? updateAction : nil))
     return .init(stage: stage, actions: actions,
                  settings: settings(legacy: status["legacy"] == "1"), legal: .swtor,
                  releases: previewReleases ?? .github(profile: .swtor, offeredVersion: offeredVersion), modal: modal)
@@ -360,6 +369,12 @@ final class SWTORLauncherModel: ObservableObject {
     }
     if let previewUpdate { return updateFixture(previewUpdate, play: play, liveProgress: debug?.active == true ? progress : nil) }
     if let session {
+      if !session.active {
+        let stage = LauncherStageState(status: .init(indicator: .spinner, label: "Starting"),
+                                       header: .heading("Starting the game"),
+                                       bodyText: "Waiting for the official launcher to start the game.")
+        return (stage, .init(primary: .busy("Starting")))
+      }
       let show = LauncherPrimaryAction.button(debug == nil ? "Show Game" : "Exit Game", enabled: busy == nil) {
         if self.debug?.screen == .later { self.debug?.show(.updated, animated: false, on: self) }
         else { self.play() }
@@ -535,7 +550,7 @@ extension SWTORLauncherModel {
       let actions: [SWTORPreview: String] = [.resetAsk: "Reset Prefix", .uninstallAsk: "Uninstall",
                                             .rollbackAsk: "Roll back to 0.1.x"]
       if let id = actions[preview], let action = model.snapshot.settings.tabs.last(where: { $0.id == SWTORPreview.maintenance.rawValue })?
-          .sections.first?.rows.first(where: { $0.id == id }), case .action(_, _, let tap) = action.kind {
+          .sections.flatMap(\.rows).first(where: { $0.id == id }), case .action(_, _, let tap) = action.kind {
         tap()
       }
     case .repair: progress("Repairing", ["Check engine components", "Verify settings and prefix", "Restore the launcher hook"], 2, 0.5)

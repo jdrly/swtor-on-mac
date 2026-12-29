@@ -34,6 +34,21 @@ enum SWTORModelTests {
                 .init(id: "engine", title: "Components verified", state: .done),
               ]), "protocol fields")
 
+    var preparation = SWTORFrames()
+    preparation.receive("@protocol 1")
+    preparation.receive("@progress 1 Installation verified")
+    preparation.receive("@step shaders active Optimizing shaders...")
+    try check(preparation.progress.fraction == 0 && preparation.progress.detail == nil, "immediate zero shader bar")
+    preparation.receive("@progress 0.5 Optimizing shaders (50/100)")
+    preparation.receive("@step shaders active Optimizing shaders...")
+    try check(preparation.progress.fraction == 0.5, "repeat active step keeps progress")
+
+    try check(preparation.progress.distinctDetail == "Optimizing shaders (50/100)", "keep distinct counts")
+    for detail in ["Optimizing shaders...", "Optimizing shaders …  ", "Optimizing shaders"] {
+      preparation.receive("@progress 0.6 " + detail)
+      try check(preparation.progress.distinctDetail == nil, "suppress duplicate detail")
+    }
+
     let header = "@protocol 1\n"
     let ready = "@ready broadsword-mac /tmp/App.app"
     let complete = ready + "\n@done"
@@ -65,7 +80,10 @@ enum SWTORModelTests {
     }
     let old = SWTORLauncherModel(resources: directory, version: "26.7.3")
     try check(title(old) == "Get v0.1.18.1" && old.snapshot.stage.header == .heading("macOS 27 required"), "floor")
-    let model = SWTORLauncherModel(resources: directory, version: "27.0")
+    let suite = UUID().uuidString
+    let preferences = UserDefaults(suiteName: suite)!
+    defer { preferences.removePersistentDomain(forName: suite) }
+    let model = SWTORLauncherModel(resources: directory, version: "27.0", preferences: preferences)
     for (generation, app, button) in [("none", "missing", "Get SWTOR"), ("none", "/Applications/App.app", "Install"),
                                       ("legacy", "/Applications/App.app", "Upgrade to " + SWTORApp.version),
                                       ("arm64", "/Applications/App.app", "Play")] {
@@ -87,6 +105,58 @@ enum SWTORModelTests {
               "renderer ready")
     try check(model.snapshot.settings.tabs[0].sections[0].rows.contains { $0.id == "native_fullscreen" },
               "native fullscreen in Graphics")
+    let now = Date()
+    let receiptFile = directory.appendingPathComponent("launch-receipt.txt")
+    try "wine_pid=91\nexe=swtor.exe\ngeneration=arm64\nverification=passed\n"
+      .write(to: receiptFile, atomically: true, encoding: .utf8)
+    typealias Handoff = SWTORHandoff
+    let passed = Handoff.Receipt.read(receiptFile, since: now.addingTimeInterval(-1))
+    try check(passed == .passed(91) && Handoff.Receipt.read(receiptFile, since: now.addingTimeInterval(10)) == nil,
+              "only the current launch receipt counts")
+    var launch = Handoff(now: now)
+    func waiting(_ offset: Double, official: Bool = false, receipt: Handoff.Receipt? = nil, live: Bool = false) -> Bool {
+      launch.waiting(now: now.addingTimeInterval(offset), official: official, receipt: receipt, live: live)
+    }
+    model.sessionChanged(.init(elapsedText: "", active: false))
+    try check(waiting(45, official: true) && waiting(46) && waiting(53, receipt: passed, live: true),
+              "official launcher to bootstrap to live Wine PID")
+    model.play()
+    try check(model.job == nil && model.snapshot.stage.status.label == "Starting" && !model.canConfigure &&
+              model.shouldPostponeRelaunch && title(model).isEmpty, "no Play during startup")
+    model.sessionChanged(.init(elapsedText: "00:00:00"))
+    try check(title(model) == "Show Game", "running after discovery")
+    model.sessionChanged(nil)
+    await model.refreshTask?.value
+    try check(title(model) == "Play" && !waiting(54, receipt: passed) && !waiting(55, receipt: .failed) &&
+              !waiting(67) && !waiting(1801, official: true), "release on exit, failure and timeout")
+    let prefix = directory.appendingPathComponent("prefix-arm64")
+    let alias = directory.appendingPathComponent("alias")
+    try FileManager.default.createDirectory(at: prefix, withIntermediateDirectories: false)
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: prefix)
+    func yieldFocus(_ owner: Handoff.Owner, active: Bool = true, regular: Bool = true, path: String? = nil) -> Bool {
+      launch.takeFocus(pid: 91, regularGame: regular, prefix: path, expected: prefix, owner: owner, active: active)
+    }
+    launch = Handoff(now: now)
+    launch.requested(pid: 91, prefix: alias.path, expected: prefix)
+    try check(!yieldFocus(.official) && !yieldFocus(.launcher, active: false) && !yieldFocus(.launcher, regular: false) &&
+              yieldFocus(.launcher) && !yieldFocus(.launcher), "wait for active launcher and regular game, yield once")
+    launch = Handoff(now: now)
+    try check(!yieldFocus(.launcher) && !yieldFocus(.launcher, path: directory.path), "no missing or foreign prefix")
+    launch.requested(pid: 90, prefix: prefix.path, expected: prefix)
+    try check(!yieldFocus(.launcher), "do not borrow a different PID's prefix")
+    launch.requested(pid: 91, prefix: directory.path, expected: prefix)
+    try check(!yieldFocus(.launcher, path: prefix.path), "reject conflicting notification")
+    launch.requested(pid: 91, prefix: prefix.path, expected: prefix)
+    try check(yieldFocus(.launcher), "workspace discovery before Wine notification")
+    launch = Handoff(now: now)
+    try check(yieldFocus(.launcher, path: prefix.path), "prefix from process without notification")
+    for owner in [Handoff.Owner.game, .other] {
+      launch = Handoff(now: now)
+      launch.activated(owner)
+      launch.requested(pid: 91, prefix: prefix.path, expected: prefix)
+      try check(!yieldFocus(.launcher), "no focus bounce after game activation or switching away")
+    }
+
     let shaderModel = SWTORLauncherModel(resources: directory, version: "27")
     shaderModel.refresh()
     await shaderModel.job?.value
@@ -232,14 +302,34 @@ enum SWTORModelTests {
     await model.job?.value
     try check(logPhase() == .idle && (try calls()).filter { $0 == "called" }.count == 1,
               "log collection runs once and resets after failure")
-    model.collectLogs(includeRecipes: true)
+    try check(!model.includeRecipes, "recipe export starts off")
+    model.collectLogs(optIn: true)
     await model.job?.value
     model.collectLogs()
     await model.job?.value
-    try check(try calls().suffix(2) == ["called --include-recipes", "called"], "recipe consent covers one zip")
+    let restored = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    try check(restored.includeRecipes && (try calls()).suffix(2) == Array(repeating: "called --include-recipes", count: 2),
+              "remember recipe consent for later exports")
+    func recipeToggle(_ launcher: SWTORLauncherModel) throws -> @MainActor (Bool) -> Void {
+      let sections = launcher.snapshot.settings.tabs.flatMap { $0.sections }
+      guard let rows = sections.first(where: { $0.id == "diagnostics" })?.rows,
+            rows.prefix(2).map({ $0.id }) == ["debug_logging", "recipes"],
+            case .toggle(_, true, let change) = rows[1].kind else { throw SWTORFailure("Missing recipe toggle") }
+      return change
+    }
+    try check(!SWTORLauncherModel(resources: directory, debugFlows: true, preferences: preferences).includeRecipes,
+              "debug does not load saved consent")
+    try recipeToggle(model)(false)
+    model.collectLogs()
+    await model.job?.value
+    try check(try calls().last == "called", "revoking consent excludes recipes")
 
     let beforeDebug = try calls()
-    let demo = SWTORLauncherModel(resources: directory, debugFlows: true)
+    let demo = SWTORLauncherModel(resources: directory, debugFlows: true, preferences: preferences)
+    try recipeToggle(demo)(true)
+    try check(demo.includeRecipes && !SWTORLauncherModel(resources: directory, preferences: preferences).includeRecipes,
+              "debug consent never saves")
+    try recipeToggle(demo)(false)
     guard let flows = demo.debug else { throw SWTORFailure("Missing Debug Flows") }
     demo.start()
     demo.refresh()
@@ -312,7 +402,7 @@ enum SWTORModelTests {
 
     demo.runDebugFlow(.logs)
     try check(demo.showLogOptions, "real options sheet")
-    demo.collectLogs(includeRecipes: true)
+    demo.collectLogs(optIn: true)
     try check(demo.collectingLogs && flows.recipes && !demo.showLogOptions, "simulated recipe consent")
     try advance(to: .maintenance)
     try check(demo.snapshot.modal?.title == "Logs collected", "log completion")

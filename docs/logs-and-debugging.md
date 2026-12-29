@@ -26,11 +26,14 @@ the pinned FEX build `361851d8` ignores CFG dispatch folding.
 ## What Collect Logs collects
 
 I open **SWTOR on Mac > Collect Logs…** or **Collect Logs** in Settings.
-I leave **Include DX9 pipeline recipes** unchecked by default. When I click
+I leave shader recipes off by default. If I check the box and confirm collection,
+I remember that choice for future exports. I show a reminder in each confirmation
+sheet until I switch off **Settings → Maintenance → Diagnostics → Shader Recipes**.
+When I click
 **Collect Logs**, I save `SWTOR-on-Mac-logs-<date>.zip` on the Desktop or,
 if I can't write there, in `~/Library/Logs/SWTOR on Mac`. I show it in Finder.
 
-I include recipes for one zip only when I check the box or run
+On the command line I opt in for a single zip with
 `collect-logs.sh --include-recipes [folder]`. I rebuild `swtor.exe.d9mtstate`
 from shader hashes and render states used in play. I exclude account data,
 game code, session counts, timestamps and unused recipes. I never attach

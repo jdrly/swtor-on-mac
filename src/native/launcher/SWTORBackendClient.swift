@@ -6,6 +6,18 @@ struct SWTORFailure: LocalizedError {
   var errorDescription: String? { message }
 }
 
+extension LauncherProgressBlock {
+  var distinctDetail: String? {
+    guard let detail, !detail.isEmpty else { return nil }
+    let suffix = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".…"))
+    let text = detail.trimmingCharacters(in: suffix)
+    if text.isEmpty || steps.contains(where: { $0.state == .current && $0.title.trimmingCharacters(in: suffix) == text }) {
+      return nil
+    }
+    return detail
+  }
+}
+
 struct SWTORFrames {
   private var started = false
   private var done = false
@@ -43,7 +55,11 @@ struct SWTORFrames {
       let item = LauncherProgressStep(id: step[0], title: step[2], state: state)
       if let i = steps.firstIndex(where: { $0.id == item.id }) { steps[i] = item }
       else { steps.append(item) }
-      progress = .init(fraction: progress.fraction, detail: progress.detail, steps: steps)
+      if item.id == "shaders", state == .current, !progress.steps.contains(where: { $0.id == item.id && $0.state == .current }) {
+        progress = .init(fraction: 0, steps: steps)
+      } else {
+        progress = .init(fraction: progress.fraction, detail: progress.detail, steps: steps)
+      }
     case "@progress" where fields.count == 2:
       guard let fraction = Double(fields[0]), (0...1).contains(fraction) else { return }
       progress = .init(fraction: fraction, detail: fields[1], steps: progress.steps)

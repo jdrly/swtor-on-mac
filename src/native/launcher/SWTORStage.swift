@@ -8,12 +8,22 @@ struct SWTORStage: View {
   @State private var hovered = false
   private let palette = LauncherPalette.swtor
 
+  private var motion: Animation? { moving ? .easeInOut(duration: 0.22) : nil }
+  private var reveal: AnyTransition { moving ? .opacity.combined(with: .offset(y: 5)) : .identity }
+  private var actionTitles: [String] {
+    switch actions.primary.kind {
+    case .busy(let label): ["busy", label]
+    case .button(let label, _, _, _, _): [label, actions.secondary?.title ?? ""]
+    }
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
         marker
         Text(stage.status.label.uppercased()).font(.custom(Kit.displayFont, fixedSize: 15)).tracking(1.7)
       }
+      .id(stage.status.label).transition(.opacity)
       .frame(height: 26).padding(.top, compact ? 4 : 18)
       .accessibilityElement(children: .combine).accessibilityLabel(stage.status.label)
       if let logo = Kit.art(LauncherProfile.swtor.artwork.logoResource) {
@@ -21,52 +31,64 @@ struct SWTORStage: View {
           .frame(width: 364, height: compact ? 80 : 104, alignment: .leading)
           .padding(.top, compact ? 8 : 22).accessibilityHidden(true)
       }
-      switch stage.header {
-      case .logo:
-        if let session = stage.session {
-          HStack(spacing: 16) {
-            Text(session.elapsedText).font(.inter(22, .medium)).monospacedDigit().tracking(-0.4)
-              .lineLimit(1).minimumScaleFactor(0.75).frame(width: 96, alignment: .leading)
-              .accessibilityLabel("Elapsed time").accessibilityValue(session.elapsedText)
-            TimelineView(.animation(minimumInterval: 1 / 24, paused: !moving)) { context in
-              waveform(time: moving ? context.date.timeIntervalSinceReferenceDate : 0)
-            }.frame(height: 28).accessibilityHidden(true)
-          }.padding(.top, 22)
-        } else {
-          stage.pinnedContent.padding(.top, 18)
-        }
-        Spacer(minLength: 0)
-      case .heading(let title, _):
-        ScrollView {
-          VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.custom(Kit.displayFont, fixedSize: 34)).tracking(-0.4)
-              .accessibilityAddTraits(.isHeader)
-            if let text = stage.bodyText {
-              Text(verbatim: text).font(.inter(15)).lineSpacing(4).foregroundStyle(palette.textMuted)
-            }
-            if let progress = stage.progress {
-              ForEach(progress.steps) { step in
-                HStack(spacing: 12) {
-                  stepMarker(step.state)
-                  Text(step.title).font(.inter(14, step.state == .current ? .medium : .regular))
-                }
-                .foregroundStyle(step.state == .current ? palette.textPrimary : palette.textMuted)
-                .accessibilityElement(children: .combine)
-                .accessibilityValue(String(describing: step.state))
-              }
-            }
-          }
-          .fixedSize(horizontal: false, vertical: true)
-          .frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 10)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .modifier(SWTORScrollIndicator(trailing: 1))
-        .padding(.top, compact ? 18 : 67).padding(.bottom, 10)
-      }
+      content.id(stage.status.label).transition(reveal)
       if case .button = actions.primary.kind, let progress = stage.progress {
-        progressBar(progress).padding(.bottom, 20)
+        progressBar(progress).padding(.bottom, 20).transition(reveal)
       }
       actionBar.frame(height: actions.secondary == nil ? 52 : 114)
+        .id(actionTitles).transition(reveal)
+    }
+    .animation(motion, value: stage.status.label)
+    .animation(motion, value: actionTitles)
+    .animation(motion, value: stage.progress?.steps)
+  }
+
+  @ViewBuilder
+  private var content: some View {
+    switch stage.header {
+    case .logo:
+      if let session = stage.session {
+        HStack(spacing: 16) {
+          Text(session.elapsedText).font(.inter(22, .medium)).monospacedDigit().tracking(-0.4)
+            .lineLimit(1).minimumScaleFactor(0.75).frame(width: 96, alignment: .leading)
+            .contentTransition(.numericText()).animation(motion, value: session.elapsedText)
+            .accessibilityLabel("Elapsed time").accessibilityValue(session.elapsedText)
+          TimelineView(.animation(minimumInterval: 1 / 24, paused: !moving)) { context in
+            waveform(time: moving ? context.date.timeIntervalSinceReferenceDate : 0)
+          }.frame(height: 28).accessibilityHidden(true)
+        }.padding(.top, 22)
+      } else {
+        stage.pinnedContent.padding(.top, 18)
+      }
+      Spacer(minLength: 0)
+    case .heading(let title, _):
+      ScrollView {
+        VStack(alignment: .leading, spacing: 14) {
+          Text(title).font(.custom(Kit.displayFont, fixedSize: 34)).tracking(-0.4)
+            .accessibilityAddTraits(.isHeader)
+          if let text = stage.bodyText {
+            Text(verbatim: text).font(.inter(15)).lineSpacing(4).foregroundStyle(palette.textMuted)
+          }
+          if let progress = stage.progress {
+            ForEach(progress.steps) { step in
+              HStack(spacing: 12) {
+                stepMarker(step.state)
+                  .id(step.state).transition(.scale(scale: 0.7).combined(with: .opacity))
+                Text(step.title).font(.inter(14, step.state == .current ? .medium : .regular))
+              }
+              .foregroundStyle(step.state == .current ? palette.textPrimary : palette.textMuted)
+              .accessibilityElement(children: .combine)
+              .accessibilityValue(String(describing: step.state))
+              .transition(reveal)
+            }
+          }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 10)
+      }
+      .scrollBounceBehavior(.basedOnSize)
+      .modifier(SWTORScrollIndicator(trailing: 1))
+      .padding(.top, compact ? 18 : 67).padding(.bottom, 10)
     }
   }
 
@@ -109,13 +131,16 @@ struct SWTORStage: View {
   private func progressBar(_ progress: LauncherProgressBlock) -> some View {
     VStack(spacing: 12) {
       HStack {
-        Text(progress.detail ?? progress.steps.last?.title ?? stage.status.label)
-          .font(.inter(13)).foregroundStyle(palette.textMuted).lineLimit(1)
+        if let detail = progress.distinctDetail {
+          Text(detail).font(.inter(13)).foregroundStyle(palette.textMuted).lineLimit(1)
+            .monospacedDigit().contentTransition(.numericText())
+        }
         Spacer()
         if let fraction = progress.fraction {
           Text(fraction, format: .percent.precision(.fractionLength(0))).font(.inter(15, .medium))
+            .monospacedDigit().contentTransition(.numericText(value: fraction))
         }
-      }
+      }.frame(height: 20)
       if let fraction = progress.fraction {
         Capsule().fill(.white.opacity(0.16)).frame(height: 6)
           .overlay(alignment: .leading) {
@@ -123,11 +148,13 @@ struct SWTORStage: View {
               Capsule().fill(LinearGradient(colors: [palette.buttonMid, palette.accent],
                                             startPoint: .leading, endPoint: .trailing))
                 .frame(width: proxy.size.width * fraction)
+                .animation(moving ? .linear(duration: 0.15) : nil, value: fraction)
             }
           }
           .accessibilityElement().accessibilityLabel("Progress").accessibilityValue(Text(fraction, format: .percent))
       }
     }
+    .animation(motion, value: progress.fraction)
   }
 
   @ViewBuilder

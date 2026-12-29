@@ -91,7 +91,7 @@ extension SWTORLauncherModel {
   private var diagnostics: LauncherSettingsRow {
     let labels = LauncherActionLabels(idle: "Collect Logs", busy: "Collecting…")
     let phase: LauncherRowActionPhase = collectingLogs ? .busy : (job == nil ? .idle : .disabled)
-    return .init(id: labels.idle, title: "Diagnostics", kind: .action(labels: labels, phase: phase) {
+    return .init(id: labels.idle, title: "Log Archive", kind: .action(labels: labels, phase: phase) {
       self.showLogOptions = true
     })
   }
@@ -105,11 +105,13 @@ extension SWTORLauncherModel {
   }
 
   func settings(legacy: Bool) -> LauncherSettingsModel {
-    var tools = [
-      action("Launcher Updates", "Check Now", enabled: true) { self.checkForUpdates() },
-      updates,
+    let logging = LauncherSettingsSection(id: "diagnostics", title: "Diagnostics", rows: [
       toggle("debug_logging", "Debug Logging"),
+      .init(id: "recipes", title: "Shader Recipes", subtitle: "Include sanitized DX9 shader recipes in collected logs.",
+            kind: .toggle(isOn: includeRecipes) { self.includeRecipes = $0 }),
       diagnostics,
+    ])
+    var tools = [
       action("Game Files", "Open Game Folder", enabled: true) { self.openFolder() },
       action("Engine", "Repair Engine", enabled: canConfigure) { self.change("repair", label: "Repairing") },
       action("Prefix", "Reset Prefix", enabled: canConfigure) {
@@ -155,7 +157,13 @@ extension SWTORLauncherModel {
         ]),
       ]),
       .init(id: "settings-maintenance", title: "Maintenance", symbolName: "wrench",
-            sections: [.init(id: "tools", title: "SWTOR on Mac", rows: tools)]),
+            sections: [
+              .init(id: "updates", title: "SWTOR on Mac", rows: [
+                action("Launcher Updates", "Check Now", enabled: true) { self.checkForUpdates() }, updates,
+              ]),
+              logging,
+              .init(id: "tools", title: "Installation", rows: tools),
+            ]),
       .init(id: "settings-launcher", title: "Launcher", symbolName: "app-window", sections: [
         .init(id: "motion", title: "Motion", rows: [
           .init(id: "animations", title: "Launcher Animations", subtitle: "Waveform, status pulse and transitions.",

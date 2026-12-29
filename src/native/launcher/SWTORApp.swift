@@ -114,16 +114,21 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
       VStack(alignment: .leading, spacing: 16) {
         Text("Collect Logs").font(.headline)
         Text("Review the zip in Finder before sharing it.")
-        Toggle("Include DX9 pipeline recipes (shader hashes and render states only, no account data or game code)",
-               isOn: $includeRecipes)
-          .toggleStyle(SWTORCheckboxStyle())
-          .fixedSize(horizontal: false, vertical: true)
+        if model.includeRecipes {
+          Text("Sanitized DX9 shader recipes included. Turn off in Settings → Maintenance → Diagnostics.")
+            .font(.inter(13)).foregroundStyle(.secondary)
+        } else {
+          Toggle("Include sanitized DX9 shader recipes in this and future exports (shader hashes and render states only).",
+                 isOn: $includeRecipes)
+            .toggleStyle(SWTORCheckboxStyle())
+            .fixedSize(horizontal: false, vertical: true)
+        }
         HStack {
           Spacer()
           Button("Cancel") { model.showLogOptions = false }.keyboardShortcut(.cancelAction)
           Button("Collect Logs") {
             model.showLogOptions = false
-            model.collectLogs(includeRecipes: includeRecipes)
+            model.collectLogs(optIn: includeRecipes)
           }.keyboardShortcut(.defaultAction)
         }
       }

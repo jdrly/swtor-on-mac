@@ -92,12 +92,9 @@ struct SWTORWindow: View {
           .frame(height: 40).padding(.top, 20).padding(.trailing, 24)
           SWTORStage(stage: snapshot.stage, actions: snapshot.actions, moving: moving, compact: size.height < 640)
             .disabled(model.collectingLogs)
-            .id(snapshot.stage.status.label)
-            .transition(.opacity)
             .frame(width: 364)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 60)
-            .animation(moving ? .easeOut(duration: 0.28) : nil, value: snapshot.stage.status.label)
           footer.padding(.horizontal, 60).padding(.top, 31).padding(.bottom, 20)
         }
         .disabled(covered).accessibilityHidden(covered).allowsHitTesting(!covered)

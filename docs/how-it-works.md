@@ -14,6 +14,14 @@ I check the macOS build, GPU, driver, helper, seed and game file sizes and modif
 times before reuse. I keep `.prewarm-attempt` after failure to avoid repeated attempts.
 I remove both markers and `prefix-prewarm-arm64` on Repair Engine, Reset Prefix or Uninstall.
 
+## Starting the game in 0.3
+
+I keep **Starting** on screen while the official launcher hands off to the game.
+I wait up to 20 seconds after the launcher closes for the game to appear.
+If I switch to another app while loading, I leave focus there. Otherwise I can
+pass focus once to the game when SWTOR on Mac is frontmost. I use **Show Game**
+to switch back later.
+
 ## What it changes
 
 In Broadsword's install (`~/Library/Application Support/com.broadsword.swtor/Star Wars - The
