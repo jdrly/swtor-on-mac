@@ -5,7 +5,7 @@ The main window, the Play SWTOR button and the Settings window in detail. The [R
 ## Launcher in 0.3
 
 I use one resizable window for setup, Play and maintenance. I open Graphics
-with **Cmd+,** and use the arrow keys to switch tabs. In **Cursor Size** and
+with **Cmd+,** and use the arrow keys to switch tabs. In **MetalFX Upscaling**, **Cursor Size** and
 overlay **Position**, I use the up and down arrows and press **Return** to
 choose an option. **Escape** closes the open menu, confirmation, license
 text or drawer in front of me. It leaves the game running.
@@ -21,8 +21,18 @@ in macOS.
 In **Graphics > Display**, I turn **VSync** on by default for DirectX 9 to reduce
 screen tearing. I override the game's Vertical Sync setting whether VSync is on
 or off. I hide the switch for DirectX 12 and keep the preference for the next
-DirectX 9 session. I also hide **MetalFX Upscaling** on DirectX 12. On
-DirectX 9 I use it to render the scene at two thirds of the display resolution.
+DirectX 9 session.
+
+I leave **MetalFX Upscaling** off by default. On DirectX 9 I can render the
+3D scene at **Quality (75%)**, **Balanced (67%)** or **Performance (50%)**
+of each display dimension and keep the interface at full resolution. I set
+Anti-Aliasing in the game to Off or Medium. DirectX 12 hides the menu and
+keeps my choice for the next DirectX 9 session.
+
+I keep the preset when I migrate from 0.1.x. From earlier 0.3 development
+builds I read On as Balanced and Off as Off. Once I save settings, those
+older builds cannot read the preset names in `settings-03.conf`. My original
+0.1.x settings stay intact for rollback.
 
 When I turn **Game Mode** off in **Game & Input**, I keep the game icon in
 the Dock and Cmd+Tab. I still see the game name in Cmd+Tab and the menu bar,
