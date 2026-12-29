@@ -3,6 +3,14 @@ legacy_present() {
   [ -x "$SOM/engine/bin/wine" ] && [ -d "$SOM/prefix/drive_c/users" ] && [ -s "$SOM/env" ]
 }
 
+resolve_win_user() {
+  # Mach9 passes USER through to WINEUSERNAME with its original case.
+  win_user=${USER:-$(id -un)}
+  case "$win_user" in
+    ""|*/*|*\\*|*:*|*[[:cntrl:]]*|*.|*" "|[Pp][Uu][Bb][Ll][Ii][Cc]) die "Invalid profile name" ;;
+  esac
+}
+
 copy_users() {
   local users=$1/drive_c/users src dst rel match="*/AppData/Local/SWTOR/swtor/settings"
   local win_user="" source="" profile first="" multiple=0
@@ -12,8 +20,8 @@ copy_users() {
   find "$users" -type d \( -path "$match" -o -name Screenshots -o -name CombatLogs \) \
     -prune -print0 >"$WORK/dirs"
   if [ "$2" = migrate ]; then
-    win_user=${USER:-$(id -un)}
-    case "$win_user" in ""|*/*|.|..|Public) die "Invalid profile name" ;; esac
+    resolve_win_user
+    safe_path "$users/crossover/AppData/Local/SWTOR/swtor/settings"
     # I keep the original paths if the native profile already has data or the choice is ambiguous.
     while IFS= read -r -d '' src; do
       rel=${src#"$users/"}
@@ -42,6 +50,41 @@ copy_users() {
   done <"$WORK/dirs"
 }
 
+backfill_settings() {
+  local users=$PREFIX/drive_c/users win_user part src dst staged
+  local source=$users/crossover/AppData/Local/SWTOR/swtor/settings target=$users
+  # Repair verifies the prefix twice in the same transaction.
+  [ ! -e "$WORK/backfill" ] || return 0
+  safe_path "$source"
+  [ -d "$source" ] || return 0
+  resolve_win_user
+  for part in "$win_user" AppData Local SWTOR swtor settings; do
+    target=$target/$part
+    ensure_dir "$target"
+  done
+  [ ! "$source" -ef "$target" ] || return 0
+  find "$source" -mindepth 1 -print0 >"$WORK/backfill"
+  while IFS= read -r -d '' src; do
+    dst=$target/${src#"$source/"}
+    [ ! -L "$src" ] || die "Unexpected symbolic link"
+    if [ -d "$src" ]; then
+      ensure_dir "$dst"
+      continue
+    fi
+    [ -f "$src" ] || die "Cannot read player data"
+    safe_path "$dst"
+    [ ! -e "$dst" ] && [ "${src##*/}" != ContextError.ini ] || continue
+    staged=$WORK/setting.$changes
+    cp -P "$src" "$staged" && [ ! -L "$staged" ] && cmp -s "$src" "$staged" ||
+      die "Player data verification failed"
+    # Link the verified copy without replacing a file that appeared during the copy.
+    ln -n "$staged" "$dst"
+    # shellcheck disable=SC2034 # undo reads both arrays.
+    targets[changes]=$dst existed[changes]=0
+    changes=$((changes + 1))
+  done <"$WORK/backfill"
+}
+
 new_prefix() {
   local rc=0
   proto_step prefix active "Preparing a fresh prefix"
@@ -61,6 +104,7 @@ exe=rundll32.exe;dll_overrides=mscoree=' \
   fi
   echo arm64 >"$WORK/prefix/.generation"
   replace "$PREFIX" "$WORK/prefix"
+  if [ "$1" = migrate ]; then backfill_settings; fi
   proto_step prefix "done" "Prefix ready"
 }
 
@@ -73,6 +117,7 @@ verify_prefix() {
     safe_path "$PREFIX/system.reg"
     [ -f "$PREFIX/system.reg" ] && [ -s "$PREFIX/system.reg" ] || die "Incomplete prefix"
   fi
+  case "${command:-}" in migrate|repair) backfill_settings ;; esac
 }
 
 save_legacy() {
