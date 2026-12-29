@@ -919,7 +919,6 @@ diagnostic_settings() {
   case "$1" in
     settings-03.conf) keys=$base_keys ;;
     overlay-03.conf) keys=$overlay_keys ;;
-    cursor-03.conf) keys=cursor_size ;;
   esac
   while IFS= read -r line || [ -n "$line" ]; do
     key=${line%%=*} value=${line#*=}
@@ -943,10 +942,13 @@ diagnostic_settings() {
     printf '%s\n' "$line"
   done
 }
-for f in env-arm64 settings-03.conf overlay-03.conf cursor-03.conf; do
+for f in env-arm64 settings-03.conf overlay-03.conf; do
   [ -f "$SOM/$f" ] && [ ! -L "$SOM/$f" ] || continue
   diagnostic_settings "$f" <"$SOM/$f" | redact >"$out/$f"
 done
+if [ -f "$SOM/cursor-03.conf" ] && [ ! -L "$SOM/cursor-03.conf" ] && IFS= read -r line <"$SOM/cursor-03.conf"; then
+  case "$line" in cursor_size=1.5|cursor_size=2) echo "$line" | redact >"$out/cursor-03.conf" ;; esac
+fi
 if [ "$generation" != none ]; then echo "$generation" | redact >"$out/generation"; fi
 add "$RES/VERSIONS"
 renderer_settings "$GAME_SETTINGS_DIR/client_settings.ini" ""

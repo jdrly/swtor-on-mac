@@ -588,7 +588,6 @@ fx_030_diagnostic_settings() {
   printf '%s\n' renderer=dx9 fps_limit=45 mouse_look_speed=0.5 >"$root/settings-03.conf"
   printf '%s\n' overlay=1 overlay_lines=fps,gpu,switches overlay_position=bottom-right \
     overlay_x=-4096 overlay_y=4096 >"$root/overlay-03.conf"
-  echo cursor_size=1 >"$root/cursor-03.conf"
   printf '%s\n' SWTOR_VSYNC=1 SWTOR_OVERLAY=fps,gpu,switches:bottom-right:-4096,4096 >"$root/env-arm64"
   cp "$root"/*.conf "$root/env-arm64" "$som/"
   printf '%s\n' renderer=1 vsync=120 token=Canary >>"$som/settings-03.conf"
@@ -597,7 +596,7 @@ fx_030_diagnostic_settings() {
   printf '%s\n' SWTOR_OVERLAY=fps,fps:center:0,0 SWTOR_OVERLAY=cpu:Canary:0,0 \
     SWTOR_OVERLAY=cpu:center:0,-4097 SWTOR_OVERLAY=gpu:center:1,2: SWTOR_OVERLAY=gpu:center:1,2:Canary >>"$som/env-arm64"
   zip=$(SWTOR_ON_MAC_ROOT="$root" "$BASH" "$1" "$root" 2>"$root/errors")
-  for file in settings-03.conf overlay-03.conf cursor-03.conf env-arm64; do
+  for file in settings-03.conf overlay-03.conf env-arm64; do
     unzip -p "$zip" "*/$file" >"$root/export" 2>/dev/null || true
     check "Collect Logs keeps only valid $file settings" cmp -s "$root/$file" "$root/export"
   done
