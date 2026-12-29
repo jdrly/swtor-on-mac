@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-seeds=$(git ls-files -- ':(icase)*.d9mtstate' ':(glob,icase)**/*dx12*seed*.bin*' ':(glob,icase)**/pso*.manifest')
+seeds=$(git ls-files -- ':(icase)*.d9mtstate' ':(icase)*dx12*seed*.bin*' ':(glob,icase)**/pso*.manifest')
 if [ -n "$seeds" ]; then
   echo "I found a pipeline seed in Git. Remove it from the index before pushing." >&2
   exit 1

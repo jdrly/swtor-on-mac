@@ -8,4 +8,5 @@
 # I keep pipeline seeds out of Git.
 *.d9mtstate
 *dx12*seed*.bin*
+**/*dx12*/**/*seed*.bin*
 pso*.manifest
