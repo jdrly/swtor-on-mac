@@ -94,6 +94,7 @@ fx_030_import() {
 
 fx_030_launch() {
   PATH="$d:$PATH" POWER=$1 HOME="$d/home" SWTOR_ON_MAC_TEST_FAULT="$fault" \
+    FEX_BLOCKMAP_DIR=old WINE_HEAT_PROF=1 WINE_HEAT_PROF_RAW=1 \
     WINE_HEAT_WAKE=skip WINE_HEAT_EXE=old FEX_DISKCACHE=1 D9MT_SCENE_SCALE=old D9MT_PROFILE=old \
     MULLION_SHADER_CACHE_PATH=old MULLION_USE_DEFAULT_METAL_CACHE=old DXMT_CACHE_DIR=old D9MT_STATE_CACHE=old \
     D9MT_STATE_CACHE_SEED=/inherited \
@@ -110,6 +111,34 @@ fx_030_reject() {
   else
     check "receipt refused $2" grep -Fxq "verification=failed: $2" "$receipt"
   fi
+}
+
+fx_030_blockmap() {
+  local fault="" logs=${receipt%/*} marker=$som/diag-blockmap
+  check "ordinary DX9 scrubs profiling" grep -Fxq "unset:unset:unset:1:$logs" "$d/home/profile"
+  touch "$marker"
+  fx_030_launch Battery "$game"
+  check "private block map" test "$(stat -f %Lp "$logs/blockmap")" = 700
+  check "verified DX9 profiling" grep -Fxq "$logs/blockmap:1:1:1:$logs/blockmap" "$d/home/profile"
+  for fault in FEX_BLOCKMAP_DIR WINE_HEAT_LOG missing-WINE_HEAT_PROF missing-WINE_HEAT_PROF_RAW missing-WINE_HEAT_COUNT; do
+    fx_030_reject "$game" blockmap
+  done
+  fault=""
+  mv "$logs/wine.log" "$d/last-wine"
+  ln -s "$d/last-wine" "$logs/wine.log"
+  fx_030_launch Battery "$game"
+  check "failed log open disables all profiling" grep -Fxq unset:unset:unset:unset:unset "$d/home/profile"
+  rm "$logs/wine.log"
+  mv "$d/last-wine" "$logs/wine.log"
+  fault=blockmap
+  mv "$logs/blockmap" "$d/linked-map"
+  ln -s "$d/linked-map" "$logs/blockmap"
+  fx_030_reject "$game" blockmap
+  rm "$logs/blockmap" "$marker"
+  mv "$d/linked-map" "$logs/blockmap"
+  fx_030_reject "$game" blockmap
+  fault=""
+  fx_030_launch Battery "$game"
 }
 
 fx_030_seed() {
@@ -187,6 +216,7 @@ fx_030_receipt() {
   check "no overlay header by default" eval '! grep -q "^SWTOR on Mac overlay:" "${receipt%/*}/wine.log"'
   check "standard cursor omitted" eval '! grep -q "^SWTOR on Mac cursor size:" "${receipt%/*}/wine.log"'
   check "DX9 state cache verified" grep -Fxq state_cache=isolated "$receipt"
+  fx_030_blockmap
   fx_030_seed
   check "local revision in receipt" grep -Fxq d9mt_revision=abcdef0123456789 "$receipt"
   check "local revision in header" grep -Fq ', d9mt abcdef0,' "${receipt%/*}/wine.log"
@@ -257,6 +287,12 @@ fx_030_receipt() {
   check "DX12 clears seed" grep -Fxq unset "$d/home/seed"
   check "no overlay in DX12 header" eval '! grep -q "^SWTOR on Mac overlay:" "${receipt%/*}/wine.log"'
   check "DX12 isolated shader folder" test -d "$cache/mullion/swtor_RC2.exe"
+  touch "$som/diag-blockmap"
+  fault=blockmap
+  fx_030_reject "$game" blockmap
+  rm "$som/diag-blockmap"
+  fault=""
+  fx_030_launch Battery "$game"
   fx_030_jit DX12
   check "DX12 literal rules" cmp "$d/rules" "$d/home/rules"
   check "DX12 config and debug level, no d9mt" grep -Fxq "::Z:$config:debug" "$d/home/options"
@@ -588,6 +624,7 @@ fi
 [ -z "${SWTOR_OVERLAY+x}${D9MT_OVERLAY_SCALE+x}" ] || exit 1
 case "$1" in *swtor.exe) ;; *) [ -z "${DXVK_CONFIG+x}${!D9MT_OVERLAY*}" ] || exit 1 ;; esac
 echo "${D9MT_OVERLAY:-}:${D9MT_OVERLAY_POS:-}:${D9MT_OVERLAY_OFFSET:-}:${MTL_HUD_ENABLED:-}" >"$HOME/overlay"
+echo "${FEX_BLOCKMAP_DIR-unset}:${WINE_HEAT_PROF-unset}:${WINE_HEAT_PROF_RAW-unset}:${WINE_HEAT_COUNT-unset}:${WINE_HEAT_LOG-unset}" >"$HOME/profile"
 echo "$$" >"$HOME/pid"
 echo "${D9MT_STATE_CACHE_SEED-unset}" >"$HOME/seed"
 printf '%s\n' "${WINE_COMPATDB:-}" >"$HOME/rules"

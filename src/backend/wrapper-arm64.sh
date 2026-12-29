@@ -8,7 +8,7 @@ logs="$HOME/Library/Logs/SWTOR on Mac"
 engine=$som/engine-arm64
 runtime=$engine/wine.app/Contents/SharedSupport/wine
 hold=$engine/hold-launcher
-unset D9MT_STATE_CACHE_SEED
+unset D9MT_STATE_CACHE_SEED FEX_BLOCKMAP_DIR WINE_HEAT_PROF WINE_HEAT_PROF_RAW
 for key in "${!SWTOR_OVERLAY@}" "${!D9MT_OVERLAY@}"; do unset "$key"; done
 if [ -n "${SWTOR_WRAPPED:-}" ] || [ ! -x "$runtime/bin/wine" ] || [ ! -x "$hold" ] ||
    [ ! -f "$som/env-arm64" ] || [ ! -d "$som/prefix-arm64/drive_c" ] ||
@@ -133,6 +133,10 @@ case "$game" in
     if [ "$debug_logging" = 1 ]; then
       WINEDEBUG+=,warn+rawmouse
       export DXVK_LOG_LEVEL=info D9MT_PROFILE=1
+      if [ -f "$som/diag-blockmap" ] && "$engine/blockmap.sh" prepare 2>/dev/null; then
+        export FEX_BLOCKMAP_DIR="$logs/blockmap" WINE_HEAT_LOG="$logs/blockmap"
+        export WINE_HEAT_COUNT=1 WINE_HEAT_PROF=1 WINE_HEAT_PROF_RAW=1
+      fi
     fi
     export D9MT_AIR_CACHE="$cache/d9mt/air-cache.sqlite3" D9MT_PSO_ARCHIVE_DIR="$cache/d9mt/pso"
     export D9MT_STATE_CACHE="$cache/d9mt/state" D9MT_STATE_CACHE_MAX=2048

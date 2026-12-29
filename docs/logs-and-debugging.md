@@ -23,6 +23,17 @@ I use the receipt to confirm what I passed to FEX and Wine. I check the
 component builds separately to see which options they support. For example,
 the pinned FEX build `361851d8` ignores CFG dispatch folding.
 
+## Local DirectX 9 profiling in 0.3
+
+With compatible FEX and Wine builds, I can record a block map and raw samples
+for offline analysis. I turn on **Debug Logging** and create an empty file
+named `diag-blockmap` next to `env-arm64` in the app’s Application Support
+folder. I remove the file to stop profiling future starts.
+
+I keep the recordings in the private `blockmap` folder under the app’s logs.
+If I can’t prepare that folder safely, I skip profiling and continue Play.
+Collect Logs leaves the folder out. I delete the recordings after analysis.
+
 ## What Collect Logs collects
 
 I open **SWTOR on Mac > Collect Logs…** or **Collect Logs** in Settings.
