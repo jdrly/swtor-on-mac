@@ -34,6 +34,21 @@ enum SWTORModelTests {
                 .init(id: "engine", title: "Components verified", state: .done),
               ]), "protocol fields")
 
+    var preparation = SWTORFrames()
+    preparation.receive("@protocol 1")
+    preparation.receive("@progress 1 Installation verified")
+    preparation.receive("@step shaders active Optimizing shaders...")
+    try check(preparation.progress.fraction == 0 && preparation.progress.detail == nil, "immediate zero shader bar")
+    preparation.receive("@progress 0.5 Optimizing shaders (50/100)")
+    preparation.receive("@step shaders active Optimizing shaders...")
+    try check(preparation.progress.fraction == 0.5, "repeat active step keeps progress")
+
+    try check(preparation.progress.distinctDetail == "Optimizing shaders (50/100)", "keep distinct counts")
+    for detail in ["Optimizing shaders...", "Optimizing shaders …  ", "Optimizing shaders"] {
+      preparation.receive("@progress 0.6 " + detail)
+      try check(preparation.progress.distinctDetail == nil, "suppress duplicate detail")
+    }
+
     let header = "@protocol 1\n"
     let ready = "@ready broadsword-mac /tmp/App.app"
     let complete = ready + "\n@done"
@@ -65,7 +80,10 @@ enum SWTORModelTests {
     }
     let old = SWTORLauncherModel(resources: directory, version: "26.7.3")
     try check(title(old) == "Get v0.1.18.1" && old.snapshot.stage.header == .heading("macOS 27 required"), "floor")
-    let model = SWTORLauncherModel(resources: directory, version: "27.0")
+    let suite = UUID().uuidString
+    let preferences = UserDefaults(suiteName: suite)!
+    defer { preferences.removePersistentDomain(forName: suite) }
+    let model = SWTORLauncherModel(resources: directory, version: "27.0", preferences: preferences)
     for (generation, app, button) in [("none", "missing", "Get SWTOR"), ("none", "/Applications/App.app", "Install"),
                                       ("legacy", "/Applications/App.app", "Upgrade to " + SWTORApp.version),
                                       ("arm64", "/Applications/App.app", "Play")] {
@@ -87,6 +105,61 @@ enum SWTORModelTests {
               "renderer ready")
     try check(model.snapshot.settings.tabs[0].sections[0].rows.contains { $0.id == "native_fullscreen" },
               "native fullscreen in Graphics")
+    let now = Date()
+    let receiptFile = directory.appendingPathComponent("launch-receipt.txt")
+    try "wine_pid=91\nexe=swtor.exe\ngeneration=arm64\nverification=passed\n"
+      .write(to: receiptFile, atomically: true, encoding: .utf8)
+    typealias Handoff = SWTORHandoff
+    let passed = Handoff.Receipt.read(receiptFile, since: now.addingTimeInterval(-1))
+    try check(passed == .passed(91) && Handoff.Receipt.read(receiptFile, since: now.addingTimeInterval(10)) == nil,
+              "only the current launch receipt counts")
+    var launch = Handoff(now: now)
+    func waiting(_ offset: Double, official: Bool = false, receipt: Handoff.Receipt? = nil, live: Bool = false) -> Bool {
+      launch.waiting(now: now.addingTimeInterval(offset), official: official, receipt: receipt, live: live)
+    }
+    model.sessionChanged(.init(elapsedText: "", active: false))
+    try check(waiting(45, official: true) && waiting(46) && waiting(53, receipt: passed, live: true),
+              "official launcher to bootstrap to live Wine PID")
+    model.play()
+    try check(model.job == nil && model.snapshot.stage.status.label == "Starting" && !model.canConfigure &&
+              model.shouldPostponeRelaunch && title(model).isEmpty, "no Play during startup")
+    model.sessionChanged(.init(elapsedText: "00:00:00"))
+    try check(title(model) == "Show Game", "running after discovery")
+    model.sessionChanged(nil)
+    await model.refreshTask?.value
+    try check(title(model) == "Play" && !waiting(54, receipt: passed) && !waiting(55, receipt: .failed) &&
+              !waiting(67) && !waiting(1801, official: true), "release on exit, failure and timeout")
+    let prefix = directory.appendingPathComponent("prefix-arm64")
+    let alias = directory.appendingPathComponent("alias")
+    try FileManager.default.createDirectory(at: prefix, withIntermediateDirectories: false)
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: prefix)
+    func yieldFocus(_ owner: Handoff.Owner, active: Bool = true, regular: Bool = true, path: String? = nil) -> Bool {
+      launch.takeFocus(pid: 91, regularGame: regular, prefix: path, expected: prefix, owner: owner, active: active)
+    }
+    launch = Handoff(now: now)
+    launch.requested(pid: 91, prefix: alias.path, expected: prefix)
+    try check(!yieldFocus(.official) && !yieldFocus(.launcher, active: false) && !yieldFocus(.launcher, regular: false) &&
+              yieldFocus(.launcher) && !yieldFocus(.launcher), "wait for active launcher and regular game, yield once")
+    launch = Handoff(now: now)
+    try check(!yieldFocus(.launcher) && !yieldFocus(.launcher, path: directory.path), "no missing or foreign prefix")
+    launch.requested(pid: 90, prefix: prefix.path, expected: prefix)
+    try check(!yieldFocus(.launcher), "do not borrow a different PID's prefix")
+    launch.requested(pid: 91, prefix: directory.path, expected: prefix)
+    try check(!yieldFocus(.launcher, path: prefix.path), "reject conflicting notification")
+    launch.requested(pid: 91, prefix: prefix.path, expected: prefix)
+    try check(yieldFocus(.launcher), "workspace discovery before Wine notification")
+    launch = Handoff(now: now)
+    try check(yieldFocus(.launcher, path: prefix.path), "prefix from process without notification")
+    for owner in [Handoff.Owner.game, .other] {
+      launch = Handoff(now: now)
+      launch.activated(owner)
+      launch.requested(pid: 91, prefix: prefix.path, expected: prefix)
+      try check(!yieldFocus(.launcher), "no focus bounce after game activation or switching away")
+    }
+
+    let shaderModel = SWTORLauncherModel(resources: directory, version: "27")
+    shaderModel.refresh()
+    await shaderModel.job?.value
     try """
     echo '@protocol 1'
     echo '@step shaders active Optimizing shaders...'
@@ -102,19 +175,21 @@ enum SWTORModelTests {
     done
     exit 1
     """.write(to: script, atomically: true, encoding: .utf8)
-    model.play()
-    for _ in 0..<200 where model.snapshot.stage.progress?.fraction != 0.5 {
+    shaderModel.play()
+    for _ in 0..<200 where shaderModel.snapshot.stage.progress?.fraction != 0.5 {
       try await Task.sleep(for: .milliseconds(20))
     }
-    guard model.snapshot.stage.progress?.detail == "Optimizing shaders (1/2)",
-          case .button("Skip", _, _, true, let skip) = model.snapshot.actions.primary.kind else {
+    guard shaderModel.snapshot.stage.progress?.detail == "Optimizing shaders (1/2)",
+          case .button("Skip", _, _, true, let skip) = shaderModel.snapshot.actions.primary.kind else {
       throw SWTORFailure("Missing shader progress or Skip")
     }
     skip()
-    await model.job?.value
-    try check(model.snapshot.modal?.body == .message("Cannot launch outside the official app."),
-              "Skip reaches the normal launch guard")
-    model.snapshot.modal?.onDismiss()
+    try check(title(shaderModel).isEmpty && shaderModel.snapshot.stage.progress?.fraction == 0.5,
+              "Skip disappears while shader preparation drains")
+    await shaderModel.job?.value
+    try check(shaderModel.snapshot.stage.bodyText == "Cannot launch outside the official app." &&
+              shaderModel.snapshot.stage.progress == nil && title(shaderModel) == "Try Again",
+              "Skip reaches the normal launch guard and leaves shader progress")
     let log = directory.appendingPathComponent("backend/calls")
     func calls() throws -> [String] {
       try String(contentsOf: log, encoding: .utf8).components(separatedBy: .newlines).filter { !$0.isEmpty }
@@ -210,7 +285,7 @@ enum SWTORModelTests {
     model.sessionChanged(nil)
     try check(resumed == 0, "handoff hold")
     await model.job?.value
-    try check(model.snapshot.modal?.body == .message("Target exited"), "Show Game rechecks prepare-play")
+    try check(model.snapshot.stage.bodyText == "Target exited" && title(model) == "Try Again", "Show Game rechecks prepare-play")
     try check(!model.updater.shouldPostponeRelaunch && resumed == 1, "idle resumes once")
 
     func logPhase() -> LauncherRowActionPhase? {
@@ -227,11 +302,140 @@ enum SWTORModelTests {
     await model.job?.value
     try check(logPhase() == .idle && (try calls()).filter { $0 == "called" }.count == 1,
               "log collection runs once and resets after failure")
-    model.collectLogs(includeRecipes: true)
+    try check(!model.includeRecipes, "recipe export starts off")
+    model.collectLogs(optIn: true)
     await model.job?.value
     model.collectLogs()
     await model.job?.value
-    try check(try calls().suffix(2) == ["called --include-recipes", "called"], "recipe consent covers one zip")
+    let restored = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    try check(restored.includeRecipes && (try calls()).suffix(2) == Array(repeating: "called --include-recipes", count: 2),
+              "remember recipe consent for later exports")
+    func recipeToggle(_ launcher: SWTORLauncherModel) throws -> @MainActor (Bool) -> Void {
+      let sections = launcher.snapshot.settings.tabs.flatMap { $0.sections }
+      guard let rows = sections.first(where: { $0.id == "diagnostics" })?.rows,
+            rows.prefix(2).map({ $0.id }) == ["debug_logging", "recipes"],
+            case .toggle(_, true, let change) = rows[1].kind else { throw SWTORFailure("Missing recipe toggle") }
+      return change
+    }
+    try check(!SWTORLauncherModel(resources: directory, debugFlows: true, preferences: preferences).includeRecipes,
+              "debug does not load saved consent")
+    try recipeToggle(model)(false)
+    model.collectLogs()
+    await model.job?.value
+    try check(try calls().last == "called", "revoking consent excludes recipes")
+
+    let beforeDebug = try calls()
+    let demo = SWTORLauncherModel(resources: directory, debugFlows: true, preferences: preferences)
+    try recipeToggle(demo)(true)
+    try check(demo.includeRecipes && !SWTORLauncherModel(resources: directory, preferences: preferences).includeRecipes,
+              "debug consent never saves")
+    try recipeToggle(demo)(false)
+    guard let flows = demo.debug else { throw SWTORFailure("Missing Debug Flows") }
+    demo.start()
+    demo.refresh()
+    func press(_ expected: String) throws {
+      guard case .button(let label, _, _, true, let action) = demo.snapshot.actions.primary.kind,
+            label == expected else { throw SWTORFailure("Expected " + expected + " in " + flows.screen.rawValue) }
+      action()
+    }
+    func advance(to screen: SWTORPreview) throws {
+      for _ in 0..<120 {
+        if flows.screen == screen { return }
+        flows.advance(on: demo)
+      }
+      throw SWTORFailure("Debug flow stopped at " + flows.screen.rawValue + " before " + screen.rawValue)
+    }
+
+    for screen in SWTORPreview.allCases {
+      flows.show(screen, animated: false, on: demo)
+      let snapshot = demo.snapshot
+      try check(!flows.active && !snapshot.stage.status.label.isEmpty && snapshot.releases.state != .idle,
+                "offline jump to " + screen.entry.title)
+    }
+    demo.runDebugFlow(.install)
+    flows.advance(on: demo)
+    try check((demo.snapshot.stage.progress?.fraction ?? 0) > 0, "install progress")
+    try press("Cancel")
+    flows.advance(on: demo)
+    try check(flows.screen == .install && !flows.active, "cancel stops the installer")
+    flows.failNext = true
+    try press("Install")
+    try advance(to: .installError)
+    try check(!flows.failNext, "one-shot failure")
+    try press("Try Again")
+    try advance(to: .ready)
+    demo.set("renderer", "dx12")
+    demo.set("cursor_size", "2")
+    demo.setDebugRenderer("dx9")
+    try press("Play")
+    try advance(to: .shaders)
+    try check(demo.snapshot.stage.progress?.detail == "Optimizing shaders (0/1155)", "shader count starts at zero")
+    flows.advance(on: demo)
+    try press("Skip")
+    try check(flows.screen == .running && demo.snapshot.stage.session != nil, "Skip starts simulated session")
+    try press("Exit Game")
+    try check(demo.canConfigure && demo.values["cursor_size"] == "2", "settings survive simulated play")
+    demo.runDebugFlow(.play)
+    try advance(to: .shaders)
+    for _ in 0..<100 where demo.snapshot.stage.progress?.fraction != 1 { flows.advance(on: demo) }
+    try check(demo.snapshot.stage.progress?.detail == "Optimizing shaders (1155/1155)", "last shader")
+    try advance(to: .running)
+    demo.runDebugFlow(.repair)
+    try advance(to: .repair)
+    try advance(to: .fixed)
+    try advance(to: .ready)
+
+    demo.checkForUpdates()
+    try check(flows.screen == .check, "fake update check")
+    try advance(to: .offer)
+    demo.snapshot.actions.secondary?.action()
+    flows.advance(on: demo)
+    try check(flows.screen == .update && (demo.snapshot.stage.progress?.fraction ?? 0) > 0, "download update")
+    try advance(to: .restart)
+    try press("Restart Now")
+    try check(flows.screen == .updated, "restart completes in memory")
+    demo.runDebugFlow(.offline)
+    try press("Try Again")
+    try press("Cancel")
+    demo.runDebugFlow(.current)
+    try press("Done")
+
+    demo.runDebugFlow(.logs)
+    try check(demo.showLogOptions, "real options sheet")
+    demo.collectLogs(optIn: true)
+    try check(demo.collectingLogs && flows.recipes && !demo.showLogOptions, "simulated recipe consent")
+    try advance(to: .maintenance)
+    try check(demo.snapshot.modal?.title == "Logs collected", "log completion")
+    for (flow, stage, end) in [(SWTORDebugFlow.reset, SWTORPreview.reset, SWTORPreview.ready),
+                               (.uninstall, .remove, .install), (.rollback, .rollback, .legacy)] {
+      demo.runDebugFlow(flow)
+      try check(demo.snapshot.modal?.secondaryAction?.title == "Cancel", "debug confirmation")
+      demo.snapshot.modal?.primaryAction.action()
+      try check(flows.screen == stage, "confirmed debug action")
+      try advance(to: end)
+    }
+    let desktop = CGRect(x: -1440, y: 30, width: 1440, height: 800)
+    for left in [-1440, -1100] {
+      let canvas = CGRect(x: left, y: 30, width: 1100, height: 700)
+      guard let panel = SWTORDebugLayout.panelFrame(beside: canvas, in: desktop) else {
+        throw SWTORFailure("Missing debug panel beside the launcher")
+      }
+      try check(desktop.contains(panel) && !canvas.intersects(panel), "debug panel stays beside the window")
+    }
+    try check(SWTORDebugLayout.panelFrame(beside: desktop, in: desktop) == nil, "menu fallback at full width")
+
+    demo.runDebugFlow(.install)
+    for _ in 0..<100 where demo.snapshot.stage.progress?.fraction == 0 {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try check((demo.snapshot.stage.progress?.fraction ?? 0) > 0, "automatic debug timer")
+    flows.show(.minimumShaders, animated: false, on: demo)
+    try await Task.sleep(for: .milliseconds(150))
+    try check(demo.snapshot.stage.progress?.fraction == 0.5 && !flows.active, "instant jump stops the timer")
+    try press("Skip")
+    try press("Exit Game")
+    try check(demo.job == nil && demo.refreshTask == nil && demo.saveTask == nil && (try calls()) == beforeDebug,
+              "no real backend, settings or archive jobs in Debug Flows")
 
     func overlayRows() -> [String]? {
       model.snapshot.settings.tabs[0].sections.first { $0.id == "overlay" }?.rows.map { $0.id }
@@ -260,12 +464,104 @@ enum SWTORModelTests {
     try check(try calls().suffix(3) == ["settings-set overlay_lines fps", "settings-set overlay_lines fps,gpu",
                                       "settings-set overlay_lines gpu"], "queued overlay edits")
 
+    try """
+    cd "${0%/*}" || exit 1
+    echo '@protocol 1'
+    case "$1" in
+      settings-set) echo "@kv $2 $3" >>settings ;;
+      settings-get) cat settings ;;
+      status) echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app' ;;
+      repair) echo '@step hook done Restored' ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+    let saved = ["renderer": "dx12", "vsync": "0", "retina": "0", "metalfx": "1",
+                 "native_fullscreen": "0", "fps_limit": "120", "fps_limit_battery": "1",
+                 "game_mode": "0", "metal_hud": "1", "physical_keyboard": "0", "mouse_look_speed": "2",
+                 "cursor_size": "2", "debug_logging": "1", "overlay": "0", "overlay_lines": "fps,draws",
+                 "overlay_position": "bottom-center", "overlay_x": "-4096", "overlay_y": "4096"]
+    let writer = SWTORLauncherModel(resources: directory, version: "27")
+    try "@kv renderer dx9\n".write(to: directory.appendingPathComponent("backend/settings"), atomically: true, encoding: .utf8)
+    writer.refresh()
+    await writer.job?.value
+    for (key, value) in saved { writer.set(key, value) }
+    writer.change("repair", label: "Repairing")
+    await writer.job?.value
+    try check(writer.values == saved && writer.snapshot.stage.status.label == "Repair complete",
+              "all settings survive repair and reload")
+
+    try "echo '@protocol 1'; test \"$1\" = repair || exit 1; echo '@done'".write(to: script, atomically: true, encoding: .utf8)
+    writer.change("repair", label: "Repairing")
+    await writer.job?.value
+    guard case .button("Try Again", _, _, true, let retry) = writer.snapshot.actions.primary.kind else {
+      throw SWTORFailure("No retry after status read failed")
+    }
+    retry()
+    try check(writer.job != nil && writer.snapshot.stage.status.label == "Checking installation",
+              "retry checks installation after a successful repair with unreadable status")
+    await writer.job?.value
+    let pending = SWTORLauncherModel.preview(.later)
+    try check(pending.snapshot.stage.status.label == "Restart pending" && title(pending) == "Show Game" &&
+              pending.snapshot.actions.secondary == nil, "no second update offer while waiting")
+
+    try check(SWTORMotion.elapsed(-1) == "00:00:00" && SWTORMotion.elapsed(5076) == "01:24:36" &&
+              SWTORMotion.bars.count == 46, "session clock and waveform")
+    for visible in [false, true] {
+      for enabled in [false, true] {
+        for reduced in [false, true] {
+          try check(SWTORMotion.active(visible: visible, enabled: enabled, reduceMotion: reduced) ==
+                    (visible && enabled && !reduced), "motion preferences and occlusion")
+        }
+      }
+    }
+    let tabs = model.snapshot.settings.tabs.map(\.id)
+    func offset(_ from: String, _ to: String, reduced: Bool = false) -> CGFloat {
+      SWTORMotion.tabOffset(from: from, to: to, in: tabs,
+                            moving: SWTORMotion.active(visible: true, enabled: true, reduceMotion: reduced))
+    }
+    let graphicsID = "settings-graphics", inputID = "settings-input", launcherID = "settings-launcher"
+    try check(offset(graphicsID, inputID) == 1 && offset(inputID, graphicsID) == -1, "adjacent panes switch edges")
+    try check(offset(launcherID, inputID) == -1 && offset(inputID, launcherID) == 1, "tab jumps travel one pane width")
+    try check(offset(inputID, inputID) == 0 && offset("unknown", inputID) == 0 && offset(inputID, "unknown") == 0,
+              "no slide for the same or unknown tab")
+    try check(offset(graphicsID, launcherID, reduced: true) == 0, "Reduce Motion prevents tab travel")
+
+    for preview in [SWTORPreview.resetAsk, .uninstallAsk, .rollbackAsk] {
+      let dialog = SWTORLauncherModel.preview(preview)
+      try check(dialog.snapshot.modal?.secondaryAction?.title == "Cancel", "destructive action requires confirmation")
+      dialog.openSettings()
+      _ = dialog.dismiss()
+      try check(dialog.snapshot.modal == nil && dialog.job == nil && dialog.navigation.activeDrawer == .settings &&
+                dialog.navigation.selectedSettingsTabID == SWTORPreview.maintenance.rawValue, "Escape cancels first")
+      dialog.openSettings()
+      try check(dialog.navigation.selectedSettingsTabID == SWTORPreview.graphics.rawValue, "Settings opens Graphics")
+      try check(dialog.dismiss() == .topSettings && dialog.navigation.activeDrawer == nil, "restore Settings focus")
+    }
+    let dropdown = SWTORLauncherModel.preview(.input)
+    dropdown.navigation.settingsMenuID = "cursor_size"
+    try check(dropdown.dismiss() == nil && dropdown.navigation.settingsMenuID == nil &&
+              dropdown.navigation.activeDrawer == .settings, "Escape closes only the open dropdown")
+    try check(SWTORScrollThumb(viewport: 100, content: 100, offset: 0) == nil, "no thumb for fitting content")
+    let middle = SWTORScrollThumb(viewport: 100, content: 200, offset: 50)
+    try check(middle?.height == 50 && middle?.top == 25, "thumb tracks scroll fraction")
+    let end = SWTORScrollThumb(viewport: 100, content: 1000, offset: 910)
+    try check(end?.height == 24 && end?.top == 76, "minimum thumb stays inside the track on bounce")
+    let legal = SWTORLauncherModel.preview(.license)
+    try check(legal.dismiss() == .licenseRow("swtor") && legal.navigation.activeDrawer == .legal &&
+              legal.dismiss() == .footerLegal, "return to notice, then footer")
+    let running = SWTORLauncherModel.preview(.runningSettings)
+    try check(running.dismiss() == .topSettings && running.dismiss() == nil && title(running) == "Show Game" &&
+              running.snapshot.stage.session?.elapsedText == "01:24:36", "Escape never ends a session")
+    try check(title(.preview(.blocked)) == "Repair Engine" && title(.preview(.broken)) == "Try Again" &&
+              title(.preview(.installError)) == "Try Again", "stage recovery actions")
+
     for selector in ["standardUserDriverShouldHandleShowingScheduledUpdate:andInImmediateFocus:",
                      "standardUserDriverWillHandleShowingUpdate:forUpdate:state:",
                      "updater:shouldPostponeRelaunchForUpdate:untilInvokingBlock:"] {
       try check(model.updater.responds(to: NSSelectorFromString(selector)), selector)
     }
     let notices = LauncherLegalModel.swtor.notices
-    try check(notices.count == 4 && notices.allSatisfy { $0.body.count > 200 }, "bundled license texts")
+    try check(notices.count == 8 && notices.allSatisfy { $0.body.count > 200 }, "bundled license texts")
   }
 }

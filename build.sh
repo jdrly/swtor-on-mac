@@ -220,11 +220,14 @@ write_file_if_changed() {
 }
 
 stage_licenses() {
-  local L=$1
+  local L=$1 notice
   install_if_changed 644 LICENSE "$L/SWTOR-on-Mac-LICENSE.txt"
   install_if_changed 644 THIRD_PARTY_NOTICES.md "$L/THIRD_PARTY_NOTICES.md"
   install_if_changed 644 "$SPARKLE/LICENSE" "$L/sparkle/LICENSE"
   install_if_changed 644 "$KIT/LICENSE" "$L/LICENSE-onmac-kit.txt"
+  for notice in src/assets/launcher/Licenses/*.txt; do
+    install_if_changed 644 "$notice" "$L/${notice##*/}"
+  done
   install_if_changed 644 "$KIT/Resources/Fonts/BarlowCondensed-OFL.txt" "$L/BarlowCondensed-OFL.txt"
 }
 
@@ -270,6 +273,8 @@ stage_bundle() {
   scripts/stage-components.sh "$component_mode" "$R/components-arm64"
   mkdir -p "$R/Fonts" "$R/Art"
   install -m 644 "$KIT/Resources/Fonts/BarlowCondensed-Bold.ttf" "$R/Fonts/"
+  install -m 644 src/assets/launcher/Fonts/Inter.ttf "$R/Fonts/"
+  install -m 644 src/assets/launcher/Icons/*.svg "$R/Art/"
   install -m 644 src/assets/launcher/Art/swtor-background.jpg src/assets/launcher/Art/swtor-logo.png "$R/Art/"
   stage_licenses "$R/Licenses"
   stage_metadata "$R"
@@ -312,11 +317,20 @@ LAUNCHER_STAMP=$({
   som_hash_tree src/entitlements
 } | som_sha256_stdin)
 
+dock_alternates=(revan malgus jadus)
+has_launcher_icons() {
+  local resources=$1 icon
+  som_has_appicon "$resources" || return 1
+  for icon in republic "${dock_alternates[@]}"; do
+    [ -s "$resources/Art/dock-$icon.icns" ] || return 1
+  done
+}
+
 DO_FAST=0
 if [ "$OPT_FAST" = 1 ]; then
   if [ -d "$APP" ] && [ -x "$APP/Contents/MacOS/SWTORonMac" ] &&
      [ -d "$APP/Contents/Frameworks/Sparkle.framework" ] &&
-     [ -f "$APP/Contents/Resources/Assets.car" ] &&
+     has_launcher_icons "$APP/Contents/Resources" &&
      [ -f "$STAMP_FILE" ] && [ "$(cat "$STAMP_FILE" 2>/dev/null || true)" = "$LAUNCHER_STAMP" ]; then
     DO_FAST=1
   else
@@ -350,7 +364,13 @@ else
   echo "Assembling $APP"
   swift_bin="$(som_ensure_swift_binary "$ROOT/src/native/launcher" "$SPARKLE_VERSION" "$SPARKLE_SHA256" "$sdk" "${swift_flags[@]}")"
   helpers_dir="$(som_ensure_helpers "$ROOT/src/helpers/hold-launcher/hold_launcher.c" "$MACOS_MIN" "$sdk")"
-  icon_dir="$(som_ensure_appicon "$ROOT/src/AppIcon.icon" "$(plutil -extract LSMinimumSystemVersion raw src/Info.plist)" "$sdk")"
+  icon_min=$(plutil -extract LSMinimumSystemVersion raw src/Info.plist)
+  icon_dir=$(som_ensure_appicon "$ROOT/src/AppIcon.icon" "$icon_min" "$sdk")
+  dock_dirs=()
+  for i in "${!dock_alternates[@]}"; do
+    icon_src="$ROOT/src/assets/launcher/DockIcons/${dock_alternates[i]}/AppIcon.icon"
+    dock_dirs[i]=$(som_ensure_appicon "$icon_src" "$icon_min" "$sdk")
+  done
 
   rm -f "$STAMP_FILE"
   rm -rf "$APP"
@@ -369,8 +389,12 @@ else
   mkdir -p "$R/helpers"
   install -m 755 "$helpers_dir/hold-launcher" "$R/helpers/hold-launcher"
 
-  # The Liquid Glass icon from Icon Composer's document (cached actool output).
+  # I keep only the default catalog so the alternates cannot replace the bundle icon.
   cp "$icon_dir/Assets.car" "$icon_dir/AppIcon.icns" "$R/"
+  cp "$icon_dir/AppIcon.icns" "$R/Art/dock-republic.icns"
+  for i in "${!dock_alternates[@]}"; do
+    cp "${dock_dirs[i]}/AppIcon.icns" "$R/Art/dock-${dock_alternates[i]}.icns"
+  done
 
   xattr -cr "$APP"
   # Sign inside out (Developer ID + hardened runtime when --sign or --install; ad-hoc otherwise).

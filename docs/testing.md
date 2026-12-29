@@ -20,6 +20,28 @@ prints a `NOT RUN (macOS only)` line for each step and group that needs a Mac. K
 real review findings directly without adding bloated or unjustified regression tests, and do not
 re-run multi-round benchmarks on trivial non-performance follow-up deltas.
 
+## Debug Flows
+
+I start a separate launcher with simulated data using
+
+```bash
+open -n "/Applications/SWTOR on Mac.app" --args --debug-flows
+```
+
+I use **Flows** to run an installation, start shader preparation, repair the engine,
+check for updates or try maintenance. I use the launcher buttons to cancel, skip,
+exit the simulated game, accept an update or confirm a reset. **Collect Logs**
+opens the usual consent sheet and simulates collection without creating a zip.
+
+I use **Screens** to jump to a specific preview and **Back to Ready** to stop a run.
+I can slow progress, fail the next operation, show legacy tools, switch renderers
+and try the reference and minimum sizes. If the panel cannot fit beside the
+launcher, I use the **Debug** menu. **Show Debug Flows** makes room when possible.
+
+Settings and icon choices last only in memory. I use sample patch notes and
+keep external links and folders closed. I quit this instance and launch normally
+to use my installation again.
+
 ## Sandbox and fixture suites
 
 `som.sh` takes `SWTOR_ON_MAC_ROOT=/abs/dir` (every path, official install included, under that

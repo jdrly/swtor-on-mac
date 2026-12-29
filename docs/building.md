@@ -133,6 +133,10 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
 - I build the 0.3 launcher with Swift 6 and the Launcher Kit pinned in `kit.lock`. I verify the
   archive hash and its manifest on both platforms because Linux stages the same Barlow Condensed
   font and licenses. I can set `SWTOR_ON_MAC_KIT_DIR` for local work. The release script refuses it.
+- I compile `src/AppIcon.icon` and the three `AppIcon.icon` documents under
+  `src/assets/launcher/DockIcons/` separately with `xcrun actool`. Each has its own cache entry.
+  I keep the Old Republic catalog and copy all four compiled icons to `Resources/Art/` for the
+  Dock picker. `--stage-only` skips these compiled files.
 - I run `scripts/render-launcher-kit.sh [output-directory]` against the built app. It builds the app
   if missing and checks eleven PNGs for size and content. I use `.cache/launcher-kit-previews/` by
   default. I keep the Depot build's `launcher-kit-previews` artifact for seven days.

@@ -2,7 +2,7 @@ import SwiftUI
 
 extension SWTORLauncherModel {
   var renderer: some View {
-    LauncherSegmentedControl(
+    SWTORSegments(
       label: "Renderer", options: [.init(id: "dx9", label: "DirectX 9"), .init(id: "dx12", label: "DirectX 12")],
       selection: values["renderer"] ?? "dx9"
     ) { self.set("renderer", $0) }
@@ -10,7 +10,7 @@ extension SWTORLauncherModel {
   }
 
   private func segments(_ key: String, _ title: String, _ choices: [String]) -> LauncherSettingsRow {
-    let control = LauncherSegmentedControl(
+    let control = SWTORSegments(
       label: title, options: choices.map { value in
         .init(id: value, label: key == "mouse_look_speed" ? value + "×" : value == "0" ? "Off" : value)
       }, selection: values[key] ?? ""
@@ -40,7 +40,8 @@ extension SWTORLauncherModel {
     return HStack(spacing: 6) {
       Text(axis)
       TextField(axis, value: value, format: .number.grouping(.never))
-        .labelsHidden().multilineTextAlignment(.trailing).frame(width: 64)
+        .textFieldStyle(.plain).labelsHidden().multilineTextAlignment(.trailing)
+        .padding(5).frame(width: 64).background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
     }
   }
 
@@ -53,7 +54,7 @@ extension SWTORLauncherModel {
         GridRow { overlayLine("cpu", "d9mt CPU"); overlayLine("switches", "Switches") }
         GridRow { overlayLine("version", "Version") }
       }
-      .toggleStyle(.checkbox)
+      .toggleStyle(SWTORCheckboxStyle())
       .disabled(!canConfigure)
       let positions = ["top-left", "top-center", "top-right", "center-left", "center",
                        "center-right", "bottom-left", "bottom-center", "bottom-right"]
@@ -80,37 +81,41 @@ extension SWTORLauncherModel {
 
   private var updates: LauncherSettingsRow {
     .init(id: "updates", title: "Automatic Updates",
-          kind: .toggle(isOn: updater.automatic, enabled: !updater.development) { automatic in
+          kind: .toggle(isOn: debug?.automatic ?? updater.automatic, enabled: debug != nil || !updater.development) { automatic in
             self.objectWillChange.send()
-            self.updater.automatic = automatic
+            if let debug = self.debug { debug.automatic = automatic }
+            else { self.updater.automatic = automatic }
           })
   }
 
   private var diagnostics: LauncherSettingsRow {
     let labels = LauncherActionLabels(idle: "Collect Logs", busy: "Collecting…")
     let phase: LauncherRowActionPhase = collectingLogs ? .busy : (job == nil ? .idle : .disabled)
-    return .init(id: labels.idle, title: "Diagnostics", kind: .action(labels: labels, phase: phase) {
+    return .init(id: labels.idle, title: "Log Archive", kind: .action(labels: labels, phase: phase) {
       self.showLogOptions = true
     })
   }
 
   private func openFolder() {
+    guard debug == nil else { showError("Opening folders is disabled in Debug Flows."); return }
     let root = ProcessInfo.processInfo.environment["SWTOR_ON_MAC_ROOT"] ?? ""
     let home = root.isEmpty ? FileManager.default.homeDirectoryForCurrentUser : URL(fileURLWithPath: root + "/home")
     let folder = home.appendingPathComponent("Library/Application Support/com.broadsword.swtor/Star Wars - The Old Republic")
-    NSWorkspace.shared.open(folder)
+    if !NSWorkspace.shared.open(folder) { showError("Couldn’t open the game folder.") }
   }
 
   func settings(legacy: Bool) -> LauncherSettingsModel {
-    var tools = [
-      updates,
-      action("Software Updates", "Check Now", enabled: true) { self.updater.check() },
+    let logging = LauncherSettingsSection(id: "diagnostics", title: "Diagnostics", rows: [
       toggle("debug_logging", "Debug Logging"),
+      .init(id: "recipes", title: "Shader Recipes", subtitle: "Include sanitized DX9 shader recipes in collected logs.",
+            kind: .toggle(isOn: includeRecipes) { self.includeRecipes = $0 }),
       diagnostics,
+    ])
+    var tools = [
       action("Game Files", "Open Game Folder", enabled: true) { self.openFolder() },
       action("Engine", "Repair Engine", enabled: canConfigure) { self.change("repair", label: "Repairing") },
       action("Prefix", "Reset Prefix", enabled: canConfigure) {
-        self.change("reset-prefix", label: "Reset Prefix", confirmation: "Replace the prefix and keep SWTOR player data?")
+        self.change("reset-prefix", label: "Reset Prefix", confirmation: "Replace the current prefix and keep your SWTOR player data?")
       },
     ]
     if legacy {
@@ -121,21 +126,24 @@ extension SWTORLauncherModel {
     tools.append(action("SWTOR on Mac", "Uninstall", enabled: canConfigure) {
       self.change("uninstall", label: "Uninstall", confirmation: "Remove the engine and settings and restore the official launcher?")
     })
-    return .init(tabs: [
-      .init(id: "settings-graphics", title: "Graphics", symbolName: "display", sections: [
-        .init(id: "display", title: "Display", rows: [
-          .init(id: "renderer", title: "Renderer", kind: .custom(AnyView(renderer.frame(width: 258)))),
-          toggle("retina", "Retina Mode", subtitle: "Renders at 2× pixels (1080p scaling renders at 4K)."),
-          toggle("native_fullscreen", "Native Fullscreen", subtitle: "Opens the game in its own fullscreen Space."),
-        ] + ((values["renderer"] ?? "dx9") != "dx12" ? [
-          toggle("metalfx", "MetalFX Upscaling", subtitle: "Set in-game Anti-Aliasing to Off or Medium."),
-          toggle("vsync", "VSync", subtitle: "Reduces screen tearing and overrides the in-game setting."),
-        ] : [])),
+    var display = [LauncherSettingsRow(id: "renderer", title: "Renderer", kind: .custom(AnyView(renderer.frame(width: 258))))]
+    let dx9 = values["renderer"] != "dx12"
+    if dx9 {
+      display.append(toggle("metalfx", "MetalFX Upscaling", subtitle: "For DirectX 9, set in-game Anti-Aliasing to Off or Medium."))
+    }
+    display.append(toggle("retina", "Retina Mode", subtitle: "Renders at 2× pixels (1080p scaling renders at 4K)."))
+    display.append(toggle("native_fullscreen", "Native Fullscreen", subtitle: "Opens the game in its own fullscreen Space."))
+    if dx9 {
+      display.append(toggle("vsync", "VSync", subtitle: "Reduces screen tearing and overrides the in-game setting."))
+    }
+    return .init(footerCaption: debugLogProgress ?? (collectingLogs ? "Preparing a diagnostic archive…" : "Changes apply on next launch"), tabs: [
+      .init(id: "settings-graphics", title: "Graphics", symbolName: "monitor", sections: [
+        .init(id: "display", title: "Display", rows: display),
         .init(id: "performance", title: "Performance", rows: [
           segments("fps_limit", "Frame Rate Limit", ["0", "30", "40", "60", "120"]),
           toggle("fps_limit_battery", "Only on battery"),
         ]),
-      ] + (values["renderer"] == "dx12" ? [] : [overlaySection])),
+      ] + (dx9 ? [overlaySection] : [])),
       .init(id: "settings-input", title: "Game & Input", symbolName: "keyboard", sections: [
         .init(id: "game", title: "Game", rows: [toggle("game_mode", "Game Mode"), toggle("metal_hud", "Metal HUD")]),
         .init(id: "controls", title: "Controls", rows: [
@@ -148,8 +156,23 @@ extension SWTORLauncherModel {
           )),
         ]),
       ]),
-      .init(id: "settings-maintenance", title: "Maintenance", symbolName: "wrench.and.screwdriver",
-            sections: [.init(id: "tools", title: "SWTOR on Mac", rows: tools)]),
+      .init(id: "settings-maintenance", title: "Maintenance", symbolName: "wrench",
+            sections: [
+              .init(id: "updates", title: "SWTOR on Mac", rows: [
+                action("Launcher Updates", "Check Now", enabled: true) { self.checkForUpdates() }, updates,
+              ]),
+              logging,
+              .init(id: "tools", title: "Installation", rows: tools),
+            ]),
+      .init(id: "settings-launcher", title: "Launcher", symbolName: "app-window", sections: [
+        .init(id: "motion", title: "Motion", rows: [
+          .init(id: "animations", title: "Launcher Animations", subtitle: "Waveform, status pulse and transitions.",
+                kind: .toggle(isOn: animations) { enabled in
+            self.animations = enabled
+            if self.debug == nil { UserDefaults.standard.set(enabled, forKey: "LauncherAnimations") }
+          }),
+        ]),
+      ]),
     ])
   }
 }

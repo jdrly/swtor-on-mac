@@ -63,14 +63,14 @@ jobs:
           done
 
       # What build.sh builds or unpacks once into ~/.cache/swtor-on-mac/deps (the window's binary,
-      # the helpers, the icon, Sparkle; scripts/cache-env.sh), each in a folder named by
+      # the helpers, the icons, Sparkle; scripts/cache-env.sh), each in a folder named by
       # a hash of its inputs. The key covers those inputs and the Xcode build, and there are no
       # restore-keys: a change to any of them builds all of it again, and a cache never carries
       # an older build along.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/swtor-on-mac/deps
-          key: deps-${{ steps.pins.outputs.xcode }}-${{ steps.pins.outputs.kit }}-${{ steps.pins.outputs.sparkle }}-${{ hashFiles('build.sh', 'scripts/cache-env.sh', 'src/Info.plist', 'src/native/**', 'src/helpers/**', 'src/AppIcon.icon/**') }}
+          key: deps-${{ steps.pins.outputs.xcode }}-${{ steps.pins.outputs.kit }}-${{ steps.pins.outputs.sparkle }}-${{ hashFiles('build.sh', 'scripts/cache-env.sh', 'src/Info.plist', 'src/native/**', 'src/helpers/**', 'src/AppIcon.icon/**', 'src/assets/launcher/DockIcons/**') }}
 
       - name: Build
         run: ./build.sh

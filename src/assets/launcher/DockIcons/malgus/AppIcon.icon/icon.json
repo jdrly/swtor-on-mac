@@ -1,0 +1,30 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.40392,0.19216,0.07843,1.00000",
+      "srgb:0.04314,0.02353,0.03922,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "name": "Darth Malgus",
+      "layers": [
+        {
+          "image-name": "malgus.svg",
+          "name": "Darth Malgus"
+        }
+      ],
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  },
+  "specular": true
+}

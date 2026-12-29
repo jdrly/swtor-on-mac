@@ -16,7 +16,8 @@ alongside their binaries. I build the Wine replacements from
 for Direct3D 9 and 12.
 
 I include Sparkle 2.10.0 and Launcher Kit under their MIT licenses and Barlow
-Condensed under the SIL Open Font License 1.1. I include those licenses in
+Condensed and Inter under the SIL Open Font License 1.1. I use Lucide (ISC and MIT),
+Tabler (MIT) and Phosphor (MIT) icons. I include those licenses in
 `Resources/Licenses`.
 
 ## Trademarks

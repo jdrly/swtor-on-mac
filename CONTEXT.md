@@ -155,8 +155,8 @@ caches (README, *What to expect*; docs/how-it-works.md, *What it changes*).
 
 **DX9 pipeline recipe**
 I identify a DirectX 9 pipeline by its shader origins, hashes, link choice and
-render state. I can include learned recipes in one Collect Logs zip with explicit
-consent ([ADR 0015](docs/adr/0015-dx9-pipeline-seed.md)).
+render state. I can opt in to including learned recipes in Collect Logs. I confirm each zip
+and can turn the saved choice off in Diagnostics ([ADR 0015](docs/adr/0015-dx9-pipeline-seed.md)).
 
 **DX9 pipeline seed**
 I can bundle a read-only set of common recipes in `swtor-seed-common.d9mtstate`

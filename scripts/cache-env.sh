@@ -259,6 +259,13 @@ som_hash_tree() {
     done )
 }
 
+som_has_appicon() {
+  local file
+  for file in "$1/Assets.car" "$1/AppIcon.icns"; do
+    [ -f "$file" ] && [ -s "$file" ] || return 1
+  done
+}
+
 som_ensure_appicon() (
   local icon_src=$1 min_ver=$2 sdk=$3
   local key dir
@@ -267,12 +274,12 @@ som_ensure_appicon() (
     som_hash_tree "$icon_src"
   } | som_sha256_stdin | cut -c1-16)
   dir="$SWTOR_ON_MAC_CACHE_DIR/deps/appicon-$key"
-  if [ -f "$dir/Assets.car" ] && [ -f "$dir/AppIcon.icns" ]; then
+  if som_has_appicon "$dir"; then
     printf '%s\n' "$dir"
     return 0
   fi
   som_begin_staging "dep-appicon-$key" || return 1
-  if [ -f "$dir/Assets.car" ] && [ -f "$dir/AppIcon.icns" ]; then
+  if som_has_appicon "$dir"; then
     printf '%s\n' "$dir"
     return 0
   fi
@@ -284,7 +291,7 @@ som_ensure_appicon() (
     cat "$som_part/actool.txt" >&2
     return 1
   fi
-  if [ ! -f "$som_part/Assets.car" ] || [ ! -f "$som_part/AppIcon.icns" ]; then
+  if ! som_has_appicon "$som_part"; then
     cat "$som_part/actool.txt" >&2
     return 1
   fi
