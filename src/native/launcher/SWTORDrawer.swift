@@ -9,6 +9,8 @@ struct SWTORDrawer: View {
   let actionFocus: FocusState<String?>.Binding
   @Binding var returnAction: String?
   let close: @MainActor () -> Void
+  @Namespace private var tabIndicator
+  @Environment(\.launcherMoving) private var moving
   @FocusState private var tabFocus: String?
   @Environment(\.colorSchemeContrast) private var contrast
   private let palette = LauncherPalette.swtor
@@ -28,49 +30,83 @@ struct SWTORDrawer: View {
       .padding(.horizontal, 22).frame(height: 65)
       if !social { tabs }
       Divider()
-      ScrollView {
-        VStack(alignment: .leading, spacing: 18) {
-          if social {
-            links("Discord", LauncherProfile.swtor.discordLinks)
-            links("Websites", LauncherProfile.swtor.websiteLinks)
-          } else if let tab = selected {
-            if tab.id == "settings-launcher" {
-              if let debug { DebugDockPicker(debug: debug) }
-              else { SWTORStoredDockPicker() }
-            }
-            ForEach(tab.sections) { section in
-              VStack(alignment: .leading, spacing: 7) {
-                LauncherDrawerSectionHeader(title: section.title)
-                LauncherDrawerCard {
-                  ForEach(section.rows) { row in
-                    HStack(spacing: 8) {
-                      VStack(alignment: .leading, spacing: 3) {
-                        Text(row.title).font(.inter(15, .medium))
-                        if let subtitle = row.subtitle {
-                          Text(subtitle).font(.inter(12)).foregroundStyle(palette.textMuted)
-                            .fixedSize(horizontal: false, vertical: true)
-                        }
-                      }
-                      Spacer(minLength: 0)
-                      control(row)
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 8)
-                    .frame(minHeight: row.subtitle == nil ? 54 : 58)
-                  }
-                }
-              }
-            }
-          }
-        }
-        .padding(.horizontal, 22).padding(.vertical, social ? 22 : 14)
+      if social {
+        pane(nil)
+      } else if let selected {
+        slider(selection: selected.id)
       }
-      .modifier(SWTORScrollIndicator())
-      .id(selected?.id)
       Divider()
       Text(social ? "Links open in your browser" : selected?.id == "settings-launcher" ? "Changes apply immediately" : settings.footerCaption)
         .font(.inter(12.5)).foregroundStyle(palette.textMuted)
         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 22).frame(height: 44)
     }
+  }
+
+  private var tabAnimation: Animation? { moving ? .smooth(duration: 0.26) : nil }
+
+  private func slider(selection: String) -> some View {
+    let ids = settings.tabs.map(\.id)
+    return GeometryReader { proxy in
+      ZStack {
+        ForEach(settings.tabs) { tab in
+          let active = tab.id == selection
+          let offset = SWTORMotion.tabOffset(from: selection, to: tab.id, in: ids, moving: moving)
+          Color.clear
+            .overlay {
+              if active { pane(tab).transition(.opacity) }
+            }
+            .allowsHitTesting(active)
+            .accessibilityHidden(!active)
+            .offset(x: proxy.size.width * offset)
+            .animation(tabAnimation, value: active)
+        }
+      }
+    }
+    .clipped()
+    .onChange(of: selection) { _, id in
+      navigation.settingsMenuID = nil
+      if tabFocus != nil { tabFocus = id }
+    }
+  }
+
+  private func pane(_ tab: LauncherSettingsTab?) -> some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 18) {
+        if social {
+          links("Discord", LauncherProfile.swtor.discordLinks)
+          links("Websites", LauncherProfile.swtor.websiteLinks)
+        } else if let tab {
+          if tab.id == "settings-launcher" {
+            if let debug { DebugDockPicker(debug: debug) }
+            else { SWTORStoredDockPicker() }
+          }
+          ForEach(tab.sections) { section in
+            VStack(alignment: .leading, spacing: 7) {
+              LauncherDrawerSectionHeader(title: section.title)
+              LauncherDrawerCard {
+                ForEach(section.rows) { row in
+                  HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                      Text(row.title).font(.inter(15, .medium))
+                      if let subtitle = row.subtitle {
+                        Text(subtitle).font(.inter(12)).foregroundStyle(palette.textMuted)
+                          .fixedSize(horizontal: false, vertical: true)
+                      }
+                    }
+                    Spacer(minLength: 0)
+                    control(row)
+                  }
+                  .padding(.horizontal, 16).padding(.vertical, 8)
+                  .frame(minHeight: row.subtitle == nil ? 54 : 58)
+                }
+              }
+            }
+          }
+        }
+      }
+      .padding(.horizontal, 22).padding(.vertical, social ? 22 : 14)
+    }
+    .modifier(SWTORScrollIndicator())
   }
 
   private var selected: LauncherSettingsTab? {
@@ -96,6 +132,8 @@ struct SWTORDrawer: View {
               LinearGradient(colors: [palette.accent.opacity(0.04), palette.accent.opacity(0.18)],
                              startPoint: .top, endPoint: .bottom)
                 .overlay(alignment: .bottom) { palette.accent.frame(height: 2) }
+                .matchedGeometryEffect(id: "selection", in: tabIndicator)
+                .transition(.identity)
             }
           }
           .contentShape(Rectangle())
@@ -104,13 +142,14 @@ struct SWTORDrawer: View {
         .accessibilityAddTraits(active ? .isSelected : [])
       }
     }
+    .animation(tabAnimation, value: selected?.id)
     .padding(.horizontal, 10)
     .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
       guard let i = settings.tabs.firstIndex(where: { $0.id == (tabFocus ?? selected?.id) }) else { return .ignored }
       let next = i + (press.key == .leftArrow ? -1 : 1)
       if settings.tabs.indices.contains(next) {
         tabFocus = settings.tabs[next].id
-        navigation.selectedSettingsTabID = tabFocus
+        navigation.selectedSettingsTabID = settings.tabs[next].id
       }
       return .handled
     }

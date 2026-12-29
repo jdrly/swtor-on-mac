@@ -163,6 +163,11 @@ I can bundle a read-only set of common recipes in `swtor-seed-common.d9mtstate`
 so d9mt can prepare pipelines before the first draw. I record its verified hash
 in the launch receipt ([ADR 0015](docs/adr/0015-dx9-pipeline-seed.md)).
 
+**DX12 pipeline seed**
+I can bundle an optional pipeline list for Mullion in `swtor-dx12-seed.bin`.
+I install it with the engine, verify it at DirectX 12 launch and pass it to
+Mullion through `d3d12.pipelineList` ([Building 0.3](docs/building.md)).
+
 **Offline DX9 prewarm**
 I use the optional d9mt helper to compile recorded pipelines from local game
 files before Play. I keep its Wine prefix separate and reuse the game's AIR

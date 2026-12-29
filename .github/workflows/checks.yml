@@ -26,7 +26,7 @@ jobs:
       - name: shellcheck
         run: git ls-files -z '*.sh' scripts/shims/stat | xargs -0 -P4 -n1 shellcheck -x -S warning
 
-      - name: actionlint
+      - name: Check for tracked pipeline seeds and run actionlint
         run: |
           v=1.7.12
           sha=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
@@ -34,7 +34,7 @@ jobs:
             "https://github.com/rhysd/actionlint/releases/download/v$v/actionlint_${v}_linux_amd64.tar.gz"
           echo "$sha  $RUNNER_TEMP/actionlint.tgz" | sha256sum -c --quiet
           tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint" -color .depot/workflows/*.yml .github/workflows/*.yml
+          PATH="$RUNNER_TEMP:$PATH" scripts/verify.sh --scope ci
 
   fixtures-linux:
     env:

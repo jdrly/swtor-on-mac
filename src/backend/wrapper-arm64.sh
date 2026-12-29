@@ -8,7 +8,8 @@ logs="$HOME/Library/Logs/SWTOR on Mac"
 engine=$som/engine-arm64
 runtime=$engine/wine.app/Contents/SharedSupport/wine
 hold=$engine/hold-launcher
-unset D9MT_STATE_CACHE_SEED
+unset D9MT_STATE_CACHE_SEED FEX_BLOCKMAP_DIR WINE_HEAT_PROF WINE_HEAT_PROF_RAW
+unset WINE_HEAT_EXE WINE_HEAT_PROF_GAME
 for key in "${!SWTOR_OVERLAY@}" "${!D9MT_OVERLAY@}"; do unset "$key"; done
 if [ -n "${SWTOR_WRAPPED:-}" ] || [ ! -x "$runtime/bin/wine" ] || [ ! -x "$hold" ] ||
    [ ! -f "$som/env-arm64" ] || [ ! -d "$som/prefix-arm64/drive_c" ] ||
@@ -79,6 +80,7 @@ if [ "$game" != swtor.exe ] && [ "$game" != swtor_RC2.exe ]; then
 fi
 export FEX_HARDWARETSOSYSCALLS=keep
 export FEX_FOLDCFGDISPATCH=1
+export FEX_TRUSTREADONLYDATA=1 FEX_SCALARUPPER=1
 export WINE_HEAT_WAKE=eventcount
 export FEX_X87REDUCEDPRECISION=1 FEX_INITIALCODEBUFFERMB=128 FEX_DYNAMICL1CACHE=0
 export FEX_HOSTFEATURES=enableapflg WINE_HEAT_APFLG=1
@@ -115,6 +117,12 @@ fi
 
 if [ "$fps" != 0 ] && [ "${SWTOR_FPS_LIMIT_BATTERY:-0}" = 1 ]; then
   case "$(pmset -g ps 2>/dev/null)" in *"Battery Power"*) ;; *) fps=0 ;; esac
+elif [ "$game" = swtor_RC2.exe ] && [ "$renderer" = dx12 ] && [ "$fps" = 0 ] && [ "$SWTOR_VSYNC" = 1 ]; then
+  fps=$(osascript -l JavaScript -e 'ObjC.import("AppKit")' \
+    -e '$.NSScreen.screens.firstObject.maximumFramesPerSecond' 2>/dev/null) || fps=60
+  if ! [[ $fps =~ ^[1-9][0-9]{1,2}$ ]] || [ "$fps" -lt 60 ]; then fps=60
+  elif [ "$fps" -gt 240 ]; then fps=240
+  fi
 fi
 # I keep DXGI enabled on DirectX 9 for the video memory query that sets the texture budget.
 # I override Mach9's native-first D3DX rule for both clients.
@@ -133,6 +141,11 @@ case "$game" in
     if [ "$debug_logging" = 1 ]; then
       WINEDEBUG+=,warn+rawmouse
       export DXVK_LOG_LEVEL=info D9MT_PROFILE=1
+      if [ -f "$som/diag-blockmap" ] && "$engine/blockmap.sh" prepare 2>/dev/null; then
+        export FEX_BLOCKMAP_DIR="$logs/blockmap" WINE_HEAT_LOG="$logs/blockmap"
+        export WINE_HEAT_COUNT=1 WINE_HEAT_PROF=1 WINE_HEAT_PROF_RAW=1
+        export WINE_HEAT_EXE=swtor.exe WINE_HEAT_PROF_GAME=GameThread
+      fi
     fi
     export D9MT_AIR_CACHE="$cache/d9mt/air-cache.sqlite3" D9MT_PSO_ARCHIVE_DIR="$cache/d9mt/pso"
     export D9MT_STATE_CACHE="$cache/d9mt/state" D9MT_STATE_CACHE_MAX=2048
@@ -144,18 +157,32 @@ case "$game" in
     export WINEDLLOVERRIDES="d3d9=b;d3d12,d3d12core,dxgi,winemetal=b"
     # I isolate these shards because Mullion removes older versions from its cache.
     shaders=$cache/mullion/swtor_RC2.exe
-    for p in "$HOME/Library/Caches" "${cache%/*}" "$cache" "$cache/mullion" "$shaders"; do [ ! -L "$p" ] || exit 1; done
+    seed=$engine/mullion/swtor-dx12-seed.bin
+    case "$seed" in
+      [!/]*|*[[:cntrl:]]*|*'"'*|*\\*|*/../*|*/./*) exit 1 ;;
+    esac
+    for p in "$HOME/Library" "$HOME/Library/Application Support" "$som" "$engine" "$engine/mullion" "$seed" \
+        "$HOME/Library/Caches" "${cache%/*}" "$cache" "$cache/mullion" "$shaders"; do
+      [ ! -L "$p" ] || exit 1
+    done
     mkdir -p "$shaders"
     export MULLION_SHADER_CACHE_PATH="$shaders" MULLION_USE_DEFAULT_METAL_CACHE=1
     if [ "$debug_logging" = 1 ]; then export MULLION_LOG_LEVEL=debug; fi
     config=$cache/mullion/session.conf
-    [ ! -d "$config" ] || exit 1
-    if [ "$fps" = 0 ]; then
+    [ ! -L "$config" ] && [ ! -d "$config" ] || exit 1
+    options=()
+    if [ "$fps" != 0 ]; then options+=("d3d12.preferredMaxFrameRate = $fps"); fi
+    if [ -e "$seed" ]; then
+      [ -f "$seed" ] && [ -s "$seed" ] || exit 1
+      # Mullion stops at the first unquoted space in Application Support.
+      options+=("d3d12.pipelineList = \"Z:$seed\"")
+    fi
+    if [ "${#options[@]}" = 0 ]; then
       rm -f "$config"
     else
       tmp=$(mktemp "$config.XXXXXX")
       trap 'rm -f "$tmp"' EXIT
-      printf 'd3d12.preferredMaxFrameRate = %s\n' "$fps" >"$tmp"
+      printf '%s\n' "${options[@]}" >"$tmp"
       mv -f "$tmp" "$config"
       trap - EXIT
       export MULLION_CONFIG_FILE="Z:$config"

@@ -21,10 +21,23 @@ I run `scripts/stage-components.sh --bundle <new-directory>` to stage the replac
 and `scripts/stage-components.sh --verify-release <new-directory>` to check them.
 
 I can add a curated, metadata-only DX9 pipeline seed at
-`src/d9mt/swtor-seed-common.d9mtstate`. I stage it under
+`src/d9mt/swtor-seed-common.d9mtstate` locally. I stage it under
 `components-arm64/d9mt/` and record its SHA-256 in `MANIFEST`. I leave it
 out of stand-ins. For a local component override I supply it in the override's
 `d9mt/` directory. I can build without it ([ADR 0015](adr/0015-dx9-pipeline-seed.md)).
+
+I check for tracked pipeline seeds in `scripts/verify.sh` and in the
+`lint` job on every pull request. For a pinned bundle I can set
+`SWTOR_ON_MAC_DX12_SEED` to a nonempty regular file outside the checkout.
+I stage it as `mullion/swtor-dx12-seed.bin` under `components-arm64/`.
+For a local component override I put it at that relative path inside
+`SWTOR_ON_MAC_COMPONENTS_DIR` instead. I check the file against its SHA-256
+in `MANIFEST` at release verification and Install. I install it under
+`engine-arm64/mullion/` and verify it again at DirectX 12 launch. I quote its
+`Z:` path in `d3d12.pipelineList` in Mullion's `session.conf`, even without a
+frame limit. I record `dx12_pipeline_seed=none` or `bundled:<12 hex digits>`
+in the launch receipt. I can build without either seed. I need a Mullion build
+with pipeline list support to use the file.
 
 I record the optional `d9mt/aarch64-windows/d9mt-prewarm.exe` from the same
 driver build in `MANIFEST`. I install it beside a hard link to `d3d9.dll` in

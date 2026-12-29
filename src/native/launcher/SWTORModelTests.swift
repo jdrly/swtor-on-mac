@@ -515,6 +515,18 @@ enum SWTORModelTests {
         }
       }
     }
+    let tabs = model.snapshot.settings.tabs.map(\.id)
+    func offset(_ from: String, _ to: String, reduced: Bool = false) -> CGFloat {
+      SWTORMotion.tabOffset(from: from, to: to, in: tabs,
+                            moving: SWTORMotion.active(visible: true, enabled: true, reduceMotion: reduced))
+    }
+    let graphicsID = "settings-graphics", inputID = "settings-input", launcherID = "settings-launcher"
+    try check(offset(graphicsID, inputID) == 1 && offset(inputID, graphicsID) == -1, "adjacent panes switch edges")
+    try check(offset(launcherID, inputID) == -1 && offset(inputID, launcherID) == 1, "tab jumps travel one pane width")
+    try check(offset(inputID, inputID) == 0 && offset("unknown", inputID) == 0 && offset(inputID, "unknown") == 0,
+              "no slide for the same or unknown tab")
+    try check(offset(graphicsID, launcherID, reduced: true) == 0, "Reduce Motion prevents tab travel")
+
     for preview in [SWTORPreview.resetAsk, .uninstallAsk, .rollbackAsk] {
       let dialog = SWTORLauncherModel.preview(preview)
       try check(dialog.snapshot.modal?.secondaryAction?.title == "Cancel", "destructive action requires confirmation")

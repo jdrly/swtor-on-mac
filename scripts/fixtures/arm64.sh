@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 FX_GAME_JIT=(
   FEX_HARDWARETSOSYSCALLS=keep FEX_FOLDCFGDISPATCH=1
+  FEX_TRUSTREADONLYDATA=1 FEX_SCALARUPPER=1
   FEX_X87REDUCEDPRECISION=1 FEX_INITIALCODEBUFFERMB=128 FEX_DYNAMICL1CACHE=0
   FEX_HOSTFEATURES=enableapflg WINE_HEAT_APFLG=1
   FEX_RETURNLOOKUPOUTOFLINE=1 FEX_GUESTADDRESSLITERALS=1 FEX_EXITFPCRCHECK=afp
@@ -43,8 +44,12 @@ exe=rundll32.exe;dll_overrides=mscoree=' ] &&
     case "${SWTOR_ON_MAC_TEST_FAULT:-}" in
       WINE_MAC_STEAM_OVERLAY) export WINE_MAC_STEAM_OVERLAY=1 ;;
       missing-*) unset "${SWTOR_ON_MAC_TEST_FAULT#missing-}" ;;
+      blockmap)
+        export FEX_BLOCKMAP_DIR="$HOME/Library/Logs/SWTOR on Mac/blockmap"
+        export WINE_HEAT_EXE=swtor.exe WINE_HEAT_PROF_GAME=GameThread
+        export WINE_HEAT_LOG="$FEX_BLOCKMAP_DIR" WINE_HEAT_COUNT=1 WINE_HEAT_PROF=1 WINE_HEAT_PROF_RAW=1 ;;
       FEX_DISKCACHE) export FEX_DISKCACHE=1 ;;
-      FEX_*|WINE_HEAT_APFLG) export "$SWTOR_ON_MAC_TEST_FAULT=wrong" ;;
+      FEX_*|WINE_HEAT_APFLG|WINE_HEAT_LOG|WINE_HEAT_EXE|WINE_HEAT_PROF_GAME) export "$SWTOR_ON_MAC_TEST_FAULT=wrong" ;;
       WINE_HEAT_WAKE) unset WINE_HEAT_WAKE ;;
       WINE_COMPATDB_FILE) export WINE_COMPATDB_FILE=old ;;
       modeset) export WINE_COMPATDB="${WINE_COMPATDB/false/true}" ;;
@@ -61,6 +66,15 @@ exe=rundll32.exe;dll_overrides=mscoree=
       D9MT_STATE_CACHE) export D9MT_STATE_CACHE=/other ;;
       D9MT_STATE_CACHE_SEED) export D9MT_STATE_CACHE_SEED=/other ;;
       no-seed) unset D9MT_STATE_CACHE_SEED ;;
+      traverse-list)
+        config=${MULLION_CONFIG_FILE#Z:}
+        sed 's|/mullion/|/mullion/../mullion/|' "$config" >"$config.bad"
+        mv "$config.bad" "$config" ;;
+      linked-list)
+        seed="$HOME/Library/Application Support/SWTOR on Mac/engine-arm64/mullion/swtor-dx12-seed.bin"
+        mv "$seed" "$seed.original"
+        ln -s "$seed.original" "$seed" ;;
+      extra-cap) printf '\n' >>"${MULLION_CONFIG_FILE#Z:}" ;;
       MULLION_SHADER_CACHE_PATH|MULLION_USE_DEFAULT_METAL_CACHE) unset "$SWTOR_ON_MAC_TEST_FAULT" ;;
     esac
     export HELD=1
@@ -76,8 +90,15 @@ fx_wrapper_arm64() {
   local som="$d/Library/Application Support/SWTOR on Mac" logs="$d/Library/Logs/SWTOR on Mac"
   local engine="$som/engine-arm64" cache="$d/Library/Caches/SWTOR on Mac/arm64"
   local bin="$engine/wine.app/Contents/SharedSupport/wine/bin"
+  mkdir -p "$d/bin" "$d/bin-real"
+  cp "$wrapper" "$d/bin/wine-preloader"
+  printf '%s\n' '#!/bin/bash' '[ -z "${WINE_HEAT_EXE+x}${WINE_HEAT_PROF_GAME+x}" ]' >"$d/bin-real/wine-preloader"
+  chmod +x "$d/bin-real/wine-preloader"
+  check "fallback clears inherited sampler targets" env HOME="$d" WINE_HEAT_EXE=old WINE_HEAT_PROF_GAME=old \
+    "$BASH" "$d/bin/wine-preloader" wine64 swtor.exe
   mkdir -p "$bin" "$som/prefix-arm64/drive_c" "$som/gamemode/Star Wars - The Old Republic.app"
   fx_hold "$engine/hold-launcher"
+  cp "$1/backend/blockmap.sh" "$engine/"
   {
     check "hold-launcher locks the backend directory" "$engine/hold-launcher" --lock-backend <&9
     local rc=0
@@ -94,7 +115,7 @@ echo "${WINE_MAC_APP_BUNDLE:-}:${WINE_MAC_APP_BUNDLE_ID:-}:${WINE_MAC_APP_ICON:-
 echo "${WINE_MAC_STEAM_OVERLAY+x}:$WINEDEBUG" >"$HOME/debug"
 [ -z "${DXMT_CACHE_DIR+x}${WINE_COMPATDB_FILE+x}" ] || exit 1
 printf '%s\n' "$WINE_COMPATDB" >"$HOME/rules"
-[ -z "${WINE_HEAT_EXE+x}${WINE_HEAT_PROF+x}" ] || exit 1
+[ -z "${WINE_HEAT_EXE+x}${WINE_HEAT_PROF_GAME+x}${WINE_HEAT_PROF+x}${WINE_HEAT_PROF_RAW+x}${FEX_BLOCKMAP_DIR+x}" ] || exit 1
 echo "${WINE_HEAT_WAKE-unset}:${WINE_HEAT_COUNT-unset}:${WINE_HEAT_LOG-unset}" >"$HOME/heat"
 for key in "${!FEX_@}" "${!WINE_HEAT_APFLG@}"; do
   case "$key" in FEX_HARDWARE_TSO|FEX_APP_DATA_LOCATION) continue ;; esac
@@ -114,9 +135,10 @@ STUB
   echo 'exe=*;emulate_modeset=false
 exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
   local pair
-  local -a inherited=(FEX_DISKCACHE=1)
+  local -a inherited=(FEX_DISKCACHE=1 FEX_BLOCKMAP_DIR=old WINE_HEAT_PROF_RAW=1 WINE_HEAT_PROF_GAME=old)
   for pair in "${FX_GAME_JIT[@]}"; do inherited+=("${pair%%=*}=old"); done
   printf '%s\n' "${FX_GAME_JIT[@]}" | LC_ALL=C sort >"$d/expected-jit"
+  touch "$som/diag-blockmap"
   for exe in reg.exe launcher.exe rundll32.exe d9mt-prewarm.exe swtor.exe swtor_RC2.exe; do
     WINE_COMPATDB=old WINE_COMPATDB_FILE=old \
       WINE_HEAT_WAKE=skip WINE_HEAT_COUNT=detail WINE_HEAT_LOG=old WINE_HEAT_EXE=old WINE_HEAT_PROF=1 \
@@ -149,6 +171,8 @@ exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
     } >"$d/expected"
     check "$exe overrides, identity and caches" cmp "$d/expected" "$d/out"
   done
+  check "Debug Logging off skips blockmap setup" test ! -e "$logs/blockmap"
+  rm "$som/diag-blockmap"
   local bundle="$som/gamemode/Star Wars - The Old Republic.app" mode
   mkdir -p "$bundle/Contents/Resources"
   touch "$bundle/Contents/Resources/app.icns"
@@ -193,14 +217,51 @@ exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
     check "linked $file disables counters" grep -Fxq eventcount:unset:unset "$d/heat"
     rm "$logs/$file"
   done
+  local marker=$som/diag-blockmap map=$logs/blockmap
+  ln -s "$som/env-arm64" "$marker"
+  HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
+  check "linked opt-in ignored" test ! -e "$map"
+  rm "$marker"
+  touch "$marker"
+  for exe in reg.exe swtor_RC2.exe; do
+    HOME=$d "$BASH" "$wrapper" wine64 "$exe" --session=SecretCanary
+    check "$exe skips blockmap setup" test ! -e "$map"
+  done
+  mkdir -m 700 "$d/other"
+  ln -s "$d/other" "$map"
+  HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
+  check "linked blockmap keeps ordinary counters" grep -Fxq "eventcount:1:$logs" "$d/heat"
+  rm "$map"
+  touch "$map"
+  HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
+  check "failed blockmap setup preserves play" test -f "$map"
+  rm "$map"
+  mkdir -m 755 "$map"
+  HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
+  check "public folder left alone" test "$(stat -f %Lp "$map")" = 755
+  chmod 700 "$map"
+  for file in heat-123.log.tmp heat-requests-123.log heat-raw-123.bin fex-blockmap-123.bin; do
+    ln -s "$d/missing" "$map/$file"
+    HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
+    check "linked $file keeps ordinary counters" grep -Fxq "eventcount:1:$logs" "$d/heat"
+    rm "$map/$file"
+  done
   mv "$logs" "$d/logs"
   ln -s "$d/logs" "$logs"
   HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
   check "linked logs folder disables counters" grep -Fxq eventcount:unset:unset "$d/heat"
   rm "$logs"
   mv "$d/logs" "$logs"
-  printf '%s\n' SWTOR_RENDERER=dx12 SWTOR_NATIVE_FULLSCREEN=0 >"$som/env-arm64"
+  printf '%s\n' SWTOR_RENDERER=dx12 SWTOR_NATIVE_FULLSCREEN=0 SWTOR_DEBUG_LOGGING=1 >"$som/env-arm64"
+  local PATH="$d/bin:$PATH" rate
+  printf '%s\n' '#!/bin/sh' 'if [ "$RATE" = fail ]; then echo 165; exit 1; fi' 'echo "$RATE"' >"$d/bin/osascript"
+  chmod +x "$d/bin/osascript"
   touch "$d/swtor_RC2.exe"
+  for rate in 30:60 144:144 360:240 invalid:60 fail:60; do
+    HOME=$d RATE=${rate%:*} "$BASH" "$wrapper" wine64 "$d/swtor.exe" --session=SecretCanary
+    echo "d3d12.preferredMaxFrameRate = ${rate#*:}" >"$d/cap"
+    check "DX12 display rate ${rate%:*}" cmp "$d/cap" "$cache/mullion/session.conf"
+  done
   HOME=$d SWTOR_NATIVE_FULLSCREEN=1 "$BASH" "$wrapper" wine64 "$d/swtor.exe" --session=SecretCanary
   check "nativefs stays off with fullscreen disabled" grep -Fxq ':-all' "$d/debug"
   check "the sibling client starts with dx12 selected" grep -Fxq "$d/swtor_RC2.exe" "$d/out"
@@ -211,6 +272,25 @@ exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
     check "$form gets the same rules" cmp "$d/game-rules" "$d/rules"
     check "$form preserves game JIT settings" cmp "$d/expected-jit" "$d/jit"
     check "$form preserves the same DX12 launch" cmp "$d/expected" "$d/out"
+  done
+  local seed=$engine/mullion/swtor-dx12-seed.bin
+  mkdir "$engine/mullion"
+  ln -s "$d/cap" "$seed"
+  if HOME=$d "$BASH" "$wrapper" wine64 swtor_RC2.exe --session=SecretCanary; then bad "linked seed accepted"
+  else ok "linked seed refused"; fi
+  rm "$seed"
+  echo fixture >"$seed"
+  mv "$engine/mullion" "$d/other/mullion"
+  ln -s "$d/other/mullion" "$engine/mullion"
+  if HOME=$d "$BASH" "$wrapper" wine64 swtor_RC2.exe --session=SecretCanary; then bad "linked seed folder accepted"
+  else ok "linked seed folder refused"; fi
+  rm "$engine/mullion"
+  mv "$d/other/mullion" "$engine/"
+  local home
+  for home in "$d/other/.." "$d/quote\"" "$d/control"$'\n'; do
+    if [ "$home" != "$d/other/.." ]; then ln -s "$d" "$home"; fi
+    if HOME=$home "$BASH" "$wrapper" wine64 swtor_RC2.exe --session=SecretCanary; then bad "unsafe pipeline path accepted"
+    else ok "unsafe pipeline path refused"; fi
   done
   rmdir "$cache/mullion/swtor_RC2.exe"
   ln -s "$d" "$cache/mullion/swtor_RC2.exe"
@@ -253,7 +333,7 @@ PY
 }
 
 fx_prebuilt_lock() {
-  local -x SWTOR_ON_MAC_KIT_DIR="" SWTOR_ON_MAC_COMPONENTS_DIR="" RELEASE_DIR=release
+  local -x SWTOR_ON_MAC_KIT_DIR="" SWTOR_ON_MAC_COMPONENTS_DIR="" SWTOR_ON_MAC_DX12_SEED="" RELEASE_DIR=release
   local d=$1 src=$1/staged flags rc kind archive hash path
   local components="$d/dist/SWTOR on Mac.app/Contents/Resources/components-arm64"
   mkdir -p "$d/scripts" "$components"
@@ -326,10 +406,23 @@ fx_prebuilt_lock() {
   check "d9mt binaries, version, licenses and notices preserved" diff -r "$src/d9mt" "$d/verified/d9mt"
   mkdir -p "$d/src/d9mt"
   echo fixture >"$d/src/d9mt/swtor-seed-common.d9mtstate"
-  SWTOR_ON_MAC_CACHE_DIR="$d/cache" "$d/scripts/stage-components.sh" --bundle "$d/seeded"
+  local dx12_seed=mullion/swtor-dx12-seed.bin
+  echo fixture12 >"$d/private seed"
+  SWTOR_ON_MAC_CACHE_DIR="$d/cache" SWTOR_ON_MAC_DX12_SEED="$d/private seed" \
+    "$d/scripts/stage-components.sh" --bundle "$d/seeded"
   local seed_hash
   seed_hash=$(som_sha256_file "$d/src/d9mt/swtor-seed-common.d9mtstate")
   check "bundle inventories my optional seed" grep -Fxq "$seed_hash  d9mt/swtor-seed-common.d9mtstate" "$d/seeded/MANIFEST"
+  seed_hash=$(som_sha256_file "$d/private seed")
+  check "bundle inventories the DX12 seed" grep -Fxq "$seed_hash  $dx12_seed" "$d/seeded/MANIFEST"
+  cp "$d/stripped" "$d/seeded/d9mt/aarch64-unix/d9mtmetal.so"
+  cp "$d/CacheReader" "$d/seeded/mullion/aarch64-unix/winemetal.so"
+  "$d/scripts/stage-components.sh" --after-signing "$d/seeded"
+  check "release verifies both seeds" "$d/scripts/stage-components.sh" --verify-release "$d/seeded" 2>"$d/error"
+  echo changed >>"$d/seeded/$dx12_seed"
+  if "$d/scripts/stage-components.sh" --verify-release "$d/seeded" 2>"$d/error"; then
+    bad "accepted changed DX12 seed"
+  else check "release detects changed DX12 seed" grep -q 'manifest mismatch' "$d/error"; fi
   cp "$d/stripped" "$d/verified/d9mt/aarch64-unix/d9mtmetal.so"
   cp "$d/CacheReader" "$d/verified/mullion/aarch64-unix/winemetal.so"
   if "$d/scripts/stage-components.sh" --verify-release "$d/verified" 2>"$d/error"; then
@@ -366,7 +459,13 @@ fx_prebuilt_lock() {
   else check "old Wine lacks eventcount" grep -q eventcount "$d/error"; fi
   echo ' eventcount' >>"$src/wine/ntdll/ntdll.so"
   echo 'commit: abcdef0123456789' >"$src/d9mt/VERSION"
+  touch "$src/$dx12_seed"
+  if SWTOR_ON_MAC_COMPONENTS_DIR="$src" "$d/scripts/stage-components.sh" --bundle "$d/empty" 2>"$d/error"; then
+    bad "accepted empty DX12 seed"
+  else check "local seed must be nonempty" grep -q 'invalid DX12 seed' "$d/error"; fi
+  cp "$d/private seed" "$src/$dx12_seed"
   SWTOR_ON_MAC_COMPONENTS_DIR="$src" "$d/scripts/stage-components.sh" --bundle "$d/local"
+  check "local DX12 seed hash" grep -Fxq "$seed_hash  $dx12_seed" "$d/local/MANIFEST"
   echo signature >>"$d/local/d9mt/aarch64-unix/d9mtmetal.so"
   "$d/scripts/stage-components.sh" --after-signing "$d/local"
   hash=$(som_sha256_file "$d/local/d9mt/aarch64-unix/d9mtmetal.so")
@@ -486,7 +585,7 @@ PY
 }
 
 fx_collect_logs_030() {
-  local r=$1 d=$2 som="$2/home/Library/Application Support/SWTOR on Mac" zip pair
+  local r=$1 d=$2 som="$2/home/Library/Application Support/SWTOR on Mac" zip pair file
   local gs="$som/prefix-arm64/drive_c/users/UserCanary/AppData/Local/SWTOR/swtor/settings"
   local logs="$d/home/Library/Logs/SWTOR on Mac"
   mkdir -p "$gs" "$logs" "$d/home/Library/Caches/SWTOR on Mac/arm64/d9mt" "$d/bin"
@@ -519,6 +618,10 @@ fx_collect_logs_030() {
   echo 'SWTOR on Mac heat: swtor.exe WINE_HEAT_WAKE=eventcount' >>"$logs/wine.log"
   printf '%s\n' wine_pid=12345 "verification=failed: components" >"$logs/launch-receipt.txt"
   printf '%s\n' 'heat pid 123 exe swtor.exe mode count seconds 1.0 threads 1' 'total release 100 wake_skipped 90 evc_wake 8 wake_none 2' 'thread 0001 name AccountCanary' >"$logs/heat-123.log"
+  mkdir "$logs/blockmap"
+  for file in heat-123.log heat-raw-123.bin fex-blockmap-123.bin; do
+    echo BlockmapCanary >"$logs/blockmap/$file"
+  done
   echo 'eyJLeakCanary' >"$logs/test.log"
   printf '#!/bin/sh\necho 2147483648\n' >"$d/bin/sysctl"
   chmod +x "$d/bin/sysctl"
@@ -531,6 +634,7 @@ fx_collect_logs_030() {
   check "missing eventcount in Collect Logs" eval 'unzip -p "$zip" "*/session-report.txt" | piped "WARNING: WINE_HEAT_WAKE=eventcount"'
   check "Mach9 shortened report" grep -Fxq shortened "$d/all"
   unzip -Z1 "$zip" >"$d/names"
+  check "Collect Logs excludes blockmap files" eval '! grep -E "/blockmap/|/(heat-raw|fex-blockmap)-" "$d/names"'
   check "crash entry hides the hostname" grep -q '/crash-reports/wine-NAME.hang$' "$d/names"
   check "Windows path" grep -Fxq 'C:\prefix\drive_c\users\USER\Desktop' "$d/all"
   check "volume path" grep -Fxq '/Volumes/Backup/Users/USER/Desktop' "$d/all"

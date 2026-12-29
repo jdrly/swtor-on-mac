@@ -5,6 +5,11 @@ enum SWTORMotion {
     visible && enabled && !reduceMotion
   }
 
+  static func tabOffset(from selection: String, to pane: String, in tabs: [String], moving: Bool) -> CGFloat {
+    guard moving, let current = tabs.firstIndex(of: selection), let target = tabs.firstIndex(of: pane) else { return 0 }
+    return CGFloat((target - current).signum())
+  }
+
   static func elapsed(_ interval: TimeInterval) -> String {
     let seconds = max(0, Int(interval))
     return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)

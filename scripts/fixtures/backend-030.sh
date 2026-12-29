@@ -94,6 +94,7 @@ fx_030_import() {
 
 fx_030_launch() {
   PATH="$d:$PATH" POWER=$1 HOME="$d/home" SWTOR_ON_MAC_TEST_FAULT="$fault" \
+    FEX_BLOCKMAP_DIR=old WINE_HEAT_PROF=1 WINE_HEAT_PROF_RAW=1 WINE_HEAT_PROF_GAME=old \
     WINE_HEAT_WAKE=skip WINE_HEAT_EXE=old FEX_DISKCACHE=1 D9MT_SCENE_SCALE=old D9MT_PROFILE=old \
     MULLION_SHADER_CACHE_PATH=old MULLION_USE_DEFAULT_METAL_CACHE=old DXMT_CACHE_DIR=old D9MT_STATE_CACHE=old \
     D9MT_STATE_CACHE_SEED=/inherited \
@@ -110,6 +111,42 @@ fx_030_reject() {
   else
     check "receipt refused $2" grep -Fxq "verification=failed: $2" "$receipt"
   fi
+}
+
+fx_030_blockmap() {
+  local fault="" logs=${receipt%/*} marker=$som/diag-blockmap
+  check "ordinary DX9 scrubs profiling" grep -Fxq "unset:unset:unset:1:$logs:unset:unset" "$d/home/profile"
+  touch "$marker"
+  fx_030_launch Battery "$game"
+  check "private block map" test "$(stat -f %Lp "$logs/blockmap")" = 700
+  check "verified DX9 profiling targets GameThread" grep -Fxq "$logs/blockmap:1:1:1:$logs/blockmap:swtor.exe:GameThread" "$d/home/profile"
+  for fault in FEX_BLOCKMAP_DIR WINE_HEAT_LOG missing-WINE_HEAT_PROF missing-WINE_HEAT_PROF_RAW missing-WINE_HEAT_COUNT \
+      WINE_HEAT_EXE WINE_HEAT_PROF_GAME missing-WINE_HEAT_EXE missing-WINE_HEAT_PROF_GAME; do
+    fx_030_reject "$game" blockmap
+  done
+  fault=""
+  mv "$som/env-arm64" "$d/real-env"
+  ln -s "$d/real-env" "$som/env-arm64"
+  fx_030_reject "$game" blockmap
+  rm "$som/env-arm64"
+  mv "$d/real-env" "$som/env-arm64"
+  mv "$logs/wine.log" "$d/last-wine"
+  ln -s "$d/last-wine" "$logs/wine.log"
+  fx_030_launch Battery "$game"
+  check "failed log open disables all profiling" grep -Fxq unset:unset:unset:unset:unset:unset:unset "$d/home/profile"
+  rm "$logs/wine.log"
+  mv "$d/last-wine" "$logs/wine.log"
+  fault=blockmap
+  mv "$logs/blockmap" "$d/linked-map"
+  ln -s "$d/linked-map" "$logs/blockmap"
+  fx_030_reject "$game" blockmap
+  rm "$logs/blockmap" "$marker"
+  mv "$d/linked-map" "$logs/blockmap"
+  for fault in blockmap WINE_HEAT_EXE WINE_HEAT_PROF_GAME; do fx_030_reject "$game" blockmap; done
+  fault=WINE_HEAT_LOG
+  fx_030_reject "$game" WINE_HEAT_LOG
+  fault=""
+  fx_030_launch Battery "$game"
 }
 
 fx_030_seed() {
@@ -157,8 +194,61 @@ fx_030_seed() {
   fx_030_launch Battery "$game"
 }
 
+fx_030_dx12_seed() {
+  local seed=mullion/swtor-dx12-seed.bin fault="" hash
+  local staged=$som/engine-arm64/$seed
+  check "uncapped without a DX12 seed" grep -Fxq dx12_pipeline_seed=none "$receipt"
+  echo fixture12 >"$payload/$seed"
+  fx_030 fail repair
+  check "unlisted DX12 seed refused" grep -Fxq '@error DX12 seed mismatch' "$out"
+  "$BASH" scripts/stage-components.sh --after-signing "$payload"
+  fx_030 ok repair
+  check "Repair adds the DX12 seed" cmp "$payload/$seed" "$staged"
+  check "installed seed mode" test "$(stat -f %Lp "$staged")" = 644
+  echo updated >"$payload/$seed"
+  fx_030 fail repair
+  check "stale DX12 hash refused" grep -Fxq '@error DX12 seed mismatch' "$out"
+  "$BASH" scripts/stage-components.sh --after-signing "$payload"
+  fx_030 ok repair
+  hash=$(som_sha256_file "$payload/$seed")
+  check "Repair updates the DX12 seed" grep -Fxq "$hash  ./$seed" "$som/manifest-arm64.sha256"
+  fx_030 ok prepare-play
+  printf 'd3d12.pipelineList = "Z:%s"\n' "$staged" >"$d/list"
+  fx_030_launch Battery "$game"
+  cat "$d/cap" "$d/list" >"$d/both"
+  check "cap before quoted pipeline list" cmp "$d/both" "$config"
+  check "verified DX12 seed with cap" grep -Fxq "dx12_pipeline_seed=bundled:${hash:0:12}" "$receipt"
+  fx_030_launch AC "$game"
+  check "uncapped session keeps only the list" cmp "$d/list" "$config"
+  check "uncapped list exported" grep -Fxq "::Z:$config:debug" "$d/home/options"
+  check "verified DX12 seed without cap" grep -Fxq "dx12_pipeline_seed=bundled:${hash:0:12}" "$receipt"
+  check "receipt excludes the pipeline path" eval '! grep -Fq "$d" "$receipt"'
+  for fault in missing-MULLION_CONFIG_FILE traverse-list extra-cap; do fx_030_reject "$game" MULLION_CONFIG_FILE; done
+  fault=linked-list
+  fx_030_reject "$game" dx12_pipeline_seed
+  fault=""
+  rm "$staged"
+  fx_030_reject "$game" components
+  echo damaged >"$staged"
+  fx_030_reject "$game" components
+  cp "$som/manifest-arm64.sha256" "$d/inventory"
+  sed "s|^.*  ./$seed$|$(som_sha256_file "$staged")  ./$seed|" "$d/inventory" >"$som/manifest-arm64.sha256"
+  fx_030_reject "$game" components
+  mv "$d/inventory" "$som/manifest-arm64.sha256"
+  mv "$staged.original" "$staged"
+  rm "$payload/$seed"
+  fx_030 fail repair
+  check "missing DX12 seed refused" grep -Fxq '@error DX12 seed mismatch' "$out"
+  "$BASH" scripts/stage-components.sh --after-signing "$payload"
+  fx_030 ok repair
+  check "Repair removes the DX12 seed" test ! -e "$staged"
+  fx_030_launch AC "$game"
+  check "no stale config after seed removal" test ! -e "$config"
+}
+
 fx_030_jit() {
   local pair key fault
+  check "$1 passes both FEX switches to Wine" grep -Fxq '1:1' "$d/home/jit"
   for pair in "${FX_GAME_JIT[@]}"; do
     check "$1 receipt records $pair" grep -Fxq "$pair" "$receipt"
   done
@@ -187,6 +277,7 @@ fx_030_receipt() {
   check "no overlay header by default" eval '! grep -q "^SWTOR on Mac overlay:" "${receipt%/*}/wine.log"'
   check "standard cursor omitted" eval '! grep -q "^SWTOR on Mac cursor size:" "${receipt%/*}/wine.log"'
   check "DX9 state cache verified" grep -Fxq state_cache=isolated "$receipt"
+  fx_030_blockmap
   fx_030_seed
   check "local revision in receipt" grep -Fxq d9mt_revision=abcdef0123456789 "$receipt"
   check "local revision in header" grep -Fq ', d9mt abcdef0,' "${receipt%/*}/wine.log"
@@ -257,10 +348,16 @@ fx_030_receipt() {
   check "DX12 clears seed" grep -Fxq unset "$d/home/seed"
   check "no overlay in DX12 header" eval '! grep -q "^SWTOR on Mac overlay:" "${receipt%/*}/wine.log"'
   check "DX12 isolated shader folder" test -d "$cache/mullion/swtor_RC2.exe"
+  touch "$som/diag-blockmap"
+  for fault in blockmap WINE_HEAT_EXE WINE_HEAT_PROF_GAME; do fx_030_reject "$game" blockmap; done
+  rm "$som/diag-blockmap"
+  fault=""
+  fx_030_launch Battery "$game"
   fx_030_jit DX12
   check "DX12 literal rules" cmp "$d/rules" "$d/home/rules"
   check "DX12 config and debug level, no d9mt" grep -Fxq "::Z:$config:debug" "$d/home/options"
   echo 'd3d12.preferredMaxFrameRate = 120' >"$d/cap"
+  check "capped without a DX12 seed" grep -Fxq dx12_pipeline_seed=none "$receipt"
   check "DX12 exact cap" cmp "$d/cap" "$config"
   check "private config" test "$(stat -f %Lp "$config")" = 600
   check "receipt names selected executable" grep -Fxq exe=swtor_RC2.exe "$receipt"
@@ -274,6 +371,7 @@ fx_030_receipt() {
   fx_030_launch AC "$game"
   check "DX12 battery-only off on AC" test ! -e "$config"
   check "no config export on AC" grep -Fxq ':::debug' "$d/home/options"
+  fx_030_dx12_seed
   fx_030 ok settings-set overlay 0
   fx_030 ok settings-set fps_limit 0
   fx_030 ok settings-set debug_logging 0
@@ -283,6 +381,34 @@ fx_030_receipt() {
   check "disabling preserves lines" grep -Fxq overlay_lines=fps,gpu,switches "$som/overlay-03.conf"
   check "uncapped without debug" grep -Fxq ':::' "$d/home/options"
   check "no uncapped config" test ! -e "$config"
+  fx_030 ok settings-set vsync 1
+  fx_030 ok prepare-play
+  fx_030_launch AC "$game"
+  echo 'd3d12.preferredMaxFrameRate = 144' >"$d/cap"
+  check "DX12 automatic cap on AC" cmp "$d/cap" "$config"
+  check "receipt verifies the display cap" grep -Fxq "MULLION_CONFIG_FILE=$(cat "$d/cap")" "$receipt"
+  fault=extra-cap
+  fx_030_reject "$game" MULLION_CONFIG_FILE
+  fault=""
+  fx_030 ok settings-set fps_limit 60
+  fx_030 ok prepare-play
+  fx_030_launch Battery "$game"
+  echo 'd3d12.preferredMaxFrameRate = 60' >"$d/cap"
+  check "explicit battery limit wins over display rate" cmp "$d/cap" "$config"
+  fx_030_launch AC "$game"
+  check "battery-only limit stays off on AC with VSync" test ! -e "$config"
+  fx_030 ok settings-set fps_limit 0
+  fx_030 ok prepare-play
+  rm "$bs/game/swtor_RC2.exe"
+  fx_030_launch Battery "$game"
+  check "DX9 fallback stays uncapped with VSync" grep -Fxq D9MT_FPS_CAP=0 "$receipt"
+  touch "$bs/game/swtor_RC2.exe"
+  fx_030_launch Battery "$game"
+  check "automatic cap on battery" grep -Fxq 'd3d12.preferredMaxFrameRate = 144' "$config"
+  fx_030 ok settings-set vsync 0
+  fx_030 ok prepare-play
+  fx_030_launch Battery "$game"
+  check "turning VSync off clears the DX12 cap" test ! -e "$config"
   check "DX12 settings untouched" test "$settings/client_settings_DX12.ini" -ef "$d/ini"
   check "DX12 settings content" grep -Fxq untouched "$d/ini"
   rm "$settings/client_settings_DX12.ini"
@@ -541,7 +667,7 @@ fx_backend_030() {
   echo ' eventcount' >>"$d/standin/wine/ntdll/ntdll.so"
   echo 'commit: abcdef0123456789' >"$d/standin/d9mt/VERSION"
   echo 'commit: 123456789abcdef0' >"$d/standin/mullion/VERSION"
-  SWTOR_ON_MAC_COMPONENTS_DIR="$d/standin" scripts/stage-components.sh --bundle "$payload"
+  SWTOR_ON_MAC_DX12_SEED="" SWTOR_ON_MAC_COMPONENTS_DIR="$d/standin" scripts/stage-components.sh --bundle "$payload"
   mkdir -p "$tree/bin" "$tree/lib/wine/"{,dxgi/dxmt/}aarch64-{windows,unix} "$app/Contents/Resources" "$wine/bin" "$bs/game"
   mkdir "$app/Contents/MacOS"
   echo '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>launcher</string></dict></plist>' >"$app/Contents/Info.plist"
@@ -583,11 +709,14 @@ exe=rundll32.exe;dll_overrides=mscoree=' ] || exit 1
   else sed 's/^\[HKEY_CURRENT_USER\\/[/; s/\\/\\\\/g; s/\]$/] 1700000000/' >"$WINEPREFIX/pending"; fi
   exit 0
 fi
-[ -z "${WINE_HEAT_EXE+x}${FEX_DISKCACHE+x}${DXMT_TEST+x}${MULLION_CONFIG+x}" ] || exit 1
+[ -z "${FEX_DISKCACHE+x}${DXMT_TEST+x}${MULLION_CONFIG+x}" ] || exit 1
 [ -z "${DXVK_TEST+x}${DXVK_CONFIG_FILE+x}" ] || exit 1
 [ -z "${SWTOR_OVERLAY+x}${D9MT_OVERLAY_SCALE+x}" ] || exit 1
+echo "${FEX_TRUSTREADONLYDATA-}:${FEX_SCALARUPPER-}" >"$HOME/jit"
 case "$1" in *swtor.exe) ;; *) [ -z "${DXVK_CONFIG+x}${!D9MT_OVERLAY*}" ] || exit 1 ;; esac
 echo "${D9MT_OVERLAY:-}:${D9MT_OVERLAY_POS:-}:${D9MT_OVERLAY_OFFSET:-}:${MTL_HUD_ENABLED:-}" >"$HOME/overlay"
+printf '%s:%s:%s:%s:%s:%s:%s\n' "${FEX_BLOCKMAP_DIR-unset}" "${WINE_HEAT_PROF-unset}" "${WINE_HEAT_PROF_RAW-unset}" \
+  "${WINE_HEAT_COUNT-unset}" "${WINE_HEAT_LOG-unset}" "${WINE_HEAT_EXE-unset}" "${WINE_HEAT_PROF_GAME-unset}" >"$HOME/profile"
 echo "$$" >"$HOME/pid"
 echo "${D9MT_STATE_CACHE_SEED-unset}" >"$HOME/seed"
 printf '%s\n' "${WINE_COMPATDB:-}" >"$HOME/rules"
@@ -773,7 +902,8 @@ STANDIN
     cmp "$payload/hold-launcher" "$som/engine-arm64/hold-launcher"
   fi
   printf '#!/bin/sh\necho "$POWER Power"\n' >"$d/pmset"
-  chmod +x "$d/pmset"
+  printf '#!/bin/sh\necho 144\n' >"$d/osascript"
+  chmod +x "$d/pmset" "$d/osascript"
   PATH="$d:$PATH" POWER=AC HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
   check "battery-only limit off on AC" grep -Fxq 0 "$d/home/launch"
   PATH="$d:$PATH" POWER=Battery HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
