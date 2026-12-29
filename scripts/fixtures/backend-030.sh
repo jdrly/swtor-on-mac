@@ -158,6 +158,17 @@ fx_030_seed() {
   fault=D9MT_STATE_CACHE_SEED
   fx_030_reject "$game" "$fault"
   fault=""
+  local dx12_seed=mullion/swtor-dx12-seed.bin
+  echo fixture12 >"$payload/$dx12_seed"
+  fx_030 fail repair
+  check "unlisted DX12 seed refused" grep -Fxq '@error DX12 seed mismatch' "$out"
+  "$BASH" scripts/stage-components.sh --after-signing "$payload"
+  fx_030 ok repair
+  check "DX12 seed stays in the bundle" test ! -e "$som/engine-arm64/$dx12_seed"
+  rm "$payload/$dx12_seed"
+  fx_030 fail repair
+  check "missing DX12 seed refused" grep -Fxq '@error DX12 seed mismatch' "$out"
+  "$BASH" scripts/stage-components.sh --after-signing "$payload"
   echo fixture >"$payload/$seed"
   fx_030 fail repair
   check "unlisted seed refused" grep -Fxq '@error DX9 seed mismatch' "$out"
@@ -326,6 +337,34 @@ fx_030_receipt() {
   check "disabling preserves lines" grep -Fxq overlay_lines=fps,gpu,switches "$som/overlay-03.conf"
   check "uncapped without debug" grep -Fxq ':::' "$d/home/options"
   check "no uncapped config" test ! -e "$config"
+  fx_030 ok settings-set vsync 1
+  fx_030 ok prepare-play
+  fx_030_launch AC "$game"
+  echo 'd3d12.preferredMaxFrameRate = 144' >"$d/cap"
+  check "DX12 automatic cap on AC" cmp "$d/cap" "$config"
+  check "receipt verifies the display cap" grep -Fxq "MULLION_CONFIG_FILE=$(cat "$d/cap")" "$receipt"
+  fault=extra-cap
+  fx_030_reject "$game" MULLION_CONFIG_FILE
+  fault=""
+  fx_030 ok settings-set fps_limit 60
+  fx_030 ok prepare-play
+  fx_030_launch Battery "$game"
+  echo 'd3d12.preferredMaxFrameRate = 60' >"$d/cap"
+  check "explicit battery limit wins over display rate" cmp "$d/cap" "$config"
+  fx_030_launch AC "$game"
+  check "battery-only limit stays off on AC with VSync" test ! -e "$config"
+  fx_030 ok settings-set fps_limit 0
+  fx_030 ok prepare-play
+  rm "$bs/game/swtor_RC2.exe"
+  fx_030_launch Battery "$game"
+  check "DX9 fallback stays uncapped with VSync" grep -Fxq D9MT_FPS_CAP=0 "$receipt"
+  touch "$bs/game/swtor_RC2.exe"
+  fx_030_launch Battery "$game"
+  check "automatic cap on battery" grep -Fxq 'd3d12.preferredMaxFrameRate = 144' "$config"
+  fx_030 ok settings-set vsync 0
+  fx_030 ok prepare-play
+  fx_030_launch Battery "$game"
+  check "turning VSync off clears the DX12 cap" test ! -e "$config"
   check "DX12 settings untouched" test "$settings/client_settings_DX12.ini" -ef "$d/ini"
   check "DX12 settings content" grep -Fxq untouched "$d/ini"
   rm "$settings/client_settings_DX12.ini"
@@ -584,7 +623,7 @@ fx_backend_030() {
   echo ' eventcount' >>"$d/standin/wine/ntdll/ntdll.so"
   echo 'commit: abcdef0123456789' >"$d/standin/d9mt/VERSION"
   echo 'commit: 123456789abcdef0' >"$d/standin/mullion/VERSION"
-  SWTOR_ON_MAC_COMPONENTS_DIR="$d/standin" scripts/stage-components.sh --bundle "$payload"
+  SWTOR_ON_MAC_DX12_SEED="" SWTOR_ON_MAC_COMPONENTS_DIR="$d/standin" scripts/stage-components.sh --bundle "$payload"
   mkdir -p "$tree/bin" "$tree/lib/wine/"{,dxgi/dxmt/}aarch64-{windows,unix} "$app/Contents/Resources" "$wine/bin" "$bs/game"
   mkdir "$app/Contents/MacOS"
   echo '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>launcher</string></dict></plist>' >"$app/Contents/Info.plist"
@@ -818,7 +857,8 @@ STANDIN
     cmp "$payload/hold-launcher" "$som/engine-arm64/hold-launcher"
   fi
   printf '#!/bin/sh\necho "$POWER Power"\n' >"$d/pmset"
-  chmod +x "$d/pmset"
+  printf '#!/bin/sh\necho 144\n' >"$d/osascript"
+  chmod +x "$d/pmset" "$d/osascript"
   PATH="$d:$PATH" POWER=AC HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"
   check "battery-only limit off on AC" grep -Fxq 0 "$d/home/launch"
   PATH="$d:$PATH" POWER=Battery HOME="$d/home" "$BASH" "$wine/bin/wine-preloader" wine64 swtor.exe >"$d/launch"

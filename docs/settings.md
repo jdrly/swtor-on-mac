@@ -17,7 +17,12 @@ I apply the Metal HUD to the game and leave the session helpers alone.
 
 In **Graphics > Performance**, I offer **Off**, **30**, **40**, **60** and **120**
 for **Frame Rate Limit** on both renderers. I read an older 45 FPS limit as 40.
-The display can still limit the actual frame rate.
+On DirectX 12 with **Off** and the default VSync preference, I cap the game
+at the main screen's display limit when the game starts. I use 60 to 240 FPS,
+falling back to 60 if macOS gives me no usable rate. To run uncapped, I select
+DirectX 9, turn **VSync** off, switch back to DirectX 12 and leave **Frame
+Rate Limit** at **Off**. If I choose a number with **Only on battery**, I
+leave the game uncapped on AC power ([ADR 0017](adr/0017-dx12-display-limit.md)).
 
 I save changes in click order. Play waits for them to finish. If a save fails,
 I show the error and cancel that launch. If I quit while saving, I keep the

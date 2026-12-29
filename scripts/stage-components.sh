@@ -1,5 +1,5 @@
 #!/bin/bash
-# I fetch Mach9 at Install and bundle the replacement libraries and optional DX9 seed.
+# I fetch Mach9 at Install and bundle the replacement libraries and optional seeds.
 set -euo pipefail
 export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd)
@@ -44,6 +44,7 @@ done
 
 prewarm=d9mt/aarch64-windows/d9mt-prewarm.exe
 seed=d9mt/swtor-seed-common.d9mtstate
+dx12_seed=mullion/swtor-dx12-seed.bin
 files="wine/ntdll/ntdll.so wine/macdrv/winemac.so wine/d3dx9/d3dx9_43.dll
 fex/aarch64-windows/libarm64ecfex.dll fex/aarch64-windows/libwow64fex.dll fex/aarch64-unix/libarm64ecfex.so
 d9mt/aarch64-windows/d3d9.dll d9mt/aarch64-windows/d9mtmetal.dll d9mt/aarch64-unix/d9mtmetal.so
@@ -62,6 +63,9 @@ validate() {
   if [ -e "$root/$prewarm" ]; then [ -f "$root/$prewarm" ] && [ -s "$root/$prewarm" ] || die "empty DX9 helper"; fi
   if [ -e "$root/$seed" ]; then
     [ -f "$root/$seed" ] && [ -s "$root/$seed" ] || die "invalid DX9 seed"
+  fi
+  if [ -e "$root/$dx12_seed" ]; then
+    [ -f "$root/$dx12_seed" ] && [ -s "$root/$dx12_seed" ] || die "invalid DX12 seed"
   fi
   for f in $files VERSION; do
     [ -s "$root/$f" ] && [ -f "$root/$f" ] || die "missing $f"
@@ -105,6 +109,7 @@ manifest() (
   done
   if [ -f "$prewarm" ]; then binaries+=("$prewarm"); fi
   if [ -f "$seed" ]; then binaries+=("$seed"); fi
+  if [ -f "$dx12_seed" ]; then binaries+=("$dx12_seed"); fi
   if [ "$(uname -s)" = Darwin ]; then shasum -a 256 "${binaries[@]}"
   else sha256sum "${binaries[@]}"; fi
 )
@@ -164,6 +169,15 @@ if [ "$mode" != --mach9 ]; then
     [ ! -L "${asset%/*}" ] && [ ! -L "$asset" ] && [ -f "$asset" ] && [ -s "$asset" ] &&
       [ ! -e "$tmp/$seed" ] || die "invalid or duplicate DX9 seed"
     install -m 644 "$asset" "$tmp/$seed"
+  fi
+  if [ -z "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ] && [ -e "$tmp/$dx12_seed" ]; then
+    die "unexpected DX12 seed in pinned archive"
+  fi
+  if [ "$mode" = --bundle ] && [ -n "${SWTOR_ON_MAC_DX12_SEED:-}" ]; then
+    asset=$SWTOR_ON_MAC_DX12_SEED
+    [ -z "${SWTOR_ON_MAC_COMPONENTS_DIR:-}" ] && [ ! -L "$asset" ] && [ -f "$asset" ] && [ -s "$asset" ] ||
+      die "invalid DX12 seed or component override"
+    install -m 644 "$asset" "$tmp/$dx12_seed"
   fi
   write_manifest "$tmp"
 fi

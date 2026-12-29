@@ -4,3 +4,8 @@
 /.cache/
 .DS_Store
 /work/
+
+# I keep pipeline seeds out of Git.
+*.d9mtstate
+*dx12*seed*
+pso*.manifest

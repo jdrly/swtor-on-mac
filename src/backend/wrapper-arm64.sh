@@ -116,6 +116,12 @@ fi
 
 if [ "$fps" != 0 ] && [ "${SWTOR_FPS_LIMIT_BATTERY:-0}" = 1 ]; then
   case "$(pmset -g ps 2>/dev/null)" in *"Battery Power"*) ;; *) fps=0 ;; esac
+elif [ "$game" = swtor_RC2.exe ] && [ "$renderer" = dx12 ] && [ "$fps" = 0 ] && [ "$SWTOR_VSYNC" = 1 ]; then
+  fps=$(osascript -l JavaScript -e 'ObjC.import("AppKit")' \
+    -e '$.NSScreen.screens.firstObject.maximumFramesPerSecond' 2>/dev/null) || fps=60
+  if ! [[ $fps =~ ^[1-9][0-9]{1,2}$ ]] || [ "$fps" -lt 60 ]; then fps=60
+  elif [ "$fps" -gt 240 ]; then fps=240
+  fi
 fi
 # I keep DXGI enabled on DirectX 9 for the video memory query that sets the texture budget.
 # I override Mach9's native-first D3DX rule for both clients.
