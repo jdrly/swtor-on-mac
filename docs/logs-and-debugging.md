@@ -14,16 +14,18 @@ I leave out early samples, including hitches and memory peaks.
 
 For both clients I record the [game-only JIT settings](adr/0010-mach9-arm64.md)
 in `launch-receipt.txt`. I check for `FEX_X87REDUCEDPRECISION=1`,
-`FEX_INITIALCODEBUFFERMB=128`, `FEX_FOLDCFGDISPATCH=1`, `FEX_TRUSTREADONLYDATA=1`
-and `FEX_SCALARUPPER=1` when comparing sessions. I also check that
-`FEX_HOSTFEATURES=enableapflg` and
+`FEX_INITIALCODEBUFFERMB=128`, `FEX_FOLDCFGDISPATCH=1` and `FEX_SCALARUPPER=1`
+when comparing sessions. For native leaf calls I check that
+`FEX_NATIVELEAFCALLS=1`, `FEX_TRUSTREADONLYDATA=1` and `FEX_ABIFLAGS=both`
+appear together. I also check that `FEX_HOSTFEATURES=enableapflg` and
 `WINE_HEAT_APFLG=1` appear together. I stop the launch if any required setting
 is missing or changed, or if `FEX_DISKCACHE` is set.
 
 I use the receipt to confirm what I passed to FEX and Wine. I check the
 component builds separately to see which options they support. For example,
-the pinned FEX build `361851d8` ignores CFG dispatch folding and the two
-switches from [FEX #65](https://github.com/jdrly/FEX/pull/65).
+the pinned FEX build `361851d8` ignores CFG dispatch folding, the two
+switches from [FEX #65](https://github.com/jdrly/FEX/pull/65) and native
+leaf calls from [FEX #66](https://github.com/jdrly/FEX/pull/66).
 
 ## Local DirectX 9 profiling in 0.3
 

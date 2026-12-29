@@ -371,7 +371,7 @@ fx_030_dx12_seed() {
 
 fx_030_jit() {
   local pair key fault
-  check "$1 passes both FEX switches to Wine" grep -Fxq '1:1' "$d/home/jit"
+  check "$1 passes all three FEX switches to Wine" grep -Fxq '1:1:1' "$d/home/jit"
   for pair in "${FX_GAME_JIT[@]}"; do
     check "$1 receipt records $pair" grep -Fxq "$pair" "$receipt"
   done
@@ -455,6 +455,7 @@ fx_030_receipt() {
   done
   mv "$d/valid-env" "$som/env-arm64"
   fx_030_launch Battery reg.exe
+  check "helper gets no game FEX switches" grep -Fxq 'unset:unset:unset' "$d/home/jit"
   check "helper clears seed" grep -Fxq unset "$d/home/seed"
   check "helper clears overlay and HUD" grep -Fxq ':::' "$d/home/overlay"
   fx_030 ok settings-set metal_hud 0
@@ -835,7 +836,7 @@ fi
 [ -z "${FEX_DISKCACHE+x}${DXMT_TEST+x}${MULLION_CONFIG+x}" ] || exit 1
 [ -z "${DXVK_TEST+x}${DXVK_CONFIG_FILE+x}" ] || exit 1
 [ -z "${SWTOR_OVERLAY+x}${D9MT_OVERLAY_SCALE+x}" ] || exit 1
-echo "${FEX_TRUSTREADONLYDATA-}:${FEX_SCALARUPPER-}" >"$HOME/jit"
+echo "${FEX_TRUSTREADONLYDATA-unset}:${FEX_SCALARUPPER-unset}:${FEX_NATIVELEAFCALLS-unset}" >"$HOME/jit"
 case "$1" in *swtor.exe) ;; *) [ -z "${DXVK_CONFIG+x}${!D9MT_OVERLAY*}" ] || exit 1 ;; esac
 echo "${D9MT_OVERLAY:-}:${D9MT_OVERLAY_POS:-}:${D9MT_OVERLAY_OFFSET:-}:${MTL_HUD_ENABLED:-}" >"$HOME/overlay"
 printf '%s:%s:%s:%s:%s:%s:%s\n' "${FEX_BLOCKMAP_DIR-unset}" "${WINE_HEAT_PROF-unset}" "${WINE_HEAT_PROF_RAW-unset}" \
