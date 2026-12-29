@@ -841,8 +841,10 @@ STANDIN
   user=drive_c/users/crossover
   settings="$user/$localdata/swtor/settings"
   docs="$user/Documents/$name"
-  mkdir -p "$som/engine/bin" "$som/prefix/$settings/GUIProfiles" "$som/prefix/$docs"/{Screenshots,CombatLogs} "$identity" "$wine/bin-real"
-  for file in client_settings.ini client_settings_DX12.ini KeyBindings.ini GUIProfiles/layout.xml account.ini ContextError.ini; do
+  local state="01_Écran large_PlayerGUIState.ini" native="$prefix/drive_c/users/$USER/$localdata/swtor/settings"
+  mkdir -p "$som/engine/bin" "$som/prefix/$settings"/{GUIProfiles,Keybindings} "$som/prefix/$docs"/{Screenshots,CombatLogs} "$identity" "$wine/bin-real"
+  for file in client_settings.ini client_settings_DX12.ini KeyBindings.ini GUIProfiles/layout.xml \
+      "GUIProfiles/Écran large.xml" Keybindings/keys.xml "$state" account.ini ContextError.ini; do
     echo "$file" >"$som/prefix/$settings/$file"
   done
   echo shot >"$som/prefix/$docs/Screenshots/a.jpg"
@@ -873,6 +875,10 @@ STANDIN
   check "original hook and game intact" diff -r "$bs" "$d/previous"
   check "no staged caches" test ! -e "$cache"
   fault=""
+  ln -s "$d/stock" "$som/prefix/$settings/GUIProfiles/link"
+  fx_030 fail migrate
+  check "linked legacy layout leaves no prefix" test ! -e "$prefix"
+  rm "$som/prefix/$settings/GUIProfiles/link"
   fx_030 ok migrate
   fx_mac_driver y n n 1.5 >"$d/migrated.reg"
   check "migration applies keyboard and cursor settings" cmp "$d/migrated.reg" "$prefix/mac-driver.reg"
@@ -893,6 +899,25 @@ STANDIN
   fx_030 ok repair
   check "Repair keeps the imported cursor size" cmp "$d/migrated.reg" "$prefix/mac-driver.reg"
   check "Play and Repair keep native settings and backups" diff -r "$d/native" "$prefix/drive_c/users"
+  cp -R "$som/prefix/$user" "$prefix/$user"
+  echo custom >"$native/client_settings.ini"
+  echo custom >"$native/GUIProfiles/layout.xml"
+  cp -R "$native" "$d/expected-settings"
+  rm -r "$native/Keybindings"
+  rm "$native/GUIProfiles/Écran large.xml" "$native/$state"
+  cp -R "$native" "$d/partial-settings"
+  mkdir "$d/outside"
+  ln -s "$d/outside" "$native/Keybindings"
+  fx_030 fail repair
+  check "Repair never follows a linked destination" test ! -e "$d/outside/keys.xml"
+  rm "$native/Keybindings"
+  check "failed Repair rolls back additions" diff -r "$d/partial-settings" "$native"
+  USER=../escape fx_030 fail repair
+  fx_030 ok repair
+  check "Repair fills only missing settings" diff -r "$d/expected-settings" "$native"
+  fx_030 ok repair
+  check "repeated Repair keeps custom files" diff -r "$d/expected-settings" "$native"
+  check "Repair leaves the source intact" diff -r "$som/prefix/$user" "$prefix/$user"
   rm -rf "$som/gamemode"
   fx_030 ok rollback
   check "back to legacy" grep -Fxq legacy "$som/generation"
@@ -919,6 +944,15 @@ STANDIN
   echo legacy >"$som/generation"
   fx_030 ok rollback
   mv "$prefix" "$d/custom-prefix"
+  local existing="$som/prefix/drive_c/users/$USER/$localdata/swtor/settings"
+  mkdir -p "$existing"
+  echo custom >"$existing/client_settings.ini"
+  fx_030 ok migrate
+  check "migration fills gaps in an existing native profile" cmp "$som/prefix/$settings/$state" "$native/$state"
+  check "migration keeps native graphics settings" grep -Fxq custom "$native/client_settings.ini"
+  fx_030 ok rollback
+  mv "$prefix" "$d/mixed-prefix"
+  rm -r "$som/prefix/drive_c/users/$USER"
   mv "$som/prefix/$user" "$som/prefix/drive_c/users/First"
   cp -R "$som/prefix/drive_c/users/First" "$som/prefix/drive_c/users/Second"
   fx_030 ok migrate

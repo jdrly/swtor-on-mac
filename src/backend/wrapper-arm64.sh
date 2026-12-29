@@ -130,7 +130,10 @@ case "$game" in
       export SWTOR_OVERLAY="$overlay" D9MT_OVERLAY D9MT_OVERLAY_POS D9MT_OVERLAY_OFFSET
     fi
     if [ "${SWTOR_METALFX:-0}" = 1 ]; then export D9MT_SCENE_SCALE=0.6666667; fi
-    if [ "$debug_logging" = 1 ]; then export DXVK_LOG_LEVEL=info D9MT_PROFILE=1; fi
+    if [ "$debug_logging" = 1 ]; then
+      WINEDEBUG+=,warn+rawmouse
+      export DXVK_LOG_LEVEL=info D9MT_PROFILE=1
+    fi
     export D9MT_AIR_CACHE="$cache/d9mt/air-cache.sqlite3" D9MT_PSO_ARCHIVE_DIR="$cache/d9mt/pso"
     export D9MT_STATE_CACHE="$cache/d9mt/state" D9MT_STATE_CACHE_MAX=2048
     seed=$engine/d9mt/swtor-seed-common.d9mtstate

@@ -36,10 +36,11 @@ final class SWTORSessionMonitor: NSObject {
   }
 
   deinit {
-    DistributedNotificationCenter.default().removeObserver(self)
-    NotificationCenter.default.removeObserver(self)
     poll?.cancel()
     clock?.cancel()
+    NSWorkspace.shared.notificationCenter.removeObserver(self)
+    DistributedNotificationCenter.default().removeObserver(self)
+    NotificationCenter.default.removeObserver(self)
   }
 
   func openLauncher(_ url: URL, focus: Int) async throws {
