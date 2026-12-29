@@ -55,10 +55,10 @@ FX_ALL="backend-030 session-report session-report-dx12 job-sandbox eval-exit kit
 FX_GROUPS_PORTABLE="backend-030 session-report session-report-dx12 job-sandbox eval-exit kit-lock release-receipt version-table prebuilt-lock wrapper-arm64 collect-logs-030 som-shim"
 FX_GROUPS_MACOS="field-kit system-reports exception-ports stage"
 FX_GROUPS_BOTH="self appcast-030"
-split="$(printf '%s\n' $FX_GROUPS_PORTABLE $FX_GROUPS_MACOS $FX_GROUPS_BOTH | sort)"
-if [ "$split" != "$(printf '%s\n' $FX_ALL | sort -u)" ]; then
+split="$(printf '%s\n' $FX_GROUPS_PORTABLE $FX_GROUPS_MACOS $FX_GROUPS_BOTH | LC_ALL=C sort)"
+if [ "$split" != "$(printf '%s\n' $FX_ALL | LC_ALL=C sort -u)" ]; then
   echo "each group must be in exactly one of FX_GROUPS_PORTABLE, FX_GROUPS_MACOS and FX_GROUPS_BOTH; not so:" \
-    "$(printf '%s\n' "$split" $FX_ALL | sort | uniq -c | awk '$1 != 2 { printf "%s ", $2 }')" >&2
+    "$(printf '%s\n' "$split" $FX_ALL | LC_ALL=C sort | LC_ALL=C uniq -c | awk '$1 != 2 { printf "%s ", $2 }')" >&2
   exit 2
 fi
 case $ONLY in
