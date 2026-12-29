@@ -76,7 +76,7 @@ jobs:
         run: ./build.sh
 
       - name: Test launcher model
-        run: '"dist/SWTOR on Mac.app/Contents/MacOS/SWTORonMac" --test-model'
+        run: ./build.sh --test-model
 
       - name: Render launcher previews
         run: scripts/render-launcher-kit.sh "$RUNNER_TEMP/launcher-kit-previews"

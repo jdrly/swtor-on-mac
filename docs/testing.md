@@ -47,7 +47,8 @@ to use my installation again.
 `som.sh` takes `SWTOR_ON_MAC_ROOT=/abs/dir` (every path, official install included, under that
 directory) and `SWTOR_ON_MAC_DRY_RUN=1` (print the changes, make none). The app passes both on,
 so `SWTOR_ON_MAC_ROOT=/tmp/x "SWTOR on Mac.app/Contents/MacOS/SWTORonMac"` shows the window for
-a sandbox. I use `SWTORonMac --test-model` for 0.3. It runs temporary backend scripts,
+a sandbox. After building 0.3, I run `./build.sh --test-model`. I compile the tests into a
+temporary app that uses the built app’s resources and frameworks. It runs temporary backend scripts,
 checks the launcher stages, settings, Sparkle hold and Play failures, and reads the bundled
 licenses. In sandbox mode I suppress activation and launch of the official app.
 

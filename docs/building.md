@@ -4,7 +4,7 @@ I use my M5 Max for development builds and headless tests. I run
 `scripts/verify.sh --scope full` to check the launcher with fixture components.
 For the same Xcode 27 build as CI I run `SWTOR_ON_MAC_STANDIN=1 ./build.sh`.
 
-On every pull request and push to `main`, I run `lint` and the portable Bash 3.2
+On every pull request and on pushes to `main` and `0.3`, I run `lint` and the portable Bash 3.2
 fixtures on GitHub's Linux runners. I require both to pass for `gate`. For public
 releases and pin checks I can start the [Depot Mac build](../.depot/workflows/checks.yml)
 manually with `workflow_dispatch` to check the app, model, previews and Mac fixtures. I keep
