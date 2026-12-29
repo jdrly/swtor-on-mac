@@ -255,7 +255,7 @@ mkdir -p "$UPDATES"
 rm -f "$UPDATES/${DMG##*/}"
 cp -c "$DMG" "$UPDATES/"
 kept=()
-while IFS= read -r v; do kept+=("$v"); done < <(ls "$UPDATES" | sed -n 's/^SWTOR-on-Mac-\(.*\)\.dmg$/\1/p' | sort -V)
+while IFS= read -r v; do kept+=("$v"); done < <(ls "$UPDATES" | sed -n 's/^SWTOR-on-Mac-\(.*\)\.dmg$/\1/p' | LC_ALL=C sort -V)
 for ((i = 0; i < ${#kept[@]} - 6; i++)); do rm -f "$UPDATES/SWTOR-on-Mac-${kept[i]}.dmg"; done
 feed="$OUT/feed"
 rm -rf "$feed"

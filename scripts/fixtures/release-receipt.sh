@@ -70,6 +70,31 @@ EOF
   }
 
   rr_rel rc
+  mkdir -p "$FX_ASSETS"
+  cp "$dir/rc/SWTOR-on-Mac-$v.dmg" "$dir/rc/SWTOR-on-Mac-$v-from-9.8.6.delta" "$dir/rc/appcast.xml" "$FX_ASSETS/"
+  if command -v sha256sum >/dev/null; then
+    local bin="$dir/sha256-only" tool
+    mkdir "$bin"
+    cp "$dir/rc/RECEIPT" "$dir/original"
+    for tool in awk cat cp cut dirname git grep head ls mktemp mv rm sed sha256sum tr; do
+      ln -s "$(command -v "$tool")" "$bin/$tool"
+    done
+    cat >"$bin/sort" <<'EOF'
+#!/bin/bash
+[ "$LC_ALL" = C ] || exit 1
+exec /usr/bin/sort "$@"
+EOF
+    chmod 755 "$bin/sort"
+    if out=$(cd "$g" && export PATH="$bin:$dir/bin" LC_ALL=en_US.UTF-8 &&
+      "$BASH" "$rr" write "$dir/rc" "release-notes/$v.md" 2>&1 &&
+      "$BASH" "$rr" verify "$dir/rc" --commit feature --notes "release-notes/$v.md" 2>&1 &&
+      "$BASH" "$rr" verify "$dir/rc" --release "v$v" 2>&1) && cmp "$dir/original" "$dir/rc/RECEIPT"; then
+      ok "release-receipt: sha256sum alone and bytewise asset comparison under en_US.UTF-8"
+    else
+      printf '%s\n' "$out"
+      bad "release-receipt: sha256sum alone under en_US.UTF-8"
+    fi
+  fi
   check "release-receipt: the receipt holds only its fields, no home path, no user name" \
     eval '! grep -Ev "^(receipt 1|version [0-9.]+|build [0-9.]+|channel release|source [0-9a-f]+ clean|notes [0-9a-f]{64}|file [0-9a-f]{64} [A-Za-z0-9._-]+)$" "$dir/rc/RECEIPT" >/dev/null &&
       ! grep -qF -e "$HOME" -e "$dir" -e "/$(id -un)/" "$dir/rc/RECEIPT"'
@@ -154,8 +179,6 @@ EOF
     eval '! "$rr" gate "$dir/renotes" smoke pass >/dev/null 2>&1 && ! grep -q "^gate smoke" "$dir/renotes/RECEIPT"'
 
   # after publishing: the downloaded assets against the receipt
-  mkdir -p "$FX_ASSETS"
-  cp "$dir/rc/SWTOR-on-Mac-$v.dmg" "$dir/rc/SWTOR-on-Mac-$v-from-9.8.6.delta" "$dir/rc/appcast.xml" "$FX_ASSETS/"
   if out=$(PATH="$dir/bin:$PATH" "$rr" verify "$dir/rc" --release "v$v" --require-gate binary-diff) &&
     printf '%s\n' "$out" | piped -F "ok   SWTOR-on-Mac-$v.dmg"; then
     ok "release-receipt: the published assets pass, and verify names each file it compared"

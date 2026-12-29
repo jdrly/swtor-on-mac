@@ -38,19 +38,20 @@
 #
 # Exit status: 0 passed; 1 a check failed; 2 usage.
 set -euo pipefail
+export LC_ALL=C
 REPO=jdrly/swtor-on-mac
 HERE=$(cd "$(dirname "$0")" && pwd)
 APP_NAME="SWTOR on Mac.app"
+# shellcheck source=scripts/cache-env.sh
+. "$HERE/cache-env.sh"
 
 die() { echo "release-receipt: $*" >&2; exit 1; }
 usage() { sed -n '2,/^# Exit status:/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 fails=0
 ok() { echo "ok   $*"; }
 no() { echo "FAIL $*"; fails=$((fails + 1)); }
 
 gate_name() {
-  local LC_ALL=C
   case "$1" in ''|*[!a-z0-9-]*) die "a gate's name is lower-case letters, digits and -" ;; esac
 }
 
@@ -78,7 +79,7 @@ field() { sed -n "s/^$2 //p" "$1"; }
 # well_formed <receipt>: every line in the grammar above, and each single field exactly once
 well_formed() {
   local r=$1 k n bad
-  bad=$(LC_ALL=C grep -Ev '^(receipt 1|version [0-9][0-9A-Za-z.-]*|build [0-9][0-9.]*|channel (release|dev)|source ([0-9a-f]{40}|[0-9a-f]{64}) (clean|changed)|source unknown|notes [0-9a-f]{64}|file [0-9a-f]{64} [A-Za-z0-9._-]+|gate [a-z0-9-]+ (pass|fail) [0-9TZ:-]+)$' "$r" || true)
+  bad=$(grep -Ev '^(receipt 1|version [0-9][0-9A-Za-z.-]*|build [0-9][0-9.]*|channel (release|dev)|source ([0-9a-f]{40}|[0-9a-f]{64}) (clean|changed)|source unknown|notes [0-9a-f]{64}|file [0-9a-f]{64} [A-Za-z0-9._-]+|gate [a-z0-9-]+ (pass|fail) [0-9TZ:-]+)$' "$r" || true)
   [ -z "$bad" ] || { no "receipt: lines outside its format: $(printf '%s' "$bad" | head -3 | tr '\n' '|')"; return 1; }
   for k in receipt version build channel source notes; do
     n=$(grep -c "^$k " "$r" || true)
@@ -92,7 +93,7 @@ check_files() {
   local r=$1 d=$2 h name got
   while read -r _ h name; do
     if [ ! -f "$d/$name" ]; then no "$name: missing"; continue; fi
-    got=$(sha "$d/$name")
+    got=$(som_sha256_file "$d/$name")
     if [ "$got" = "$h" ]; then ok "$name $got"; else no "$name: sha256 $got, the receipt has $h"; fi
   done < <(grep '^file ' "$r")
 }
@@ -142,12 +143,12 @@ check_commit() {
   want_b=$(eval "$(sed -n '/^bundle_version() {$/,/^}$/p' "$HERE/../build.sh")"; bundle_version "$v" 2>&1) || want_b="(refused: $want_b)"
   [ "$want_b" = "$b" ] && ok "bundle_version $v = $b" || no "bundle_version $v is $want_b, the receipt has $b"
   if git cat-file -e "$rev:release-notes/$v.md" 2>/dev/null &&
-    [ "$(git show "$rev:release-notes/$v.md" | shasum -a 256 | cut -d' ' -f1)" = "$(field "$r" notes)" ]; then
+    [ "$(git show "$rev:release-notes/$v.md" | som_sha256_stdin)" = "$(field "$r" notes)" ]; then
     ok "release-notes/$v.md at $rev is the receipt's"
   else
     no "release-notes/$v.md at $rev isn't the receipt's notes"
   fi
-  if [ -f "$notes" ] && [ "$(sha "$notes")" = "$(field "$r" notes)" ]; then ok "the notes to upload ($notes) are the receipt's"
+  if [ -f "$notes" ] && [ "$(som_sha256_file "$notes")" = "$(field "$r" notes)" ]; then ok "the notes to upload ($notes) are the receipt's"
   else no "the notes to upload ($notes) aren't the receipt's"; fi
 }
 
@@ -183,9 +184,9 @@ case "$cmd" in
       echo "build $(sed -n 's/^build=//p' "$res/app.properties")"
       echo "channel $(sed -n 's/^channel=//p' "$res/app.properties")"
       echo "source $src"
-      echo "notes $(sha "$notes")"
+      echo "notes $(som_sha256_file "$notes")"
       for f in "$dir/SWTOR-on-Mac-$v.dmg" "$dir/SWTOR-on-Mac-$v"-from-*.delta "$dir/appcast.xml"; do
-        if [ -f "$f" ]; then echo "file $(sha "$f") ${f##*/}"; fi
+        if [ -f "$f" ]; then echo "file $(som_sha256_file "$f") ${f##*/}"; fi
       done
     } >"$tmp"
     # a notes edit: the same DMG and deltas keep the gate runs made on them
