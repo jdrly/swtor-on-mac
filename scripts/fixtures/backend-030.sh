@@ -45,6 +45,129 @@ REGEDIT4
 EOF
 }
 
+fx_030_fit() {
+  local users=$prefix/drive_c/users rel=AppData/Local/SWTOR/swtor/settings name=client_settings_DX12.ini
+  local ini=$users/$USER/$rel/$name stale=$users/crossover/$rel/$name log="$d/home/Library/Logs/SWTOR on Mac/fit-window.log"
+  local pair backup=$som/backup/$name state=$som/fit-dx12 link
+  local panel=0,0,1512,982,0,65,1512,917,32,38 external=-2560,0,2560,1440,-2560,50,2560,1390,0,25,1.0
+  local -x SWTOR_ON_MAC_TEST_SCREENS=0,0,1920,1080,0,50,1920,1030,0,25,2.0
+  mkdir -p "${ini%/*}" "${stale%/*}"
+  fx_030 ok prepare-play --skip-prewarm
+  check "first Play waits for the game to create settings" test ! -e "$ini"
+  echo '[Other]' >"$ini"
+  fx_030 ok prepare-play
+  check "no Renderer section stays intact" test "$(<"$ini")" = '[Other]'
+  printf '%s\r\n' '[Renderer]' 'WindowX = 0' 'WindowY = 65' 'Width = 1512' 'Height = 917' \
+    'NativeWidth = 1512' 'NativeHeight = 982' 'DX12_RenderWidth = 1512' 'DX12_RenderHeight = 917' \
+    'Other = Écran' '[Private]' 'Width = SecretCanary' >"$ini"
+  chmod 640 "$ini"
+  cp "$ini" "$stale"
+  ln "$ini" "$d/original.ini"
+  fx_030 ok settings-set retina 1
+  SWTOR_ON_MAC_TEST_SCREENS="" fx_030 ok prepare-play
+  check "no screen leaves the file alone" test "$ini" -ef "$d/original.ini"
+  fx_030 ok prepare-play --skip-prewarm
+  printf '%s\r\n' '[Renderer]' 'WindowX = 0' 'WindowY = 100' 'Width = 3840' 'Height = 2060' \
+    'NativeWidth = 3840' 'NativeHeight = 2160' 'DX12_RenderWidth = 3840' 'DX12_RenderHeight = 2060' \
+    'Other = Écran' '[Private]' 'Width = SecretCanary' >"$d/retina.ini"
+  check "Play fits only the active DX12 Renderer in backing pixels" cmp "$d/retina.ini" "$ini"
+  check "the stale profile stays untouched" cmp "$d/original.ini" "$stale"
+  check "I keep the original mode" test "$(stat -f %Lp "$ini")" = 640
+  check "I remember the visible area" grep -Fxq '3840 2060 2060' "$state"
+  check "private fit state" test "$(stat -f %Lp "$state")" = 600
+  ln "$ini" "$d/fitted.ini"
+  fx_030 ok prepare-play
+  check "second Play keeps the same inode" test "$ini" -ef "$d/fitted.ini"
+  check "already fitted" grep -q 'fitted already' "$log"
+  if grep -Eq 'NativePlayer|SecretCanary|AppData' "$log" "$out"; then bad "fit leaked private data"; fi
+  fx_030 ok settings-set retina 0
+  fx_030 ok prepare-play
+  sed 's/3840/1920/g;s/2060/1030/g;s/2160/1080/g;s/100/50/' "$d/retina.ini" >"$d/logical.ini"
+  check "DX12 switches to points" cmp "$d/logical.ini" "$ini"
+  fx_030 ok settings-set retina 1
+  fx_030 ok prepare-play
+  check "DX12 switches back to pixels" cmp "$d/retina.ini" "$ini"
+  check "one original backup across toggles" cmp "$d/original.ini" "$backup"
+  check "backup keeps its mode" test "$(stat -f %Lp "$backup")" = 640
+
+  printf '[Renderer]\nWindowX = -2560\nWindowY = 50\nWidth = 2560\nHeight = 1390\nNativeWidth = 1\nDX12_RenderWidth = 1280\nDX12_RenderHeight = 720' >"$ini"
+  fx_030 ok fit-window "$panel" "$external"
+  check "1x secondary screen keeps a lower render size and no final newline" test "$(<"$ini")" = \
+    $'[Renderer]\nWindowX = -2560\nWindowY = 50\nWidth = 2560\nHeight = 1390\nNativeWidth = 2560\nDX12_RenderWidth = 1280\nDX12_RenderHeight = 720'
+  fx_030 ok fit-window "$panel"
+  printf '[Renderer]\nWindowX = 0\nWindowY = 130\nWidth = 3024\nHeight = 1834\nNativeWidth = 3024\nDX12_RenderWidth = 1280\nDX12_RenderHeight = 720' >"$d/custom.ini"
+  check "legacy Retina screen fits around custom rendering" cmp "$d/custom.ini" "$ini"
+  printf '[Renderer]\nDX12_RenderWidth = 1920\nDX12_RenderHeight = 1030\n[Other]\nWidth = 2' >"$ini"
+  fx_030 ok fit-window 0,0,1920,1080,0,50,1920,1030
+  printf '[Renderer]\nDX12_RenderWidth = 3840\nDX12_RenderHeight = 2060\nWindowX = 0\nWindowY = 100\nWidth = 3840\nHeight = 2060\n[Other]\nWidth = 2' >"$d/added.ini"
+  check "opposite scale is not custom, and missing keys stay inside Renderer" cmp "$d/added.ini" "$ini"
+
+  local right=1512,0,1920,1080,1512,50,1920,1030,0,25,2
+  sed 's/WindowX = 0/WindowX = 3024/' "$d/added.ini" >"$ini"
+  fx_030 ok settings-set retina 0
+  SWTOR_ON_MAC_TEST_SCREENS="$panel $right" fx_030 ok prepare-play
+  check "the secondary display survives a change of scale" grep -Fxq 'WindowX = 1512' "$ini"
+  fx_030 ok settings-set retina 1
+  mv "${log%/*}" "$d/fit-logs"
+  ln -s "$d/fit-logs" "${log%/*}"
+  cp "$log" "$d/last-fit"
+  fx_030 ok prepare-play
+  check "fitting works without logs" cmp "$d/added.ini" "$ini"
+  check "linked logs stay untouched" cmp "$log" "$d/last-fit"
+  rm "${log%/*}"
+  mv "$d/fit-logs" "${log%/*}"
+
+  for link in "$ini" "$backup" "$state" "${ini%/*}"; do
+    mv "$link" "$d/linked"
+    ln -s "$d/linked" "$link"
+    SWTOR_ON_MAC_TEST_SCREENS=$panel fx_030 ok prepare-play
+    check "I refuse a linked ${link##*/}" test -L "$link"
+    rm "$link"
+    mv "$d/linked" "$link"
+    check "unsafe fit leaves settings intact" cmp "$d/added.ini" "$ini"
+  done
+  mv "$users/$USER" "$users/Another Player"
+  fx_030 ok fit-window "$panel"
+  check "fallback prefers a native profile" grep -Fxq 'Width = 3024' "$users/Another Player/$rel/$name"
+  rm -r "$users/Another Player"
+  fx_030 ok fit-window "$panel"
+  check "last resort fits crossover" grep -Fxq $'Width = 3024\r' "$stale"
+  rm -r "$users/crossover"
+
+  fx_030 ok settings-set renderer dx9
+  fx_030 ok settings-set native_fullscreen 1
+  ini=$users/$USER/$rel/client_settings.ini
+  mkdir -p "${ini%/*}"
+  printf '%s\n' '[renderer]' 'FullScreen = TRUE' 'D3DFullScreen = False' 'Width = 1512' 'Height = 982' 'NativeHeight = 982' >"$ini"
+  printf '%s\n' '[Software\\Wine\\Mac Driver\\NativeFullscreenNotchInsets] 123' '"InsetCount"=dword:00000001' \
+    '"InsetW0"=dword:000005e8' '"InsetH0"=dword:000003d6' '"InsetTopHalf0"=dword:00000047' >"$prefix/system.reg"
+  fx_030 ok fit-window "$panel"
+  check "DX9 uses the cached half-point notch" test "$(<"$ini")" = \
+    $'[renderer]\nFullScreen = TRUE\nD3DFullScreen = False\nWidth = 3024\nHeight = 1893\nNativeHeight = 1964\nWindowX = 0\nWindowY = 0'
+  rm "$prefix/system.reg"
+  fx_030 ok settings-set retina 0
+  fx_030 ok fit-window "$panel"
+  check "DX9 uses visible top in points without the cache" grep -Fxq 'Height = 944' "$ini"
+  fx_030 ok settings-set retina 1
+  fx_030 ok fit-window "$panel"
+  check "DX9 returns to backing pixels" grep -Fxq 'Height = 1888' "$ini"
+  fx_030 ok settings-set native_fullscreen 0
+  fx_030 ok fit-window "$panel"
+  check "DX9 restores full height without native fullscreen" grep -Fxq 'Height = 1964' "$ini"
+  fx_030 ok prepare-play
+  check "DX9 recognizes a fitted size after disconnect" grep -Fxq 'Width = 3840' "$ini"
+  for pair in 'true false 1280 720' 'false false 3840 2160' 'true true 3840 2160'; do
+    set -- $pair
+    printf '[Renderer]\nFullScreen = %s\nD3DFullScreen = %s\nWidth = %s\nHeight = %s\n' "$@" >"$ini"
+    cp "$ini" "$d/unchanged.ini"
+    fx_030 ok fit-window "$panel"
+    check "DX9 leaves $pair alone" cmp "$d/unchanged.ini" "$ini"
+  done
+  rm -r "$users/${USER:?}"
+  fx_030 ok settings-set renderer dx12
+  fx_030 ok settings-set retina 0
+}
+
 fx_030_import() {
   # With the packaged layout and no component override, Play runs the import and waits for Wine.
   cp -R "$1/backend" "$1/prebuilt.lock" "$d/"
@@ -895,6 +1018,7 @@ STANDIN
   ln "$prefix/mac-driver.reg" "$d/unchanged.reg"
   fx_030 ok prepare-play
   check "Play keeps matching settings" test "$prefix/mac-driver.reg" -ef "$d/unchanged.reg"
+  fx_030_fit
   fx_030_import "$1"
   if [ -x "$1/helpers/hold-launcher" ]; then
     fx_hold "$payload/hold-launcher"
