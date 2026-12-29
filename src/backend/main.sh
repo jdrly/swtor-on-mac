@@ -28,6 +28,8 @@ BACKEND="$(cd "$(dirname "$0")" && pwd)"
 . "$BACKEND/lib/lifecycle.sh"
 # shellcheck source=src/backend/lib/prewarm.sh
 . "$BACKEND/lib/prewarm.sh"
+# shellcheck source=src/backend/lib/fit_window.sh
+. "$BACKEND/lib/fit_window.sh"
 # shellcheck source=src/backend/lib/play.sh
 . "$BACKEND/lib/play.sh"
 
@@ -37,6 +39,7 @@ trap 'exit 1' HUP TERM INT
 exec 2>/dev/null
 command=${1:-}
 case "$command" in
+  fit-window) ;;
   prepare-play) [ "$#" = 1 ] || { [ "$#" = 2 ] && [ "$2" = --skip-prewarm ]; } || die "Unexpected argument" ;;
   settings-set) [ "$#" = 3 ] || die "Expected a key and value" ;;
   status|settings-get|install|repair|reset-prefix|migrate|rollback|uninstall)
@@ -66,6 +69,7 @@ case "$command" in
     check_session
     case "$command" in
       install|migrate|repair) install_backend "$command" ;;
+      fit-window) require_arm64; settings_load; shift; fit_window "$@" || true ;;
       prepare-play) prepare_play "${2:-}" ;;
       reset-prefix)
         check_floor
