@@ -94,7 +94,7 @@ fx_030_import() {
 
 fx_030_launch() {
   PATH="$d:$PATH" POWER=$1 HOME="$d/home" SWTOR_ON_MAC_TEST_FAULT="$fault" \
-    FEX_BLOCKMAP_DIR=old WINE_HEAT_PROF=1 WINE_HEAT_PROF_RAW=1 \
+    FEX_BLOCKMAP_DIR=old WINE_HEAT_PROF=1 WINE_HEAT_PROF_RAW=1 WINE_HEAT_PROF_GAME=old \
     WINE_HEAT_WAKE=skip WINE_HEAT_EXE=old FEX_DISKCACHE=1 D9MT_SCENE_SCALE=old D9MT_PROFILE=old \
     MULLION_SHADER_CACHE_PATH=old MULLION_USE_DEFAULT_METAL_CACHE=old DXMT_CACHE_DIR=old D9MT_STATE_CACHE=old \
     D9MT_STATE_CACHE_SEED=/inherited \
@@ -115,19 +115,25 @@ fx_030_reject() {
 
 fx_030_blockmap() {
   local fault="" logs=${receipt%/*} marker=$som/diag-blockmap
-  check "ordinary DX9 scrubs profiling" grep -Fxq "unset:unset:unset:1:$logs" "$d/home/profile"
+  check "ordinary DX9 scrubs profiling" grep -Fxq "unset:unset:unset:1:$logs:unset:unset" "$d/home/profile"
   touch "$marker"
   fx_030_launch Battery "$game"
   check "private block map" test "$(stat -f %Lp "$logs/blockmap")" = 700
-  check "verified DX9 profiling" grep -Fxq "$logs/blockmap:1:1:1:$logs/blockmap" "$d/home/profile"
-  for fault in FEX_BLOCKMAP_DIR WINE_HEAT_LOG missing-WINE_HEAT_PROF missing-WINE_HEAT_PROF_RAW missing-WINE_HEAT_COUNT; do
+  check "verified DX9 profiling targets GameThread" grep -Fxq "$logs/blockmap:1:1:1:$logs/blockmap:swtor.exe:GameThread" "$d/home/profile"
+  for fault in FEX_BLOCKMAP_DIR WINE_HEAT_LOG missing-WINE_HEAT_PROF missing-WINE_HEAT_PROF_RAW missing-WINE_HEAT_COUNT \
+      WINE_HEAT_EXE WINE_HEAT_PROF_GAME missing-WINE_HEAT_EXE missing-WINE_HEAT_PROF_GAME; do
     fx_030_reject "$game" blockmap
   done
   fault=""
+  mv "$som/env-arm64" "$d/real-env"
+  ln -s "$d/real-env" "$som/env-arm64"
+  fx_030_reject "$game" blockmap
+  rm "$som/env-arm64"
+  mv "$d/real-env" "$som/env-arm64"
   mv "$logs/wine.log" "$d/last-wine"
   ln -s "$d/last-wine" "$logs/wine.log"
   fx_030_launch Battery "$game"
-  check "failed log open disables all profiling" grep -Fxq unset:unset:unset:unset:unset "$d/home/profile"
+  check "failed log open disables all profiling" grep -Fxq unset:unset:unset:unset:unset:unset:unset "$d/home/profile"
   rm "$logs/wine.log"
   mv "$d/last-wine" "$logs/wine.log"
   fault=blockmap
@@ -136,7 +142,9 @@ fx_030_blockmap() {
   fx_030_reject "$game" blockmap
   rm "$logs/blockmap" "$marker"
   mv "$d/linked-map" "$logs/blockmap"
-  fx_030_reject "$game" blockmap
+  for fault in blockmap WINE_HEAT_EXE WINE_HEAT_PROF_GAME; do fx_030_reject "$game" blockmap; done
+  fault=WINE_HEAT_LOG
+  fx_030_reject "$game" WINE_HEAT_LOG
   fault=""
   fx_030_launch Battery "$game"
 }
@@ -288,8 +296,7 @@ fx_030_receipt() {
   check "no overlay in DX12 header" eval '! grep -q "^SWTOR on Mac overlay:" "${receipt%/*}/wine.log"'
   check "DX12 isolated shader folder" test -d "$cache/mullion/swtor_RC2.exe"
   touch "$som/diag-blockmap"
-  fault=blockmap
-  fx_030_reject "$game" blockmap
+  for fault in blockmap WINE_HEAT_EXE WINE_HEAT_PROF_GAME; do fx_030_reject "$game" blockmap; done
   rm "$som/diag-blockmap"
   fault=""
   fx_030_launch Battery "$game"
@@ -619,12 +626,13 @@ exe=rundll32.exe;dll_overrides=mscoree=' ] || exit 1
   else sed 's/^\[HKEY_CURRENT_USER\\/[/; s/\\/\\\\/g; s/\]$/] 1700000000/' >"$WINEPREFIX/pending"; fi
   exit 0
 fi
-[ -z "${WINE_HEAT_EXE+x}${FEX_DISKCACHE+x}${DXMT_TEST+x}${MULLION_CONFIG+x}" ] || exit 1
+[ -z "${FEX_DISKCACHE+x}${DXMT_TEST+x}${MULLION_CONFIG+x}" ] || exit 1
 [ -z "${DXVK_TEST+x}${DXVK_CONFIG_FILE+x}" ] || exit 1
 [ -z "${SWTOR_OVERLAY+x}${D9MT_OVERLAY_SCALE+x}" ] || exit 1
 case "$1" in *swtor.exe) ;; *) [ -z "${DXVK_CONFIG+x}${!D9MT_OVERLAY*}" ] || exit 1 ;; esac
 echo "${D9MT_OVERLAY:-}:${D9MT_OVERLAY_POS:-}:${D9MT_OVERLAY_OFFSET:-}:${MTL_HUD_ENABLED:-}" >"$HOME/overlay"
-echo "${FEX_BLOCKMAP_DIR-unset}:${WINE_HEAT_PROF-unset}:${WINE_HEAT_PROF_RAW-unset}:${WINE_HEAT_COUNT-unset}:${WINE_HEAT_LOG-unset}" >"$HOME/profile"
+printf '%s:%s:%s:%s:%s:%s:%s\n' "${FEX_BLOCKMAP_DIR-unset}" "${WINE_HEAT_PROF-unset}" "${WINE_HEAT_PROF_RAW-unset}" \
+  "${WINE_HEAT_COUNT-unset}" "${WINE_HEAT_LOG-unset}" "${WINE_HEAT_EXE-unset}" "${WINE_HEAT_PROF_GAME-unset}" >"$HOME/profile"
 echo "$$" >"$HOME/pid"
 echo "${D9MT_STATE_CACHE_SEED-unset}" >"$HOME/seed"
 printf '%s\n' "${WINE_COMPATDB:-}" >"$HOME/rules"

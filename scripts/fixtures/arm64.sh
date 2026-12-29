@@ -45,9 +45,10 @@ exe=rundll32.exe;dll_overrides=mscoree=' ] &&
       missing-*) unset "${SWTOR_ON_MAC_TEST_FAULT#missing-}" ;;
       blockmap)
         export FEX_BLOCKMAP_DIR="$HOME/Library/Logs/SWTOR on Mac/blockmap"
+        export WINE_HEAT_EXE=swtor.exe WINE_HEAT_PROF_GAME=GameThread
         export WINE_HEAT_LOG="$FEX_BLOCKMAP_DIR" WINE_HEAT_COUNT=1 WINE_HEAT_PROF=1 WINE_HEAT_PROF_RAW=1 ;;
       FEX_DISKCACHE) export FEX_DISKCACHE=1 ;;
-      FEX_*|WINE_HEAT_APFLG|WINE_HEAT_LOG) export "$SWTOR_ON_MAC_TEST_FAULT=wrong" ;;
+      FEX_*|WINE_HEAT_APFLG|WINE_HEAT_LOG|WINE_HEAT_EXE|WINE_HEAT_PROF_GAME) export "$SWTOR_ON_MAC_TEST_FAULT=wrong" ;;
       WINE_HEAT_WAKE) unset WINE_HEAT_WAKE ;;
       WINE_COMPATDB_FILE) export WINE_COMPATDB_FILE=old ;;
       modeset) export WINE_COMPATDB="${WINE_COMPATDB/false/true}" ;;
@@ -79,6 +80,12 @@ fx_wrapper_arm64() {
   local som="$d/Library/Application Support/SWTOR on Mac" logs="$d/Library/Logs/SWTOR on Mac"
   local engine="$som/engine-arm64" cache="$d/Library/Caches/SWTOR on Mac/arm64"
   local bin="$engine/wine.app/Contents/SharedSupport/wine/bin"
+  mkdir -p "$d/bin" "$d/bin-real"
+  cp "$wrapper" "$d/bin/wine-preloader"
+  printf '%s\n' '#!/bin/bash' '[ -z "${WINE_HEAT_EXE+x}${WINE_HEAT_PROF_GAME+x}" ]' >"$d/bin-real/wine-preloader"
+  chmod +x "$d/bin-real/wine-preloader"
+  check "fallback clears inherited sampler targets" env HOME="$d" WINE_HEAT_EXE=old WINE_HEAT_PROF_GAME=old \
+    "$BASH" "$d/bin/wine-preloader" wine64 swtor.exe
   mkdir -p "$bin" "$som/prefix-arm64/drive_c" "$som/gamemode/Star Wars - The Old Republic.app"
   fx_hold "$engine/hold-launcher"
   cp "$1/backend/blockmap.sh" "$engine/"
@@ -98,7 +105,7 @@ echo "${WINE_MAC_APP_BUNDLE:-}:${WINE_MAC_APP_BUNDLE_ID:-}:${WINE_MAC_APP_ICON:-
 echo "${WINE_MAC_STEAM_OVERLAY+x}:$WINEDEBUG" >"$HOME/debug"
 [ -z "${DXMT_CACHE_DIR+x}${WINE_COMPATDB_FILE+x}" ] || exit 1
 printf '%s\n' "$WINE_COMPATDB" >"$HOME/rules"
-[ -z "${WINE_HEAT_EXE+x}${WINE_HEAT_PROF+x}${WINE_HEAT_PROF_RAW+x}${FEX_BLOCKMAP_DIR+x}" ] || exit 1
+[ -z "${WINE_HEAT_EXE+x}${WINE_HEAT_PROF_GAME+x}${WINE_HEAT_PROF+x}${WINE_HEAT_PROF_RAW+x}${FEX_BLOCKMAP_DIR+x}" ] || exit 1
 echo "${WINE_HEAT_WAKE-unset}:${WINE_HEAT_COUNT-unset}:${WINE_HEAT_LOG-unset}" >"$HOME/heat"
 for key in "${!FEX_@}" "${!WINE_HEAT_APFLG@}"; do
   case "$key" in FEX_HARDWARE_TSO|FEX_APP_DATA_LOCATION) continue ;; esac
@@ -118,7 +125,7 @@ STUB
   echo 'exe=*;emulate_modeset=false
 exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
   local pair
-  local -a inherited=(FEX_DISKCACHE=1 FEX_BLOCKMAP_DIR=old WINE_HEAT_PROF_RAW=1)
+  local -a inherited=(FEX_DISKCACHE=1 FEX_BLOCKMAP_DIR=old WINE_HEAT_PROF_RAW=1 WINE_HEAT_PROF_GAME=old)
   for pair in "${FX_GAME_JIT[@]}"; do inherited+=("${pair%%=*}=old"); done
   printf '%s\n' "${FX_GAME_JIT[@]}" | LC_ALL=C sort >"$d/expected-jit"
   touch "$som/diag-blockmap"
