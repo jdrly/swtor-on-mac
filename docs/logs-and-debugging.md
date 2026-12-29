@@ -12,11 +12,16 @@ and `wine.log`. I use the **DX9 pipeline seed** row in the session report to
 check which seed I supplied. I check d9mt's own log for what it used. With `--skip`
 I leave out early samples, including hitches and memory peaks.
 
-For both clients I check `launch-receipt.txt` for `FEX_FOLDCFGDISPATCH=1`.
-I stop the launch if the setting is missing or changed. The receipt confirms
-what I passed to FEX. I check the FEX build separately because the pinned
-`361851d8` ignores the setting. My local `0.3.0-dev.6` build supports
-[CFG dispatch folding](adr/0010-mach9-arm64.md).
+For both clients I record the [game-only JIT settings](adr/0010-mach9-arm64.md)
+in `launch-receipt.txt`. I check for `FEX_X87REDUCEDPRECISION=1`,
+`FEX_INITIALCODEBUFFERMB=128` and `FEX_FOLDCFGDISPATCH=1` when comparing
+sessions. I also check that `FEX_HOSTFEATURES=enableapflg` and
+`WINE_HEAT_APFLG=1` appear together. I stop the launch if any required setting
+is missing or changed, or if `FEX_DISKCACHE` is set.
+
+I use the receipt to confirm what I passed to FEX and Wine. I check the
+component builds separately to see which options they support. For example,
+the pinned FEX build `361851d8` ignores CFG dispatch folding.
 
 ## What Collect Logs collects
 

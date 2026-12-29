@@ -1,4 +1,16 @@
 # shellcheck shell=bash
+FX_GAME_JIT=(
+  FEX_HARDWARETSOSYSCALLS=keep FEX_FOLDCFGDISPATCH=1
+  FEX_X87REDUCEDPRECISION=1 FEX_INITIALCODEBUFFERMB=128 FEX_DYNAMICL1CACHE=0
+  FEX_HOSTFEATURES=enableapflg WINE_HEAT_APFLG=1
+  FEX_RETURNLOOKUPOUTOFLINE=1 FEX_GUESTADDRESSLITERALS=1 FEX_EXITFPCRCHECK=afp
+  FEX_FOLDBRANCHPASTMARKERS=1 FEX_SKIPRETURNSITESUSPENDCHECK=1 FEX_ABIFLAGS=both
+  FEX_LOOKUPCACHEUNMARKFIRST=1 FEX_EXITDOORBELLFROMFRAME=1
+  FEX_INLINECALLS_SMALL=16 FEX_INLINECALLS_FALLTHROUGH=1 FEX_INLINERETELIDE=1
+  FEX_MEMCPYTAIL=1 FEX_BITTESTFOLD=1 FEX_COPYPROP=1 FEX_TIGHT_CAS=1
+  FEX_INDIRECTCALLCACHE=1 FEX_SUSPENDWITHOUTPOLL=1
+)
+
 fx_game_rules() {
   printf '%s\n' 'exe=*;emulate_modeset=false' 'exe=rundll32.exe;dll_overrides=mscoree=' \
     'exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe;env=MULLION_USE_DEFAULT_METAL_CACHE=1' \
@@ -18,10 +30,11 @@ try:
 except BlockingIOError:
     raise SystemExit(1)' ;;
   --start-session)
+    unset FEX_HARDWARE_TSO FEX_APP_DATA_LOCATION
     [ "$WINE_COMPATDB" = 'exe=*;emulate_modeset=false
 exe=rundll32.exe;dll_overrides=mscoree=' ] &&
     [ -z "${!D9MT_*}${SWTOR_OVERLAY+x}${DXVK_CONFIG+x}" ] &&
-    [ -z "${WINE_COMPATDB_FILE+x}${FEX_HARDWARETSOSYSCALLS+x}${FEX_FOLDCFGDISPATCH+x}${!WINE_HEAT_*}" ] &&
+    [ -z "${WINE_COMPATDB_FILE+x}${!FEX_*}${!WINE_HEAT_*}" ] &&
     [ -z "${WINE_MAC_APP_NAME:-}${MTL_HUD_ENABLED+x}${SWTOR_GAME_MODE+x}${WINEDLLOVERRIDES:-}${WINE_MAC_STEAM_OVERLAY+x}" ] && [ "$WINEDEBUG" = -all ] ;;
   --run-game)
     shift 3
@@ -29,8 +42,10 @@ exe=rundll32.exe;dll_overrides=mscoree=' ] &&
     unset SWTOR_ATTEMPT_ID
     case "${SWTOR_ON_MAC_TEST_FAULT:-}" in
       WINE_MAC_STEAM_OVERLAY) export WINE_MAC_STEAM_OVERLAY=1 ;;
-      FEX_FOLDCFGDISPATCH) export FEX_FOLDCFGDISPATCH=0 ;;
-      FEX_HARDWARETSOSYSCALLS|WINE_HEAT_WAKE) unset "$SWTOR_ON_MAC_TEST_FAULT" ;;
+      missing-*) unset "${SWTOR_ON_MAC_TEST_FAULT#missing-}" ;;
+      FEX_DISKCACHE) export FEX_DISKCACHE=1 ;;
+      FEX_*|WINE_HEAT_APFLG) export "$SWTOR_ON_MAC_TEST_FAULT=wrong" ;;
+      WINE_HEAT_WAKE) unset WINE_HEAT_WAKE ;;
       WINE_COMPATDB_FILE) export WINE_COMPATDB_FILE=old ;;
       modeset) export WINE_COMPATDB="${WINE_COMPATDB/false/true}" ;;
       duplicate) export WINE_COMPATDB='exe=*;emulate_modeset=false
@@ -81,8 +96,10 @@ echo "${WINE_MAC_STEAM_OVERLAY+x}:$WINEDEBUG" >"$HOME/debug"
 printf '%s\n' "$WINE_COMPATDB" >"$HOME/rules"
 [ -z "${WINE_HEAT_EXE+x}${WINE_HEAT_PROF+x}" ] || exit 1
 echo "${WINE_HEAT_WAKE-unset}:${WINE_HEAT_COUNT-unset}:${WINE_HEAT_LOG-unset}" >"$HOME/heat"
-echo "${FEX_HARDWARETSOSYSCALLS-unset}" >"$HOME/syscalls"
-echo "${FEX_FOLDCFGDISPATCH-unset}" >"$HOME/fold"
+for key in "${!FEX_@}" "${!WINE_HEAT_APFLG@}"; do
+  case "$key" in FEX_HARDWARE_TSO|FEX_APP_DATA_LOCATION) continue ;; esac
+  printf '%s=%s\n' "$key" "${!key}"
+done | LC_ALL=C sort >"$HOME/jit"
 case "$1:$2" in start.exe:/exec|start:/unix) echo started; shift 2 ;; esac
 [ "$2" = "--session=SecretCanary" ] || exit 1
 echo "${WINE_MACDRV_MOUSE_SCALE:-}:${DXVK_LOG_LEVEL:-}:${D9MT_PROFILE:-}" >"$HOME/driver"
@@ -96,23 +113,25 @@ STUB
   fx_game_rules >"$d/game-rules"
   echo 'exe=*;emulate_modeset=false
 exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
-  for exe in reg.exe swtor.exe swtor_RC2.exe; do
-    WINE_COMPATDB=old WINE_COMPATDB_FILE=old FEX_HARDWARETSOSYSCALLS=old FEX_FOLDCFGDISPATCH=0 \
+  local pair
+  local -a inherited=(FEX_DISKCACHE=1)
+  for pair in "${FX_GAME_JIT[@]}"; do inherited+=("${pair%%=*}=old"); done
+  printf '%s\n' "${FX_GAME_JIT[@]}" | LC_ALL=C sort >"$d/expected-jit"
+  for exe in reg.exe launcher.exe rundll32.exe d9mt-prewarm.exe swtor.exe swtor_RC2.exe; do
+    WINE_COMPATDB=old WINE_COMPATDB_FILE=old \
       WINE_HEAT_WAKE=skip WINE_HEAT_COUNT=detail WINE_HEAT_LOG=old WINE_HEAT_EXE=old WINE_HEAT_PROF=1 \
       HOME=$d WINE_MAC_STEAM_OVERLAY=1 WINEDLLOVERRIDES=old WINE_MAC_APP_NAME=old DXVK_LOG_LEVEL=old D9MT_PROFILE=1 \
-      "$BASH" "$wrapper" wine64 "C:\\$exe" --session=SecretCanary swtor.exe >"$d/stdout"
+      env "${inherited[@]}" "$BASH" "$wrapper" wine64 "C:\\$exe" --session=SecretCanary swtor.exe >"$d/stdout"
     debug=-all,warn+nativefs
-    if [ "$exe" = reg.exe ]; then
+    if [ "$exe" != swtor.exe ] && [ "$exe" != swtor_RC2.exe ]; then
       debug=-all
       check "helper inherits only the session rules" cmp "$d/session-rule" "$d/rules"
       check "helper clears inherited heat settings" grep -Fxq unset:unset:unset "$d/heat"
-      check "helper clears syscall policy" grep -Fxq unset "$d/syscalls"
-      check "helper clears CFG dispatch folding" grep -Fxq unset "$d/fold"
+      check "$exe clears inherited game JIT settings" cmp /dev/null "$d/jit"
     else
       check "$exe gets the session and both game rules" cmp "$d/game-rules" "$d/rules"
       check "$exe requests eventcount without counters" grep -Fxq eventcount:unset:unset "$d/heat"
-      check "$exe keeps TSO across syscalls" grep -Fxq keep "$d/syscalls"
-      check "$exe requests CFG dispatch folding" grep -Fxq 1 "$d/fold"
+      check "$exe gets only the expected game JIT settings" cmp "$d/expected-jit" "$d/jit"
     fi
     check "$exe clears the Steam overlay" grep -q '^:' "$d/debug"
     check "$exe fullscreen diagnostics" grep -q ":$debug$" "$d/debug"
@@ -120,7 +139,7 @@ exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
     check "$exe clears inherited debug controls" grep -q '::$' "$d/driver"
     {
       printf '%s\n' "C:\\$exe" 1 "$cache/fex"
-      if [ "$exe" = reg.exe ]; then
+      if [ "$exe" != swtor.exe ] && [ "$exe" != swtor_RC2.exe ]; then
         printf '%s\n' no "" "" "" d3d9=b "" ""
       else
         printf '%s\n' 1 "Star Wars - The Old Republic" "$som/gamemode/Star Wars - The Old Republic.app" cz.jandrly.swtoronmac.swtor
@@ -183,7 +202,7 @@ exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
   for form in start.exe:/exec start:/unix; do
     HOME=$d "$BASH" "$wrapper" wine64 "${form%:*}" "${form#*:}" "$d/swtor.exe" --session=SecretCanary
     check "$form gets the same rules" cmp "$d/game-rules" "$d/rules"
-    check "$form keeps TSO across syscalls" grep -Fxq keep "$d/syscalls"
+    check "$form preserves game JIT settings" cmp "$d/expected-jit" "$d/jit"
     check "$form preserves the same DX12 launch" cmp "$d/expected" "$d/out"
   done
   rmdir "$cache/mullion/swtor_RC2.exe"
