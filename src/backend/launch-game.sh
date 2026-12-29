@@ -81,8 +81,8 @@ exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=
 exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe' ] || reject WINE_COMPATDB
 [ -z "${WINE_MAC_STEAM_OVERLAY+x}" ] || reject WINE_MAC_STEAM_OVERLAY
 [ -z "${DXVK_CONFIG_FILE+x}" ] || reject DXVK_CONFIG_FILE
-cap='unset'
-seed=d9mt/swtor-seed-common.d9mtstate
+config_summary='unset'
+seed_present=0
 if [ "$game" = swtor.exe ]; then
   [ "${WINEDLLOVERRIDES:-}" = d3d9=n,b ] || reject WINEDLLOVERRIDES
   [ "${D9MT_FPS_CAP:-}" = "$fps" ] || reject D9MT_FPS_CAP
@@ -117,9 +117,11 @@ if [ "$game" = swtor.exe ]; then
   [ -z "${!MULLION_*}" ] || reject Mullion
   state=$cache/d9mt/state
   [ "${D9MT_STATE_CACHE:-}" = "$state" ] && [ "${D9MT_STATE_CACHE_MAX:-}" = 2048 ] || reject D9MT_STATE_CACHE
+  seed=d9mt/swtor-seed-common.d9mtstate
   safe_path "$engine/$seed" || reject D9MT_STATE_CACHE_SEED
   if [ -e "$engine/$seed" ]; then
     [ "${D9MT_STATE_CACHE_SEED:-}" = "$engine/$seed" ] && [ -f "$engine/$seed" ] || reject D9MT_STATE_CACHE_SEED
+    seed_present=1
   else
     [ -z "${D9MT_STATE_CACHE_SEED+x}" ] || reject D9MT_STATE_CACHE_SEED
   fi
@@ -140,18 +142,33 @@ else
   [ "${MULLION_USE_DEFAULT_METAL_CACHE:-}" = 1 ] || reject MULLION_USE_DEFAULT_METAL_CACHE
   echo mullion_cache=isolated >>"$tmp"
   [ -z "${MULLION_CONFIG+x}" ] || reject MULLION_CONFIG
-  if [ "$fps" = 0 ]; then
+  seed=mullion/swtor-dx12-seed.bin
+  case "$engine/$seed" in
+    [!/]*|*[[:cntrl:]]*|*'"'*|*\\*|*/../*|*/./*) reject dx12_pipeline_seed ;;
+  esac
+  safe_path "$engine/$seed" || reject dx12_pipeline_seed
+  options=()
+  if [ "$fps" != 0 ]; then
+    config_summary="d3d12.preferredMaxFrameRate = $fps"
+    options+=("$config_summary")
+  fi
+  if [ -e "$engine/$seed" ]; then
+    [ -f "$engine/$seed" ] && [ -s "$engine/$seed" ] || reject dx12_pipeline_seed
+    seed_present=1
+    options+=("d3d12.pipelineList = \"Z:$engine/$seed\"")
+    if [ "$fps" = 0 ]; then config_summary=d3d12.pipelineList; fi
+  fi
+  if [ "${#options[@]}" = 0 ]; then
     [ -z "${MULLION_CONFIG_FILE+x}" ] && [ ! -e "$config" ] && [ ! -L "$config" ] || reject MULLION_CONFIG_FILE
   else
-    cap="d3d12.preferredMaxFrameRate = $fps"
     [ "${MULLION_CONFIG_FILE:-}" = "Z:$config" ] && [ -f "$config" ] && [ ! -L "$config" ] &&
-      printf '%s\n' "$cap" | cmp -s - "$config" || reject MULLION_CONFIG_FILE
+      printf '%s\n' "${options[@]}" | cmp -s - "$config" || reject MULLION_CONFIG_FILE
   fi
 fi
 printf '%s\n' "WINE_COMPATDB=$WINE_COMPATDB" "WINEDLLOVERRIDES=$WINEDLLOVERRIDES" \
   "FEX_HARDWARE_TSO=$FEX_HARDWARE_TSO" "${jit[@]}" "WINE_HEAT_WAKE=$WINE_HEAT_WAKE" \
   "D9MT_FPS_CAP=${D9MT_FPS_CAP-unset}" \
-  "D9MT_SCENE_SCALE=${D9MT_SCENE_SCALE-unset}" "MULLION_CONFIG_FILE=$cap" >>"$tmp"
+  "D9MT_SCENE_SCALE=${D9MT_SCENE_SCALE-unset}" "MULLION_CONFIG_FILE=$config_summary" >>"$tmp"
 
 # Wine may put a builtin or placeholder signature just after the DOS header.
 check_d3dx() {
@@ -182,7 +199,7 @@ check_files() (
     "$lib"/aarch64-windows/{d3dx9_43,libarm64ecfex,xtajit64,d9mtmetal}.dll
     "$dxmt"/aarch64-unix/winemetal.so "$dxmt"/aarch64-windows/{d3d12,d3d12core,dxgi,winemetal,d3d11,d3d10core}.dll
     ../prefix-arm64/drive_c/windows/system32/d3d9.dll)
-  if [ -n "${D9MT_STATE_CACHE_SEED+x}" ]; then files+=("$seed"); fi
+  if [ "$seed_present" = 1 ]; then files+=("$seed"); fi
   for file in "${files[@]}"; do
     [ -f "$file" ] && [ ! -L "$file" ] || { echo "missing or linked: $file"; exit 1; }
   done
@@ -221,12 +238,11 @@ check_files() (
       }
     }
     END {
-      if (game == "swtor.exe") {
-        present = (actual != "")
-        if (failed || bundledCount+0 != present || installedCount+0 != present || payloadCount+0 != present ||
-            actual != bundled || actual != payload) failed = 1
-        else print "state_cache_seed=" (present ? "bundled:" substr(actual, 1, 12) : "none")
-      }
+      present = (actual != "")
+      label = (game == "swtor.exe" ? "state_cache_seed=" : "dx12_pipeline_seed=")
+      if (failed || bundledCount+0 != present || installedCount+0 != present || payloadCount+0 != present ||
+          actual != bundled || actual != payload) failed = 1
+      else print label (present ? "bundled:" substr(actual, 1, 12) : "none")
       # I ship the WOW64 DLL in the payload but leave the Mach9 WOW64 runtime alone.
       if (!wow || wow != staged["libwow64fex.dll"]) failed = 1
       else print wow "  payload/libwow64fex.dll"

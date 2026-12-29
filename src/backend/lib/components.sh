@@ -85,6 +85,10 @@ stage_components() {
       END { if (hash && !seen) exit 1 }
     ' "$WORK/payload" "$SOURCE/MANIFEST" || die "DX12 seed mismatch"
     mkdir "$tree"
+    if [ -f "$SOURCE/$dx12_seed" ]; then
+      mkdir -p "$tree/mullion"
+      install -m 644 "$SOURCE/$dx12_seed" "$tree/$dx12_seed"
+    fi
     if [ -e "$SOURCE/$seed" ]; then
       [ -f "$SOURCE/$seed" ] && [ -s "$SOURCE/$seed" ] || die "Invalid DX9 seed"
       mkdir "$tree/d9mt"

@@ -158,17 +158,6 @@ fx_030_seed() {
   fault=D9MT_STATE_CACHE_SEED
   fx_030_reject "$game" "$fault"
   fault=""
-  local dx12_seed=mullion/swtor-dx12-seed.bin
-  echo fixture12 >"$payload/$dx12_seed"
-  fx_030 fail repair
-  check "unlisted DX12 seed refused" grep -Fxq '@error DX12 seed mismatch' "$out"
-  "$BASH" scripts/stage-components.sh --after-signing "$payload"
-  fx_030 ok repair
-  check "DX12 seed stays in the bundle" test ! -e "$som/engine-arm64/$dx12_seed"
-  rm "$payload/$dx12_seed"
-  fx_030 fail repair
-  check "missing DX12 seed refused" grep -Fxq '@error DX12 seed mismatch' "$out"
-  "$BASH" scripts/stage-components.sh --after-signing "$payload"
   echo fixture >"$payload/$seed"
   fx_030 fail repair
   check "unlisted seed refused" grep -Fxq '@error DX9 seed mismatch' "$out"
@@ -203,6 +192,58 @@ fx_030_seed() {
   rm "${staged%/*}"
   mv "$d/linked" "${staged%/*}"
   fx_030_launch Battery "$game"
+}
+
+fx_030_dx12_seed() {
+  local seed=mullion/swtor-dx12-seed.bin fault="" hash
+  local staged=$som/engine-arm64/$seed
+  check "uncapped without a DX12 seed" grep -Fxq dx12_pipeline_seed=none "$receipt"
+  echo fixture12 >"$payload/$seed"
+  fx_030 fail repair
+  check "unlisted DX12 seed refused" grep -Fxq '@error DX12 seed mismatch' "$out"
+  "$BASH" scripts/stage-components.sh --after-signing "$payload"
+  fx_030 ok repair
+  check "Repair adds the DX12 seed" cmp "$payload/$seed" "$staged"
+  check "installed seed mode" test "$(stat -f %Lp "$staged")" = 644
+  echo updated >"$payload/$seed"
+  fx_030 fail repair
+  check "stale DX12 hash refused" grep -Fxq '@error DX12 seed mismatch' "$out"
+  "$BASH" scripts/stage-components.sh --after-signing "$payload"
+  fx_030 ok repair
+  hash=$(som_sha256_file "$payload/$seed")
+  check "Repair updates the DX12 seed" grep -Fxq "$hash  ./$seed" "$som/manifest-arm64.sha256"
+  fx_030 ok prepare-play
+  printf 'd3d12.pipelineList = "Z:%s"\n' "$staged" >"$d/list"
+  fx_030_launch Battery "$game"
+  cat "$d/cap" "$d/list" >"$d/both"
+  check "cap before quoted pipeline list" cmp "$d/both" "$config"
+  check "verified DX12 seed with cap" grep -Fxq "dx12_pipeline_seed=bundled:${hash:0:12}" "$receipt"
+  fx_030_launch AC "$game"
+  check "uncapped session keeps only the list" cmp "$d/list" "$config"
+  check "uncapped list exported" grep -Fxq "::Z:$config:debug" "$d/home/options"
+  check "verified DX12 seed without cap" grep -Fxq "dx12_pipeline_seed=bundled:${hash:0:12}" "$receipt"
+  check "receipt excludes the pipeline path" eval '! grep -Fq "$d" "$receipt"'
+  for fault in missing-MULLION_CONFIG_FILE traverse-list extra-cap; do fx_030_reject "$game" MULLION_CONFIG_FILE; done
+  fault=linked-list
+  fx_030_reject "$game" dx12_pipeline_seed
+  fault=""
+  rm "$staged"
+  fx_030_reject "$game" components
+  echo damaged >"$staged"
+  fx_030_reject "$game" components
+  cp "$som/manifest-arm64.sha256" "$d/inventory"
+  sed "s|^.*  ./$seed$|$(som_sha256_file "$staged")  ./$seed|" "$d/inventory" >"$som/manifest-arm64.sha256"
+  fx_030_reject "$game" components
+  mv "$d/inventory" "$som/manifest-arm64.sha256"
+  mv "$staged.original" "$staged"
+  rm "$payload/$seed"
+  fx_030 fail repair
+  check "missing DX12 seed refused" grep -Fxq '@error DX12 seed mismatch' "$out"
+  "$BASH" scripts/stage-components.sh --after-signing "$payload"
+  fx_030 ok repair
+  check "Repair removes the DX12 seed" test ! -e "$staged"
+  fx_030_launch AC "$game"
+  check "no stale config after seed removal" test ! -e "$config"
 }
 
 fx_030_jit() {
@@ -316,6 +357,7 @@ fx_030_receipt() {
   check "DX12 literal rules" cmp "$d/rules" "$d/home/rules"
   check "DX12 config and debug level, no d9mt" grep -Fxq "::Z:$config:debug" "$d/home/options"
   echo 'd3d12.preferredMaxFrameRate = 120' >"$d/cap"
+  check "capped without a DX12 seed" grep -Fxq dx12_pipeline_seed=none "$receipt"
   check "DX12 exact cap" cmp "$d/cap" "$config"
   check "private config" test "$(stat -f %Lp "$config")" = 600
   check "receipt names selected executable" grep -Fxq exe=swtor_RC2.exe "$receipt"
@@ -329,6 +371,7 @@ fx_030_receipt() {
   fx_030_launch AC "$game"
   check "DX12 battery-only off on AC" test ! -e "$config"
   check "no config export on AC" grep -Fxq ':::debug' "$d/home/options"
+  fx_030_dx12_seed
   fx_030 ok settings-set overlay 0
   fx_030 ok settings-set fps_limit 0
   fx_030 ok settings-set debug_logging 0
