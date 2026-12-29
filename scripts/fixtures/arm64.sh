@@ -155,6 +155,7 @@ exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
   for mode in 0 1; do
     printf '%s\n' "SWTOR_GAME_MODE=$mode" MTL_HUD_ENABLED=1 >"$som/env-arm64"
     HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
+    check "DX9 without diagnostics" grep -Fxq ':-all' "$d/debug"
     if [ "$mode" = 0 ]; then
       check "Game Mode off keeps the Cmd+Tab icon" grep -Fxq "::$bundle/Contents/Resources/app.icns:1" "$d/identity"
     else
@@ -177,8 +178,14 @@ exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
         swtor_RC2.exe) check "DX12 scale $speed without profiling" grep -Fxq "$speed::" "$d/driver" ;;
         reg.exe) check "helper ignores scale $speed and debug" grep -Fxq "::" "$d/driver" ;;
       esac
+      debug=-all
+      if [ "$exe" = swtor.exe ]; then debug=-all,warn+rawmouse; fi
+      check "$exe Debug Logging channels" grep -Fxq ":$debug" "$d/debug"
     done
   done
+  echo SWTOR_NATIVE_FULLSCREEN=1 >>"$som/env-arm64"
+  HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
+  check "DX9 keeps fullscreen diagnostics" grep -Fxq ':-all,warn+nativefs,warn+rawmouse' "$d/debug"
   local file
   for file in heat-123.log.tmp heat-requests-123.log HeAt-123.LOG.Tmp HEAT-Requests-123.Log; do
     ln -s "$d/missing" "$logs/$file"
