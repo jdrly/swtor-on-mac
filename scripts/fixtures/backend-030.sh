@@ -582,6 +582,27 @@ mkdir "$prefix/dosdevices"
   fx_030_reject "$game" "$fault"
 }
 
+fx_030_diagnostic_settings() {
+  local root=$2 som="$2/home/Library/Application Support/SWTOR on Mac" zip file
+  mkdir -p "$som"
+  printf '%s\n' renderer=dx9 fps_limit=45 mouse_look_speed=0.5 >"$root/settings-03.conf"
+  printf '%s\n' overlay=1 overlay_lines=fps,gpu,switches overlay_position=bottom-right \
+    overlay_x=-4096 overlay_y=4096 >"$root/overlay-03.conf"
+  echo cursor_size=1 >"$root/cursor-03.conf"
+  printf '%s\n' SWTOR_VSYNC=1 SWTOR_OVERLAY=fps,gpu,switches:bottom-right:-4096,4096 >"$root/env-arm64"
+  cp "$root"/*.conf "$root/env-arm64" "$som/"
+  printf '%s\n' renderer=1 vsync=120 token=Canary >>"$som/settings-03.conf"
+  printf '%s\n' overlay=2 overlay_lines=fps,fps overlay_lines=gpu,Canary overlay_position=center-center \
+    overlay_x=4097 overlay_y=/Users/Canary >>"$som/overlay-03.conf"
+  printf '%s\n' SWTOR_OVERLAY=fps,fps:center:0,0 SWTOR_OVERLAY=cpu:Canary:0,0 \
+    SWTOR_OVERLAY=cpu:center:0,-4097 SWTOR_OVERLAY=gpu:center:1,2: SWTOR_OVERLAY=gpu:center:1,2:Canary >>"$som/env-arm64"
+  zip=$(SWTOR_ON_MAC_ROOT="$root" "$BASH" "$1" "$root" 2>"$root/errors")
+  for file in settings-03.conf overlay-03.conf cursor-03.conf env-arm64; do
+    unzip -p "$zip" "*/$file" >"$root/export" 2>/dev/null || true
+    check "Collect Logs keeps only valid $file settings" cmp -s "$root/$file" "$root/export"
+  done
+}
+
 fx_030_logs() {
   local logs="$d/home/Library/Logs/SWTOR on Mac" i id
   rm -f "$logs"/wine.log*
@@ -786,6 +807,7 @@ fx_backend_030() {
     check "status reports missing HOME" test "$(cat "$out")" = $'@protocol 1\n@error HOME is not set'
     check "no shell diagnostics without HOME" test ! -s "$d/stderr"
   fi
+  fx_030_diagnostic_settings "$resources/collect-logs.sh" "$d/diagnostics"
   fx_030_cache "$d/cache-lock"
   scripts/stage-components.sh --standin "$d/standin"
   echo ' eventcount' >>"$d/standin/wine/ntdll/ntdll.so"
