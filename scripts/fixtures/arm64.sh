@@ -43,8 +43,11 @@ exe=rundll32.exe;dll_overrides=mscoree=' ] &&
     case "${SWTOR_ON_MAC_TEST_FAULT:-}" in
       WINE_MAC_STEAM_OVERLAY) export WINE_MAC_STEAM_OVERLAY=1 ;;
       missing-*) unset "${SWTOR_ON_MAC_TEST_FAULT#missing-}" ;;
+      blockmap)
+        export FEX_BLOCKMAP_DIR="$HOME/Library/Logs/SWTOR on Mac/blockmap"
+        export WINE_HEAT_LOG="$FEX_BLOCKMAP_DIR" WINE_HEAT_COUNT=1 WINE_HEAT_PROF=1 WINE_HEAT_PROF_RAW=1 ;;
       FEX_DISKCACHE) export FEX_DISKCACHE=1 ;;
-      FEX_*|WINE_HEAT_APFLG) export "$SWTOR_ON_MAC_TEST_FAULT=wrong" ;;
+      FEX_*|WINE_HEAT_APFLG|WINE_HEAT_LOG) export "$SWTOR_ON_MAC_TEST_FAULT=wrong" ;;
       WINE_HEAT_WAKE) unset WINE_HEAT_WAKE ;;
       WINE_COMPATDB_FILE) export WINE_COMPATDB_FILE=old ;;
       modeset) export WINE_COMPATDB="${WINE_COMPATDB/false/true}" ;;
@@ -78,6 +81,7 @@ fx_wrapper_arm64() {
   local bin="$engine/wine.app/Contents/SharedSupport/wine/bin"
   mkdir -p "$bin" "$som/prefix-arm64/drive_c" "$som/gamemode/Star Wars - The Old Republic.app"
   fx_hold "$engine/hold-launcher"
+  cp "$1/backend/blockmap.sh" "$engine/"
   {
     check "hold-launcher locks the backend directory" "$engine/hold-launcher" --lock-backend <&9
     local rc=0
@@ -94,7 +98,7 @@ echo "${WINE_MAC_APP_BUNDLE:-}:${WINE_MAC_APP_BUNDLE_ID:-}:${WINE_MAC_APP_ICON:-
 echo "${WINE_MAC_STEAM_OVERLAY+x}:$WINEDEBUG" >"$HOME/debug"
 [ -z "${DXMT_CACHE_DIR+x}${WINE_COMPATDB_FILE+x}" ] || exit 1
 printf '%s\n' "$WINE_COMPATDB" >"$HOME/rules"
-[ -z "${WINE_HEAT_EXE+x}${WINE_HEAT_PROF+x}" ] || exit 1
+[ -z "${WINE_HEAT_EXE+x}${WINE_HEAT_PROF+x}${WINE_HEAT_PROF_RAW+x}${FEX_BLOCKMAP_DIR+x}" ] || exit 1
 echo "${WINE_HEAT_WAKE-unset}:${WINE_HEAT_COUNT-unset}:${WINE_HEAT_LOG-unset}" >"$HOME/heat"
 for key in "${!FEX_@}" "${!WINE_HEAT_APFLG@}"; do
   case "$key" in FEX_HARDWARE_TSO|FEX_APP_DATA_LOCATION) continue ;; esac
@@ -114,9 +118,10 @@ STUB
   echo 'exe=*;emulate_modeset=false
 exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
   local pair
-  local -a inherited=(FEX_DISKCACHE=1)
+  local -a inherited=(FEX_DISKCACHE=1 FEX_BLOCKMAP_DIR=old WINE_HEAT_PROF_RAW=1)
   for pair in "${FX_GAME_JIT[@]}"; do inherited+=("${pair%%=*}=old"); done
   printf '%s\n' "${FX_GAME_JIT[@]}" | LC_ALL=C sort >"$d/expected-jit"
+  touch "$som/diag-blockmap"
   for exe in reg.exe launcher.exe rundll32.exe d9mt-prewarm.exe swtor.exe swtor_RC2.exe; do
     WINE_COMPATDB=old WINE_COMPATDB_FILE=old \
       WINE_HEAT_WAKE=skip WINE_HEAT_COUNT=detail WINE_HEAT_LOG=old WINE_HEAT_EXE=old WINE_HEAT_PROF=1 \
@@ -149,6 +154,8 @@ exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
     } >"$d/expected"
     check "$exe overrides, identity and caches" cmp "$d/expected" "$d/out"
   done
+  check "Debug Logging off skips blockmap setup" test ! -e "$logs/blockmap"
+  rm "$som/diag-blockmap"
   local bundle="$som/gamemode/Star Wars - The Old Republic.app" mode
   mkdir -p "$bundle/Contents/Resources"
   touch "$bundle/Contents/Resources/app.icns"
@@ -193,13 +200,42 @@ exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
     check "linked $file disables counters" grep -Fxq eventcount:unset:unset "$d/heat"
     rm "$logs/$file"
   done
+  local marker=$som/diag-blockmap map=$logs/blockmap
+  ln -s "$som/env-arm64" "$marker"
+  HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
+  check "linked opt-in ignored" test ! -e "$map"
+  rm "$marker"
+  touch "$marker"
+  for exe in reg.exe swtor_RC2.exe; do
+    HOME=$d "$BASH" "$wrapper" wine64 "$exe" --session=SecretCanary
+    check "$exe skips blockmap setup" test ! -e "$map"
+  done
+  mkdir -m 700 "$d/other"
+  ln -s "$d/other" "$map"
+  HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
+  check "linked blockmap keeps ordinary counters" grep -Fxq "eventcount:1:$logs" "$d/heat"
+  rm "$map"
+  touch "$map"
+  HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
+  check "failed blockmap setup preserves play" test -f "$map"
+  rm "$map"
+  mkdir -m 755 "$map"
+  HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
+  check "public folder left alone" test "$(stat -f %Lp "$map")" = 755
+  chmod 700 "$map"
+  for file in heat-123.log.tmp heat-requests-123.log heat-raw-123.bin fex-blockmap-123.bin; do
+    ln -s "$d/missing" "$map/$file"
+    HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
+    check "linked $file keeps ordinary counters" grep -Fxq "eventcount:1:$logs" "$d/heat"
+    rm "$map/$file"
+  done
   mv "$logs" "$d/logs"
   ln -s "$d/logs" "$logs"
   HOME=$d "$BASH" "$wrapper" wine64 swtor.exe --session=SecretCanary
   check "linked logs folder disables counters" grep -Fxq eventcount:unset:unset "$d/heat"
   rm "$logs"
   mv "$d/logs" "$logs"
-  printf '%s\n' SWTOR_RENDERER=dx12 SWTOR_NATIVE_FULLSCREEN=0 >"$som/env-arm64"
+  printf '%s\n' SWTOR_RENDERER=dx12 SWTOR_NATIVE_FULLSCREEN=0 SWTOR_DEBUG_LOGGING=1 >"$som/env-arm64"
   touch "$d/swtor_RC2.exe"
   HOME=$d SWTOR_NATIVE_FULLSCREEN=1 "$BASH" "$wrapper" wine64 "$d/swtor.exe" --session=SecretCanary
   check "nativefs stays off with fullscreen disabled" grep -Fxq ':-all' "$d/debug"
@@ -486,7 +522,7 @@ PY
 }
 
 fx_collect_logs_030() {
-  local r=$1 d=$2 som="$2/home/Library/Application Support/SWTOR on Mac" zip pair
+  local r=$1 d=$2 som="$2/home/Library/Application Support/SWTOR on Mac" zip pair file
   local gs="$som/prefix-arm64/drive_c/users/UserCanary/AppData/Local/SWTOR/swtor/settings"
   local logs="$d/home/Library/Logs/SWTOR on Mac"
   mkdir -p "$gs" "$logs" "$d/home/Library/Caches/SWTOR on Mac/arm64/d9mt" "$d/bin"
@@ -519,6 +555,10 @@ fx_collect_logs_030() {
   echo 'SWTOR on Mac heat: swtor.exe WINE_HEAT_WAKE=eventcount' >>"$logs/wine.log"
   printf '%s\n' wine_pid=12345 "verification=failed: components" >"$logs/launch-receipt.txt"
   printf '%s\n' 'heat pid 123 exe swtor.exe mode count seconds 1.0 threads 1' 'total release 100 wake_skipped 90 evc_wake 8 wake_none 2' 'thread 0001 name AccountCanary' >"$logs/heat-123.log"
+  mkdir "$logs/blockmap"
+  for file in heat-123.log heat-raw-123.bin fex-blockmap-123.bin; do
+    echo BlockmapCanary >"$logs/blockmap/$file"
+  done
   echo 'eyJLeakCanary' >"$logs/test.log"
   printf '#!/bin/sh\necho 2147483648\n' >"$d/bin/sysctl"
   chmod +x "$d/bin/sysctl"
@@ -531,6 +571,7 @@ fx_collect_logs_030() {
   check "missing eventcount in Collect Logs" eval 'unzip -p "$zip" "*/session-report.txt" | piped "WARNING: WINE_HEAT_WAKE=eventcount"'
   check "Mach9 shortened report" grep -Fxq shortened "$d/all"
   unzip -Z1 "$zip" >"$d/names"
+  check "Collect Logs excludes blockmap files" eval '! grep -E "/blockmap/|/(heat-raw|fex-blockmap)-" "$d/names"'
   check "crash entry hides the hostname" grep -q '/crash-reports/wine-NAME.hang$' "$d/names"
   check "Windows path" grep -Fxq 'C:\prefix\drive_c\users\USER\Desktop' "$d/all"
   check "volume path" grep -Fxq '/Volumes/Backup/Users/USER/Desktop' "$d/all"
