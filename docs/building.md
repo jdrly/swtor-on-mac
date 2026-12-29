@@ -26,7 +26,8 @@ I can add a curated, metadata-only DX9 pipeline seed at
 out of stand-ins. For a local component override I supply it in the override's
 `d9mt/` directory. I can build without it ([ADR 0015](adr/0015-dx9-pipeline-seed.md)).
 
-I keep both pipeline seeds out of Git. For a pinned bundle I can set
+I check for tracked pipeline seeds in `scripts/verify.sh` and in the
+`lint` job on every pull request. For a pinned bundle I can set
 `SWTOR_ON_MAC_DX12_SEED` to a nonempty regular file outside the checkout.
 I stage it as `mullion/swtor-dx12-seed.bin` under `components-arm64/`.
 For a local component override I put it at that relative path inside

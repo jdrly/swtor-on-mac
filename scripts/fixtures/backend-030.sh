@@ -207,6 +207,7 @@ fx_030_seed() {
 
 fx_030_jit() {
   local pair key fault
+  check "$1 passes both FEX switches to Wine" grep -Fxq '1:1' "$d/home/jit"
   for pair in "${FX_GAME_JIT[@]}"; do
     check "$1 receipt records $pair" grep -Fxq "$pair" "$receipt"
   done
@@ -668,6 +669,7 @@ fi
 [ -z "${FEX_DISKCACHE+x}${DXMT_TEST+x}${MULLION_CONFIG+x}" ] || exit 1
 [ -z "${DXVK_TEST+x}${DXVK_CONFIG_FILE+x}" ] || exit 1
 [ -z "${SWTOR_OVERLAY+x}${D9MT_OVERLAY_SCALE+x}" ] || exit 1
+echo "${FEX_TRUSTREADONLYDATA-}:${FEX_SCALARUPPER-}" >"$HOME/jit"
 case "$1" in *swtor.exe) ;; *) [ -z "${DXVK_CONFIG+x}${!D9MT_OVERLAY*}" ] || exit 1 ;; esac
 echo "${D9MT_OVERLAY:-}:${D9MT_OVERLAY_POS:-}:${D9MT_OVERLAY_OFFSET:-}:${MTL_HUD_ENABLED:-}" >"$HOME/overlay"
 printf '%s:%s:%s:%s:%s:%s:%s\n' "${FEX_BLOCKMAP_DIR-unset}" "${WINE_HEAT_PROF-unset}" "${WINE_HEAT_PROF_RAW-unset}" \
