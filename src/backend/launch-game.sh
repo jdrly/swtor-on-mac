@@ -57,11 +57,13 @@ for pair in "${jit[@]}"; do
   [ "${!key-}" = "${pair#*=}" ] || reject "$key"
 done
 [ "${WINE_HEAT_WAKE:-}" = eventcount ] || reject WINE_HEAT_WAKE
-if [ -n "${FEX_BLOCKMAP_DIR+x}${WINE_HEAT_PROF+x}${WINE_HEAT_PROF_RAW+x}" ]; then
+if [ -n "${FEX_BLOCKMAP_DIR+x}${WINE_HEAT_PROF+x}${WINE_HEAT_PROF_RAW+x}${WINE_HEAT_EXE+x}${WINE_HEAT_PROF_GAME+x}" ]; then
   [ "$game" = swtor.exe ] && [ "${D9MT_PROFILE:-}" = 1 ] &&
     [ "${FEX_BLOCKMAP_DIR:-}" = "$logs/blockmap" ] && [ "${WINE_HEAT_LOG:-}" = "$logs/blockmap" ] &&
     [ "${WINE_HEAT_COUNT:-}" = 1 ] && [ "${WINE_HEAT_PROF:-}" = 1 ] && [ "${WINE_HEAT_PROF_RAW:-}" = 1 ] &&
-    awk '/^SWTOR_DEBUG_LOGGING=/ { enabled = ($0 == "SWTOR_DEBUG_LOGGING=1") } END { exit !enabled }' "$som/env-arm64" &&
+    [ "${WINE_HEAT_EXE:-}" = swtor.exe ] && [ "${WINE_HEAT_PROF_GAME:-}" = GameThread ] &&
+    [ ! -L "$som/env-arm64" ] && [ -f "$som/env-arm64" ] &&
+    awk '/^SWTOR_DEBUG_LOGGING=/ { enabled = ($0 == "SWTOR_DEBUG_LOGGING=1") } END { exit !enabled }' "$som/env-arm64" 2>/dev/null &&
     "$engine/blockmap.sh" check 2>/dev/null || reject blockmap
 elif [ "${WINE_HEAT_LOG-$logs}" != "$logs" ]; then
   reject WINE_HEAT_LOG
@@ -321,6 +323,7 @@ if open_log; then
   printf '%s\n' "$header" || true
 else
   unset WINE_HEAT_COUNT WINE_HEAT_LOG FEX_BLOCKMAP_DIR WINE_HEAT_PROF WINE_HEAT_PROF_RAW
+  unset WINE_HEAT_EXE WINE_HEAT_PROF_GAME
   exec </dev/null >/dev/null 2>&1
 fi
 exec "$SWTOR_ENGINE/bin/wine" "$@"
