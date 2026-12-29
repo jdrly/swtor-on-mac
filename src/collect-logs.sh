@@ -911,12 +911,40 @@ for f in "$LAUNCHER_LOGS"/*.log; do
   [ -f "$f" ] && add_log "$f" 5000000 launcher-logs launcher
 done
 for f in env settings.conf dxvk.conf install-manifest.json d9mt-ab.env; do add "$SOM/$f"; done
-# Only recognized settings with finite values belong in diagnostics.
-for f in env-arm64 settings-03.conf; do
+# Validate saved preferences with the same rules as Play. Only the bundled code is sourced.
+diagnostic_settings() {
+  local keys line key value lines position offsets
+  # shellcheck source=src/backend/lib/settings.sh
+  . "$RES/backend/lib/settings.sh" || return 1
+  case "$1" in
+    settings-03.conf) keys=$base_keys ;;
+    overlay-03.conf) keys=$overlay_keys ;;
+  esac
+  while IFS= read -r line || [ -n "$line" ]; do
+    key=${line%%=*} value=${line#*=}
+    if [ "$1" = env-arm64 ]; then
+      case "$line" in
+        SWTOR_OVERLAY=*)
+          IFS=: read -r lines position offsets <<<"$value"
+          set_value overlay_lines "$lines" && set_value overlay_position "$position" &&
+            set_value overlay_x "${offsets%,*}" && set_value overlay_y "${offsets#*,}" &&
+            [ "$value" = "$overlay_lines:$overlay_position:$overlay_x,$overlay_y" ] || continue ;;
+        FEX_HARDWARE_TSO=1|MTL_HUD_ENABLED=[01]|SWTOR_RENDERER=dx9|SWTOR_RENDERER=dx12|\
+        SWTOR_VSYNC=[01]|SWTOR_METALFX=[01]|SWTOR_NATIVE_FULLSCREEN=[01]|\
+        SWTOR_FPS_LIMIT_BATTERY=[01]|SWTOR_GAME_MODE=[01]|SWTOR_DEBUG_LOGGING=[01]) ;;
+        SWTOR_FPS_LIMIT=*) load_value fps_limit "$value" || continue ;;
+        SWTOR_MOUSE_LOOK_SPEED=*) set_value mouse_look_speed "$value" || continue ;;
+        *) continue ;;
+      esac
+    else
+      [[ " $keys " = *" $key "* ]] && load_value "$key" "$value" || continue
+    fi
+    printf '%s\n' "$line"
+  done
+}
+for f in env-arm64 settings-03.conf overlay-03.conf; do
   [ -f "$SOM/$f" ] && [ ! -L "$SOM/$f" ] || continue
-  LC_ALL=C grep -E '^((SWTOR_)?[A-Z_]+|[a-z_]+)=(0|1|0\.5|1\.5|2|30|40|45|60|120|dx9|dx12)$' "$SOM/$f" |
-    grep -Ei '^(SWTOR_)?(renderer|vsync|metalfx|retina|native_fullscreen|fps_limit|fps_limit_battery|game_mode|metal_hud|physical_keyboard|mouse_look_speed|debug_logging|MTL_HUD_ENABLED|FEX_HARDWARE_TSO)=' |
-    redact >"$out/$f"
+  diagnostic_settings "$f" <"$SOM/$f" | redact >"$out/$f"
 done
 if [ -f "$SOM/cursor-03.conf" ] && [ ! -L "$SOM/cursor-03.conf" ] && IFS= read -r line <"$SOM/cursor-03.conf"; then
   case "$line" in cursor_size=1.5|cursor_size=2) echo "$line" | redact >"$out/cursor-03.conf" ;; esac
