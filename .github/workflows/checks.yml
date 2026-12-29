@@ -9,6 +9,7 @@ name: Checks
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -159,7 +160,7 @@ jobs:
 
   build:
     needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     # build.sh needs the macOS 27 SDK. GitHub has no macos-27 label; its macOS 27 image with
     # Xcode 27 (the default /Applications/Xcode.app) is xcode-27, a public preview
     # (actions/runner-images#14404; .github/actionlint.yaml lists it). macos-26 has only
@@ -250,8 +251,21 @@ jobs:
           bad=0
           while IFS= read -r -d '' f; do
             file -b "$f" | grep -q '^Mach-O' || continue
-            m="$(vtool -show-build "$f" 2>/dev/null | awk '/minos/ { print $2; exit }')"
-            if [ -z "$m" ] || [ "${m%%.*}" -gt 26 ]; then echo "needs macOS $m: ${f#"$app"/}"; bad=1; fi
+            info=$(vtool -show-build "$f")
+            if ! awk '
+              /\(architecture [^)]+\):$/ { if (slice && !seen) bad=1; slice=1; seen=0 }
+              $1 == "minos" {
+                seen=1
+                split($2, v, /\./)
+                if ($2 !~ /^[0-9]+\.[0-9]+(\.[0-9]+)?$/ || v[1] > 26 ||
+                    (v[1] == 26 && (v[2] > 0 || v[3] > 0))) bad=1
+              }
+              END { exit (bad || !seen) }
+            ' <<<"$info"; then
+              echo "Missing or incompatible macOS minimum in ${f#"$app"/}"
+              echo "$info"
+              bad=1
+            fi
           done < <(find "$app" -type f -print0)
           exit "$bad"
 
@@ -304,7 +318,7 @@ jobs:
   update-window:
     needs: build
     # (without an if, a changes job that failed would skip this one, though the build ran and passed)
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: macos-26
     timeout-minutes: 10
     steps:
@@ -327,8 +341,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # One result for all of the above: every job passed, or, on a docs-only pull request alone, was
-  # skipped as the changes job said. It runs whatever the others did, so it is never missing.
+  # Only docs-only PRs may skip Linux fixtures. Drafts may also skip the two Mac jobs.
   gate:
     needs: [changes, lint, d9mt-pin, mullion-pin, fixtures-linux, build, update-window]
     if: ${{ always() }}
@@ -338,12 +351,14 @@ jobs:
       - name: Every job passed
         env:
           NEEDS: ${{ toJSON(needs) }}
+          DRAFT: ${{ toJSON(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
         run: |
-          jq -r '
+          jq -r --argjson draft "$DRAFT" '
             (.changes.result == "success" and .changes.outputs.build == "false") as $docs
             | del(.changes) | to_entries[]
-            | (.value.result == "success" or
-                ($docs and .value.result == "skipped" and
-                  (.key | IN("fixtures-linux", "build", "update-window")))) as $ok
+            | (if .key == "fixtures-linux" then $docs
+               elif (.key | IN("build", "update-window")) then ($docs or $draft)
+               else false end) as $optional
+            | (.value.result == "success" or ($optional and .value.result == "skipped")) as $ok
             | "\(if $ok then "ok  " else "FAIL" end) \(.key): \(.value.result)"' <<<"$NEEDS" | tee "$RUNNER_TEMP/gate.txt"
           [ "$(grep -c '^ok ' "$RUNNER_TEMP/gate.txt")" = 6 ] && ! grep -q '^FAIL' "$RUNNER_TEMP/gate.txt"

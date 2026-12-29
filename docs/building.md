@@ -51,7 +51,8 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   and the release build; `--dev` for development builds). Before it builds a release, it checks
   the notes' title, summary and Discord invite (release-notes/README.md).
 - `scripts/ui-snapshot.sh` builds the app's windows into a small test bundle and runs it on a
-  temporary virtual display (swtor-mac-proper's `tools/vd/with-vd.sh`), never on the main one:
+  temporary virtual display (`VD`, default `~/.local/bin/with-vd.sh`). The helper takes a timeout
+  in seconds followed by the command to run. The checks cover
   screenshots of the main window in its states, of Settings, of the Logs collected alert and of
   the notice (`shots`), which keys close that alert (`alertkeys`), and what the warp costs (`measure`,
   `sweep`, `findcost`, `idlecheck`, `stillcheck`: CPU, instructions, the GPU time the GPU driver
@@ -66,9 +67,9 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   (`~/.cache/swtor-on-mac/deps`, one cache for each set of inputs and Xcode build), and builds
   the app on GitHub's `xcode-27` image (macOS 27 with Xcode 27, a public preview; there is no
   `macos-27` label). Pure docs-only pull requests (`*.md`, `docs/**`) skip the
-  `fixtures-linux`, `build` and `update-window` jobs via a path filter in the `changes` job while keeping required check semantics
-  clean; `build` waits for that job only, not for `lint`. The last job, `gate`, passes only when
-  every other one passed, or was skipped because the pull request is docs-only.
+  `fixtures-linux`, `build` and `update-window` jobs via a path filter in the `changes` job.
+  Drafts skip the two Mac jobs (`build` and `update-window`) until marked ready for review.
+  The final `gate` requires all other checks to pass and allows only those skips.
   Local diff-scoped verification runs through `scripts/verify.sh` (`--scope auto|<area>...|full`);
   fix review findings directly without adding unjustified regression tests, and do not re-run
   multi-round benchmarks on trivial non-performance follow-up deltas. No workflow signs, notarizes
@@ -119,8 +120,9 @@ For day-to-day DirectX 9 and DirectX 12 development with local d9mt or Mullion t
   the linker's layout only) and that the patches change exactly the functions
   its `PATCHED_ONLY` names (`pthread_exit_wrapper`, the three fault handlers, msync's semaphore
   release and waits, and the patches' own helpers) and add an import of `raise`. The
-  sources come from `.cache/`, a local copy (`WINE_SRC_CACHE`; the commit is on no branch of
-  athei/wine any more) or codeload. The build is reproducible.
+  sources come from the cache, a local copy (`WINE_SRC_CACHE`, default
+  `$SWTOR_ON_MAC_CACHE_DIR/source-cache/athei-wine-${WINE_COMMIT:0:12}.tar.gz`)
+  or codeload. The build is reproducible.
 
 - `scripts/build-d3dx9.sh` builds Wine's `d3dx9_43.dll` (the x86_64 PE side; no process of the
   game loads the i386 one) from the same sources with `patches/d3dx9-fixed-copies.patch`,

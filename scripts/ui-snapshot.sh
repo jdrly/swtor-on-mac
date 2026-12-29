@@ -1,7 +1,6 @@
 #!/bin/bash
 # Builds scripts/ui-snapshot.swift with the app's sources into a small bundle (the app's fonts,
-# a fake som.sh for Settings) and runs it on a temporary virtual display (tools/vd/with-vd.sh of
-# swtor-mac-proper), so no window ever shows on the main display.
+# a fake som.sh for Settings) and runs it on a temporary virtual display.
 #
 #   scripts/ui-snapshot.sh shots <out dir>
 #   scripts/ui-snapshot.sh measure <animating|paused|game|closed> <seconds>
@@ -28,13 +27,13 @@
 #   scripts/ui-snapshot.sh build                 only builds .cache/ui-snapshot/UISnapshot.app, for
 #                                                several runs in one with-vd.sh call
 #
-# VD: the with-vd.sh to use (default ~/Development/personal/swtor-mac-proper/tools/vd/with-vd.sh).
+# VD: path to a virtual display helper that takes a timeout in seconds and a command.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
 # shellcheck source=scripts/cache-env.sh
 . scripts/cache-env.sh
-VD=${VD:-$HOME/Development/personal/swtor-mac-proper/tools/vd/with-vd.sh}
+VD=${VD:-$HOME/.local/bin/with-vd.sh}
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 SPARKLE_VER="$(sed -n 's/^SPARKLE_VERSION=//p' build.sh)"
 SPARKLE_SHA="$(sed -n 's/^SPARKLE_SHA256=//p' build.sh)"

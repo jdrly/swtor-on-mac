@@ -28,10 +28,9 @@
 # paths are mapped to /wine and /wine-build and the link time stamp is 0, so the result does
 # not depend on where or when it was built.
 #
-# The sources: .cache/ (sha256-checked), else $WINE_SRC_CACHE (default the copy in
-# ~/Library/Application Support/swtor-mac-proper/source-cache: the commit is on no branch of
-# athei/wine any more), else codeload.github.com. The engine (for its d3dx9_43.dll, the
-# reference): .cache/, else $ENGINE_CACHE, else its download.
+# The pinned commit is no longer on a branch of athei/wine. Set WINE_SRC_CACHE to a
+# local source archive to use on a cache miss before trying codeload.github.com.
+# The reference d3dx9_43.dll comes from the cached engine, $ENGINE_CACHE or its download.
 #
 #   scripts/build-d3dx9.sh       work dir: $D3DX9_WORK (default /tmp/swtor-on-mac-d3dx9)
 #
@@ -52,7 +51,7 @@ mkdir -p "$W" && W="$(cd "$W" && pwd)"   # (absolute: the build runs in its subf
 WINE_COMMIT="$(sed -n 's/^WINE_COMMIT=//p' scripts/build-winemac.sh)"
 WINE_SRC_SHA256="$(sed -n 's/^WINE_SRC_SHA256=//p' scripts/build-winemac.sh)"
 WINE_SRC_URL=https://codeload.github.com/athei/wine/tar.gz/$WINE_COMMIT
-WINE_SRC_CACHE="${WINE_SRC_CACHE:-$HOME/Library/Application Support/swtor-mac-proper/source-cache/athei-wine-${WINE_COMMIT:0:12}.tar.gz}"
+WINE_SRC_CACHE="${WINE_SRC_CACHE:-$SWTOR_ON_MAC_CACHE_DIR/source-cache/athei-wine-${WINE_COMMIT:0:12}.tar.gz}"
 MINGW_URL=https://github.com/mstorsjo/llvm-mingw/releases/download/20261006/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64.tar.xz
 MINGW_SHA256=5f9c6ed95b2d4bdb2869a488c5fd5857fbdabcf288a0aa3eb1da43f6a08d8ab4
 grep -q "^MINGW_URL=.*/20261006/" scripts/build-winemac.sh ||
