@@ -257,15 +257,19 @@ private struct SWTORDropdown: View {
   var body: some View {
     let open = navigation.settingsMenuID == id
     let label = options.first { $0.id == selection }?.label ?? selection
+    let width = LauncherButtonWidthMeasurer.uniformWidth(
+      for: options.map { LauncherButtonMeasurement(label: $0.label, extraContentWidth: 48) },
+      minimum: 160
+    )
     let shape = RoundedRectangle(cornerRadius: 10)
     let border = Color.white.opacity(contrast == .increased ? 0.4 : hovered ? 0.28 : 0.14)
     SWTORFocusableButton { navigation.settingsMenuID = id } label: {
-      HStack {
+      HStack(spacing: 8) {
         Text(label).lineLimit(1)
-        Spacer()
+        Spacer(minLength: 0)
         Image(systemName: "chevron.down").font(.system(size: 11, weight: .medium))
       }
-      .font(.inter(14, .medium)).padding(.horizontal, 12).frame(width: 160, height: 32)
+      .font(.inter(14, .medium)).padding(.horizontal, 12).frame(width: width, height: 32)
       .background(.white.opacity(hovered || open ? 0.12 : 0.06), in: shape)
       .overlay(shape.strokeBorder(open || focused ? LauncherPalette.swtor.accent : border))
       .contentShape(shape)

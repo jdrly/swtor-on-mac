@@ -47,6 +47,7 @@ while IFS= read -r line || [ -n "$line" ]; do
     SWTOR_APP_VERSION=?*) export "${line?}" ;;
     MTL_HUD_ENABLED=[01]) hud=${line#*=} ;;
     SWTOR_GAME_MODE=[01]) game_mode=${line#*=} ;;
+    SWTOR_METALFX=off|SWTOR_METALFX=quality|SWTOR_METALFX=balanced|SWTOR_METALFX=performance|\
     SWTOR_METALFX=[01]|SWTOR_NATIVE_FULLSCREEN=[01]|SWTOR_FPS_LIMIT_BATTERY=[01]) export "${line?}" ;;
     *) exit 1 ;;
   esac
@@ -137,7 +138,11 @@ case "$game" in
       IFS=: read -r D9MT_OVERLAY D9MT_OVERLAY_POS D9MT_OVERLAY_OFFSET <<<"$overlay"
       export SWTOR_OVERLAY="$overlay" D9MT_OVERLAY D9MT_OVERLAY_POS D9MT_OVERLAY_OFFSET
     fi
-    if [ "${SWTOR_METALFX:-0}" = 1 ]; then export D9MT_SCENE_SCALE=0.6666667; fi
+    case "${SWTOR_METALFX:-off}" in
+      quality) export D9MT_SCENE_SCALE=0.75 ;;
+      balanced|1) export D9MT_SCENE_SCALE=0.67 ;;
+      performance) export D9MT_SCENE_SCALE=0.50 ;;
+    esac
     if [ "$debug_logging" = 1 ]; then
       WINEDEBUG+=,warn+rawmouse
       export DXVK_LOG_LEVEL=info D9MT_PROFILE=1

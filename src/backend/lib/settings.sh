@@ -2,7 +2,7 @@
 base_keys="renderer vsync metalfx retina native_fullscreen fps_limit fps_limit_battery game_mode metal_hud physical_keyboard mouse_look_speed debug_logging"
 overlay_keys="overlay overlay_lines overlay_position overlay_x overlay_y"
 overlay=0 overlay_lines=fps,frametime,draws,version overlay_position=top-right overlay_x=0 overlay_y=0
-renderer=dx9 vsync=1 metalfx=0 retina=1 native_fullscreen=1 fps_limit=0 fps_limit_battery=0
+renderer=dx9 vsync=1 metalfx=off retina=1 native_fullscreen=1 fps_limit=0 fps_limit_battery=0
 game_mode=1 metal_hud=0 physical_keyboard=1 mouse_look_speed=1 cursor_size=1 debug_logging=0
 
 set_value() {
@@ -36,15 +36,20 @@ set_value() {
     renderer:dx9|renderer:dx12|fps_limit:0|fps_limit:30|fps_limit:40|fps_limit:60|fps_limit:120|\
     mouse_look_speed:0.5|mouse_look_speed:1|mouse_look_speed:1.5|mouse_look_speed:2|\
     cursor_size:1|cursor_size:1.5|cursor_size:2|\
-    vsync:[01]|metalfx:[01]|retina:[01]|native_fullscreen:[01]|fps_limit_battery:[01]|game_mode:[01]|\
+    metalfx:off|metalfx:quality|metalfx:balanced|metalfx:performance|\
+    vsync:[01]|retina:[01]|native_fullscreen:[01]|fps_limit_battery:[01]|game_mode:[01]|\
     metal_hud:[01]|overlay:[01]|physical_keyboard:[01]|debug_logging:[01]) printf -v "$1" '%s' "$2" ;;
     *) return 1 ;;
   esac
 }
 
 load_value() {
-  if [ "$1" = fps_limit ] && [ "$2" = 45 ]; then fps_limit=40
-  else set_value "$1" "$2"; fi
+  case "$1:$2" in
+    fps_limit:45) fps_limit=40 ;;
+    metalfx:0) metalfx=off ;;
+    metalfx:1) metalfx=balanced ;;
+    *) set_value "$1" "$2" ;;
+  esac
 }
 
 read_settings() {
@@ -97,7 +102,6 @@ settings_import_legacy() {
       dx12) if [ "$value" = 1 ]; then renderer=dx12; else renderer=dx9; fi; continue ;;
       dx12fps) dx12fps=$value; continue ;;
       dx12.hud) dx12hud=$value; continue ;;
-      metalfx) key=metalfx; case "$value" in quality|balanced|performance) value=1 ;; esac ;;
       overlaylines) key=overlay_lines ;;
       overlaypos) key=overlay_position ;;
       overlayoffset)
@@ -106,7 +110,7 @@ settings_import_legacy() {
           set_value overlay_y "${value#*,}" || true
         fi
         continue ;;
-      vsync|retina|overlay) key=${line%%=*} ;;
+      vsync|retina|overlay|metalfx) key=${line%%=*} ;;
       nativefs) key=native_fullscreen ;;
       fpslimit) key=fps_limit ;;
       fpsbattery) key=fps_limit_battery ;;

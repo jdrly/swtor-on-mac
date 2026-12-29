@@ -111,8 +111,13 @@ if [ "$game" = swtor.exe ]; then
     printf '%s\n' "D9MT_OVERLAY=$D9MT_OVERLAY" "D9MT_OVERLAY_POS=$D9MT_OVERLAY_POS" \
       "D9MT_OVERLAY_OFFSET=$D9MT_OVERLAY_OFFSET" >>"$tmp"
   fi
-  scale=""
-  if [ "${SWTOR_METALFX:-0}" = 1 ]; then scale=0.6666667; fi
+  case "${SWTOR_METALFX-off}" in
+    off|0) scale=""; [ -z "${D9MT_SCENE_SCALE+x}" ] || reject D9MT_SCENE_SCALE ;;
+    quality) scale=0.75 ;;
+    balanced|1) scale=0.67 ;;
+    performance) scale=0.50 ;;
+    *) reject SWTOR_METALFX ;;
+  esac
   [ "${D9MT_SCENE_SCALE:-}" = "$scale" ] || reject D9MT_SCENE_SCALE
   [ -z "${!MULLION_*}" ] || reject Mullion
   state=$cache/d9mt/state

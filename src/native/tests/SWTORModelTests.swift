@@ -219,13 +219,22 @@ enum SWTORModelTests {
     func hasVSync() -> Bool {
       model.snapshot.settings.tabs[0].sections[0].rows.contains { $0.id == "vsync" }
     }
-    func hasMetalFX() -> Bool {
-      model.snapshot.settings.tabs[0].sections[0].rows.contains { $0.id == "metalfx" }
+    func metalFX() -> LauncherSettingsRow? {
+      model.snapshot.settings.tabs[0].sections[0].rows.first { $0.id == "metalfx" }
     }
-    try check(hasVSync() && hasMetalFX(), "DX9 offers VSync and MetalFX")
+    guard case .menu(let modes, "off", true, let chooseMode) = metalFX()?.kind else {
+      throw SWTORFailure("Missing MetalFX menu")
+    }
+    try check(hasVSync() && modes.map { $0.id } == ["off", "quality", "balanced", "performance"],
+              "DX9 offers VSync and all MetalFX modes")
+    chooseMode("performance")
     model.set("renderer", "dx12")
-    try check(!hasVSync() && !hasMetalFX() && model.values["vsync"] == "1", "DX12 hides and preserves VSync")
+    try check(!hasVSync() && metalFX() == nil && model.values["vsync"] == "1" && model.values["metalfx"] == "performance",
+              "DX12 hides and preserves VSync and MetalFX")
     model.set("renderer", "dx9")
+    guard case .menu(_, "performance", true, _) = metalFX()?.kind else {
+      throw SWTORFailure("DX9 lost the MetalFX selection")
+    }
     model.set("vsync", "0")
     model.refresh()
     try check(model.canConfigure && model.job == nil && model.refreshTask == nil && hasVSync() &&
@@ -234,7 +243,7 @@ enum SWTORModelTests {
     try check(model.updater.postpone { resumed += 1 }, "Sparkle deferred")
     model.play()
     await model.job?.value
-    try check(try calls() == ["settings-set renderer dx12", "settings-set renderer dx9",
+    try check(try calls() == ["settings-set metalfx performance", "settings-set renderer dx12", "settings-set renderer dx9",
                               "settings-set vsync 0", "prepare-play"], "Play follows ordered saves")
     try check(model.values["renderer"] == "dx9" && model.values["vsync"] == "0" && resumed == 1 &&
               !model.shouldPostponeRelaunch, "latest edits and one idle resume")
@@ -476,7 +485,7 @@ enum SWTORModelTests {
     esac
     echo '@done'
     """.write(to: script, atomically: true, encoding: .utf8)
-    let saved = ["renderer": "dx12", "vsync": "0", "retina": "0", "metalfx": "1",
+    let saved = ["renderer": "dx12", "vsync": "0", "retina": "0", "metalfx": "quality",
                  "native_fullscreen": "0", "fps_limit": "120", "fps_limit_battery": "1",
                  "game_mode": "0", "metal_hud": "1", "physical_keyboard": "0", "mouse_look_speed": "2",
                  "cursor_size": "2", "debug_logging": "1", "overlay": "0", "overlay_lines": "fps,draws",

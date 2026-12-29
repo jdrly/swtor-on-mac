@@ -11,8 +11,9 @@ See [Building 0.3](docs/building.md) and [ADR 0010](docs/adr/0010-mach9-arm64.md
 
 I check *Only on battery* when the game starts. I apply the Frame Rate Limit through
 d9mt on DirectX 9 and a session config for Mullion on DirectX 12. I leave the game's
-settings files alone. For DirectX 9 MetalFX Upscaling I render the scene at two thirds
-of each dimension. Set Anti-Aliasing in the game to Off or Medium.
+settings files alone. On DirectX 9 I can choose Off, Quality (75%), Balanced (67%)
+or Performance (50%) for [MetalFX Upscaling](docs/settings.md#graphics-in-03).
+I set Anti-Aliasing in the game to Off or Medium for upscaling.
 
 I apply **Native Fullscreen** only to the two game clients. When it’s on, I ask
 Wine to place the top of the desktop below the camera housing. When it’s off,

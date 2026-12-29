@@ -412,7 +412,11 @@ fx_030_receipt() {
   check "observed wake mode" grep -Fq 'Wake mode: eventcount' "$d/report"
   check "DX9 log" test -s "${receipt%/*}/wine.log"
   check "DX9 fallback forces VSync" grep -Fxq 'DXVK_CONFIG=d3d9.presentInterval=1;d3d9.allowOutOfRangeVsDefs=True' "$receipt"
-  sed '/^SWTOR_VSYNC=/d; s/^SWTOR_FPS_LIMIT=40$/SWTOR_FPS_LIMIT=45/' "$som/env-arm64" >"$d/old-env"
+  check "MetalFX 1 -> balanced D9MT_SCENE_SCALE=0.67" grep -Fxq D9MT_SCENE_SCALE=0.67 "$receipt"
+  fault=missing-D9MT_SCENE_SCALE
+  fx_030_reject "$game" D9MT_SCENE_SCALE
+  fault=""
+  sed '/^SWTOR_VSYNC=/d; s/^SWTOR_FPS_LIMIT=40$/SWTOR_FPS_LIMIT=45/; s/^SWTOR_METALFX=.*/SWTOR_METALFX=1/' "$som/env-arm64" >"$d/old-env"
   mv "$d/old-env" "$som/env-arm64"
   fx_030_launch Battery "$game"
   check "older env defaults to forced VSync" grep -Fxq 'DXVK_CONFIG=d3d9.presentInterval=1;d3d9.allowOutOfRangeVsDefs=True' "$receipt"
@@ -421,9 +425,9 @@ fx_030_receipt() {
   check "receipt records the wake policy" grep -Fxq WINE_HEAT_WAKE=eventcount "$receipt"
   fx_030_jit DX9
   check "DX9 literal rules" cmp "$d/rules" "$d/home/rules"
-  check "DX9 scale and cap, no inherited options" grep -Fxq '0.6666667:40::' "$d/home/options"
+  check "DX9 scale and cap, no inherited options" grep -Fxq '0.67:40::' "$d/home/options"
   check "receipt identifies the Wine process" grep -Fxq "wine_pid=$(cat "$d/home/pid")" "$receipt"
-  check "receipt includes scene scale" grep -Fxq D9MT_SCENE_SCALE=0.6666667 "$receipt"
+  check "legacy env enables balanced" grep -Fxq D9MT_SCENE_SCALE=0.67 "$receipt"
   hash=$(som_sha256_file prebuilt.lock)
   check "receipt identifies the staged lock" grep -Fxq "$hash  VERSION" "$receipt"
   hash=$(som_sha256_file "$bridge")
@@ -432,7 +436,17 @@ fx_030_receipt() {
   for pair in $choices; do fx_030 ok settings-set "${pair%%=*}" "${pair#*=}"; done
   fx_030 ok settings-get
   for pair in $choices; do check "read $pair" grep -Fxq "@kv ${pair%%=*} ${pair#*=}" "$out"; done
-  fx_030 ok settings-set metalfx 0
+  for pair in quality=0.75 balanced=0.67 performance=0.50 off=unset; do
+    fx_030 ok settings-set metalfx "${pair%%=*}"
+    fx_030 ok prepare-play
+    check "MetalFX exports ${pair%%=*}" grep -Fxq "SWTOR_METALFX=${pair%%=*}" "$som/env-arm64"
+    fx_030_launch Battery "$game"
+    check "MetalFX ${pair%%=*} D9MT_SCENE_SCALE=${pair#*=}" grep -Fxq "D9MT_SCENE_SCALE=${pair#*=}" "$receipt"
+  done
+  sed 's/^SWTOR_METALFX=.*/SWTOR_METALFX=0/' "$som/env-arm64" >"$d/old-env"
+  mv "$d/old-env" "$som/env-arm64"
+  fx_030_launch Battery "$game"
+  check "legacy env disables MetalFX" grep -Fxq D9MT_SCENE_SCALE=unset "$receipt"
   fx_030 ok settings-set fps_limit 120
   fx_030 ok settings-set vsync 0
   fx_030 ok prepare-play
@@ -467,7 +481,11 @@ fx_030_receipt() {
   fx_030_launch AC "$game"
   check "DX9 scale off on fallback, cap off on AC" grep -Fxq ':0::' "$d/home/options"
   touch "$bs/game/swtor_RC2.exe"
+  fx_030 ok settings-set metalfx performance
+  fx_030 ok prepare-play
   fx_030_launch Battery "$game"
+  check "DX12 preserves MetalFX" grep -Fxq metalfx=performance "$conf"
+  check "DX12 ignores MetalFX" grep -Fxq D9MT_SCENE_SCALE=unset "$receipt"
   check "DX12 clears overlay" grep -Fxq ':::0' "$d/home/overlay"
   check "DX12 clears seed" grep -Fxq unset "$d/home/seed"
   check "no overlay in DX12 header" eval '! grep -q "^SWTOR on Mac overlay:" "${receipt%/*}/wine.log"'
@@ -588,12 +606,12 @@ fx_030_diagnostic_settings() {
   printf '%s\n' renderer=dx9 fps_limit=45 mouse_look_speed=0.5 >"$root/settings-03.conf"
   printf '%s\n' overlay=1 overlay_lines=fps,gpu,switches overlay_position=bottom-right \
     overlay_x=-4096 overlay_y=4096 >"$root/overlay-03.conf"
-  printf '%s\n' SWTOR_VSYNC=1 SWTOR_OVERLAY=fps,gpu,switches:bottom-right:-4096,4096 >"$root/env-arm64"
+  printf '%s\n' SWTOR_VSYNC=1 SWTOR_METALFX=quality SWTOR_OVERLAY=fps,gpu,switches:bottom-right:-4096,4096 >"$root/env-arm64"
   cp "$root"/*.conf "$root/env-arm64" "$som/"
   printf '%s\n' renderer=1 vsync=120 token=Canary >>"$som/settings-03.conf"
   printf '%s\n' overlay=2 overlay_lines=fps,fps overlay_lines=gpu,Canary overlay_position=center-center \
     overlay_x=4097 overlay_y=/Users/Canary >>"$som/overlay-03.conf"
-  printf '%s\n' SWTOR_OVERLAY=fps,fps:center:0,0 SWTOR_OVERLAY=cpu:Canary:0,0 \
+  printf '%s\n' SWTOR_METALFX=Canary SWTOR_OVERLAY=fps,fps:center:0,0 SWTOR_OVERLAY=cpu:Canary:0,0 \
     SWTOR_OVERLAY=cpu:center:0,-4097 SWTOR_OVERLAY=gpu:center:1,2: SWTOR_OVERLAY=gpu:center:1,2:Canary >>"$som/env-arm64"
   zip=$(SWTOR_ON_MAC_ROOT="$root" "$BASH" "$1" "$root" 2>"$root/errors")
   for file in settings-03.conf overlay-03.conf env-arm64; do
@@ -796,7 +814,7 @@ fx_backend_030() {
   local wine="$bs/swtor-precompiled/Libraries/Wine" tree=$payload/wine.app/Contents/SharedSupport/wine
   local conf="$som/settings-03.conf" prefix="$som/prefix-arm64" identity="$som/gamemode/$name.app"
   local user="drive_c/users/Test Player" localdata="AppData/Local/SWTOR" settings docs
-  local pairs="renderer=dx12 metalfx=1 retina=0 native_fullscreen=0 fps_limit=40 fps_limit_battery=1
+  local pairs="renderer=dx12 retina=0 native_fullscreen=0 fps_limit=40 fps_limit_battery=1
     game_mode=0 metal_hud=1 physical_keyboard=0 mouse_look_speed=1.5 debug_logging=1"
   check "staged backend executable" test -x "$main"
   mkdir -p "$d"
@@ -929,24 +947,30 @@ STANDIN
   mv "$som/overlay-03.conf" "$d/overlay"
   rm "$som/cursor-03.conf"
   fx_030 ok settings-get
-  for pair in cursor_size=1 overlay=0 overlay_lines=fps,frametime,draws,version overlay_position=top-right overlay_x=0 overlay_y=0; do
+  for pair in metalfx=off cursor_size=1 overlay=0 overlay_lines=fps,frametime,draws,version overlay_position=top-right overlay_x=0 overlay_y=0; do
     check "older settings default to $pair" grep -Fxq "@kv ${pair%%=*} ${pair#*=}" "$out"
   done
   grep -v '^overlay_x=' "$d/overlay" >"$som/overlay-03.conf"
   fx_030 fail settings-get
   mv "$d/overlay" "$som/overlay-03.conf"
+  sed 's/^metalfx=.*/metalfx=0/' "$conf" >"$d/old"
+  mv "$d/old" "$conf"
+  fx_030 ok settings-get
+  check "MetalFX 0 reads as off" grep -Fxq '@kv metalfx off' "$out"
   grep -v '^retina=' "$conf" >"$d/incomplete"
   mv "$d/incomplete" "$conf"
   fx_030 fail settings-get
-  sed '/^vsync=/d; s/^fps_limit=.*/fps_limit=45/' "$conf" >"$d/old"
+  sed '/^vsync=/d; s/^fps_limit=.*/fps_limit=45/; s/^metalfx=.*/metalfx=1/' "$conf" >"$d/old"
   echo retina=1 >>"$d/old"
   mv "$d/old" "$conf"
   fx_030 ok settings-get
+  check "MetalFX 1 reads as balanced" grep -Fxq '@kv metalfx balanced' "$out"
   check "old settings default VSync on" grep -Fxq '@kv vsync 1' "$out"
   check "old settings map 45 to 40" grep -Fxq '@kv fps_limit 40' "$out"
   ln "$conf" "$d/defaults"
   fx_030 ok settings-set renderer dx12
   check "save upgrades to 12 settings" test "$(wc -l <"$conf")" -eq 12
+  check "save persists balanced" grep -Fxq metalfx=balanced "$conf"
   check "save persists default VSync" grep -Fxq vsync=1 "$conf"
   check "save persists normalized cap" grep -Fxq fps_limit=40 "$conf"
   for pair in $pairs; do fx_030 ok settings-set "${pair%%=*}" "${pair#*=}"; done
@@ -972,6 +996,7 @@ STANDIN
     fx_030 fail settings-set "${pair%%=*}" "${pair#*=}"
   done
   check "rejections preserved overlay" cmp "$som/overlay-03.conf" "$d/overlay"
+  fx_030 fail settings-set metalfx ultra
   fx_030 fail settings-set vsync 2
   fx_030 fail settings-set fps_limit 45
   fx_030 fail settings-set fps_limit 31
@@ -1160,7 +1185,7 @@ STANDIN
   check "migration applies keyboard and cursor settings" cmp "$d/migrated.reg" "$prefix/mac-driver.reg"
   fx_030 ok prepare-play
   check "legacy import never executes settings" test ! -e "$d/pwned"
-  for pair in renderer=dx12 metalfx=1 fps_limit=40 vsync=0 physical_keyboard=0 metal_hud=1 debug_logging=1; do
+  for pair in renderer=dx12 metalfx=quality fps_limit=40 vsync=0 physical_keyboard=0 metal_hud=1 debug_logging=1; do
     check "imported $pair" grep -Fxq "$pair" "$conf"
   done
   check "legacy overlay imported" grep -Fxq 'SWTOR_OVERLAY=cpu,draws:center:8,-20' "$som/env-arm64"
@@ -1198,15 +1223,17 @@ STANDIN
   fx_030 ok rollback
   check "back to legacy" grep -Fxq legacy "$som/generation"
   fx_030 fail prepare-play
+  check "rollback keeps legacy settings" cmp "$som/settings.conf" "$d/legacy/settings.conf"
   check "legacy wrappers restored exactly" diff -r "$bs" "$d/previous"
   check "legacy Game Mode bundle" diff -r "$som/gamemode" "$d/legacy/gamemode"
   mv "$prefix" "$d/first-prefix"
   mv "$som/prefix/$user" "$som/prefix/drive_c/users/Test Player"
   rm "$conf"
-  printf '%s\n' vsync=on fpslimit=45 >"$som/settings.conf"
+  printf '%s\n' vsync=on fpslimit=45 metalfx=performance >"$som/settings.conf"
   fx_030 ok migrate
   check "one custom profile becomes native" diff -r "$d/migrated/drive_c/users" "$prefix/drive_c/users"
   mv "$som/prefix/drive_c/users/Test Player" "$som/prefix/$user"
+  check "imported metalfx=performance" grep -Fxq metalfx=performance "$conf"
   check "imported VSync on" grep -Fxq vsync=1 "$conf"
   check "imported DX9 cap" grep -Fxq fps_limit=40 "$conf"
   cp "$d/legacy/settings.conf" "$som/settings.conf"

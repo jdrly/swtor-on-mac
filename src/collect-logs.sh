@@ -930,8 +930,9 @@ diagnostic_settings() {
             set_value overlay_x "${offsets%,*}" && set_value overlay_y "${offsets#*,}" &&
             [ "$value" = "$overlay_lines:$overlay_position:$overlay_x,$overlay_y" ] || continue ;;
         FEX_HARDWARE_TSO=1|MTL_HUD_ENABLED=[01]|SWTOR_RENDERER=dx9|SWTOR_RENDERER=dx12|\
-        SWTOR_VSYNC=[01]|SWTOR_METALFX=[01]|SWTOR_NATIVE_FULLSCREEN=[01]|\
+        SWTOR_VSYNC=[01]|SWTOR_NATIVE_FULLSCREEN=[01]|\
         SWTOR_FPS_LIMIT_BATTERY=[01]|SWTOR_GAME_MODE=[01]|SWTOR_DEBUG_LOGGING=[01]) ;;
+        SWTOR_METALFX=*) load_value metalfx "$value" || continue ;;
         SWTOR_FPS_LIMIT=*) load_value fps_limit "$value" || continue ;;
         SWTOR_MOUSE_LOOK_SPEED=*) set_value mouse_look_speed "$value" || continue ;;
         *) continue ;;

@@ -129,7 +129,15 @@ extension SWTORLauncherModel {
     var display = [LauncherSettingsRow(id: "renderer", title: "Renderer", kind: .custom(AnyView(renderer.frame(width: 258))))]
     let dx9 = values["renderer"] != "dx12"
     if dx9 {
-      display.append(toggle("metalfx", "MetalFX Upscaling", subtitle: "For DirectX 9, set in-game Anti-Aliasing to Off or Medium."))
+      display.append(.init(
+        id: "metalfx", title: "MetalFX Upscaling", subtitle: "Use Off or Medium for Anti-Aliasing.",
+        kind: .menu(
+          options: [.init(id: "off", label: "Off"), .init(id: "quality", label: "Quality (75%)"),
+                    .init(id: "balanced", label: "Balanced (67%)"), .init(id: "performance", label: "Performance (50%)")],
+          selectionID: values["metalfx"] ?? "off", enabled: canConfigure,
+          onSelect: { self.set("metalfx", $0) }
+        )
+      ))
     }
     display.append(toggle("retina", "Retina Mode", subtitle: "Renders at 2× pixels (1080p scaling renders at 4K)."))
     display.append(toggle("native_fullscreen", "Native Fullscreen", subtitle: "Opens the game in its own fullscreen Space."))
