@@ -542,7 +542,7 @@ raw = cache(False)
 (root / 'header').write_bytes(raw[:56] + bytes(8) + raw[64:])
 (root / 'entry').write_bytes(raw[:-1] + b'?')
 (root / 'truncated').write_bytes(raw[:-1])
-for name, text in [('private', b'AccountCanary'), ('profile', b'UserCanary'), ('path', b'/Users/jd/'), ('token', b'--session=Secret')]:
+for name, text in [('private', b'AccountCanary'), ('profile', b'UserCanary'), ('path', b'/Users/zx/'), ('token', b'--session=Secret')]:
     body = raw[72:88] + text.ljust(40, b'\0') + raw[128:448]
     (root / name).write_bytes(raw[:64] + fnv(body) + body + raw[448:])
 PY
@@ -561,12 +561,12 @@ PY
   unzip -Z1 "$zip" >"$d/files"
   check "opt-in excludes sidecars" eval '! grep -E "[.](journal|shaders|seedskip)" "$d/files"'
   cp "$d/large" "$state/$name"
-  echo 'owner jd' >"$logs/owner.log"
-  USER=jd
+  echo 'owner zx' >"$logs/owner.log"
+  USER=zx
   zip=$("$BASH" "$r/collect-logs.sh" --include-recipes "$d" 2>"$d/errors")
   unzip -p "$zip" "*/$name" >"$d/export"
   check "512 learned recipes survive a short user name" cmp "$d/large-clean" "$d/export"
-  for variant in jd JD; do
+  for variant in zx ZX; do
     check "hash bytes include $variant as a word" env LC_ALL=C grep -awq "$variant" "$d/large-clean"
   done
   check "short user name still redacted in logs" eval 'unzip -p "$zip" "*/logs/owner.log" | piped "owner NAME"'
@@ -603,7 +603,7 @@ fx_collect_logs_030() {
   echo 'Path: /Users/USER/Library/Application Support/GW2 on Mac/*/wine.app/Contents/MacOS/wine' >"$diag/wine-other.hang"
   echo OtherCanary >>"$diag/wine-other.hang"
   printf '#!/bin/sh\necho HostCanary\n' >"$d/bin/hostname"
-  printf '#!/bin/sh\ncase "$1:$USER" in -un:jd) echo jd ;; -un:*) echo admin ;; *) exec /usr/bin/id "$@" ;; esac\n' >"$d/bin/id"
+  printf '#!/bin/sh\ncase "$1:$USER" in -un:zx) echo zx ;; -un:*) echo admin ;; *) exec /usr/bin/id "$@" ;; esac\n' >"$d/bin/id"
   chmod +x "$d/bin/hostname" "$d/bin/id"
   mkdir "$som/prefix-arm64/drive_c/users/core" "$som/prefix-arm64/drive_c/users/core-PrivateCanary"
   printf '%s\n' 'C:\prefix\drive_c\users\admin\Desktop' '/Volumes/Backup/Users/admin/Desktop' 'core score core-PrivateCanary' >"$logs/paths.log"

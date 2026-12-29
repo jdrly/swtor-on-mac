@@ -345,7 +345,7 @@ if [ "$NEED_FULL_BUILD" = 1 ] || [ "$NEED_FAST_BUILD" = 1 ] || [ "$FIXTURE_ALL" 
     fi
     [ "$NEED_FULL_BUILD$NEED_FAST_BUILD" = 00 ] || not_run "./build.sh"
     if [ "$AREA_NATIVE" = 1 ]; then
-      not_run "launcher model (--test-model)"
+      not_run "./build.sh --test-model"
       not_run "scripts/render-launcher-kit.sh"
     fi
     [ "$NEED_BTM" = 0 ] || not_run "scripts/test-btm.sh"
@@ -363,7 +363,7 @@ if [ "$NEED_FULL_BUILD" = 1 ] || [ "$NEED_FAST_BUILD" = 1 ] || [ "$FIXTURE_ALL" 
     fi
 
     if [ "$AREA_NATIVE" = 1 ]; then
-      run_cmd "launcher model" "dist/SWTOR on Mac.app/Contents/MacOS/SWTORonMac" --test-model
+      run_cmd "launcher model" ./build.sh --test-model
       run_cmd "launcher previews" scripts/render-launcher-kit.sh
     fi
 

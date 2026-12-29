@@ -2,6 +2,7 @@
 # SWTOR_ON_MAC_STANDIN=1 stages offline component fixtures for CI.
 #   ./build.sh                 build into dist/, ad-hoc signed (for CI & fixture tests)
 #   ./build.sh --fast          restage only changed scripts/binaries when launcher stamp matches
+#   ./build.sh --test-model    run launcher tests against the resources in dist/
 #   ./build.sh --sign          sign with Developer ID + hardened runtime (fails if identity missing)
 #   ./build.sh --adhoc         force ad-hoc signing (explicit opt-in)
 #   ./build.sh --install       copy to /Applications (Developer ID signed unless --adhoc)
@@ -27,6 +28,7 @@ OPT_FAST=0
 OPT_SIGN=0
 OPT_ADHOC=0
 OPT_INSTALL=0
+TEST_MODEL=0
 STAGE_ONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -34,19 +36,23 @@ while [ $# -gt 0 ]; do
     --sign) OPT_SIGN=1 ;;
     --adhoc) OPT_ADHOC=1 ;;
     --install) OPT_INSTALL=1 ;;
+    --test-model) TEST_MODEL=1 ;;
     --stage-only)
       STAGE_ONLY=${2:-}
       case "$STAGE_ONLY" in *.app) ;; *) echo "--stage-only needs a folder named <name>.app" >&2; exit 2 ;; esac
       shift ;;
     -h|--help)
-      echo "usage: $0 [--fast] [--sign|--adhoc] [--install] | --stage-only <dir.app>"
+      echo "usage: $0 [--fast] [--sign|--adhoc] [--install] | --stage-only <dir.app> | --test-model"
       exit 0 ;;
     *)
-      echo "Unknown option: $1 (supported: --fast, --sign, --adhoc, --install, --stage-only)" >&2
+      echo "Unknown option: $1 (supported: --fast, --sign, --adhoc, --install, --stage-only, --test-model)" >&2
       exit 2 ;;
   esac
   shift
 done
+if [ "$TEST_MODEL" = 1 ] && [ "$OPT_FAST$OPT_SIGN$OPT_ADHOC$OPT_INSTALL$STAGE_ONLY" != 0000 ]; then
+  echo "--test-model can't be combined with other options" >&2; exit 2
+fi
 if [ "$OPT_SIGN" = 1 ] && [ "$OPT_ADHOC" = 1 ]; then
   echo "--sign and --adhoc cannot be used together" >&2
   exit 2
@@ -125,6 +131,17 @@ if [ -z "$STAGE_ONLY" ]; then
       swift_flags+=("$KIT/Sources/$file")
     done <"$KIT/$list"
   done
+  if [ "$TEST_MODEL" = 1 ]; then
+    som_mktemp -d "${TMPDIR:-/tmp}/swtor-model.XXXXXX"
+    contents="$som_part/SWTOR on Mac.app/Contents"
+    mkdir -p "$contents/MacOS"
+    cp "$APP/Contents/Info.plist" "$contents/"
+    ln -s "$APP/Contents/Frameworks" "$APP/Contents/Resources" "$contents/"
+    swiftc -O "${swift_flags[@]}" -D SWTOR_MODEL_TESTS -o "$contents/MacOS/SWTORonMac" \
+      src/native/launcher/*.swift src/native/tests/SWTORModelTests.swift
+    "$contents/MacOS/SWTORonMac" --test-model
+    exit 0
+  fi
   if [ -n "${SWTOR_ON_MAC_COMPILE_ONLY:-}" ]; then
     rm -rf "$ROOT/.cache/compile-check" && mkdir -p "$ROOT/.cache/compile-check"
     swiftc "${swift_flags[@]}" -o "$ROOT/.cache/compile-check/SWTORonMac" src/native/launcher/*.swift

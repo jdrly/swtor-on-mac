@@ -20,6 +20,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     case "--version": print(version)
     case "--render" where args.count == 2:
       try SWTORPreview.render(to: URL(fileURLWithPath: args[1], isDirectory: true))
+    #if SWTOR_MODEL_TESTS
     case "--test-model":
       NSApplication.shared.setActivationPolicy(.prohibited)
       Task {
@@ -33,6 +34,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
       }
       while true { _ = RunLoop.main.run(mode: .default, before: .distantFuture) }
+    #endif
     case let arg? where arg.hasPrefix("--"): exit(2)
     default:
       let app = NSApplication.shared
