@@ -276,7 +276,7 @@ json_get() { plutil -extract "$2" raw -o - "$1" 2>/dev/null || true; }   # <file
 #   ours      SWTOR on Mac's wrapper
 #   replaced  real preloaders back in bin, but bin-real still there (a launcher update
 #             replaced the wrapper)
-#   personal  the developer's own setup (swtor-mac-proper, reads ~/.config/swtor-mac/env)
+#   personal  a custom local wrapper that reads ~/.config/swtor-mac/env
 #   foreign   some other wrapper
 #   missing   no official Wine
 wrapper_state_of() {
@@ -954,7 +954,7 @@ check_wrapper() {
     personal|foreign)
       if [ -z "$FORCE" ]; then
         [ "$WRAPPER_STATE" = personal ] &&
-          die "Broadsword's Wine folder has a different Wine wrapper installed: the developer setup from swtor-mac-proper (it reads ~/.config/swtor-mac/env). SWTOR on Mac leaves it alone unless you confirm."
+          die "Broadsword's Wine folder has a different Wine wrapper installed. This local wrapper reads ~/.config/swtor-mac/env. SWTOR on Mac leaves it alone unless you confirm."
         die "Broadsword's Wine folder has a different Wine wrapper installed (not SWTOR on Mac's). SWTOR on Mac leaves it alone unless you confirm."
       fi
       warn "Replacing a $WRAPPER_STATE Wine wrapper (confirmed); a copy is kept in $SOM/backup"

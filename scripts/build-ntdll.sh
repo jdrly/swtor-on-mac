@@ -37,9 +37,8 @@
 # files are not byte for byte the engine's: athei linked with Xcode 26's ld, which lays out a
 # section and the stubs differently from the ld here.
 #
-# The sources: .cache/ (sha256-checked), else $WINE_SRC_CACHE (default the copy in
-# ~/Library/Application Support/swtor-mac-proper/source-cache: the commit is on no branch of
-# athei/wine any more), else codeload.github.com.
+# The pinned commit is no longer on a branch of athei/wine. Set WINE_SRC_CACHE to a
+# local source archive to use on a cache miss before trying codeload.github.com.
 #
 #   scripts/build-ntdll.sh       work dir: $NTDLL_WORK (default /tmp/swtor-on-mac-ntdll)
 #
@@ -61,7 +60,7 @@ SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
 WINE_COMMIT="$(sed -n 's/^WINE_COMMIT=//p' scripts/build-winemac.sh)"
 WINE_SRC_SHA256="$(sed -n 's/^WINE_SRC_SHA256=//p' scripts/build-winemac.sh)"
 WINE_SRC_URL=https://codeload.github.com/athei/wine/tar.gz/$WINE_COMMIT
-WINE_SRC_CACHE="${WINE_SRC_CACHE:-$HOME/Library/Application Support/swtor-mac-proper/source-cache/athei-wine-${WINE_COMMIT:0:12}.tar.gz}"
+WINE_SRC_CACHE="${WINE_SRC_CACHE:-$SWTOR_ON_MAC_CACHE_DIR/source-cache/athei-wine-${WINE_COMMIT:0:12}.tar.gz}"
 MINGW_URL="$(sed -n 's/^MINGW_URL=//p' scripts/build-winemac.sh)"
 MINGW_SHA256="$(sed -n 's/^MINGW_SHA256=//p' scripts/build-winemac.sh)"
 ENGINE_NAME="$(sed -n 's/^ENGINE_NAME=//p' src/som.sh)"
