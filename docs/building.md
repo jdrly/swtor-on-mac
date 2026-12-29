@@ -258,7 +258,7 @@ request, the version PR's included. A pin older than d9mt's CI (before `45fcedb`
 passes with a note. Exit status 1 means the pin fails; 2 means GitHub didn't answer or d9mt's run
 hasn't finished, which is no verdict: run it again.
 
-`bb1072f`, d9mt main after jdrly/d9mt#304, is the driver of 0.1.18.1.
+`bb1072f`, d9mt main after jdrly/d9mt#304, is the driver of 0.1.18.1 and 0.1.19.
 Since `aff5c3e` it adds:
 
 - **MSAA resolves (#304):** a depth-stencil resolve folded into the pass that drew it stores both
@@ -472,7 +472,15 @@ fork's SWTOR workflow has a green push run of exactly that commit. The Checks wo
 every pull request. Its exit statuses are the d9mt pin's. Both `build.sh` and `som.sh` also refuse
 a pinned bundle whose `VERSION` names another commit than `MULLION_COMMIT`.
 
-Releases 0.1.18 and 0.1.18.1 pin the fork's `376c6da` (jdrly/mullion#139 and #140). #139: the keys
+Release 0.1.19 pins my fork's `41fc4af` (`v0.5-alpha.3-505-g41fc4aff`).
+[jdrly/mullion#200](https://github.com/jdrly/mullion/pull/200) fixes the missing DirectX 12 HUD
+on M1 to M4 Macs ([#225](https://github.com/jdrly/swtor-on-mac/issues/225)). Mullion skips the
+emulated depth bounds test for the default range `[0, 1]`, where no pixel should fail it. It also
+clears new committed depth-stencil textures to zero so masked content stays inside its mask.
+The shader converter (`codegen 4e3ece09bd25`, `airconv 123`) and cache keys are unchanged from
+`376c6da`, so 0.1.18's and 0.1.18.1's converted shaders carry over.
+
+Releases 0.1.18 and 0.1.18.1 pinned the fork's `376c6da` (jdrly/mullion#139 and #140). #139: the keys
 of converted shaders name the GPU by its model instead of an ID macOS gives anew at every restart, a
 pipeline the archives don't have compiles outside the archive lock, Metal's usage index is removed
 at startup from 768 KB, a predicated command list run twice in one call waits for its predicate each
