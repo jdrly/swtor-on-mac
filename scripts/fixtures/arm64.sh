@@ -66,6 +66,14 @@ exe=rundll32.exe;dll_overrides=mscoree=
       D9MT_STATE_CACHE) export D9MT_STATE_CACHE=/other ;;
       D9MT_STATE_CACHE_SEED) export D9MT_STATE_CACHE_SEED=/other ;;
       no-seed) unset D9MT_STATE_CACHE_SEED ;;
+      traverse-list)
+        config=${MULLION_CONFIG_FILE#Z:}
+        sed 's|/mullion/|/mullion/../mullion/|' "$config" >"$config.bad"
+        mv "$config.bad" "$config" ;;
+      linked-list)
+        seed="$HOME/Library/Application Support/SWTOR on Mac/engine-arm64/mullion/swtor-dx12-seed.bin"
+        mv "$seed" "$seed.original"
+        ln -s "$seed.original" "$seed" ;;
       extra-cap) printf '\n' >>"${MULLION_CONFIG_FILE#Z:}" ;;
       MULLION_SHADER_CACHE_PATH|MULLION_USE_DEFAULT_METAL_CACHE) unset "$SWTOR_ON_MAC_TEST_FAULT" ;;
     esac
@@ -264,6 +272,25 @@ exe=rundll32.exe;dll_overrides=mscoree=' >"$d/session-rule"
     check "$form gets the same rules" cmp "$d/game-rules" "$d/rules"
     check "$form preserves game JIT settings" cmp "$d/expected-jit" "$d/jit"
     check "$form preserves the same DX12 launch" cmp "$d/expected" "$d/out"
+  done
+  local seed=$engine/mullion/swtor-dx12-seed.bin
+  mkdir "$engine/mullion"
+  ln -s "$d/cap" "$seed"
+  if HOME=$d "$BASH" "$wrapper" wine64 swtor_RC2.exe --session=SecretCanary; then bad "linked seed accepted"
+  else ok "linked seed refused"; fi
+  rm "$seed"
+  echo fixture >"$seed"
+  mv "$engine/mullion" "$d/other/mullion"
+  ln -s "$d/other/mullion" "$engine/mullion"
+  if HOME=$d "$BASH" "$wrapper" wine64 swtor_RC2.exe --session=SecretCanary; then bad "linked seed folder accepted"
+  else ok "linked seed folder refused"; fi
+  rm "$engine/mullion"
+  mv "$d/other/mullion" "$engine/"
+  local home
+  for home in "$d/other/.." "$d/quote\"" "$d/control"$'\n'; do
+    if [ "$home" != "$d/other/.." ]; then ln -s "$d" "$home"; fi
+    if HOME=$home "$BASH" "$wrapper" wine64 swtor_RC2.exe --session=SecretCanary; then bad "unsafe pipeline path accepted"
+    else ok "unsafe pipeline path refused"; fi
   done
   rmdir "$cache/mullion/swtor_RC2.exe"
   ln -s "$d" "$cache/mullion/swtor_RC2.exe"

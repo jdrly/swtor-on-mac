@@ -157,18 +157,32 @@ case "$game" in
     export WINEDLLOVERRIDES="d3d9=b;d3d12,d3d12core,dxgi,winemetal=b"
     # I isolate these shards because Mullion removes older versions from its cache.
     shaders=$cache/mullion/swtor_RC2.exe
-    for p in "$HOME/Library/Caches" "${cache%/*}" "$cache" "$cache/mullion" "$shaders"; do [ ! -L "$p" ] || exit 1; done
+    seed=$engine/mullion/swtor-dx12-seed.bin
+    case "$seed" in
+      [!/]*|*[[:cntrl:]]*|*'"'*|*\\*|*/../*|*/./*) exit 1 ;;
+    esac
+    for p in "$HOME/Library" "$HOME/Library/Application Support" "$som" "$engine" "$engine/mullion" "$seed" \
+        "$HOME/Library/Caches" "${cache%/*}" "$cache" "$cache/mullion" "$shaders"; do
+      [ ! -L "$p" ] || exit 1
+    done
     mkdir -p "$shaders"
     export MULLION_SHADER_CACHE_PATH="$shaders" MULLION_USE_DEFAULT_METAL_CACHE=1
     if [ "$debug_logging" = 1 ]; then export MULLION_LOG_LEVEL=debug; fi
     config=$cache/mullion/session.conf
-    [ ! -d "$config" ] || exit 1
-    if [ "$fps" = 0 ]; then
+    [ ! -L "$config" ] && [ ! -d "$config" ] || exit 1
+    options=()
+    if [ "$fps" != 0 ]; then options+=("d3d12.preferredMaxFrameRate = $fps"); fi
+    if [ -e "$seed" ]; then
+      [ -f "$seed" ] && [ -s "$seed" ] || exit 1
+      # Mullion stops at the first unquoted space in Application Support.
+      options+=("d3d12.pipelineList = \"Z:$seed\"")
+    fi
+    if [ "${#options[@]}" = 0 ]; then
       rm -f "$config"
     else
       tmp=$(mktemp "$config.XXXXXX")
       trap 'rm -f "$tmp"' EXIT
-      printf 'd3d12.preferredMaxFrameRate = %s\n' "$fps" >"$tmp"
+      printf '%s\n' "${options[@]}" >"$tmp"
       mv -f "$tmp" "$config"
       trap - EXIT
       export MULLION_CONFIG_FILE="Z:$config"
