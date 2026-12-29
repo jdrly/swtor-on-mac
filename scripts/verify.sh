@@ -172,6 +172,8 @@ classify_file() {
       AREA_SCRIPTS=1; NEED_BTM=1; NEED_FAST_BUILD=1; add_fixture_group system-reports; add_fixture_group field-kit; add_fixture_group collect-logs-030 ;;
     scripts/session-report.sh|scripts/fixtures/session-report*|scripts/fixtures/mullion-session.log)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group session-report; add_fixture_group session-report-dx12; add_fixture_group field-kit ;;
+    scripts/eval-built-app.sh)
+      AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group prebuilt-lock ;;
     release-notes/*.xml|scripts/release*|scripts/check-appcast.swift|scripts/insert-legacy-item.awk)
       AREA_SCRIPTS=1; NEED_FAST_BUILD=1; add_fixture_group release-receipt; add_fixture_group appcast-030; add_fixture_group prebuilt-lock ;;
     src/backend/sanitize-recipes.py)

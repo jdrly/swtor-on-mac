@@ -51,10 +51,20 @@ I accept relative Wine Mono links only to regular files inside `share/wine/mono/
 I disable `mscoree` for `rundll32.exe` so new prefixes skip Mono installation.
 
 For local development I can point `SWTOR_ON_MAC_COMPONENTS_DIR` at a complete
-replacement tree with the same layout as the fixture and its own VERSION. I use
-`./build.sh --install` for a Developer ID build. I download Mach9 at Install.
-I keep its `mmdevapi.dll`. Repair Engine replaces an older audio override with
+replacement tree with its own `VERSION` in the format of `prebuilt.lock`. I check
+the `engine:` lines in `wine/{ntdll,macdrv,d3dx9}/VERSION` and `fex/VERSION`
+against that file, then bundle it as the lock Install uses to download Mach9.
+I use `./build.sh --install` for a Developer ID build.
+I keep Mach9’s `mmdevapi.dll`. Repair Engine replaces an older audio override with
 the copy from the verified Mach9 archive.
+
+Before installing or sharing a build I run
+`scripts/eval-built-app.sh "dist/SWTOR on Mac.app"` on macOS. I verify the signature,
+launcher symbols and component manifest, then run `cmd /c exit 0` with the bundled
+replacements on a temporary copy of Mach9 and a fresh prefix. I use `--skip-wine`
+for static checks alone. On Linux I skip signature and symbol checks too.
+I use `--allow-standin` only for fixtures.
+
 I use `scripts/test-sandbox.sh` with the official app installed and closed to check
 the hook, repair and uninstall on copies of the original preloaders.
 
