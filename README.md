@@ -457,6 +457,7 @@ with these patches:
   sends those moves to the Wine server as they arrive, about 1000 a second for a typical mouse.
   Stock Wine moves the real pointer for every `SetCursorPos` the game calls and delivers moves
   about one display refresh late.
+  These patches are for 0.1; for 0.3 see [Mouse-Look in 0.3](docs/settings.md#mouse-look-in-03).
 - [`patches/winemac-swtor-mouse.patch`](patches/winemac-swtor-mouse.patch), SWTOR's changes to
   those two. It matches the camera speed to the pointer speed set in System Settings and turns
   off the parts SWG needs and SWTOR doesn't. The game no longer waits for the app's main thread
