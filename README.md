@@ -152,7 +152,8 @@ DirectX 9 Metal 4 residency lifetime crash (`d9mt` `141f8d0`),
 fullscreen freezes and added DirectX 12 late-fence diagnostics, and
 [0.1.11](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.11) introduced experimental
 DirectX 12 on Mullion (macOS 26.4+), DirectX 9 frame-memory and `d3dx9_43.dll` optimizations, and
-scaled lower-resolution fullscreen (`EmulateModeset=y`).
+scaled lower-resolution fullscreen (`EmulateModeset=y`; 0.3 forces it off with
+`emulate_modeset=false` in `WINE_COMPATDB`).
 
 ## Install
 
@@ -456,6 +457,7 @@ with these patches:
   sends those moves to the Wine server as they arrive, about 1000 a second for a typical mouse.
   Stock Wine moves the real pointer for every `SetCursorPos` the game calls and delivers moves
   about one display refresh late.
+  These patches are for 0.1; for 0.3 see [Mouse-Look in 0.3](docs/settings.md#mouse-look-in-03).
 - [`patches/winemac-swtor-mouse.patch`](patches/winemac-swtor-mouse.patch), SWTOR's changes to
   those two. It matches the camera speed to the pointer speed set in System Settings and turns
   off the parts SWG needs and SWTOR doesn't. The game no longer waits for the app's main thread

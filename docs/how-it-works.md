@@ -209,13 +209,15 @@ game, Broadsword's Wine or a running Wine session of the engine (its wineserver)
 those; the window says which, and the buttons say why when clicked. The window looks again
 when it becomes active and when the launcher or the game quits.
 
-Fixed settings (`env` and the prefix's registry): `WINEMSYNC=1`, `WINEDEBUG=-all`,
+Fixed settings in 0.1 (`env` and the prefix's registry): `WINEMSYNC=1`, `WINEDEBUG=-all`,
 `WINEDLLOVERRIDES=d3d9=n,b` (also per app for `swtor.exe`), `D9MT_STATE_CACHE` (d9mt's
 pipeline state cache next to its other caches, see [What it changes](#what-it-changes)), `d3d9.allowOutOfRangeVsDefs = True`
 in d9mt's `dxvk.conf`, `GrabPointer=n` for `swtor.exe` (no hitch when mouse-look starts), and
 `EmulateModeset=y` for the prefix: when the game in fullscreen asks for a display mode other than
 the desktop's, Wine scales the game's window instead of switching the Mac's display mode, which
-left the game in a quarter of the screen with the mouse off.
+left the game in a quarter of the screen with the mouse off. In 0.3 I force this off for every
+process with `emulate_modeset=false` in `WINE_COMPATDB`, so the game and its helpers agree on the
+top edge of the screen.
 Vsync is on by default because SWTOR asks for none in borderless mode, which tears. The rest is
 in the Settings window ([Settings](settings.md)).
 

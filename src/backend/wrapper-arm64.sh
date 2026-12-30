@@ -127,8 +127,9 @@ elif [ "$game" = swtor_RC2.exe ] && [ "$renderer" = dx12 ] && [ "$fps" = 0 ] && 
 fi
 # I keep DXGI enabled on DirectX 9 for the video memory query that sets the texture budget.
 # I override Mach9's native-first D3DX rule for both clients.
+# The DirectX 9 client never reads raw input, so I leave Wine's GameController mouse off for it.
 WINE_COMPATDB+='
-exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe;env=MULLION_USE_DEFAULT_METAL_CACHE=1
+exe=swtor.exe;gcmouse=false;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe;env=MULLION_USE_DEFAULT_METAL_CACHE=1
 exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe'
 case "$game" in
   swtor.exe)
