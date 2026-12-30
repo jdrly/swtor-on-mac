@@ -152,7 +152,8 @@ DirectX 9 Metal 4 residency lifetime crash (`d9mt` `141f8d0`),
 fullscreen freezes and added DirectX 12 late-fence diagnostics, and
 [0.1.11](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.11) introduced experimental
 DirectX 12 on Mullion (macOS 26.4+), DirectX 9 frame-memory and `d3dx9_43.dll` optimizations, and
-scaled lower-resolution fullscreen (`EmulateModeset=y`).
+scaled lower-resolution fullscreen (`EmulateModeset=y`; 0.3 forces it off with
+`emulate_modeset=false` in `WINE_COMPATDB`).
 
 ## Install
 

@@ -588,7 +588,7 @@ mkdir "$prefix/dosdevices"
   fx_030_reject "$game" components
   check "wrong bridge named" grep -Fq 'mismatch: ' "$receipt"
   mv "$d/bridge" "$bridge"
-  for fault in heat modeset duplicate mono mullion; do fx_030_reject "$game" WINE_COMPATDB; done
+  for fault in heat modeset duplicate mono mullion gcmouse; do fx_030_reject "$game" WINE_COMPATDB; done
   for fault in d9mt overlay D9MT_STATE_CACHE_SEED; do fx_030_reject "$game" d9mt; done
   for fault in WINE_HEAT_WAKE WINE_COMPATDB_FILE WINE_MAC_STEAM_OVERLAY MULLION_SHADER_CACHE_PATH MULLION_USE_DEFAULT_METAL_CACHE; do
     fx_030_reject "$game" "$fault"

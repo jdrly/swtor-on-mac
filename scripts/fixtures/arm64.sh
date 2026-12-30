@@ -14,7 +14,7 @@ FX_GAME_JIT=(
 
 fx_game_rules() {
   printf '%s\n' 'exe=*;emulate_modeset=false' 'exe=rundll32.exe;dll_overrides=mscoree=' \
-    'exe=swtor.exe;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe;env=MULLION_USE_DEFAULT_METAL_CACHE=1' \
+    'exe=swtor.exe;gcmouse=false;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=n,b;env=WINE_HEAT_EXE=swtor.exe;env=MULLION_USE_DEFAULT_METAL_CACHE=1' \
     'exe=swtor_RC2.exe;dxgi=dxmt;dll_overrides=d3dx9_43=b;dll_overrides=d3d9=b;dll_overrides=d3d12,d3d12core,dxgi,winemetal=b;env=WINE_HEAT_EXE=swtor_RC2.exe'
 }
 
@@ -58,6 +58,7 @@ exe=rundll32.exe;dll_overrides=mscoree=
 '"$WINE_COMPATDB" ;;
       mono) export WINE_COMPATDB="${WINE_COMPATDB/mscoree=/mscoree=b}" ;;
       mullion) export WINE_COMPATDB="${WINE_COMPATDB/dxgi=dxmt/dxgi=dxmt-mullion}" ;;
+      gcmouse) export WINE_COMPATDB="${WINE_COMPATDB/;gcmouse=false/}" ;;
       heat) export WINE_COMPATDB="${WINE_COMPATDB%;env=*}" ;;
       d9mt) export D9MT_PROFILE=1 ;;
       overlay) export D9MT_OVERLAY=fps ;;

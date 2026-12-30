@@ -363,7 +363,7 @@ engine, so their native bridges and DXGI trees **must stay strictly isolated**:
 | `lib/wine/x86_64-{unix,windows}/winemetal.{so,dll}` | `swtor.exe` (d9mt) | d9mt's bridge ABI and AIR compiler belong to d9mt alone; sharing a `winemetal` with Mullion breaks one renderer or the other. |
 | `lib/wine/dxgi/dxmt/` | `swtor_RC2.exe` (Mullion) | Starts with `x86_64-unix/winemetal.so` as a symlink to the main tree. `install_mullion` must **replace the symlink** (write temp + rename), never write through it, or d9mt's bridge is overwritten. |
 | `lib/wine/dxgi/gptk/` + `lib/external/gptk-import/` | `swtor_RC2.exe` (D3DMetal) | CrossOver's `ntdll` loads `lib/external/libd3dshared.dylib` into every Wine process (launcher and DirectX 9 included), so `dx12-gptk` imports into `gptk-import/` and routes only `swtor_RC2.exe` there via `CX_APPLEGPTK_LIBD3DSHARED_PATH`. |
-| `WINE_COMPATDB` | 0.3 on Mach9 | I keep DXGI enabled because the DirectX 9 client queries video memory for its texture budget. I set `MULLION_USE_DEFAULT_METAL_CACHE=1` for `swtor.exe` and select `dxgi=dxmt` for `swtor_RC2.exe`. |
+| `WINE_COMPATDB` | 0.3 on Mach9 | I keep DXGI enabled because the DirectX 9 client queries video memory for its texture budget. I set `MULLION_USE_DEFAULT_METAL_CACHE=1` and `gcmouse=false` for `swtor.exe` and select `dxgi=dxmt` for `swtor_RC2.exe`. |
 
 This layout is enforced by `engine_dxgi_ok` in `src/som.sh` on unpack, by the `dx12`,
 `dx12-mullion` and `dx12-gptk` fixture groups, and by `scripts/test-sandbox.sh` (install checks

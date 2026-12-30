@@ -93,6 +93,25 @@ Wine prefix. I leave Broadsword’s files alone. For larger sizes I include
 the saved value in Collect Logs and the size requested at launch in the
 session report.
 
+### Mouse-Look in 0.3
+
+While I turn the camera, the game hides the pointer and puts it back after
+every move. I set `RawMouseWhenCursorHidden=y` for both game clients in my own
+Wine prefix, with no switch to turn it off. While the pointer is hidden, the
+macOS pointer stays where it is and the Mac driver sends each macOS mouse move
+to the game as relative motion. Putting the pointer back only updates the
+position Wine keeps, so the game doesn't wait for macOS.
+
+The motion includes the pointer speed from System Settings and Retina Mode, and
+a trackpad works too. In **Game & Input > Controls** I set **Mouse-Look Speed**
+to 0.5x, 1x, 1.5x or 2x. I start at 1x and pass the choice to the driver as
+`WINE_MACDRV_MOUSE_SCALE` the next time the game starts.
+
+Mach9 can also read the mouse through GameController's `GCMouse`, for games that
+use raw input. The DirectX 9 client doesn't, so I turn that off with
+`gcmouse=false` for `swtor.exe` in `WINE_COMPATDB`. The DirectX 12 client keeps
+Mach9's default.
+
 ## The window in 0.1
 
 - **SWTOR on Mac menu:** *About SWTOR on Mac*, *Check for Updates…*, *Settings…* (⌘,) and
@@ -137,8 +156,8 @@ the one used last) and the selected pane's settings. Changes take effect the nex
 | Game | Show Metal HUD | off | `MTL_HUD_ENABLED=1` in `env`, from the next game start. In the game Shift+F9 hides and shows it; Shift+F12, or a triple-click inside the HUD's area (also while it is hidden), opens macOS's own HUD settings panel (Apple's `libMTLHud`, which has no option to turn that off) |
 | Game | Metal HUD Position | Top Center | `MTL_HUD_ALIGNMENT` (top left, top center, top right, center left, centered, center right, bottom left, bottom center, bottom right) while the HUD is on. Top Center keeps the HUD's area away from buttons that get clicked quickly, such as Randomize in character creation (top right, Apple's default) |
 | Keyboard | Game keys by keyboard position | off | The game sees every key by its position on a US keyboard (see below): SWTOR on Mac's build of Wine's Mac driver in its engine and `PhysicalKeyboard=y` for `swtor.exe` in the prefix's registry; off, the engine's own driver (only while the launcher and the game are closed) |
-| Mouse | Raw mouse-look | on | While the game hides the pointer to turn the camera, the mouse's own moves from GameController's `GCMouse`, sent by an input thread of the Mac driver as they come, the macOS pointer frozen (see below): SWTOR on Mac's build of Wine's Mac driver in its engine and `RawMouseWhenCursorHidden=y` for `swtor.exe`; off, `n` (and the engine's own driver if *Game keys by keyboard position* is off too). Only while the launcher and the game are closed |
-| Mouse | Mouse-Look Speed | 1× | `RawMouseGameControllerScale` for `swtor.exe` (0.5× to 3×): a factor on the macOS pointer's speed, which raw mouse-look matches at 1× |
+| Mouse | Raw mouse-look | on | In 0.1 only (for 0.3 see [Mouse-Look in 0.3](#mouse-look-in-03)): while the game hides the pointer to turn the camera, the mouse's own moves from GameController's `GCMouse`, sent by an input thread of the Mac driver as they come, the macOS pointer frozen (see below): SWTOR on Mac's build of Wine's Mac driver in its engine and `RawMouseWhenCursorHidden=y` for `swtor.exe`; off, `n` (and the engine's own driver if *Game keys by keyboard position* is off too). Only while the launcher and the game are closed |
+| Mouse | Mouse-Look Speed | 1× | In 0.1 `RawMouseGameControllerScale` for `swtor.exe` (0.5× to 3×; 0.3 uses `WINE_MACDRV_MOUSE_SCALE`): a factor on the macOS pointer's speed, which raw mouse-look matches at 1× |
 | Updates | Check for updates automatically | on | Sparkle's automatic checks and the daily check at the game's start |
 | Troubleshooting | Debug Logging | off | `DXVK_LOG_LEVEL=info`, `D9MT_PROFILE=1` (with d9mt's `STATS` and `PACE` lines every second: frame times, and how evenly the game calls Present and how each frame splits into d9mt's share and the rest: d9mt's D3D9 calls on the device from any thread, counted when no other call is open, not the game thread's time), `D9MT_MEMSTATS=1`, `D9MT_DEBUG_FILE=C:\d9mt\flags.txt` (d9mt's live debug flags, see [Logs and debugging](logs-and-debugging.md#debug-logging-session-reports-and-live-d9mt-flags); else `DXVK_LOG_LEVEL=warn`), and `SWTOR_GAME_WINEDEBUG=-all,warn+rawmouse,warn+threadcpu`: the wrapper sets it as the game's `WINEDEBUG`, so the app's Mac driver logs `THREADCPU` (from `swtor.exe` only, `ThreadCpuStats=y` in the prefix) (the CPU time of the game's busiest threads and of the wineserver, once a second) and `RAWMOUSE` (raw mouse-look, once a second while it moves: the moves by source, how often the game re-centred the pointer and how long those calls took, and the motion delivered next to the summed distances from the centre, whose ratio `x` is how often a game that adds those distances up counts the same motion; and a line when it ends because the game's window isn't on the active Space) |
 | Play Button | Quit SWTOR on Mac after launching | off | The app quits once **Play SWTOR** has opened the official app (the app's own preference) |
@@ -203,7 +222,7 @@ with or without the notch, and the 16:10 size SWTOR switches to on notched displ
 (for example with the menu bar kept visible in full screen on a non-notched display), the driver
 leaves the Space (`size-mismatch`) and keeps borderless fullscreen until the next mode switch.
 
-**Raw mouse-look** ports [SWGL on Mac](https://github.com/jdrly/swgl-on-mac)'s two mouse
+**Raw mouse-look in 0.1** (0.3 works differently, see [Mouse-Look in 0.3](#mouse-look-in-03)) ports [SWGL on Mac](https://github.com/jdrly/swgl-on-mac)'s two mouse
 patches to SWTOR. SWTOR has no raw input: while you hold a mouse button it hides the pointer,
 reads the pointer's position from its window messages and puts it back to the window's centre
 after every move (`SetCursorPos`). Wine's stock Mac driver moves the real pointer for each of
