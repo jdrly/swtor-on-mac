@@ -316,6 +316,337 @@ run_shell_lint() {
   git ls-files -z --cached --others --exclude-standard '*.sh' | xargs -0 -n 1 /bin/bash -n
 }
 
+run_launcher_static_checks() {
+  if [ "$DRY_RUN" = 1 ]; then
+    echo "[dry-run] launcher static lint (G2 .terminateLater ban + G3 SwiftUI motion/focus/design-system)"
+    return 0
+  fi
+  echo "[verify] launcher static lint"
+  python3 -I - src/native/launcher <<'PY'
+import pathlib, re, sys
+
+root = pathlib.Path(sys.argv[1])
+files = sorted(root.glob("*.swift"))
+if not files:
+    sys.exit(f"No Swift files found under {root}")
+
+def strip_comments(src: str) -> str:
+    out = []
+    i = 0
+    n = len(src)
+    while i < n:
+        ch = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if ch == '"' and src[i:i + 3] == '"""':
+            out.append('"""')
+            i += 3
+            while i < n:
+                if src[i] == "\\" and i + 1 < n:
+                    out.append(src[i:i + 2])
+                    i += 2
+                elif src[i:i + 3] == '"""':
+                    out.append('"""')
+                    i += 3
+                    break
+                else:
+                    out.append(src[i])
+                    i += 1
+        elif ch == '"':
+            out.append('"')
+            i += 1
+            while i < n:
+                if src[i] == "\\" and i + 1 < n:
+                    out.append(src[i:i + 2])
+                    i += 2
+                elif src[i] == '"':
+                    out.append('"')
+                    i += 1
+                    break
+                else:
+                    out.append(src[i])
+                    i += 1
+        elif ch == "/" and nxt == "/":
+            i += 2
+            while i < n and src[i] != "\n":
+                out.append(" ")
+                i += 1
+        elif ch == "/" and nxt == "*":
+            depth = 1
+            out.append("  ")
+            i += 2
+            while i < n and depth > 0:
+                if src[i] == "/" and i + 1 < n and src[i + 1] == "*":
+                    depth += 1
+                    out.append("  ")
+                    i += 2
+                elif src[i] == "*" and i + 1 < n and src[i + 1] == "/":
+                    depth -= 1
+                    out.append("  ")
+                    i += 2
+                else:
+                    out.append("\n" if src[i] == "\n" else " ")
+                    i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+def line_of(text: str, pos: int) -> int:
+    return text.count("\n", 0, pos) + 1
+
+def balanced(text: str, start: int, open_ch: str, close_ch: str):
+    if start >= len(text) or text[start] != open_ch:
+        return None
+    depth = 0
+    i = start
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '"':
+            if text[i:i + 3] == '"""':
+                i += 3
+                while i < n:
+                    if text[i] == "\\" and i + 1 < n:
+                        i += 2
+                    elif text[i:i + 3] == '"""':
+                        i += 3
+                        break
+                    else:
+                        i += 1
+                continue
+            i += 1
+            while i < n:
+                if text[i] == "\\" and i + 1 < n:
+                    i += 2
+                elif text[i] == '"':
+                    i += 1
+                    break
+                else:
+                    i += 1
+            continue
+        if ch == open_ch:
+            depth += 1
+        elif ch == close_ch:
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return None
+
+def skip_ws(text: str, i: int) -> int:
+    n = len(text)
+    while i < n and text[i].isspace():
+        i += 1
+    return i
+
+errors = []
+found_inter = False
+no_tx_nil_files = {"SWTORScrollIndicator.swift", "SWTORDrawer.swift", "SWTORWindow.swift"}
+
+for path in files:
+    name = path.name
+    code = strip_comments(path.read_text(encoding="utf-8"))
+
+    for m in re.finditer(r"\.\s*terminateLater\b", code):
+        errors.append(f"{path}:{line_of(code, m.start())}: forbidden .terminateLater")
+
+    if name in no_tx_nil_files:
+        for m in re.finditer(r"\.\s*transaction\b", code):
+            i = skip_ws(code, m.end())
+            if i < len(code) and code[i] == "(":
+                end_paren = balanced(code, i, "(", ")")
+                if end_paren is None:
+                    continue
+                i = skip_ws(code, end_paren)
+            if i < len(code) and code[i] == "{":
+                end_brace = balanced(code, i, "{", "}")
+                if end_brace is not None and re.search(r"\banimation\s*=\s*(?:nil|\.\s*none)\b", code[i:end_brace]):
+                    errors.append(f"{path}:{line_of(code, m.start())}: forbidden .transaction disabling animation")
+
+    for m in re.finditer(r"(?<![\w.])Link\s*\(", code):
+        errors.append(f"{path}:{line_of(code, m.start())}: forbidden SwiftUI Link (use SWTORFocusableButton + openURL)")
+
+    for m in re.finditer(r"\.\s*shadow\s*\(", code):
+        end_paren = balanced(code, m.end() - 1, "(", ")")
+        if end_paren is None:
+            continue
+        args = code[m.end():end_paren - 1]
+        rm = re.search(r"\bradius\s*:\s*([0-9]+(?:\.[0-9]+)?)", args)
+        if rm and float(rm.group(1)) >= 30.0:
+            errors.append(f"{path}:{line_of(code, m.start())}: .shadow radius {rm.group(1)} >= 30 (halve CSS blur)")
+
+    for m in re.finditer(r"\bfunc\s+inter\s*\(", code):
+        found_inter = True
+        brace = code.find("{", m.end())
+        end_brace = balanced(code, brace, "{", "}") if brace != -1 else None
+        body = code[brace:end_brace] if end_brace is not None else ""
+        if not re.search(r"0x6f70737a", body, re.IGNORECASE):
+            errors.append(f"{path}:{line_of(code, m.start())}: Font.inter missing CoreText opsz (0x6f70737a)")
+
+    if name == "SWTORDrawer.swift":
+        for m in re.finditer(r"\bmountedTabs\b", code):
+            errors.append(f"{path}:{line_of(code, m.start())}: forbidden mountedTabs lazy tab swap")
+        for m in re.finditer(r"\bfunc\s+slider\s*\(", code):
+            brace = code.find("{", m.end())
+            end_brace = balanced(code, brace, "{", "}") if brace != -1 else None
+            if end_brace is not None and re.search(r"\bColor\s*\.\s*clear\b", code[brace:end_brace]):
+                errors.append(f"{path}:{line_of(code, m.start())}: forbidden Color.clear swap in SWTORDrawer.slider")
+
+    if name == "SWTORSettings.swift":
+        for m in re.finditer(r"\bUserDefaults\s*\.\s*standard\b|:\s*UserDefaults\??\s*=\s*\.\s*standard\b", code):
+            errors.append(f"{path}:{line_of(code, m.start())}: forbidden direct UserDefaults.standard in SWTORSettings.swift")
+
+if not found_inter:
+    errors.append(f"{root}: missing Font.inter definition")
+
+if errors:
+    for err in errors:
+        print(f"launcher-lint: {err}", file=sys.stderr)
+    sys.exit(1)
+print(f"ok launcher static lint ({len(files)} files)")
+PY
+}
+
+run_icon_checks() {
+  if [ "$DRY_RUN" = 1 ]; then
+    echo "[dry-run] icon pipeline & lightness gate (G7: src/**/AppIcon.icon/icon.json)"
+    return 0
+  fi
+  echo "[verify] icon pipeline and lightness gate"
+  python3 -I - src <<'PY'
+import colorsys, json, pathlib, re, sys
+
+root = pathlib.Path(sys.argv[1])
+icons = sorted(root.rglob("AppIcon.icon/icon.json"))
+if not icons:
+    sys.exit(f"No AppIcon.icon/icon.json files found under {root}")
+
+def parse_rgb(stop: str):
+    m = re.match(r"^(srgb|extended-srgb|display-p3):([0-9.]+),([0-9.]+),([0-9.]+)(?:,[0-9.]+)?$", stop.strip())
+    if m:
+        try:
+            rgb = tuple(float(v) for v in m.groups()[1:])
+        except ValueError:
+            return None
+        if m.group(1) != "extended-srgb" and not all(0.0 <= v <= 1.0 for v in rgb):
+            return None
+        return rgb
+    m = re.match(r"^#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?$", stop.strip())
+    if m:
+        hx = m.group(1)
+        return tuple(int(hx[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    return None
+
+errors = []
+for path in icons:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        errors.append(f"{path}: invalid JSON ({exc})")
+        continue
+    if data.get("specular") is not True:
+        errors.append(f"{path}: top-level specular must be true")
+    groups = data.get("groups")
+    if not isinstance(groups, list) or not groups:
+        errors.append(f"{path}: missing non-empty groups list")
+    else:
+        for idx, group in enumerate(groups):
+            if not isinstance(group, dict):
+                errors.append(f"{path}: groups[{idx}] must be an object")
+                continue
+            if group.get("specular") is True:
+                errors.append(f"{path}: groups[{idx}] must not set specular: true")
+            translucency = group.get("translucency")
+            if isinstance(translucency, dict) and translucency.get("enabled") is True:
+                errors.append(f"{path}: groups[{idx}] must not set translucency.enabled: true")
+    fill = data.get("fill")
+    stops = fill.get("linear-gradient") if isinstance(fill, dict) else None
+    if not isinstance(stops, list) or not stops:
+        errors.append(f"{path}: missing fill.linear-gradient stops")
+        continue
+    for idx, stop in enumerate(stops):
+        if not isinstance(stop, str):
+            errors.append(f"{path}: fill.linear-gradient[{idx}] must be a color string")
+            continue
+        rgb = parse_rgb(stop)
+        if rgb is None:
+            errors.append(f"{path}: unrecognized fill.linear-gradient[{idx}] color '{stop}'")
+            continue
+        lightness = colorsys.rgb_to_hls(*rgb)[1] * 100.0
+        if lightness < 14.0:
+            errors.append(f"{path}: fill.linear-gradient[{idx}] HSL lightness {lightness:.2f}% < 14.0%")
+
+if errors:
+    for err in errors:
+        print(f"icon-gate: {err}", file=sys.stderr)
+    sys.exit(1)
+print(f"ok icon pipeline and lightness gate ({len(icons)} icons)")
+PY
+}
+
+run_linux_swift_sil() {
+  local swiftc_bin=${SWTOR_ON_MAC_LINUX_SWIFTC:-$HOME/.cache/gw2-on-mac/swift-toolchain/bin/swiftc}
+  local sdk_dir=${SWTOR_ON_MAC_MACOS_SDK:-$HOME/.cache/macos-sdk-26.1/unpack/MacOSX26.1.sdk}
+  local res_dir=${SWTOR_ON_MAC_SWIFT_RES:-$HOME/.cache/onmac-swift-tc/res}
+  local mod_cache=${SWTOR_ON_MAC_SWIFT_MODULE_CACHE:-$HOME/.cache/onmac-swift-tc/6}
+  local tc_root clang_res="" macos_min sparkle_ver sparkle_sha sparkle_url sparkle kit list file
+  local -a swift_flags
+  tc_root=$(dirname "$(dirname "$swiftc_bin")")
+  if [ -d "$tc_root/lib/clang" ]; then
+    clang_res=$(find "$tc_root/lib/clang" -mindepth 1 -maxdepth 1 -type d | LC_ALL=C sort | tail -n 1)
+  fi
+  if [ ! -x "$swiftc_bin" ] || [ ! -d "$sdk_dir" ] || [ ! -d "$res_dir" ] ||
+     [ ! -f "$res_dir/shims/module.modulemap" ] || [ -z "$clang_res" ] || [ ! -d "$clang_res" ]; then
+    echo "[verify] SKIP linux Swift 6 SIL (macOS SDK or Swift toolchain not installed)"
+    return 0
+  fi
+  macos_min=$(sed -n 's/^MACOS_MIN=//p' build.sh | head -n 1)
+  macos_min=${macos_min:-26.0}
+  if [ "$DRY_RUN" = 1 ]; then
+    echo "[dry-run] linux Swift 6 SIL (release + SWTOR_MODEL_TESTS): $swiftc_bin -target arm64-apple-macos$macos_min -O -emit-sil -whole-module-optimization -strict-concurrency=complete -swift-version 6 -warnings-as-errors"
+    return 0
+  fi
+  sparkle_ver=$(sed -n 's/^SPARKLE_VERSION=//p' build.sh | head -n 1)
+  sparkle_sha=$(sed -n 's/^SPARKLE_SHA256=//p' build.sh | head -n 1)
+  sparkle_url="https://github.com/sparkle-project/Sparkle/releases/download/$sparkle_ver/Sparkle-$sparkle_ver.tar.xz"
+  sparkle=$(
+    # shellcheck source=scripts/cache-env.sh
+    . scripts/cache-env.sh
+    som_begin_staging
+    som_ensure_sparkle "$sparkle_ver" "$sparkle_url" "$sparkle_sha"
+  )
+  kit=$(
+    # shellcheck source=scripts/cache-env.sh
+    . scripts/cache-env.sh
+    som_begin_staging
+    som_ensure_kit
+  )
+  mkdir -p "$mod_cache"
+  swift_flags=(
+    -parse-as-library
+    -sdk "$sdk_dir"
+    -target "arm64-apple-macos$macos_min"
+    -resource-dir "$res_dir"
+    -module-cache-path "$mod_cache"
+    -Xcc -resource-dir -Xcc "$clang_res"
+    -Xcc "-fmodule-map-file=$res_dir/shims/module.modulemap"
+    -O -emit-sil -whole-module-optimization
+    -strict-concurrency=complete -swift-version 6 -warnings-as-errors
+    -F "$sparkle"
+  )
+  for list in standalone-base-sources.list launcher-sources.list; do
+    while IFS= read -r file || [ -n "$file" ]; do
+      swift_flags+=("$kit/Sources/$file")
+    done <"$kit/$list"
+  done
+  echo "[verify] linux Swift 6 SIL (release)"
+  "$swiftc_bin" "${swift_flags[@]}" -o /dev/null src/native/launcher/*.swift
+  echo "[verify] linux Swift 6 SIL (SWTOR_MODEL_TESTS)"
+  "$swiftc_bin" "${swift_flags[@]}" -D SWTOR_MODEL_TESTS -o /dev/null \
+    src/native/launcher/*.swift src/native/tests/SWTORModelTests.swift
+  echo "ok linux Swift 6 SIL (release + SWTOR_MODEL_TESTS)"
+}
+
 if [ "$AREA_DOCS" = 1 ]; then
   run_docs_checks
 fi
@@ -326,6 +657,11 @@ fi
 
 if [ "$AREA_SCRIPTS" = 1 ]; then
   run_shell_lint
+fi
+
+if [ "$AREA_NATIVE" = 1 ] || [ "$AREA_CI" = 1 ] || [ "$AREA_SCRIPTS" = 1 ]; then
+  run_launcher_static_checks
+  run_icon_checks
 fi
 
 export SWTOR_ON_MAC_STANDIN=1 SWTOR_ON_MAC_VERSION=0.3.0-dev.1
@@ -350,6 +686,7 @@ if [ "$NEED_FULL_BUILD" = 1 ] || [ "$NEED_FAST_BUILD" = 1 ] || [ "$FIXTURE_ALL" 
     fi
     [ "$NEED_FULL_BUILD$NEED_FAST_BUILD" = 00 ] || not_run "./build.sh"
     if [ "$AREA_NATIVE" = 1 ]; then
+      run_linux_swift_sil
       not_run "./build.sh --test-model"
       not_run "scripts/render-launcher-kit.sh"
     fi

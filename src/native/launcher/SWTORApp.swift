@@ -6,16 +6,31 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuI
   static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
   private static let windowAutosaveName: NSWindow.FrameAutosaveName = "SWTORLauncherWindow"
   private let model: SWTORLauncherModel
+  private let terminateAction: @MainActor () -> Void
+  private let revealWindowAction: (@MainActor () -> Void)?
+  private let runningJobAlertAction: (@MainActor (LauncherOperation.QuitAlert) -> Void)?
   private var flows: SWTORDebugPanel?
   private var window: NSWindow?
   private var startupTask: Task<Void, Never>?
   private var windowPresented = false
-  private var pendingQuit = false
-  private var quitAlertOpen = false
+  private(set) var pendingQuit = false
+  private(set) var quitAlertOpen = false
 
-  private init(debugFlows: Bool) {
-    model = SWTORLauncherModel(debugFlows: debugFlows)
+  init(
+    model: SWTORLauncherModel,
+    onTerminate: @escaping @MainActor () -> Void = { NSApp.terminate(nil) },
+    onRevealWindow: (@MainActor () -> Void)? = nil,
+    onRunningJobAlert: (@MainActor (LauncherOperation.QuitAlert) -> Void)? = nil
+  ) {
+    self.model = model
+    terminateAction = onTerminate
+    revealWindowAction = onRevealWindow
+    runningJobAlertAction = onRunningJobAlert
     super.init()
+  }
+
+  private convenience init(debugFlows: Bool) {
+    self.init(model: SWTORLauncherModel(debugFlows: debugFlows))
   }
 
   static func main() throws {
@@ -51,17 +66,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuI
     }
   }
 
-  func applicationDidFinishLaunching(_ notification: Notification) {
-    if Bundle.main.bundleURL.pathExtension.lowercased() == "app",
-       (ProcessInfo.processInfo.environment["ONMAC_KIT_RESOURCES"] ?? "").isEmpty,
-       let resources = Bundle.main.resourceURL {
-      Kit.resources = resources
-    }
-    precondition(Kit.registerFonts(), "Missing Barlow Condensed")
-    NSApp.appearance = NSAppearance(named: .darkAqua)
-    if model.debug == nil {
-      SWTORDockIcon(rawValue: UserDefaults.standard.string(forKey: SWTORDockIcon.key) ?? "")?.apply()
-    }
+  func makeMainMenu() -> (main: NSMenu, windows: NSMenu) {
     let menu = NSMenu()
     let main = NSMenu()
     menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = main
@@ -97,9 +102,10 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuI
     windowMenu.addItem(.separator())
     windowMenu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)),
                        keyEquivalent: "")
-    NSApp.mainMenu = menu
-    NSApp.windowsMenu = windowMenu
+    return (menu, windowMenu)
+  }
 
+  func makeWindow() -> NSWindow {
     let size = NSSize(width: LauncherShellMetrics.referenceWidth, height: LauncherShellMetrics.referenceHeight)
     let window = NSWindow(contentRect: .init(origin: .zero, size: size),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -122,6 +128,25 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuI
     window.contentMinSize = .init(width: LauncherShellMetrics.minimumWidth, height: LauncherShellMetrics.minimumHeight)
     window.setContentSize(size)
     window.center()
+    return window
+  }
+
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    if Bundle.main.bundleURL.pathExtension.lowercased() == "app",
+       (ProcessInfo.processInfo.environment["ONMAC_KIT_RESOURCES"] ?? "").isEmpty,
+       let resources = Bundle.main.resourceURL {
+      Kit.resources = resources
+    }
+    precondition(Kit.registerFonts(), "Missing Barlow Condensed")
+    NSApp.appearance = NSAppearance(named: .darkAqua)
+    if model.debug == nil {
+      SWTORDockIcon(rawValue: UserDefaults.standard.string(forKey: SWTORDockIcon.key) ?? "")?.apply()
+    }
+    let menus = makeMainMenu()
+    NSApp.mainMenu = menus.main
+    NSApp.windowsMenu = menus.windows
+
+    let window = makeWindow()
     self.window = window
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(windowKeyDidChange),
@@ -131,7 +156,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuI
     updateWindowFocus()
     if let debug = model.debug {
       window.isRestorable = false
-      flows = SWTORDebugPanel(model: model, debug: debug, window: window, menu: menu)
+      flows = SWTORDebugPanel(model: model, debug: debug, window: window, menu: menus.main)
       flows?.arrange()
       model.start()
       presentWindow()
@@ -264,6 +289,10 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuI
   }
 
   private func bringWindowToFront() {
+    if let revealWindowAction {
+      revealWindowAction()
+      return
+    }
     if !windowPresented {
       presentWindow()
       return
@@ -341,12 +370,18 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuI
   }
 
   private func showRunningJobAlert() {
-    guard !quitAlertOpen, let window, window.attachedSheet == nil else { return }
+    guard !quitAlertOpen else { return }
     let info = model.activeOperation?.quitAlert ?? .init(
       messageText: "An operation is still running",
       informativeText: "Wait for it to finish before quitting so your installation stays intact.",
       canCancel: false
     )
+    if let runningJobAlertAction {
+      quitAlertOpen = true
+      runningJobAlertAction(info)
+      return
+    }
+    guard let window, window.attachedSheet == nil else { return }
     let alert = NSAlert()
     alert.alertStyle = .informational
     alert.messageText = info.messageText
@@ -364,7 +399,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuI
     }
   }
 
-  private func handleRunningJobAlertResponse(_ response: NSApplication.ModalResponse, canCancel: Bool) {
+  func handleRunningJobAlertResponse(_ response: NSApplication.ModalResponse, canCancel: Bool) {
     quitAlertOpen = false
     guard response == .alertSecondButtonReturn, canCancel else { return }
     if model.job == nil {
@@ -372,7 +407,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuI
         bringWindowToFront()
         return
       }
-      NSApp.terminate(nil)
+      terminateAction()
       return
     }
     guard model.activeOperation?.canCancelOnQuit == true else { return }
@@ -428,7 +463,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuI
         return
       }
       self.pendingQuit = false
-      NSApp.terminate(nil)
+      self.terminateAction()
     }
   }
 

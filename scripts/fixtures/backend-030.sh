@@ -173,6 +173,7 @@ fx_030_import() {
   cp -R "$1/backend" "$1/prebuilt.lock" "$d/"
   mkdir "$d/helpers"
   cp "$payload/hold-launcher" "$d/helpers/"
+  check "import helper locks backend directory" eval '"$d/helpers/hold-launcher" --lock-backend <"$som"'
   local main=$d/backend/main.sh payload="" fault=""
   local -x WINE_MAC_STEAM_OVERLAY=1 WINE_COMPATDB=old WINE_COMPATDB_FILE=old
   mkdir "$prefix/system.reg"
@@ -1071,6 +1072,7 @@ PY
   cp -R "$resources/backend" "$resources/scripts" "$resources/prebuilt.lock" "$mock_app/Contents/Resources/"
   mkdir -p "$mock_app/Contents/Resources/helpers"
   fx_hold "$mock_app/Contents/Resources/helpers/hold-launcher"
+  check "fetch-resume synthetic app helper locks backend directory" eval '"$mock_app/Contents/Resources/helpers/hold-launcher" --lock-backend <"$mock_app/Contents/Resources"'
   scripts/stage-components.sh --standin "$mock_root/standin"
   rm "$mock_root/standin/STANDIN"
   echo ' eventcount' >>"$mock_root/standin/wine/ntdll/ntdll.so"
@@ -1203,20 +1205,40 @@ fx_030_update_sync() {
   check "status after auto-sync reports engine_sync ok" grep -Fxq "@kv engine_sync ok" "$out"
   check "status after auto-sync reports hook_state ok" grep -Fxq "@kv hook_state ok" "$out"
 
-  local real_b="$d/app-packaged-b"
+  local real_b="$d/app-packaged-b.app/Contents/Resources"
   mkdir -p "$real_b/helpers"
   cp -R "$app_b/backend" "$app_b/prebuilt.lock" "$app_b/components-arm64" "$real_b/"
-  rm -rf "$real_b/components-arm64/wine.app" "$real_b/components-arm64/hold-launcher" "$real_b/components-arm64/STANDIN"
+  rm -rf "$real_b/components-arm64/wine.app" "$real_b/components-arm64/hold-launcher"
   cp "$app_b/helpers/hold-launcher" "$real_b/helpers/hold-launcher"
+  check "packaged bundle B helper locks backend directory" eval '"$real_b/helpers/hold-launcher" --lock-backend <"$som"'
+  exec 9<"$som"
+  python3 -I -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)'
+  check "packaged bundle B helper rejects contended backend lock" eval '! "$real_b/helpers/hold-launcher" --lock-backend <"$som"'
+  exec 9<&-
+  echo updated-packaged-d3d9-b >>"$real_b/components-arm64/d9mt/aarch64-windows/d3d9.dll"
+  echo updated-packaged-bridge-b >>"$real_b/components-arm64/d9mt/aarch64-unix/d9mtmetal.so"
+  echo updated-packaged-kernel32-b >>"$real_b/components-arm64/wine/kernel32/kernel32.dll"
+  echo '# updated-packaged-launch-b' >>"$real_b/backend/launch-game.sh"
+  "$BASH" scripts/stage-components.sh --after-signing "$real_b/components-arm64"
+  rm -f "$real_b/components-arm64/STANDIN"
+  cp "$som/engine-arm64/d3d9.dll" "$d/d3d9-before-packaged-b"
   echo system >"$prefix/system.reg"
   sed 's/^\[HKEY_CURRENT_USER\\/[/; s/\\/\\\\/g; s/\]$/] 1700000000/' "$prefix/mac-driver.reg" >"$prefix/user.reg"
   main="$real_b/backend/main.sh" payload=""
   fx_030 ok status
-  check "packaged layout reports needs_sync when helper or payload differs on same Mach9 pin" grep -Fxq "@kv engine_sync needs_sync" "$out"
+  check "packaged layout A->B status reports needs_sync" grep -Fxq "@kv engine_sync needs_sync" "$out"
+  check "packaged layout A->B status reports intact hook" grep -Fxq "@kv hook_state ok" "$out"
+  check "packaged layout A->B status is read-only" cmp -s "$d/d3d9-before-packaged-b" "$som/engine-arm64/d3d9.dll"
   fx_030 ok prepare-play --skip-prewarm
-  check "packaged layout auto-syncs helper and bundled payload" cmp -s "$real_b/helpers/hold-launcher" "$som/engine-arm64/hold-launcher"
+  check "packaged layout auto-syncs helper" cmp -s "$real_b/helpers/hold-launcher" "$som/engine-arm64/hold-launcher"
+  check "packaged layout auto-syncs engine d3d9.dll" cmp -s "$real_b/components-arm64/d9mt/aarch64-windows/d3d9.dll" "$som/engine-arm64/d3d9.dll"
+  check "packaged layout auto-syncs prefix d3d9.dll" cmp -s "$real_b/components-arm64/d9mt/aarch64-windows/d3d9.dll" "$prefix/drive_c/windows/system32/d3d9.dll"
+  check "packaged layout auto-syncs d9mtmetal.so" cmp -s "$real_b/components-arm64/d9mt/aarch64-unix/d9mtmetal.so" "$som/engine-arm64/wine.app/Contents/SharedSupport/wine/lib/wine/aarch64-unix/d9mtmetal.so"
+  check "packaged layout auto-syncs kernel32.dll" cmp -s "$real_b/components-arm64/wine/kernel32/kernel32.dll" "$som/engine-arm64/wine.app/Contents/SharedSupport/wine/lib/wine/aarch64-windows/kernel32.dll"
+  check "packaged layout auto-syncs launch-game.sh" cmp -s "$real_b/backend/launch-game.sh" "$som/engine-arm64/launch-game.sh"
   fx_030 ok status
   check "packaged layout reports engine_sync ok after sync" grep -Fxq "@kv engine_sync ok" "$out"
+  check "packaged layout reports hook_state ok after sync" grep -Fxq "@kv hook_state ok" "$out"
   touch "$real_b/components-arm64/STANDIN"
   fx_030 fail prepare-play --skip-prewarm
   check "packaged layout sync refuses STANDIN payload" grep -Fxq "@error Fixture components cannot run the game" "$out"
