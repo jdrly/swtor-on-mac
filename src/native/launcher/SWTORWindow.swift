@@ -4,10 +4,19 @@ private enum LauncherMovingKey: EnvironmentKey {
   static let defaultValue = false
 }
 
+private enum LauncherReducedMotionKey: EnvironmentKey {
+  static let defaultValue = false
+}
+
 extension EnvironmentValues {
   var launcherMoving: Bool {
     get { self[LauncherMovingKey.self] }
     set { self[LauncherMovingKey.self] = newValue }
+  }
+
+  var launcherReducedMotion: Bool {
+    get { self[LauncherReducedMotionKey.self] }
+    set { self[LauncherReducedMotionKey.self] = newValue }
   }
 }
 
@@ -31,10 +40,12 @@ extension Font {
   @MainActor static func inter(_ size: CGFloat, _ weight: InterWeight = .regular) -> Font {
     let key = InterKey(size: size, weight: weight)
     if let cached = interCache[key] { return cached }
-    let wght = 0x77676874 as NSNumber
-    let opsz = 0x6f70737a as NSNumber
-    let weighted = CTFontDescriptorCreateCopyWithVariation(interDescriptor, wght, CGFloat(weight.rawValue))
-    let descriptor = CTFontDescriptorCreateCopyWithVariation(weighted, opsz, 14)
+    let variations: [NSNumber: CGFloat] = [
+      0x77676874 as NSNumber: CGFloat(weight.rawValue),
+      0x6f70737a as NSNumber: 14,
+    ]
+    let attributes = [kCTFontVariationAttribute: variations] as CFDictionary
+    let descriptor = CTFontDescriptorCreateCopyWithAttributes(interDescriptor, attributes)
     let font = Font(CTFontCreateWithFontDescriptor(descriptor, size, nil))
     interCache[key] = font
     return font
@@ -101,7 +112,6 @@ private struct WallpaperBackdrop: View {
     let artHeight = 700 * scale
     let extraX = max(0, artWidth - 20 * scale - size.width)
     let offsetX = -20 * scale - extraX * wallpaper.previewFocus.x
-    let offsetY = (size.height - artHeight) * wallpaper.previewFocus.y
     ZStack {
       if let image = wallpaper.image {
         Image(nsImage: image).resizable().scaledToFill()
@@ -112,7 +122,7 @@ private struct WallpaperBackdrop: View {
       }
     }
     .frame(width: artWidth, height: artHeight).clipped()
-    .offset(x: offsetX, y: offsetY)
+    .offset(x: offsetX)
   }
 }
 
@@ -125,7 +135,7 @@ struct SWTORWindow: View {
   @ObservedObject var navigation: LauncherNavigationState
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityReduceTransparency) private var opaque
-  @StateObject private var focusMonitor = SWTORFocusMonitor()
+  @ObservedObject private var focusMonitor = SWTORFocusMonitor.shared
   @FocusState private var focus: LauncherFocusTarget?
   @FocusState private var footerFocus: String?
   @FocusState private var actionFocus: String?
@@ -134,6 +144,7 @@ struct SWTORWindow: View {
 
   var body: some View {
     let snapshot = model.snapshot
+    let reducedMotion = !model.animations || reduceMotion
     let moving = SWTORMotion.active(visible: model.windowVisible, enabled: model.animations, reduceMotion: reduceMotion)
     let decorativeMoving = SWTORMotion.decorativeActive(
       visible: model.windowVisible, focused: model.windowFocused, enabled: model.animations, reduceMotion: reduceMotion
@@ -154,7 +165,7 @@ struct SWTORWindow: View {
           }
           .frame(height: 40).padding(.top, 20).padding(.trailing, 24)
           SWTORStage(stage: snapshot.stage, actions: snapshot.actions, moving: moving,
-                     decorativeMoving: decorativeMoving, compact: size.height < 640)
+                     decorativeMoving: decorativeMoving, reducedMotion: reducedMotion, compact: size.height < 640)
             .disabled(model.collectingLogs)
             .frame(width: 364)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -186,7 +197,8 @@ struct SWTORWindow: View {
           Button("") { focus = model.dismiss() }
             .keyboardShortcut(.cancelAction).frame(width: 0, height: 0).opacity(0)
             .allowsHitTesting(false).accessibilityHidden(true)
-        } else if let playAction = readyPlayAction, !focusMonitor.hasFocusedControl {
+        } else if let playAction = readyPlayAction,
+                  !focusMonitor.keyboardNavigation || !focusMonitor.hasFocusedControl {
           Button("") { playAction() }
             .keyboardShortcut(.defaultAction).frame(width: 0, height: 0).opacity(0)
             .allowsHitTesting(false).accessibilityHidden(true)
@@ -214,6 +226,7 @@ struct SWTORWindow: View {
     .focusEffectDisabled()
     .scrollIndicators(.never)
     .environment(\.launcherMoving, moving)
+    .environment(\.launcherReducedMotion, reducedMotion)
     .environment(\.keyboardNavigation, focusMonitor.keyboardNavigation)
     .environment(\.swtorFocusMonitor, focusMonitor)
     .environmentObject(navigation)
@@ -225,7 +238,7 @@ struct SWTORWindow: View {
       if chrome == .window { focusMonitor.start() }
     }
     .onDisappear {
-      focusMonitor.stop()
+      if chrome == .window { focusMonitor.stop() }
     }
     .onChange(of: navigation.activeDrawer) { _, kind in
       if kind != nil { focus = .drawerClose }
@@ -313,12 +326,14 @@ struct SWTORWindow: View {
       }
       .buttonStyle(FooterLinkStyle(focused: footerFocus == "swonmac"))
       .focused($footerFocus, equals: "swonmac")
+      .accessibilityAddTraits(.isLink).accessibilityRemoveTraits(.isButton)
       Divider().frame(height: 13)
       SWTORFocusableButton { openURL(URL(string: "https://onmac.io")!) } label: {
         Text("onmac.io")
       }
       .buttonStyle(FooterLinkStyle(focused: footerFocus == "onmac"))
       .focused($footerFocus, equals: "onmac")
+      .accessibilityAddTraits(.isLink).accessibilityRemoveTraits(.isButton)
       Divider().frame(height: 13)
       SWTORFocusableButton { navigation.openDrawer(.legal, from: .footerLegal) } label: {
         HStack(spacing: 6) { SWTORIcon("info", 14); Text("Legal info") }

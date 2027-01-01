@@ -64,13 +64,30 @@ private struct SWTOROffsetField: View {
       return
     }
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let clamped: Int
     if let parsed = Int(trimmed) {
-      let clamped = min(4096, max(-4096, parsed))
-      text = String(clamped)
-      if clamped != value { commit(clamped) }
+      clamped = min(4096, max(-4096, parsed))
+    } else if let sign = Self.overflowSign(trimmed) {
+      clamped = sign < 0 ? -4096 : 4096
     } else {
       text = String(value)
+      return
     }
+    text = String(clamped)
+    if clamped != value { commit(clamped) }
+  }
+
+  private static func overflowSign(_ text: String) -> Int? {
+    var digits = text[...]
+    var sign = 1
+    if digits.first == "-" {
+      sign = -1
+      digits = digits.dropFirst()
+    } else if digits.first == "+" {
+      digits = digits.dropFirst()
+    }
+    guard !digits.isEmpty, digits.allSatisfy(\.isASCII), digits.allSatisfy(\.isNumber) else { return nil }
+    return sign
   }
 }
 

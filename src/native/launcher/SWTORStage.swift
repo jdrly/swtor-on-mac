@@ -16,6 +16,7 @@ struct SWTORStage: View {
   let actions: LauncherActionBar
   let moving: Bool
   let decorativeMoving: Bool
+  let reducedMotion: Bool
   let compact: Bool
   @FocusState private var buttonFocus: String?
   private let palette = LauncherPalette.swtor
@@ -57,7 +58,7 @@ struct SWTORStage: View {
         marker
         Text(stage.status.label.uppercased()).font(.custom(Kit.displayFont, fixedSize: 15)).tracking(1.7)
           .lineLimit(1)
-        if !moving && isActivelyWorking {
+        if reducedMotion && isActivelyWorking {
           Spacer(minLength: 8)
           Text("IN PROGRESS")
             .font(.custom(Kit.displayFont, fixedSize: 12)).tracking(1.1)
@@ -142,14 +143,7 @@ struct SWTORStage: View {
   @ViewBuilder
   private var marker: some View {
     if stage.status.indicator == .spinner {
-      if moving {
-        TimelineView(.animation(minimumInterval: 1 / 24, paused: false)) { context in
-          let time = context.date.timeIntervalSinceReferenceDate
-          SWTORIcon("loader-circle", 15).foregroundStyle(palette.accent)
-            .rotationEffect(.degrees(time.truncatingRemainder(dividingBy: 1) * 360))
-        }
-        .accessibilityHidden(true)
-      } else {
+      if reducedMotion {
         ZStack {
           Circle().fill(palette.accent.opacity(0.22))
           Circle().strokeBorder(palette.accent, lineWidth: 1.5)
@@ -157,6 +151,16 @@ struct SWTORStage: View {
         }
         .frame(width: 14, height: 14)
         .accessibilityHidden(true)
+      } else if moving {
+        TimelineView(.animation(minimumInterval: 1 / 24, paused: false)) { context in
+          let time = context.date.timeIntervalSinceReferenceDate
+          SWTORIcon("loader-circle", 15).foregroundStyle(palette.accent)
+            .rotationEffect(.degrees(time.truncatingRemainder(dividingBy: 1) * 360))
+        }
+        .accessibilityHidden(true)
+      } else {
+        SWTORIcon("loader-circle", 15).foregroundStyle(palette.accent)
+          .accessibilityHidden(true)
       }
     } else if stage.status.tone == .good && stage.session != nil && decorativeMoving {
       TimelineView(.animation(minimumInterval: 1 / 24, paused: false)) { context in
@@ -198,7 +202,7 @@ struct SWTORStage: View {
         if let detail = progress.distinctDetail {
           Text(detail).font(.inter(13)).foregroundStyle(palette.textMuted).lineLimit(1)
             .monospacedDigit().contentTransition(.numericText())
-        } else if !moving && progress.fraction == nil {
+        } else if reducedMotion && progress.fraction == nil {
           Text("Working…").font(.inter(13)).foregroundStyle(palette.textMuted).lineLimit(1)
         }
         Spacer()
@@ -219,7 +223,7 @@ struct SWTORStage: View {
             }
           }
           .accessibilityElement().accessibilityLabel("Progress").accessibilityValue(Text(clamped, format: .percent))
-      } else if !moving {
+      } else if reducedMotion {
         Capsule().fill(.white.opacity(0.16)).frame(height: 6)
           .overlay(alignment: .leading) {
             GeometryReader { proxy in

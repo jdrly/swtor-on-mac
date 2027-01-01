@@ -15,6 +15,7 @@ struct SWTORDrawer: View {
   @FocusState private var tabFocus: String?
   @FocusState private var socialFocus: String?
   @State private var hoveredTab: String?
+  @State private var mountedTabs = Set<String>()
   @Environment(\.colorSchemeContrast) private var contrast
   private let palette = LauncherPalette.swtor
 
@@ -51,18 +52,28 @@ struct SWTORDrawer: View {
         ForEach(settings.tabs) { tab in
           let active = tab.id == selection
           let offset = SWTORMotion.tabOffset(from: selection, to: tab.id, in: ids, moving: moving)
-          pane(tab)
-            .opacity(active ? 1 : 0)
-            .allowsHitTesting(active)
-            .accessibilityHidden(!active)
-            .environment(\.launcherInteractionBlocked, !active)
-            .offset(x: proxy.size.width * offset)
-            .animation(tabAnimation, value: selection)
+          Group {
+            if active || mountedTabs.contains(tab.id) {
+              pane(tab)
+            } else {
+              Color.clear
+            }
+          }
+          .opacity(active ? 1 : 0)
+          .allowsHitTesting(active)
+          .accessibilityHidden(!active)
+          .environment(\.launcherInteractionBlocked, !active)
+          .offset(x: proxy.size.width * offset)
+          .animation(tabAnimation, value: selection)
         }
       }
     }
     .clipped()
+    .onAppear {
+      mountedTabs.insert(selection)
+    }
     .onChange(of: selection) { _, id in
+      mountedTabs.insert(id)
       navigation.settingsMenuID = nil
       returnAction = nil
       if tabFocus != nil { tabFocus = id }
@@ -258,17 +269,12 @@ private struct SWTORBusySpinner: View {
   let size: CGFloat
 
   @Environment(\.launcherMoving) private var moving
+  @Environment(\.launcherReducedMotion) private var reducedMotion
+  @Environment(\.launcherInteractionBlocked) private var blocked
   private let palette = LauncherPalette.swtor
 
   var body: some View {
-    if moving {
-      TimelineView(.animation(minimumInterval: 1 / 24, paused: false)) { context in
-        let time = context.date.timeIntervalSinceReferenceDate
-        SWTORIcon("loader-circle", size).foregroundStyle(palette.accent)
-          .rotationEffect(.degrees(time.truncatingRemainder(dividingBy: 1) * 360))
-      }
-      .accessibilityHidden(true)
-    } else {
+    if reducedMotion {
       ZStack {
         Circle().fill(palette.accent.opacity(0.22))
         Circle().strokeBorder(palette.accent, lineWidth: 1.4)
@@ -276,6 +282,16 @@ private struct SWTORBusySpinner: View {
       }
       .frame(width: size, height: size)
       .accessibilityHidden(true)
+    } else if moving && !blocked {
+      TimelineView(.animation(minimumInterval: 1 / 24, paused: false)) { context in
+        let time = context.date.timeIntervalSinceReferenceDate
+        SWTORIcon("loader-circle", size).foregroundStyle(palette.accent)
+          .rotationEffect(.degrees(time.truncatingRemainder(dividingBy: 1) * 360))
+      }
+      .accessibilityHidden(true)
+    } else {
+      SWTORIcon("loader-circle", size).foregroundStyle(palette.accent)
+        .accessibilityHidden(true)
     }
   }
 }

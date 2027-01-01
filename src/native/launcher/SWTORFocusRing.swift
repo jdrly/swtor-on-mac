@@ -32,9 +32,12 @@ extension EnvironmentValues {
 
 @MainActor
 final class SWTORFocusMonitor: ObservableObject {
+  static let shared = SWTORFocusMonitor()
+
   @Published private(set) var keyboardNavigation = false
   @Published private(set) var hasFocusedControl = false
 
+  private var activeWindows = 0
   private var focusedIDs = Set<UUID>()
   private let token = MonitorToken()
 
@@ -56,6 +59,7 @@ final class SWTORFocusMonitor: ObservableObject {
   }
 
   func start() {
+    activeWindows += 1
     guard token.handle == nil else { return }
     let mask: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown]
     guard let monitor = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
@@ -78,7 +82,8 @@ final class SWTORFocusMonitor: ObservableObject {
   }
 
   func stop() {
-    guard let handle = token.handle else { return }
+    activeWindows = max(0, activeWindows - 1)
+    guard activeWindows == 0, let handle = token.handle else { return }
     NSEvent.removeMonitor(handle.value)
     token.handle = nil
   }
@@ -112,12 +117,14 @@ struct SWTORFocusRingModifier<S: InsettableShape>: ViewModifier {
 
   @Environment(\.keyboardNavigation) private var keyboardNavigation
   @Environment(\.swtorFocusMonitor) private var focusMonitor
+  @ObservedObject private var sharedMonitor = SWTORFocusMonitor.shared
   @State private var token = UUID()
 
   func body(content: Content) -> some View {
+    let showRing = active && (focusMonitor != nil ? keyboardNavigation : sharedMonitor.keyboardNavigation)
     content
       .overlay {
-        if active && keyboardNavigation {
+        if showRing {
           ring.allowsHitTesting(false)
         }
       }
