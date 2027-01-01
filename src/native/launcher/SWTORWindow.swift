@@ -61,7 +61,29 @@ struct SWTORFocusableButton<Label: View>: View {
   }
 }
 
+private struct DebugBackdrop: View {
+  @ObservedObject var debug: SWTORDebugFlows
+
+  var body: some View { WallpaperImage(wallpaper: debug.wallpaper) }
+}
+
+private struct WallpaperImage: View {
+  let wallpaper: SWTORWallpaper
+  @Environment(\.launcherMoving) private var moving
+
+  var body: some View {
+    ZStack {
+      if let image = wallpaper.image {
+        Image(nsImage: image).resizable().scaledToFill()
+          .id(wallpaper).transition(.opacity)
+      }
+    }
+    .animation(moving ? .smooth(duration: 0.24) : nil, value: wallpaper)
+  }
+}
+
 struct SWTORWindow: View {
+  @AppStorage(SWTORWallpaper.key) private var storedWallpaper = SWTORWallpaper.revan
   @Environment(\.kitChrome) private var chrome
   @Environment(\.colorSchemeContrast) private var contrast
   @ObservedObject var model: SWTORLauncherModel
@@ -169,11 +191,12 @@ struct SWTORWindow: View {
     let scale = max(size.width / 1100, size.height / 700)
     return palette.base
       .overlay(alignment: .topLeading) {
-        if let image = Kit.art(LauncherProfile.swtor.artwork.backgroundResource) {
-          Image(nsImage: image).resizable().scaledToFill()
-            .frame(width: 1120 * scale, height: 700 * scale).clipped()
-            .offset(x: -20 * scale)
+        Group {
+          if let debug = model.debug { DebugBackdrop(debug: debug) }
+          else { WallpaperImage(wallpaper: storedWallpaper) }
         }
+        .frame(width: 1120 * scale, height: 700 * scale).clipped()
+        .offset(x: -20 * scale)
       }
       .overlay(LinearGradient(stops: palette.horizontalOverlayStops, startPoint: .leading, endPoint: .trailing))
       .overlay(LinearGradient(stops: palette.verticalOverlayStops, startPoint: .top, endPoint: .bottom))
