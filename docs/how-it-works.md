@@ -16,9 +16,10 @@ I remove both markers and `prefix-prewarm-arm64` on Repair Engine, Reset Prefix 
 
 ## Starting the game in 0.3
 
-I keep **Running** on screen while the official launcher's Wine session is
-alive. I allow up to 20 seconds between the launcher handing off and the
-game process appearing.
+When I click **Play**, I see **Starting** while the official launcher hands
+off to the game. If I opened the official launcher separately, I keep
+**Running** on screen while its Wine session stays alive. I allow up to
+20 seconds for the game process to appear after handoff.
 If I switch to another app while loading, I leave focus there. Otherwise I can
 pass focus once to the game when SWTOR on Mac is frontmost. I use **Show Game**
 to switch back later.

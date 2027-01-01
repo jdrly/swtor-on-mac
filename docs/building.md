@@ -88,8 +88,12 @@ same files.
 
 I use `scripts/release.sh --dev` for both development builds (`X.Y.Z-dev.N`) and
 release candidates (`X.Y.Z-rc.N`). I publish only the signed, notarized and stapled
-DMG as a GitHub pre-release. I add `--no-release` to keep it local. Neither goes
-into the feed. I start both counters at 1 and stop development builds at 98999.
+DMG as a GitHub pre-release. Before building a public candidate I unset
+`SWTOR_ON_MAC_COMPONENTS_DIR` and `SWTOR_ON_MAC_KIT_DIR` so I use the pinned
+components and Launcher Kit. I add `--no-release` to keep the DMG local.
+
+I keep both kinds of pre-release out of the feed. I start both counters
+at 1 and stop development builds at 98999.
 Sparkle orders `1.0.0-dev.1` (build `0.9999.9999.1001`) before `1.0.0-rc.1`
 (build `0.9999.9999.100001`) and both before `1.0.0`.
 
