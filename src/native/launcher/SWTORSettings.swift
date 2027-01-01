@@ -1,5 +1,96 @@
 import SwiftUI
 
+private struct SWTOROffsetField: View {
+  let axis: String
+  let value: Int
+  let commit: @MainActor (Int) -> Void
+
+  @State private var text: String
+  @FocusState private var focused: Bool
+  @Environment(\.isEnabled) private var enabled
+  @Environment(\.launcherInteractionBlocked) private var blocked
+  @Environment(\.colorSchemeContrast) private var contrast
+  @EnvironmentObject private var navigation: LauncherNavigationState
+
+  init(axis: String, value: Int, commit: @escaping @MainActor (Int) -> Void) {
+    self.axis = axis
+    self.value = value
+    self.commit = commit
+    _text = State(initialValue: String(value))
+  }
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+    HStack(spacing: 6) {
+      Text(axis)
+      TextField(axis, text: $text)
+        .textFieldStyle(.plain)
+        .labelsHidden()
+        .multilineTextAlignment(.trailing)
+        .monospacedDigit()
+        .font(.inter(13.5))
+        .padding(5)
+        .frame(width: 64)
+        .background(.black.opacity(0.25), in: shape)
+        .overlay(shape.strokeBorder(.white.opacity(focused ? 0.35 : contrast == .increased ? 0.4 : 0.14)))
+        .swtorFocusRing(focused, in: shape)
+        .focused($focused)
+        .focusEffectDisabled()
+        .disabled(blocked)
+        .accessibilityLabel("Overlay \(axis) offset")
+        .onSubmit { commitText() }
+        .onChange(of: focused) { wasFocused, isFocused in
+          if wasFocused && !isFocused { commitText() }
+        }
+        .onChange(of: value) { _, newValue in
+          if !focused { text = String(newValue) }
+        }
+        .onChange(of: navigation.selectedSettingsTabID) { _, _ in
+          if focused || text != String(value) {
+            focused = false
+            commitText()
+          }
+        }
+        .onDisappear {
+          if focused || text != String(value) { commitText() }
+        }
+    }
+    .opacity(enabled ? 1 : 0.45)
+  }
+
+  private func commitText() {
+    guard enabled else {
+      text = String(value)
+      return
+    }
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let clamped: Int
+    if let parsed = Int(trimmed) {
+      clamped = min(4096, max(-4096, parsed))
+    } else if let sign = Self.overflowSign(trimmed) {
+      clamped = sign < 0 ? -4096 : 4096
+    } else {
+      text = String(value)
+      return
+    }
+    text = String(clamped)
+    if clamped != value { commit(clamped) }
+  }
+
+  private static func overflowSign(_ text: String) -> Int? {
+    var digits = text[...]
+    var sign = 1
+    if digits.first == "-" {
+      sign = -1
+      digits = digits.dropFirst()
+    } else if digits.first == "+" {
+      digits = digits.dropFirst()
+    }
+    guard !digits.isEmpty, digits.allSatisfy(\.isASCII), digits.allSatisfy(\.isNumber) else { return nil }
+    return sign
+  }
+}
+
 extension SWTORLauncherModel {
   var renderer: some View {
     SWTORSegments(
@@ -18,8 +109,8 @@ extension SWTORLauncherModel {
     return .init(id: key, title: title, kind: .custom(AnyView(control.frame(width: 258).disabled(!canConfigure))))
   }
 
-  private func toggle(_ key: String, _ title: String, subtitle: String? = nil) -> LauncherSettingsRow {
-    .init(id: key, title: title, subtitle: subtitle, kind: .toggle(isOn: values[key] == "1", enabled: canConfigure) {
+  private func toggle(_ key: String, _ title: String, subtitle: String? = nil, enabled: Bool? = nil) -> LauncherSettingsRow {
+    .init(id: key, title: title, subtitle: subtitle, kind: .toggle(isOn: values[key] == "1", enabled: enabled ?? canConfigure) {
       self.set(key, $0 ? "1" : "0")
     })
   }
@@ -33,15 +124,8 @@ extension SWTORLauncherModel {
   }
 
   private func offset(_ key: String, _ axis: String) -> some View {
-    let value = Binding<Int>(
-      get: { Int(self.values[key] ?? "") ?? 0 },
-      set: { self.set(key, String(min(4096, max(-4096, $0)))) }
-    )
-    return HStack(spacing: 6) {
-      Text(axis)
-      TextField(axis, value: value, format: .number.grouping(.never))
-        .textFieldStyle(.plain).labelsHidden().multilineTextAlignment(.trailing)
-        .padding(5).frame(width: 64).background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
+    SWTOROffsetField(axis: axis, value: Int(values[key] ?? "") ?? 0) { clamped in
+      self.set(key, String(clamped))
     }
   }
 
@@ -51,7 +135,7 @@ extension SWTORLauncherModel {
       let lines = Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
         GridRow { overlayLine("fps", "FPS"); overlayLine("frametime", "Frame time") }
         GridRow { overlayLine("gpu", "GPU time"); overlayLine("draws", "Draws") }
-        GridRow { overlayLine("cpu", "d9mt CPU"); overlayLine("switches", "Switches") }
+        GridRow { overlayLine("cpu", "Driver CPU"); overlayLine("switches", "Switches") }
         GridRow { overlayLine("version", "Version") }
       }
       .toggleStyle(SWTORCheckboxStyle())
@@ -73,10 +157,10 @@ extension SWTORLauncherModel {
     return .init(id: "overlay", title: "Performance Overlay", rows: rows)
   }
 
-  private func action(_ title: String, _ label: String, enabled: Bool,
+  private func action(_ title: String, _ label: String, id: String? = nil, enabled: Bool,
                       perform: @escaping @MainActor () -> Void) -> LauncherSettingsRow {
-    .init(id: label, title: title, kind: .action(labels: .init(idle: label),
-                                                phase: enabled ? .idle : .disabled, onTap: perform))
+    .init(id: id ?? label, title: title, kind: .action(labels: .init(idle: label),
+                                                      phase: enabled ? .idle : .disabled, onTap: perform))
   }
 
   private var updates: LauncherSettingsRow {
@@ -114,13 +198,15 @@ extension SWTORLauncherModel {
     var tools = [
       action("Game Files", "Open Game Folder", enabled: true) { self.openFolder() },
       action("Engine", "Repair Engine", enabled: canConfigure) { self.change("repair", label: "Repairing") },
-      action("Prefix", "Reset Prefix", enabled: canConfigure) {
-        self.change("reset-prefix", label: "Reset Prefix", confirmation: "Replace the current prefix and keep your SWTOR player data?")
+      action("Game Environment", "Reset Game Environment", id: "Reset Prefix", enabled: canConfigure) {
+        self.change("reset-prefix", label: "Reset Prefix",
+                    confirmation: "Rebuild the game environment while keeping your SWTOR settings and player data?")
       },
     ]
     if legacy {
       tools.append(action("Previous version", "Roll back to 0.1.x", enabled: canConfigure) {
-        self.change("rollback", label: "Roll back to 0.1.x", confirmation: "Restore the previous launcher hook and settings?")
+        self.change("rollback", label: "Roll back to 0.1.x",
+                    confirmation: "Restore the previous launcher integration and settings?")
       })
     }
     tools.append(action("SWTOR on Mac", "Uninstall", enabled: canConfigure) {
@@ -144,12 +230,13 @@ extension SWTORLauncherModel {
     if dx9 {
       display.append(toggle("vsync", "VSync", subtitle: "Reduces screen tearing and overrides the in-game setting."))
     }
+    let hasFPSLimit = (values["fps_limit"] ?? "0") != "0"
     return .init(footerCaption: debugLogProgress ?? (collectingLogs ? "Preparing a diagnostic archive…" : "Changes apply on next launch"), tabs: [
       .init(id: "settings-graphics", title: "Graphics", symbolName: "monitor", sections: [
         .init(id: "display", title: "Display", rows: display),
         .init(id: "performance", title: "Performance", rows: [
           segments("fps_limit", "Frame Rate Limit", ["0", "30", "40", "60", "120"]),
-          toggle("fps_limit_battery", "Only on battery"),
+          toggle("fps_limit_battery", "Only on battery", enabled: canConfigure && hasFPSLimit),
         ]),
       ] + (dx9 ? [overlaySection] : [])),
       .init(id: "settings-input", title: "Game & Input", symbolName: "keyboard", sections: [
