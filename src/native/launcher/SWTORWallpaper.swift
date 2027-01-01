@@ -1,3 +1,6 @@
+import AVFoundation
+import Combine
+import QuartzCore
 import SwiftUI
 
 enum SWTORWallpaper: String, CaseIterable, Identifiable {
@@ -27,6 +30,9 @@ enum SWTORWallpaper: String, CaseIterable, Identifiable {
     self == .revan ? "swtor-background.jpg" : "wallpaper-\(rawValue).jpg"
   }
 
+  var videoResourceName: String { "wallpaper-\(rawValue).mp4" }
+  @MainActor var videoURL: URL { Kit.resources.appendingPathComponent("Art/\(videoResourceName)") }
+
   var previewFocus: UnitPoint {
     switch self {
     case .revan: .init(x: 0.70, y: 0.25)
@@ -39,6 +45,80 @@ enum SWTORWallpaper: String, CaseIterable, Identifiable {
   }
 
   @MainActor var image: NSImage? { Kit.art(resourceName) ?? Kit.art(Self.revan.resourceName) }
+}
+
+struct SWTORWallpaperVideoView: NSViewRepresentable {
+  let wallpaper: SWTORWallpaper
+  let model: SWTORLauncherModel
+  let reduceMotion: Bool
+
+  final class VideoView: NSView {
+    private var playback: AnyCancellable?
+    private var readiness: NSKeyValueObservation?
+    private var looper: AVPlayerLooper?
+    private let video = AVPlayerLayer()
+
+    func start(url: URL, model: SWTORLauncherModel, reduceMotion: Bool) {
+      wantsLayer = true
+      video.videoGravity = .resizeAspectFill
+      video.opacity = 0
+      video.frame = bounds
+      video.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+      layer?.addSublayer(video)
+
+      // Occluded windows can stop drawing before SwiftUI updates the view.
+      playback = model.$windowVisible.combineLatest(model.$windowFocused, model.$animations)
+        .map { SWTORMotion.videoActive(visible: $0, focused: $1, enabled: $2, reduceMotion: reduceMotion) }
+        .removeDuplicates()
+        .sink { [weak self] playing in
+          guard let self else { return }
+          guard playing else { video.player?.pause(); return }
+          if video.player == nil { prepare(url) }
+          video.player?.play()
+        }
+    }
+
+    private func prepare(_ url: URL) {
+      let player = AVQueuePlayer()
+      player.isMuted = true
+      player.preventsDisplaySleepDuringVideoPlayback = false
+      player.audiovisualBackgroundPlaybackPolicy = .pauses
+      player.actionAtItemEnd = .none
+      looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+      video.player = player
+      readiness = video.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] _, _ in
+        Task { @MainActor [weak self] in
+          guard let self, video.player != nil else { return }
+          CATransaction.begin()
+          CATransaction.setDisableActions(true)
+          video.opacity = video.isReadyForDisplay ? 1 : 0
+          CATransaction.commit()
+        }
+      }
+    }
+
+    func stop() {
+      playback = nil
+      readiness?.invalidate()
+      readiness = nil
+      video.player?.pause()
+      looper?.disableLooping()
+      looper = nil
+      (video.player as? AVQueuePlayer)?.removeAllItems()
+      video.player = nil
+      video.removeFromSuperlayer()
+    }
+  }
+
+  func makeNSView(context: Context) -> VideoView {
+    let view = VideoView()
+    view.start(url: wallpaper.videoURL, model: model, reduceMotion: reduceMotion)
+    return view
+  }
+
+  func updateNSView(_ view: VideoView, context: Context) {}
+
+  static func dismantleNSView(_ view: VideoView, coordinator: ()) { view.stop() }
 }
 
 struct SWTORStoredWallpaperPicker: View {

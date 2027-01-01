@@ -24,6 +24,8 @@ enum SWTORPreview: String, CaseIterable {
     precondition(Kit.art(profile.artwork.backgroundResource) != nil, "Missing SWTOR artwork")
     for wallpaper in SWTORWallpaper.allCases {
       precondition(Kit.art(wallpaper.resourceName)?.isValid == true, "Missing or invalid wallpaper: \(wallpaper.title)")
+      precondition(FileManager.default.isReadableFile(atPath: wallpaper.videoURL.path),
+                   "Missing wallpaper video: \(wallpaper.title)")
     }
     for icon in SWTORDockIcon.allCases {
       precondition(icon.image?.isValid == true, "Missing or invalid Dock icon: \(icon.title)")

@@ -14,6 +14,7 @@ final class SWTORLauncherModel: ObservableObject {
   private var confirmed = [String: String]()
   private var edits = [(String, String)]()
   @Published var windowVisible = false
+  @Published var windowFocused = true
   @Published var animations: Bool
   @Published private var result: ResultStage?
   private var previewUpdate: SWTORPreview?

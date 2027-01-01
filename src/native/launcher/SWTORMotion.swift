@@ -5,6 +5,10 @@ enum SWTORMotion {
     visible && enabled && !reduceMotion
   }
 
+  static func videoActive(visible: Bool, focused: Bool, enabled: Bool, reduceMotion: Bool) -> Bool {
+    focused && active(visible: visible, enabled: enabled, reduceMotion: reduceMotion)
+  }
+
   static func tabOffset(from selection: String, to pane: String, in tabs: [String], moving: Bool) -> CGFloat {
     guard moving, let current = tabs.firstIndex(of: selection), let target = tabs.firstIndex(of: pane) else { return 0 }
     return CGFloat((target - current).signum())

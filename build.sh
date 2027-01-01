@@ -121,6 +121,7 @@ KIT="$(som_ensure_kit)"
 if [ -z "$STAGE_ONLY" ]; then
   swift_flags=(-j 4 -parse-as-library -target arm64-apple-macos15.0
     -strict-concurrency=complete -swift-version 6 -warnings-as-errors
+    -framework AVFoundation -framework QuartzCore
     -F "$SPARKLE" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
   for list in standalone-base-sources.list launcher-sources.list; do
     while IFS= read -r file || [ -n "$file" ]; do
@@ -289,7 +290,7 @@ stage_bundle() {
   install -m 644 src/assets/launcher/Fonts/Inter.ttf "$R/Fonts/"
   install -m 644 src/assets/launcher/Icons/*.svg "$R/Art/"
   install -m 644 src/assets/launcher/Art/swtor-background.jpg src/assets/launcher/Art/wallpaper-*.jpg \
-    src/assets/launcher/Art/swtor-logo.png "$R/Art/"
+    src/assets/launcher/Art/wallpaper-*.mp4 src/assets/launcher/Art/swtor-logo.png "$R/Art/"
   stage_licenses "$R/Licenses"
   stage_metadata "$R"
 }

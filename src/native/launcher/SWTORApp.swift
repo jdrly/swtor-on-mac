@@ -81,6 +81,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     window.setContentSize(size)
     window.center()
     self.window = window
+    updateWindowFocus()
     if let debug = model.debug {
       window.isRestorable = false
       flows = SWTORDebugPanel(model: model, debug: debug, window: window, menu: menu)
@@ -143,19 +144,35 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     model.windowVisible = window?.occlusionState.contains(.visible) == true
   }
 
+  private func updateWindowFocus() {
+    model.windowFocused = NSApp.isActive && window?.isKeyWindow == true && window?.isMiniaturized == false
+  }
+
+  func windowDidBecomeKey(_ notification: Notification) { updateWindowFocus() }
+  func windowDidResignKey(_ notification: Notification) { updateWindowFocus() }
+  func applicationDidResignActive(_ notification: Notification) { updateWindowFocus() }
   func windowDidResize(_ notification: Notification) { flows?.place() }
   func windowDidMove(_ notification: Notification) { flows?.place() }
   func windowDidChangeScreen(_ notification: Notification) { flows?.place() }
-  func windowDidMiniaturize(_ notification: Notification) { flows?.hide() }
-  func windowDidDeminiaturize(_ notification: Notification) { flows?.place() }
+  func windowDidMiniaturize(_ notification: Notification) {
+    updateWindowFocus()
+    flows?.hide()
+  }
+
+  func windowDidDeminiaturize(_ notification: Notification) {
+    updateWindowFocus()
+    flows?.place()
+  }
 
   func windowWillClose(_ notification: Notification) {
     model.windowVisible = false
+    updateWindowFocus()
     model.debug?.show(.ready, animated: false, on: model)
     flows?.hide()
   }
 
   func applicationDidBecomeActive(_ notification: Notification) {
+    updateWindowFocus()
     if model.debug == nil && !model.shouldPostponeRelaunch { model.refresh() }
   }
 

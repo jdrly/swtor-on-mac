@@ -14,9 +14,10 @@ from the footer. While the game runs, I see the elapsed time and **Show Game**.
 I choose the Dock icon in **Settings > Launcher**. When I quit, the Dock
 returns to the bundle icon. My choice reappears the next time I open the app.
 In **Wallpapers**, just below **App Icon**, I choose from eight built-in
-backdrops. I save that choice locally on this Mac.
-I can turn off the waveform and transitions in that tab or with Reduce Motion
-in macOS.
+backdrops. I save that choice locally on this Mac. My wallpaper pauses when
+the window loses focus or is hidden and resumes when I return.
+If I turn off **Launcher Animations** or turn on **Reduce Motion** in macOS,
+I see a still image and the waveform and transitions stop.
 
 ## Graphics in 0.3
 

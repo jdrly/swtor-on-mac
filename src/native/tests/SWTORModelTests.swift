@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 @MainActor
@@ -560,6 +561,10 @@ enum SWTORModelTests {
         for reduced in [false, true] {
           try check(SWTORMotion.active(visible: visible, enabled: enabled, reduceMotion: reduced) ==
                     (visible && enabled && !reduced), "motion preferences and occlusion")
+          for focused in [false, true] {
+            try check(SWTORMotion.videoActive(visible: visible, focused: focused, enabled: enabled, reduceMotion: reduced) ==
+                      (visible && focused && enabled && !reduced), "wallpaper playback requires focus and motion")
+          }
         }
       }
     }
@@ -618,10 +623,28 @@ enum SWTORModelTests {
     try check(SWTORWallpaper.resolved(nil) == .revan && SWTORWallpaper.resolved("invalid") == .revan &&
               SWTORWallpaper.revan.resourceName == LauncherProfile.swtor.artwork.backgroundResource, "default wallpaper")
     for wallpaper in wallpapers {
+      try check(wallpaper.videoResourceName == "wallpaper-\(wallpaper.rawValue).mp4",
+                "video for " + wallpaper.title)
       let focus = wallpaper.previewFocus
       try check(SWTORWallpaper.resolved(wallpaper.rawValue) == wallpaper &&
                 (0...1).contains(focus.x) && (0...1).contains(focus.y), "wallpaper selection and crop: " + wallpaper.title)
       try check(Kit.art(wallpaper.resourceName)?.isValid == true, "bundled wallpaper: " + wallpaper.title)
     }
+    let backdrop = SWTORWallpaperVideoView.VideoView()
+    backdrop.start(url: SWTORWallpaper.revan.videoURL, model: demo, reduceMotion: false)
+    guard let video = backdrop.layer?.sublayers?.compactMap({ $0 as? AVPlayerLayer }).first else {
+      throw SWTORFailure("Missing wallpaper layer")
+    }
+    try check(video.opacity == 0 && video.player == nil, "hidden window starts with a still wallpaper")
+    demo.windowVisible = true
+    guard let player = video.player as? AVQueuePlayer else { throw SWTORFailure("Missing wallpaper player") }
+    demo.windowFocused = false
+    try check(player.rate == 0, "focus loss pauses before the next redraw")
+    demo.windowFocused = true
+    demo.windowVisible = false
+    try check(video.player === player && player.rate == 0, "occlusion pauses the same player")
+    SWTORWallpaperVideoView.dismantleNSView(backdrop, coordinator: ())
+    demo.windowVisible = true
+    try check(video.player == nil && player.items().isEmpty, "removed wallpaper stays detached")
   }
 }
