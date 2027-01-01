@@ -56,8 +56,7 @@ prewarm_output() {
 prewarm() (
   local cache=$CACHE/d9mt helper=$SOM/prefix-prewarm-arm64 tool=$ENGINE/d9mt/d9mt-prewarm.exe
   local seed=$ENGINE/d9mt/swtor-seed-common.d9mtstate state=$cache/state/swtor.exe.d9mtstate
-  local game="$H/Library/Application Support/com.broadsword.swtor/$NAME/game"
-  local client=$game/swtor/retailclient/swtor.exe shaders=$game/swtor/retailclient/shaders/shaders.bin
+  local client=$GAME/swtor/retailclient/swtor.exe shaders=$GAME/swtor/retailclient/shaders/shaders.bin
   local stamp=$cache/.prewarm-stamp attempt=$cache/.prewarm-attempt key p free unsafe
   local supervisor=$BACKEND/../helpers/hold-launcher wine=$RUNTIME/bin/wine server=$RUNTIME/bin/wineserver
   [ "$renderer" = dx9 ] || return 0

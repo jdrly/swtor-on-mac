@@ -1288,6 +1288,15 @@ case $1 in
 esac
 exec /bin/ln "$@"
 STANDIN
+  cat >"$d/cross/cp" <<'STANDIN'
+#!/bin/bash
+case "$2:$3" in
+  */old.*:"$SWTOR_ON_MAC_ROOT/External Disk/"*/bin/.stage.*)
+    echo cancel >>"$SWTOR_ON_MAC_ROOT/moves"
+    kill -TERM "$PPID" ;;
+esac
+exec /bin/cp "$@"
+STANDIN
   cat >"$d/cross/stat" <<'STANDIN'
 #!/bin/bash
 if [ "$2" = %d ]; then
@@ -1326,7 +1335,7 @@ STANDIN
       bad "external migration stopped before hook replacement"
       return
     fi
-    check "external replace and undo rename next to the live slot" test "$(<"$d/moves")" = $'EXDEV\nrename\nrename'
+    check "external replace and undo rename next to the live slot" test "$(<"$d/moves")" = $'EXDEV\nrename\ncancel\nrename'
     check "external undo restores both wrappers without debris" diff -r "$d/previous" "$bs"
     fault=""
     for op in migrate repair prepare-play rollback; do fx_030 ok "$op"; done

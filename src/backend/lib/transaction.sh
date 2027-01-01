@@ -16,7 +16,8 @@ move_item() {
 
 copy_across() (
   local src=$1 dst=$2 tmp=""
-  trap 'exit 1' HUP INT TERM
+  # The parent handles cancellation after this move. Never interrupt undo.
+  trap '' HUP INT TERM
   trap 'if [ -n "${tmp:-}" ]; then rm -rf "$tmp"; fi' EXIT
   if [ -d "$src" ]; then
     tmp=$(mktemp -d "${dst%/*}/.stage.XXXXXX") || exit 1

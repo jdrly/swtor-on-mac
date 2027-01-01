@@ -33,11 +33,14 @@ if [ -n "$ROOT" ]; then SOURCE=${SWTOR_ON_MAC_COMPONENT_SOURCE:-$SOURCE}; fi
 
 STAT_FORMAT=-c
 if [[ $OSTYPE = darwin* ]]; then STAT_FORMAT=-f; fi
-WINE="" resolved_root=""
+WINE="" GAME="" resolved_root="" game_stop=""
 
 safe_path() {
   local p=$1 stop=""
-  case "$p" in "$WINE"|"$WINE"/*) stop=$resolved_root ;; esac
+  case "$p" in
+    "$WINE"|"$WINE"/*) stop=$resolved_root ;;
+    "$GAME"|"$GAME"/*) stop=$game_stop ;;
+  esac
   while [ -n "$p" ] && [ "$p" != "$H" ] && [ "$p" != "$ROOT" ]; do
     [ ! -L "$p" ] || die "Unexpected symbolic link"
     [ "$p" != "$stop" ] || break
@@ -50,6 +53,7 @@ resolve_game_root() {
   game_root="$H/Library/Application Support"
   safe_path "$game_root"
   for part in com.broadsword.swtor "$NAME" swtor-precompiled; do
+    if [ "$part" = swtor-precompiled ]; then GAME=$game_root/game game_stop=$resolved_root; fi
     game_root=$game_root/$part
     [ -L "$game_root" ] || continue
     case "$game_root" in

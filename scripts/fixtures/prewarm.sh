@@ -46,6 +46,7 @@ dir="$HOME/Library/Application Support/com.broadsword.swtor/Star Wars - The Old 
 [ "$D9MT_AIR_CACHE" = "$cache/air-cache.sqlite3" ]
 [ "$DXVK_CONFIG" = 'd3d9.presentInterval=0;d3d9.allowOutOfRangeVsDefs=True' ]
 [ "$#" = 6 ] && [ "$1" = "$som/engine-arm64/d9mt/d9mt-prewarm.exe" ] && [ "$2:$3:$5" = --progress:--input:--input ] || exit 1
+dir=$(cd -P "$dir" && pwd -P)
 [ "$4" = "$dir/shaders/shaders.bin" ]
 [ "$6" = "$dir/swtor.exe" ]
 echo '@error untrusted'
@@ -80,6 +81,8 @@ STUB
   check "DX12 skips" test ! -e "$d/home/preps"
   fx_030 ok settings-set renderer dx9
   fx_030 ok prepare-play --skip-prewarm
+  mv "$bs" "$d/External Game"
+  ln -s "$d/External Game" "$bs"
   for p in "$dir/swtor.exe" "$dir/shaders/shaders.bin" "$dir/shaders"; do
     mv "$p" "$d/input"
     ln -s "$d/input" "$p"
@@ -97,7 +100,9 @@ STUB
   cp -R "$prefix" "$d/before"
   fx_030 ok prepare-play
   check "shader progress" grep -Fxq '@progress 0.500000 Optimizing shaders (1/2)' "$out"
-  check "cold success" test -s "$stamp"
+  check "cold success on a linked game folder" test -s "$stamp"
+  rm "$bs"
+  mv "$d/External Game" "$bs"
   fx_030 ok prepare-play
   (
     export SWTOR_ON_MAC_ROOT=$d SWTOR_ON_MAC_COMPONENT_SOURCE=$payload
