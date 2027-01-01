@@ -119,7 +119,7 @@ SPARKLE="$(som_ensure_sparkle "$SPARKLE_VERSION" "$SPARKLE_URL" "$SPARKLE_SHA256
 
 KIT="$(som_ensure_kit)"
 if [ -z "$STAGE_ONLY" ]; then
-  swift_flags=(-j 4 -parse-as-library -target arm64-apple-macos15.0
+  swift_flags=(-j 4 -parse-as-library -target "arm64-apple-macos$MACOS_MIN"
     -strict-concurrency=complete -swift-version 6 -warnings-as-errors
     -framework AVFoundation -framework QuartzCore
     -F "$SPARKLE" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
@@ -129,6 +129,10 @@ if [ -z "$STAGE_ONLY" ]; then
     done <"$KIT/$list"
   done
   if [ "$TEST_MODEL" = 1 ]; then
+    if [ ! -f "$APP/Contents/Info.plist" ] || [ ! -d "$APP/Contents/Frameworks" ] || [ ! -d "$APP/Contents/Resources" ]; then
+      echo "Run ./build.sh first before ./build.sh --test-model" >&2
+      exit 1
+    fi
     som_mktemp -d "${TMPDIR:-/tmp}/swtor-model.XXXXXX"
     contents="$som_part/SWTOR on Mac.app/Contents"
     mkdir -p "$contents/MacOS"

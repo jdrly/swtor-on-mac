@@ -4,11 +4,14 @@ import SwiftUI
 @MainActor
 final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
   static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+  private static let windowAutosaveName: NSWindow.FrameAutosaveName = "SWTORLauncherWindow"
   private let model: SWTORLauncherModel
   private var flows: SWTORDebugPanel?
   private var window: NSWindow?
   private var startupTask: Task<Void, Never>?
   private var windowPresented = false
+  private var pendingQuit = false
+  private var quitAlertOpen = false
 
   private init(debugFlows: Bool) {
     model = SWTORLauncherModel(debugFlows: debugFlows)
@@ -128,6 +131,9 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
       presentWindow()
       return
     }
+    let restored = window.setFrameUsingName(Self.windowAutosaveName)
+    _ = window.setFrameAutosaveName(Self.windowAutosaveName)
+    if restored { clampWindowToVisibleScreen(window) }
     model.start()
     window.layoutIfNeeded()
     let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -204,11 +210,63 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     model.windowVisible = window?.occlusionState.contains(.visible) == true
   }
 
+  private func clampWindowToVisibleScreen(_ window: NSWindow) {
+    let screens = NSScreen.screens
+    guard !screens.isEmpty else { return }
+    let frame = window.frame
+    let best = screens.max { a, b in
+      let ia = frame.intersection(a.visibleFrame)
+      let ib = frame.intersection(b.visibleFrame)
+      let areaA = ia.isNull ? 0 : ia.width * ia.height
+      let areaB = ib.isNull ? 0 : ib.width * ib.height
+      return areaA < areaB
+    }
+    let bestOverlap = best.map { frame.intersection($0.visibleFrame) } ?? .null
+    let hasVisibleOverlap = !bestOverlap.isNull
+      && bestOverlap.width >= min(frame.width, 100)
+      && bestOverlap.height >= min(frame.height, 100)
+    let titleBarHeight = min(frame.height, 40)
+    let titleBar = NSRect(x: frame.minX, y: frame.maxY - titleBarHeight, width: frame.width, height: titleBarHeight)
+    let titleBarReachable = screens.contains { screen in
+      let overlap = titleBar.intersection(screen.visibleFrame)
+      return !overlap.isNull
+        && overlap.width >= min(frame.width, 100)
+        && overlap.height >= min(titleBarHeight, 20)
+    }
+    if hasVisibleOverlap && titleBarReachable { return }
+    guard let targetScreen = hasVisibleOverlap ? best : (NSScreen.main ?? screens.first) else { return }
+    let visible = targetScreen.visibleFrame
+    let width = min(frame.width, visible.width)
+    let height = min(frame.height, visible.height)
+    let origin: NSPoint
+    if hasVisibleOverlap {
+      origin = NSPoint(
+        x: min(max(frame.minX, visible.minX), visible.maxX - width),
+        y: min(max(frame.minY, visible.minY), visible.maxY - height)
+      )
+    } else {
+      origin = NSPoint(
+        x: visible.midX - width / 2,
+        y: visible.midY - height / 2
+      )
+    }
+    let clamped = NSRect(origin: origin, size: NSSize(width: width, height: height)).integral
+    if clamped != frame.integral {
+      window.setFrame(clamped, display: false)
+      window.saveFrame(usingName: Self.windowAutosaveName)
+    }
+  }
+
   private func bringWindowToFront() {
+    if !windowPresented {
+      presentWindow()
+      return
+    }
     guard let window else { return }
     if window.isMiniaturized { window.deminiaturize(nil) }
     window.makeKeyAndOrderFront(nil)
     flows?.place()
+    NSApp.activate()
   }
 
   private func updateWindowFocus() {
@@ -218,8 +276,6 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
   }
 
   @objc private func windowKeyDidChange(_ notification: Notification) { updateWindowFocus() }
-  func windowDidBecomeKey(_ notification: Notification) { updateWindowFocus() }
-  func windowDidResignKey(_ notification: Notification) { updateWindowFocus() }
   func applicationDidResignActive(_ notification: Notification) {
     updateWindowFocus()
     model.handleApplicationDidResignActive()
@@ -246,60 +302,120 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
   func applicationDidBecomeActive(_ notification: Notification) {
     updateWindowFocus()
-    model.handleApplicationDidBecomeActive()
+    if !pendingQuit { model.handleApplicationDidBecomeActive() }
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-    if !windowPresented {
-      presentWindow()
-    } else {
-      bringWindowToFront()
-    }
+    bringWindowToFront()
     return true
   }
 
+  // Never return .terminateLater: AppKit enters a modal termination loop where @MainActor
+  // continuations can stall. Cancel the quit, drain on @MainActor, then re-issue terminate(nil).
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    guard model.job == nil else { return .terminateCancel }
-    if let save = model.saveTask {
-      model.refreshTask?.cancel()
-      Task {
-        let ready = await model.canTerminate(after: save)
-        if ready {
-          startupTask?.cancel()
-          if let refresh = model.refreshTask {
-            refresh.cancel()
-            await refresh.value
-          }
-        } else {
-          bringWindowToFront()
-        }
-        sender.reply(toApplicationShouldTerminate: ready)
-      }
-      return .terminateLater
+    guard !pendingQuit else { return .terminateCancel }
+    if quitAlertOpen {
+      bringWindowToFront()
+      return .terminateCancel
+    }
+    if model.job != nil {
+      bringWindowToFront()
+      showRunningJobAlert()
+      return .terminateCancel
+    }
+    if model.saveTask != nil || model.refreshTask != nil {
+      drainAndTerminate()
+      return .terminateCancel
     }
     startupTask?.cancel()
-    if let refresh = model.refreshTask {
-      refresh.cancel()
-      Task {
-        await refresh.value
-        sender.reply(toApplicationShouldTerminate: true)
-      }
-      return .terminateLater
-    }
     return .terminateNow
   }
 
+  private func showRunningJobAlert() {
+    guard !quitAlertOpen, let window, window.attachedSheet == nil else { return }
+    let canCancel = model.collectingLogs
+    let alert = NSAlert()
+    alert.alertStyle = .informational
+    alert.messageText = "An operation is still running"
+    alert.informativeText = canCancel
+      ? "Log collection is still in progress. Wait for it to finish, or cancel it and quit."
+      : "Wait for it to finish before quitting so your installation stays intact."
+    alert.addButton(withTitle: "Keep Waiting")
+    if canCancel {
+      alert.addButton(withTitle: "Cancel & Quit")
+    }
+    quitAlertOpen = true
+    alert.beginSheetModal(for: window) { [weak self] response in
+      alert.window.orderOut(nil)
+      Task { @MainActor in
+        self?.handleRunningJobAlertResponse(response, canCancel: canCancel)
+      }
+    }
+  }
+
+  private func handleRunningJobAlertResponse(_ response: NSApplication.ModalResponse, canCancel: Bool) {
+    quitAlertOpen = false
+    guard response == .alertSecondButtonReturn, canCancel else { return }
+    if model.job == nil {
+      if model.snapshot.modal != nil {
+        bringWindowToFront()
+        return
+      }
+      NSApp.terminate(nil)
+      return
+    }
+    guard model.collectingLogs else { return }
+    drainAndTerminate(cancelJob: true)
+  }
+
+  private func drainAndTerminate(cancelJob: Bool = false) {
+    guard !pendingQuit else { return }
+    pendingQuit = true
+    model.refreshTask?.cancel()
+    let initialSave = model.saveTask
+    let jobToCancel = cancelJob ? model.job : nil
+    jobToCancel?.cancel()
+    Task { @MainActor [weak self] in
+      guard let self else { return }
+      if let initialSave {
+        let saved = await initialSave.value
+        if let jobToCancel { await jobToCancel.value }
+        guard saved, self.model.job == nil else {
+          self.pendingQuit = false
+          self.bringWindowToFront()
+          return
+        }
+      } else if let jobToCancel {
+        await jobToCancel.value
+      }
+      if let save = self.model.saveTask {
+        let ready = await self.model.canTerminate(after: save)
+        guard ready else {
+          self.pendingQuit = false
+          self.bringWindowToFront()
+          return
+        }
+      }
+      self.startupTask?.cancel()
+      while let refresh = self.model.refreshTask {
+        refresh.cancel()
+        await refresh.value
+      }
+      self.pendingQuit = false
+      NSApp.terminate(nil)
+    }
+  }
+
   @objc private func settings() {
-    if !windowPresented { presentWindow() }
-    else { bringWindowToFront() }
+    guard !pendingQuit, !quitAlertOpen else { return }
+    bringWindowToFront()
     model.openSettings()
   }
 
   @objc private func check() { model.checkForUpdates() }
   @objc private func logs() {
-    guard model.job == nil, model.snapshot.modal == nil else { return }
-    if !windowPresented { presentWindow() }
-    else { bringWindowToFront() }
+    guard !pendingQuit, !quitAlertOpen, model.job == nil, model.snapshot.modal == nil else { return }
+    bringWindowToFront()
     if model.debug != nil { model.runDebugFlow(.logs); return }
     model.openSettings(tab: "settings-maintenance")
     model.showLogOptions = true
