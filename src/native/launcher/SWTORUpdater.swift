@@ -5,7 +5,12 @@ import Sparkle
 final class SWTORUpdater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate {
   private var controller: SPUStandardUpdaterController?
   private var pending: (() -> Void)?
-  private(set) var waitingVersion: String?
+  private let defaults: UserDefaults?
+  private(set) var waitingVersion: String? {
+    didSet {
+      if oldValue != waitingVersion { onWaitingVersionChanged(waitingVersion) }
+    }
+  }
   var shouldPostponeRelaunch = false {
     didSet {
       guard !shouldPostponeRelaunch, let resume = pending else { return }
@@ -15,15 +20,40 @@ final class SWTORUpdater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDel
     }
   }
   var offer: (String?) -> Void = { _ in }
-  let development = Bundle.main.object(forInfoDictionaryKey: "SWTORChannel") as? String == "dev"
+  var onWaitingVersionChanged: (String?) -> Void = { _ in }
+  let development: Bool
+  let releaseCandidate: Bool
+
+  static func isDevelopmentBuild(version: String?, channel: String?) -> Bool {
+    if let version, version.contains("-rc.") { return false }
+    if let version, version.contains("-dev.") { return true }
+    return channel == "dev"
+  }
+
+  static func isReleaseCandidate(version: String?) -> Bool {
+    version?.contains("-rc.") == true
+  }
+
+  init(
+    version: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+    channel: String? = Bundle.main.object(forInfoDictionaryKey: "SWTORChannel") as? String,
+    defaults: UserDefaults? = .standard
+  ) {
+    self.development = Self.isDevelopmentBuild(version: version, channel: channel)
+    self.releaseCandidate = Self.isReleaseCandidate(version: version)
+    self.defaults = defaults
+    super.init()
+  }
 
   func start() {
+    let targetDefaults = defaults ?? .standard
     if development {
       // Sparkle persists its setter in the shared release preferences.
-      let defaults = UserDefaults.standard
-      var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+      var arguments = targetDefaults.volatileDomain(forName: UserDefaults.argumentDomain)
       arguments["SUEnableAutomaticChecks"] = false
-      defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+      targetDefaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+    } else if releaseCandidate {
+      targetDefaults.register(defaults: ["SUEnableAutomaticChecks": true])
     }
     controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: self)
     controller?.startUpdater()
@@ -37,7 +67,7 @@ final class SWTORUpdater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDel
   func check() { controller?.checkForUpdates(nil) }
 
   func feedURLString(for updater: SPUUpdater) -> String? {
-    UserDefaults.standard.string(forKey: "SWTORUpdateFeedURL")
+    defaults?.string(forKey: "SWTORUpdateFeedURL")
   }
 
   nonisolated var supportsGentleScheduledUpdateReminders: Bool { true }
@@ -46,10 +76,15 @@ final class SWTORUpdater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDel
     _ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool
   ) -> Bool { false }
 
+  func handleShowingUpdate(_ handleShowingUpdate: Bool, version: String) {
+    guard !handleShowingUpdate else { return }
+    offer(version)
+  }
+
   nonisolated func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate item: SUAppcastItem,
-                                                  state: SPUUserUpdateState) {
+                                                           state: SPUUserUpdateState) {
     let version = item.displayVersionString
-    MainActor.assumeIsolated { offer(version) }
+    MainActor.assumeIsolated { self.handleShowingUpdate(handleShowingUpdate, version: version) }
   }
 
   nonisolated func standardUserDriverWillFinishUpdateSession() { MainActor.assumeIsolated { offer(nil) } }
