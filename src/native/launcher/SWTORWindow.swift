@@ -63,22 +63,27 @@ struct SWTORFocusableButton<Label: View>: View {
 
 private struct DebugBackdrop: View {
   @ObservedObject var debug: SWTORDebugFlows
+  let model: SWTORLauncherModel
 
-  var body: some View { WallpaperImage(wallpaper: debug.wallpaper) }
+  var body: some View { WallpaperImage(wallpaper: debug.wallpaper, model: model) }
 }
 
 private struct WallpaperImage: View {
   let wallpaper: SWTORWallpaper
-  @Environment(\.launcherMoving) private var moving
+  @ObservedObject var model: SWTORLauncherModel
+  @Environment(\.kitChrome) private var chrome
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     ZStack {
       if let image = wallpaper.image {
         Image(nsImage: image).resizable().scaledToFill()
-          .id(wallpaper).transition(.opacity)
+      }
+      if chrome == .window && model.animations && !reduceMotion {
+        SWTORWallpaperVideoView(wallpaper: wallpaper, model: model, reduceMotion: reduceMotion)
+          .id(wallpaper).transition(.identity).allowsHitTesting(false)
       }
     }
-    .animation(moving ? .smooth(duration: 0.24) : nil, value: wallpaper)
   }
 }
 
@@ -192,8 +197,8 @@ struct SWTORWindow: View {
     return palette.base
       .overlay(alignment: .topLeading) {
         Group {
-          if let debug = model.debug { DebugBackdrop(debug: debug) }
-          else { WallpaperImage(wallpaper: storedWallpaper) }
+          if let debug = model.debug { DebugBackdrop(debug: debug, model: model) }
+          else { WallpaperImage(wallpaper: storedWallpaper, model: model) }
         }
         .frame(width: 1120 * scale, height: 700 * scale).clipped()
         .offset(x: -20 * scale)

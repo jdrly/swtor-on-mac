@@ -42,6 +42,7 @@ fx_stage() {
   [ "$FX_RC" = 0 ] || { tail "$d/out.txt"; return; }
   local file
   for file in Art/swtor-background.jpg Art/wallpaper-{nihilus,jadus,lana,theron,rikan,sahar,nul}.jpg \
+              Art/wallpaper-{revan,nihilus,jadus,lana,theron,rikan,sahar,nul}.mp4 \
               Art/swtor-logo.png Fonts/BarlowCondensed-Bold.ttf Licenses/LICENSE-onmac-kit.txt \
               Licenses/BarlowCondensed-OFL.txt Licenses/sparkle/LICENSE Licenses/SWTOR-on-Mac-LICENSE.txt; do
     check "stage: $file" test -s "$t/Contents/Resources/$file"
