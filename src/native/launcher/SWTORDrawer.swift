@@ -63,12 +63,14 @@ struct SWTORDrawer: View {
           pane(tab, active: active)
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
+            .geometryGroup()
             .allowsHitTesting(active)
             .accessibilityHidden(!active)
             .environment(\.launcherMoving, moving && active)
             .environment(\.launcherInteractionBlocked, !active)
         }
       }
+      .geometryGroup()
       .offset(x: Self.tabStripOffset(selection: selection, in: ids, width: proxy.size.width))
       .animation(tabAnimation, value: selectedIndex)
       .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)

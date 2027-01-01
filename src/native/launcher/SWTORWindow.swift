@@ -185,6 +185,7 @@ struct SWTORWindow: View {
           }
           drawer(kind, snapshot, height: size.height - 24)
             .id(kind)
+            .geometryGroup()
             .padding(12)
             .disabled(snapshot.modal != nil)
             .accessibilityHidden(snapshot.modal != nil || navigation.settingsMenuID != nil)
