@@ -18,12 +18,13 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
   static func main() throws {
     let args = Array(CommandLine.arguments.dropFirst())
     let debugFlows = args.contains("--debug-flows")
+    let flags = args.filter { $0.hasPrefix("--") }
     switch debugFlows ? nil : args.first {
-    case "--version": print(version)
-    case "--render" where args.count == 2:
+    case "--version" where args.count == 1: print(version)
+    case "--render" where args.count == 2 && !args[1].hasPrefix("--"):
       try SWTORPreview.render(to: URL(fileURLWithPath: args[1], isDirectory: true))
     #if SWTOR_MODEL_TESTS
-    case "--test-model":
+    case "--test-model" where args.count == 1:
       NSApplication.shared.setActivationPolicy(.prohibited)
       Task {
         do {
@@ -37,7 +38,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
       }
       while true { _ = RunLoop.main.run(mode: .default, before: .distantFuture) }
     #endif
-    case let arg? where arg.hasPrefix("--"): exit(2)
+    case _ where flags.contains { $0 != "--debug-flows" }: exit(2)
     default:
       let app = NSApplication.shared
       let delegate = SWTORApp(debugFlows: debugFlows)
@@ -48,7 +49,11 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    if model.debug != nil, let resources = Bundle.main.resourceURL { Kit.resources = resources }
+    if Bundle.main.bundleURL.pathExtension.lowercased() == "app",
+       (ProcessInfo.processInfo.environment["ONMAC_KIT_RESOURCES"] ?? "").isEmpty,
+       let resources = Bundle.main.resourceURL {
+      Kit.resources = resources
+    }
     precondition(Kit.registerFonts(), "Missing Barlow Condensed")
     NSApp.appearance = NSAppearance(named: .darkAqua)
     if model.debug == nil {
@@ -63,9 +68,34 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     main.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
     main.addItem(withTitle: "Collect Logs…", action: #selector(logs), keyEquivalent: "").target = self
     main.addItem(.separator())
+    main.addItem(withTitle: "Hide SWTOR on Mac", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+    let hideOthers = main.addItem(withTitle: "Hide Others",
+                                  action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+    hideOthers.keyEquivalentModifierMask = [.command, .option]
+    main.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+    main.addItem(.separator())
     main.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
     main.addItem(withTitle: "Quit SWTOR on Mac", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+    let edit = NSMenu(title: "Edit")
+    menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+    edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+    edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+    edit.addItem(.separator())
+    edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+    let windowMenu = NSMenu(title: "Window")
+    menu.addItem(withTitle: "Window", action: nil, keyEquivalent: "").submenu = windowMenu
+    windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+    windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+    windowMenu.addItem(.separator())
+    windowMenu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)),
+                       keyEquivalent: "")
     NSApp.mainMenu = menu
+    NSApp.windowsMenu = windowMenu
 
     let size = NSSize(width: LauncherShellMetrics.referenceWidth, height: LauncherShellMetrics.referenceHeight)
     let window = NSWindow(contentRect: .init(origin: .zero, size: size),
@@ -73,6 +103,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                           backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.delegate = self
+    window.collectionBehavior = .fullScreenNone
     window.isOpaque = false
     window.backgroundColor = .clear
     window.title = "SWTOR on Mac"
@@ -83,6 +114,11 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     window.setContentSize(size)
     window.center()
     self.window = window
+    let center = NotificationCenter.default
+    center.addObserver(self, selector: #selector(windowKeyDidChange),
+                       name: NSWindow.didBecomeKeyNotification, object: nil)
+    center.addObserver(self, selector: #selector(windowKeyDidChange),
+                       name: NSWindow.didResignKeyNotification, object: nil)
     updateWindowFocus()
     if let debug = model.debug {
       window.isRestorable = false
@@ -139,8 +175,8 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     var body: some View {
       VStack(alignment: .leading, spacing: 16) {
-        Text("Collect Logs").font(.headline)
-        Text("Review the zip in Finder before sharing it.")
+        Text("Collect Logs").font(.inter(16, .semibold))
+        Text("Review the zip in Finder before sharing it.").font(.inter(14))
         if model.includeRecipes {
           Text("Sanitized DX9 shader recipes included. Turn off in Settings → Maintenance → Diagnostics.")
             .font(.inter(13)).foregroundStyle(.secondary)
@@ -168,10 +204,20 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     model.windowVisible = window?.occlusionState.contains(.visible) == true
   }
 
-  private func updateWindowFocus() {
-    model.windowFocused = NSApp.isActive && window?.isKeyWindow == true && window?.isMiniaturized == false
+  private func bringWindowToFront() {
+    guard let window else { return }
+    if window.isMiniaturized { window.deminiaturize(nil) }
+    window.makeKeyAndOrderFront(nil)
+    flows?.place()
   }
 
+  private func updateWindowFocus() {
+    let focused = NSApp.isActive && window?.isMiniaturized == false
+      && (window?.isKeyWindow == true || NSApp.keyWindow?.sheetParent === window)
+    if model.windowFocused != focused { model.windowFocused = focused }
+  }
+
+  @objc private func windowKeyDidChange(_ notification: Notification) { updateWindowFocus() }
   func windowDidBecomeKey(_ notification: Notification) { updateWindowFocus() }
   func windowDidResignKey(_ notification: Notification) { updateWindowFocus() }
   func applicationDidResignActive(_ notification: Notification) {
@@ -207,26 +253,45 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     if !windowPresented {
       presentWindow()
     } else {
-      window?.makeKeyAndOrderFront(nil)
-      flows?.place()
+      bringWindowToFront()
     }
     return true
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard model.job == nil else { return .terminateCancel }
-    guard let save = model.saveTask else { return .terminateNow }
-    Task {
-      let ready = await model.canTerminate(after: save)
-      if !ready { window?.makeKeyAndOrderFront(nil) }
-      sender.reply(toApplicationShouldTerminate: ready)
+    if let save = model.saveTask {
+      model.refreshTask?.cancel()
+      Task {
+        let ready = await model.canTerminate(after: save)
+        if ready {
+          startupTask?.cancel()
+          if let refresh = model.refreshTask {
+            refresh.cancel()
+            await refresh.value
+          }
+        } else {
+          bringWindowToFront()
+        }
+        sender.reply(toApplicationShouldTerminate: ready)
+      }
+      return .terminateLater
     }
-    return .terminateLater
+    startupTask?.cancel()
+    if let refresh = model.refreshTask {
+      refresh.cancel()
+      Task {
+        await refresh.value
+        sender.reply(toApplicationShouldTerminate: true)
+      }
+      return .terminateLater
+    }
+    return .terminateNow
   }
 
   @objc private func settings() {
     if !windowPresented { presentWindow() }
-    else { window?.makeKeyAndOrderFront(nil) }
+    else { bringWindowToFront() }
     model.openSettings()
   }
 
@@ -234,7 +299,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
   @objc private func logs() {
     guard model.job == nil, model.snapshot.modal == nil else { return }
     if !windowPresented { presentWindow() }
-    else { window?.makeKeyAndOrderFront(nil) }
+    else { bringWindowToFront() }
     if model.debug != nil { model.runDebugFlow(.logs); return }
     model.openSettings(tab: "settings-maintenance")
     model.showLogOptions = true
