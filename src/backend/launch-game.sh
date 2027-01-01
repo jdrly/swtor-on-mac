@@ -201,7 +201,7 @@ check_files() (
   dxmt=$lib/dxgi/dxmt
   files=(VERSION MANIFEST components.sha256 wine.app/Contents/SharedSupport/wine/bin/wineserver
     "$lib"/aarch64-unix/{ntdll,compatdb,winemac,libarm64ecfex,d9mtmetal}.so
-    "$lib"/aarch64-windows/{d3dx9_43,libarm64ecfex,xtajit64,d9mtmetal}.dll
+    "$lib"/aarch64-windows/{d3dx9_43,kernel32,libarm64ecfex,xtajit64,d9mtmetal}.dll
     "$dxmt"/aarch64-unix/winemetal.so "$dxmt"/aarch64-windows/{d3d12,d3d12core,dxgi,winemetal,d3d11,d3d10core}.dll
     ../prefix-arm64/drive_c/windows/system32/d3d9.dll)
   if [ "$seed_present" = 1 ]; then files+=("$seed"); fi
@@ -218,7 +218,7 @@ check_files() (
     }
     FILENAME == "MANIFEST" {
       if ($2 == seed) { bundled = $1; bundledCount++; next }
-      if (/^(ntdll|macdrv|d3dx9|fex|d9mt|mullion)_revision=(unknown|[0-9a-f]+)$/ || /^wine_eventcount=(yes|no)$/) {
+      if (/^(ntdll|macdrv|d3dx9|kernel32|fex|d9mt|mullion)_revision=(unknown|[0-9a-f]+)$/ || /^wine_eventcount=(yes|no)$/) {
         split($0, meta, "=")
         if (++seen[meta[1]] > 1 || length(meta[2]) > 40) failed = 1
         fields++
@@ -251,7 +251,7 @@ check_files() (
       # I ship the WOW64 DLL in the payload but leave the Mach9 WOW64 runtime alone.
       if (!wow || wow != staged["libwow64fex.dll"]) failed = 1
       else print wow "  payload/libwow64fex.dll"
-      exit failed || fields != 7 || FNR != count
+      exit failed || fields != 8 || FNR != count
     }
   ' "$som/manifest-arm64.sha256" components.sha256 MANIFEST -
 )

@@ -403,6 +403,7 @@ fx_030_receipt() {
   fx_030_blockmap
   fx_030_seed
   check "local revision in receipt" grep -Fxq d9mt_revision=abcdef0123456789 "$receipt"
+  check "kernel32 revision in receipt" grep -Fxq kernel32_revision=eda3ccf74705092b "$receipt"
   check "local revision in header" grep -Fq ', d9mt abcdef0,' "${receipt%/*}/wine.log"
   echo 'heat pid 123 exe swtor.exe mode count skip seconds 1.0 threads 1 eventcount' >"${receipt%/*}/heat-123.log"
   "$resources/session-report.sh" "${receipt%/*}/wine.log" >"$d/report"
@@ -432,6 +433,8 @@ fx_030_receipt() {
   check "receipt identifies the staged lock" grep -Fxq "$hash  VERSION" "$receipt"
   hash=$(som_sha256_file "$bridge")
   check "receipt identifies the staged bridge" grep -Fxq "$hash  $file/dxgi/dxmt/aarch64-unix/winemetal.so" "$receipt"
+  hash=$(som_sha256_file "$lib/aarch64-windows/kernel32.dll")
+  check "receipt identifies the staged kernel32" grep -Fxq "$hash  $file/aarch64-windows/kernel32.dll" "$receipt"
   local pair choices="cursor_size=2 overlay=1 overlay_lines=fps,gpu,switches overlay_position=bottom-right overlay_x=-4096 overlay_y=4096"
   for pair in $choices; do fx_030 ok settings-set "${pair%%=*}" "${pair#*=}"; done
   fx_030 ok settings-get
@@ -599,6 +602,11 @@ mkdir "$prefix/dosdevices"
   fx_030_reject "$game" components
   check "wrong bridge named" grep -Fq 'mismatch: ' "$receipt"
   mv "$d/bridge" "$bridge"
+  mv "$lib/aarch64-windows/kernel32.dll" "$d/kernel32"
+  echo tampered >"$lib/aarch64-windows/kernel32.dll"
+  fx_030_reject "$game" components
+  check "tampered kernel32 named" grep -Fq "mismatch: $file/aarch64-windows/kernel32.dll" "$receipt"
+  mv "$d/kernel32" "$lib/aarch64-windows/kernel32.dll"
   for fault in heat modeset duplicate mono mullion gcmouse; do fx_030_reject "$game" WINE_COMPATDB; done
   for fault in d9mt overlay D9MT_STATE_CACHE_SEED; do fx_030_reject "$game" d9mt; done
   for fault in WINE_HEAT_WAKE WINE_COMPATDB_FILE WINE_MAC_STEAM_OVERLAY MULLION_SHADER_CACHE_PATH MULLION_USE_DEFAULT_METAL_CACHE; do
@@ -1086,7 +1094,7 @@ MOCKWINE
   local mach9_ver expected_eng sub
   mach9_ver=$(sed -n 's/^mach9_version=//p' "$mock_app/Contents/Resources/prebuilt.lock")
   expected_eng="engine: Mach9 $mach9_ver (mach9.tar.xz, sha256 $mach9_sha)"
-  for sub in wine/ntdll wine/macdrv wine/d3dx9 fex; do echo "$expected_eng" >"$mock_root/standin/$sub/VERSION"; done
+  for sub in wine/ntdll wine/macdrv wine/d3dx9 wine/kernel32 fex; do echo "$expected_eng" >"$mock_root/standin/$sub/VERSION"; done
   SWTOR_ON_MAC_DX12_SEED="" SWTOR_ON_MAC_COMPONENTS_DIR="$mock_root/standin" \
     scripts/stage-components.sh --bundle "$mock_app/Contents/Resources/components-arm64"
   echo '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>launcher</string></dict></plist>' \
@@ -1224,7 +1232,41 @@ fx_030_update_sync() {
   fx_030 ok status
   check "status ok after prefix d3d9.dll sync" grep -Fxq "@kv engine_sync ok" "$out"
 
+  local k32_rel="wine.app/Contents/SharedSupport/wine/lib/wine/aarch64-windows/kernel32.dll"
+  local k32="$som/engine-arm64/$k32_rel"
+  cp -p "$k32" "$d/k32-synced"
+  rm -f "$k32"
+  fx_030 ok status
+  check "status flags missing kernel32.dll as needs_sync" grep -Fxq "@kv engine_sync needs_sync" "$out"
+  echo stale-kernel32 >"$k32"
+  fx_030 ok status
+  check "status flags stale kernel32.dll as needs_sync" grep -Fxq "@kv engine_sync needs_sync" "$out"
+  mv "$d/k32-synced" "$k32"
+
+  cp -p "$k32.stock" "$k32"
+  rm -f "$k32.stock"
+  grep -v 'wine/kernel32/' "$som/engine-arm64/components.sha256" >"$d/pre-k32-payload"
+  mv "$d/pre-k32-payload" "$som/engine-arm64/components.sha256"
+  ( . "$resources/backend/lib/components.sh"; engine_inventory "$som/engine-arm64" ) >"$som/manifest-arm64.sha256"
+  fx_030 ok status
+  check "pre-kernel32 install classifies as needs_sync" grep -Fxq "@kv engine_sync needs_sync" "$out"
+  check "pre-kernel32 status leaves stock kernel32.dll untouched" eval 'grep -Fxq Mach9-kernel32 "$k32" && [ ! -e "$k32.stock" ]'
+  fx_030 ok prepare-play --skip-prewarm
+  check "pre-kernel32 sync installs bundled kernel32.dll" cmp -s "$payload_b/wine/kernel32/kernel32.dll" "$k32"
+  check "pre-kernel32 sync backs up Mach9 kernel32.dll to .stock" grep -Fxq Mach9-kernel32 "$k32.stock"
+  fx_030 ok status
+  check "status reports engine_sync ok after pre-kernel32 upgrade" grep -Fxq "@kv engine_sync ok" "$out"
+
+  echo updated-kernel32-b >>"$payload_b/wine/kernel32/kernel32.dll"
+  "$BASH" scripts/stage-components.sh --after-signing "$payload_b"
+  fx_030 ok status
+  check "status detects updated kernel32.dll as needs_sync" grep -Fxq "@kv engine_sync needs_sync" "$out"
+  fx_030 ok prepare-play --skip-prewarm
+  check "subsequent sync updates kernel32.dll" cmp -s "$payload_b/wine/kernel32/kernel32.dll" "$k32"
+  check "subsequent sync preserves original kernel32.dll.stock" grep -Fxq Mach9-kernel32 "$k32.stock"
+
   echo updated-again >>"$payload_b/d9mt/aarch64-windows/d3d9.dll"
+  echo updated-k32-again >>"$payload_b/wine/kernel32/kernel32.dll"
   "$BASH" scripts/stage-components.sh --after-signing "$payload_b"
   cp -p "$wine/bin/wine-preloader" "$d/saved-arm64-hook"
   printf '#!/bin/bash\n# FOREIGN_WRAPPER_TOOL\nexec /bin/false\n' >"$wine/bin/wine-preloader"
@@ -1237,6 +1279,7 @@ fx_030_update_sync() {
   check "prepare-play refuses foreign wrapper" grep -Fxq "@error Unknown launcher hook" "$out"
   check "foreign wrapper untouched byte-for-byte" cmp -s "$d/foreign-hook" "$wine/bin/wine-preloader"
   check "failed foreign-hook play rolled back engine sync" eval '! cmp -s "$payload_b/d9mt/aarch64-windows/d3d9.dll" "$som/engine-arm64/d3d9.dll"'
+  check "failed foreign-hook play rolled back kernel32.dll and kept .stock" eval '! cmp -s "$payload_b/wine/kernel32/kernel32.dll" "$k32" && grep -Fxq Mach9-kernel32 "$k32.stock"'
 
   cp -p "$d/stock/swtor-precompiled/Libraries/Wine/bin/wine-preloader" "$wine/bin/wine-preloader"
   fx_030 ok status
@@ -1397,6 +1440,7 @@ fx_backend_030() {
   fx_030_fetch_resume "$d/fetch-resume" "$resources"
   scripts/stage-components.sh --standin "$d/standin"
   echo ' eventcount' >>"$d/standin/wine/ntdll/ntdll.so"
+  echo 'commit: eda3ccf74705092b' >"$d/standin/wine/kernel32/VERSION"
   echo 'commit: abcdef0123456789' >"$d/standin/d9mt/VERSION"
   echo 'commit: 123456789abcdef0' >"$d/standin/mullion/VERSION"
   SWTOR_ON_MAC_DX12_SEED="" SWTOR_ON_MAC_COMPONENTS_DIR="$d/standin" scripts/stage-components.sh --bundle "$payload"
@@ -1420,6 +1464,7 @@ fx_backend_030() {
 STANDIN
   echo compatdb >"$tree/lib/wine/aarch64-unix/compatdb.so"
   echo Mach9 >"$tree/lib/wine/aarch64-windows/mmdevapi.dll"
+  echo Mach9-kernel32 >"$tree/lib/wine/aarch64-windows/kernel32.dll"
   # Install records the helper's hash, so I choose the import helper before installing.
   if [ -x "$1/helpers/hold-launcher" ]; then
     cp "$1/helpers/hold-launcher" "$payload/"
@@ -1511,6 +1556,8 @@ STANDIN
   file=wine.app/Contents/SharedSupport/wine/lib/wine
   local audio=$som/engine-arm64/$file/aarch64-windows/mmdevapi.dll
   check "Install keeps Mach9 audio" grep -Fxq Mach9 "$audio"
+  check "Install overlays kernel32.dll" cmp "$som/engine-arm64/$file/aarch64-windows/kernel32.dll" "$payload/wine/kernel32/kernel32.dll"
+  check "Install backs up stock kernel32.dll" grep -Fxq Mach9-kernel32 "$som/engine-arm64/$file/aarch64-windows/kernel32.dll.stock"
   check "Wine uses the pinned FEX translator" cmp "$som/engine-arm64/$file/aarch64-windows/xtajit64.dll" "$payload/fex/aarch64-windows/libarm64ecfex.dll"
   local bridge="$som/engine-arm64/$file/dxgi/dxmt/aarch64-unix/winemetal.so"
   check "Mullion uses a private bridge" eval '[ ! -L "$bridge" ] && cmp "$bridge" "$payload/mullion/aarch64-unix/winemetal.so"'

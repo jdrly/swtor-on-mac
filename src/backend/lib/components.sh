@@ -96,6 +96,8 @@ engine_sync_state() {
      cmp -s "$BACKEND/blockmap.sh" "$ENGINE/blockmap.sh" &&
      [ -f "$ENGINE/components.sha256" ] && [ ! -L "$ENGINE/components.sha256" ] &&
      component_inventory | cmp -s - "$ENGINE/components.sha256" &&
+     [ -f "$lib/aarch64-windows/kernel32.dll" ] && [ ! -L "$lib/aarch64-windows/kernel32.dll" ] &&
+     cmp -s "$SOURCE/wine/kernel32/kernel32.dll" "$lib/aarch64-windows/kernel32.dll" &&
      [ -f "$PREFIX/drive_c/windows/system32/d3d9.dll" ] &&
      [ -f "$ENGINE/d3d9.dll" ] && [ ! -L "$ENGINE/d3d9.dll" ] &&
      cmp -s "$ENGINE/d3d9.dll" "$PREFIX/drive_c/windows/system32/d3d9.dll"; then
@@ -282,9 +284,14 @@ stage_components() {
     dst=$lib/dxgi/dxmt
     # Mach9 links this bridge to its main tree. Never write through that link.
     rm -f "$dst/aarch64-unix/winemetal.so"
+    if [ -f "$lib/aarch64-windows/kernel32.dll" ] && [ ! -L "$lib/aarch64-windows/kernel32.dll" ] &&
+       [ ! -e "$lib/aarch64-windows/kernel32.dll.stock" ] && [ ! -L "$lib/aarch64-windows/kernel32.dll.stock" ] &&
+       ! cmp -s "$SOURCE/wine/kernel32/kernel32.dll" "$lib/aarch64-windows/kernel32.dll"; then
+      cp -p "$lib/aarch64-windows/kernel32.dll" "$lib/aarch64-windows/kernel32.dll.stock"
+    fi
     install -m 755 "$SOURCE/wine/ntdll/ntdll.so" "$SOURCE/wine/macdrv/winemac.so" \
       "$SOURCE/fex/aarch64-unix/libarm64ecfex.so" "$SOURCE/d9mt/aarch64-unix/d9mtmetal.so" "$lib/aarch64-unix/"
-    install -m 644 "$SOURCE/wine/d3dx9/d3dx9_43.dll" \
+    install -m 644 "$SOURCE/wine/d3dx9/d3dx9_43.dll" "$SOURCE/wine/kernel32/kernel32.dll" \
       "$SOURCE/fex/aarch64-windows/libarm64ecfex.dll" "$SOURCE/d9mt/aarch64-windows/d9mtmetal.dll" "$lib/aarch64-windows/"
     install -m 644 "$SOURCE/fex/aarch64-windows/libarm64ecfex.dll" "$lib/aarch64-windows/xtajit64.dll"
     install -m 644 "$SOURCE/d9mt/aarch64-windows/d3d9.dll" "$tree/d3d9.dll"

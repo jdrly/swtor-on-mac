@@ -21,11 +21,14 @@ appear together. I also check that `FEX_HOSTFEATURES=enableapflg` and
 `WINE_HEAT_APFLG=1` appear together. I stop the launch if any required setting
 is missing or changed, or if `FEX_DISKCACHE` is set.
 
-I use the receipt to confirm what I passed to FEX and Wine. I check the
+I use the receipt to confirm what I passed to FEX and Wine, including
+`kernel32_revision` and the installed `kernel32.dll` SHA-256. I check the
 component builds separately to see which options they support. My pinned
-FEX build `61347486` supports CFG dispatch folding, the two
+FEX build `a266c2b0` supports CFG dispatch folding, the two
 switches from [FEX #65](https://github.com/jdrly/FEX/pull/65) and native
-leaf calls from [FEX #66](https://github.com/jdrly/FEX/pull/66).
+leaf calls including Group 4 (`_wcsicmp`, `_stricmp`, `sinf`, `cosf`).
+My pinned Wine `kernel32.dll` (`eda3ccf`) adds the own-PID module snapshot
+fast path.
 
 ## Local DirectX 9 profiling in 0.3
 
