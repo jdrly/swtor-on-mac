@@ -15,16 +15,20 @@ I choose the Dock icon in **Settings > Launcher**. When I quit, the Dock
 returns to the bundle icon. My choice reappears the next time I open the app.
 In **Wallpapers**, just below **App Icon**, I choose from eight built-in
 backdrops. I save that choice locally on this Mac. My wallpaper pauses when
-the window loses focus or is hidden and resumes when I return.
+the window loses focus or is hidden, drops to a still image during gameplay,
+and resumes when I return.
 If I turn off **Launcher Animations** or turn on **Reduce Motion** in macOS,
 I see a still image and the waveform and transitions stop.
 
 ## Graphics in 0.3
 
-In **Graphics > Display**, I turn **VSync** on by default for DirectX 9 to reduce
-screen tearing. I override the game's Vertical Sync setting whether VSync is on
-or off. I hide the switch for DirectX 12 and keep the preference for the next
-DirectX 9 session.
+In **Graphics > Display**, I turn **VSync** on by default for both DirectX 9 and
+DirectX 12. On DirectX 9, I override the game's Vertical Sync setting whether
+VSync is on or off (`d3d9.presentInterval=1` or `0`). On DirectX 12, when
+**Frame Rate Limit** is **Off** (or disabled on AC power with **Only on
+battery**), VSync caps the game to the main screen's display limit (60 to 240
+FPS, falling back to 60 if macOS gives no usable rate); turning VSync off with
+no active frame rate limit leaves DirectX 12 uncapped.
 
 I leave **MetalFX Upscaling** off by default. On DirectX 9 I can render the
 3D scene at **Quality (75%)**, **Balanced (67%)** or **Performance (50%)**
@@ -44,12 +48,12 @@ I apply the Metal HUD to the game and leave the session helpers alone.
 
 In **Graphics > Performance**, I offer **Off**, **30**, **40**, **60** and **120**
 for **Frame Rate Limit** on both renderers. I read an older 45 FPS limit as 40.
-On DirectX 12 with **Off** and the default VSync preference, I cap the game
-at the main screen's display limit when the game starts. I use 60 to 240 FPS,
-falling back to 60 if macOS gives me no usable rate. To run uncapped, I select
-DirectX 9, turn **VSync** off, switch back to DirectX 12 and leave **Frame
-Rate Limit** at **Off**. If I choose a number with **Only on battery**, I
-leave the game uncapped on AC power ([ADR 0017](adr/0017-dx12-display-limit.md)).
+When I choose a positive limit with **Only on battery**, that explicit limit
+applies only on battery power; on AC power it behaves as **Off**, so DirectX 12
+still caps at the main screen's display limit when **VSync** is on and runs
+uncapped when **VSync** is off. To run DirectX 12 uncapped, I turn **VSync** off
+and leave **Frame Rate Limit** at **Off** (or use **Only on battery** on AC
+power).
 
 I save changes in click order. Play waits for them to finish. If a save fails,
 I show the error and cancel that launch. If I quit while saving, I keep the

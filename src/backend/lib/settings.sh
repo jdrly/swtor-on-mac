@@ -1,9 +1,15 @@
 # shellcheck shell=bash
 base_keys="renderer vsync metalfx retina native_fullscreen fps_limit fps_limit_battery game_mode metal_hud physical_keyboard mouse_look_speed debug_logging"
 overlay_keys="overlay overlay_lines overlay_position overlay_x overlay_y"
-overlay=0 overlay_lines=fps,frametime,draws,version overlay_position=top-right overlay_x=0 overlay_y=0
-renderer=dx9 vsync=1 metalfx=off retina=1 native_fullscreen=1 fps_limit=0 fps_limit_battery=0
-game_mode=1 metal_hud=0 physical_keyboard=1 mouse_look_speed=1 cursor_size=1 debug_logging=0
+unknown_settings=() unknown_overlay=() unknown_cursor=()
+
+settings_defaults() {
+  overlay=0 overlay_lines=fps,frametime,draws,version overlay_position=top-right overlay_x=0 overlay_y=0
+  renderer=dx9 vsync=1 metalfx=off retina=1 native_fullscreen=1 fps_limit=0 fps_limit_battery=0
+  game_mode=1 metal_hud=0 physical_keyboard=1 mouse_look_speed=1 cursor_size=1 debug_logging=0
+  unknown_settings=() unknown_overlay=() unknown_cursor=()
+}
+settings_defaults
 
 set_value() {
   local rest item seen=, coordinate='^[+-]?[0-9]{1,4}$'
@@ -53,13 +59,23 @@ load_value() {
 }
 
 read_settings() {
-  local file=$1 fields=$2 line key seen=" " size=0
+  local file=$1 fields=$2 bucket=${3:-} line key seen=" " size=0
+  local safe_unknown='^[A-Za-z0-9_]+=[A-Za-z0-9._,:-]*$'
   safe_path "$file"
   [ -f "$file" ] && [ -r "$file" ] || die "Cannot read settings"
   while IFS= read -r line; do
     key=${line%%=*}
-    [[ " $fields " = *" $key "* ]] || die "Invalid settings"
-    load_value "$key" "${line#*=}" || die "Invalid settings"
+    if [[ " $fields " = *" $key "* ]]; then
+      load_value "$key" "${line#*=}" || die "Invalid settings"
+    elif [[ $line =~ $safe_unknown ]]; then
+      case "$bucket" in
+        settings) unknown_settings+=("$line") ;;
+        overlay) unknown_overlay+=("$line") ;;
+        cursor) unknown_cursor+=("$line") ;;
+      esac
+    else
+      die "Invalid settings"
+    fi
     case "$seen" in *" $key "*) die "Duplicate setting" ;; esac
     seen="$seen$key "
     size=$((size + ${#line} + 1))
@@ -72,21 +88,93 @@ read_settings() {
 }
 
 settings_load() {
-  read_settings "$SETTINGS" "$base_keys"
+  unknown_settings=() unknown_overlay=() unknown_cursor=()
+  read_settings "$SETTINGS" "$base_keys" settings
   safe_path "$OVERLAY_SETTINGS"
-  if [ -e "$OVERLAY_SETTINGS" ]; then read_settings "$OVERLAY_SETTINGS" "$overlay_keys"; fi
+  if [ -e "$OVERLAY_SETTINGS" ]; then read_settings "$OVERLAY_SETTINGS" "$overlay_keys" overlay; fi
   safe_path "$CURSOR_SETTINGS"
-  if [ -e "$CURSOR_SETTINGS" ]; then read_settings "$CURSOR_SETTINGS" cursor_size; fi
+  if [ -e "$CURSOR_SETTINGS" ]; then read_settings "$CURSOR_SETTINGS" cursor_size cursor; fi
+}
+
+settings_valid() {
+  (
+    trap - EXIT HUP TERM INT
+    exec >/dev/null 2>&1
+    if [ -e "$SETTINGS" ] || [ -L "$SETTINGS" ] || [ "${active:-}" = arm64 ]; then
+      settings_load
+    fi
+  )
+}
+
+settings_backup_file() {
+  local file=$1 stamp=$2 bak n=0
+  safe_path "$file"
+  [ -e "$file" ] || return 0
+  bak="$file.bak.$stamp"
+  while [ -e "$bak" ] || [ -L "$bak" ]; do
+    n=$((n + 1))
+    bak="$file.bak.$stamp.$n"
+  done
+  safe_path "$bak"
+  if [ -f "$file" ]; then
+    if ln "$file" "$bak" 2>/dev/null; then
+      # shellcheck disable=SC2034 # undo reads both arrays.
+      targets[changes]=$bak existed[changes]=0
+      changes=$((changes + 1))
+    else
+      cp -p "$file" "$WORK/bak.$changes" && replace "$bak" "$WORK/bak.$changes"
+    fi
+  else
+    replace "$file"
+    cp -RP "$WORK/old.$((changes - 1))" "$WORK/bak.$changes"
+    replace "$bak" "$WORK/bak.$changes"
+  fi
+}
+
+settings_file_valid() {
+  local file=$1 fields=$2 bucket=$3
+  (
+    trap - EXIT HUP TERM INT
+    exec >/dev/null 2>&1
+    read_settings "$file" "$fields" "$bucket"
+  )
+}
+
+settings_reset() {
+  local stamp
+  stamp=$(date +%Y%m%d-%H%M%S)
+  settings_backup_file "$SETTINGS" "$stamp"
+  if [ -e "$OVERLAY_SETTINGS" ] || [ -L "$OVERLAY_SETTINGS" ]; then
+    if ! settings_file_valid "$OVERLAY_SETTINGS" "$overlay_keys" overlay; then
+      settings_backup_file "$OVERLAY_SETTINGS" "$stamp"
+    fi
+  fi
+  if [ -e "$CURSOR_SETTINGS" ] || [ -L "$CURSOR_SETTINGS" ]; then
+    if ! settings_file_valid "$CURSOR_SETTINGS" cursor_size cursor; then
+      settings_backup_file "$CURSOR_SETTINGS" "$stamp"
+    fi
+  fi
+  settings_defaults
+  settings_write
 }
 
 settings_write() {
   local key
-  for key in $base_keys; do printf '%s=%s\n' "$key" "${!key}"; done >"$WORK/settings"
+  {
+    for key in $base_keys; do printf '%s=%s\n' "$key" "${!key}"; done
+    if [ "${#unknown_settings[@]}" -gt 0 ]; then printf '%s\n' "${unknown_settings[@]}"; fi
+  } >"$WORK/settings"
   replace "$SETTINGS" "$WORK/settings"
   # I keep the 12 keys older 0.3 builds require in the original file.
-  for key in $overlay_keys; do printf '%s=%s\n' "$key" "${!key}"; done >"$WORK/overlay"
+  {
+    for key in $overlay_keys; do printf '%s=%s\n' "$key" "${!key}"; done
+    if [ "${#unknown_overlay[@]}" -gt 0 ]; then printf '%s\n' "${unknown_overlay[@]}"; fi
+  } >"$WORK/overlay"
   replace "$OVERLAY_SETTINGS" "$WORK/overlay"
-  printf 'cursor_size=%s\n' "$cursor_size" >"$WORK/cursor"
+  {
+    printf 'cursor_size=%s\n' "$cursor_size"
+    if [ "${#unknown_cursor[@]}" -gt 0 ]; then printf '%s\n' "${unknown_cursor[@]}"; fi
+  } >"$WORK/cursor"
   replace "$CURSOR_SETTINGS" "$WORK/cursor"
 }
 

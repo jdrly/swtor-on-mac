@@ -10,6 +10,39 @@ legacy_wrapper() {
 stock() { [ -f "$1" ] && [ -x "$1" ] && [[ $(file -b "$1") = Mach-O* ]]; }
 changing() { proto_notice changing; die "The launcher is updating"; }
 
+hook_state() {
+  local b live saved stamp hash expected state=ok
+  if [ ! -d "$APP" ]; then
+    echo no_official
+    return 0
+  fi
+  for b in $PRELOADERS; do
+    live=$BIN/$b saved=$REAL/$b stamp=$SOM/$b.arm64.sha256
+    if [ ! -f "$live" ] || [ -L "$live" ] || [ ! -s "$live" ]; then
+      state=missing
+      continue
+    fi
+    if stock "$live"; then
+      state=missing
+      continue
+    fi
+    if ! grep -qxF '# SWTOR_ON_MAC_ARM64_WRAPPER' "$live"; then
+      echo foreign
+      return 0
+    fi
+    if [ ! -x "$live" ] || [ ! -f "$stamp" ] || [ -L "$stamp" ] || ! stock "$saved"; then
+      state=missing
+      continue
+    fi
+    hash=$("${SHA[@]}" <"$saved") || { state=missing; continue; }
+    expected=$(cat "$stamp") || { state=missing; continue; }
+    if [ "${hash%% *}" != "$expected" ]; then
+      state=missing
+    fi
+  done
+  echo "$state"
+}
+
 check_route() {
   local b settle=20 newest exe changed=0
   [ -d "$APP" ] || die "Official app missing"

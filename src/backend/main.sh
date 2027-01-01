@@ -42,7 +42,7 @@ case "$command" in
   fit-window) ;;
   prepare-play) [ "$#" = 1 ] || { [ "$#" = 2 ] && [ "$2" = --skip-prewarm ]; } || die "Unexpected argument" ;;
   settings-set) [ "$#" = 3 ] || die "Expected a key and value" ;;
-  status|settings-get|install|repair|reset-prefix|migrate|rollback|uninstall)
+  status|settings-get|settings-reset|install|repair|reset-prefix|migrate|rollback|uninstall)
     [ "$#" = 1 ] || die "Unexpected argument" ;;
   *) die "Unknown command $command" ;;
 esac
@@ -57,14 +57,21 @@ case "$command" in
   status)
     proto_kv generation "$active"
     if [ -d "$APP" ]; then proto_kv official_app "$APP"; else proto_kv official_app missing; fi
-    if legacy_present; then proto_kv legacy 1; else proto_kv legacy 0; fi ;;
+    if legacy_present; then proto_kv legacy 1; else proto_kv legacy 0; fi
+    if [ "$active" = arm64 ]; then
+      if engine_sync_ok; then proto_kv engine_sync ok; else proto_kv engine_sync needs_update; fi
+      proto_kv hook_state "$(hook_state)"
+    fi
+    if settings_valid; then proto_kv settings_state ok; else proto_kv settings_state invalid; fi ;;
   settings-get)
-    if [ -e "$SETTINGS" ] || [ "$active" = arm64 ]; then settings_load; fi
+    if [ -e "$SETTINGS" ] || [ -L "$SETTINGS" ] || [ "$active" = arm64 ]; then settings_load; fi
     for key in $base_keys $overlay_keys cursor_size; do proto_kv "$key" "${!key}"; done ;;
   settings-set)
-    if [ -e "$SETTINGS" ] || [ "$active" = arm64 ]; then settings_load; fi
+    if [ -e "$SETTINGS" ] || [ -L "$SETTINGS" ] || [ "$active" = arm64 ]; then settings_load; fi
     set_value "$2" "$3" || die "Invalid setting $2"
     settings_write ;;
+  settings-reset)
+    settings_reset ;;
   *)
     check_session
     case "$command" in

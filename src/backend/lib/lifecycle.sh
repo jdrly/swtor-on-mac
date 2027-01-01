@@ -34,7 +34,8 @@ install_backend() {
   fi
   safe_path "$CACHE"
   stage_components
-  proto_progress 0.5 "Preparing settings"
+  proto_step settings active "Preparing settings"
+  proto_progress 0.68 "Preparing settings"
   if [ -e "$SETTINGS" ]; then
     settings_load
   elif [ "$mode" = repair ]; then
@@ -43,7 +44,19 @@ install_backend() {
     if [ "$mode" = migrate ]; then settings_import_legacy; fi
     settings_write
   fi
-  if [ -e "$PREFIX" ]; then verify_prefix; else new_prefix "$mode"; fi
+  proto_step settings "done" "Settings ready"
+  proto_progress 0.72 "Settings ready"
+  if [ -e "$PREFIX" ]; then
+    proto_step prefix active "Verifying environment"
+    proto_progress 0.75 "Verifying environment"
+    verify_prefix
+    proto_step prefix "done" "Environment ready"
+    proto_progress 0.84 "Environment ready"
+  else
+    proto_progress 0.75 "Preparing a fresh prefix"
+    new_prefix "$mode"
+    proto_progress 0.84 "Prefix ready"
+  fi
   install_d3d9
   mkdir -p "${CACHE%/*}"
   ensure_dir "$CACHE"
@@ -52,10 +65,12 @@ install_backend() {
   write_env
   stage_identity
   proto_step hook active "Checking the launcher hook"
+  proto_progress 0.90 "Checking the launcher hook"
   update_hook "$mode"
   sync_mac_driver
   activate arm64
   proto_step hook "done" "Launcher hook installed"
+  proto_progress 1 "Launcher hook installed"
 }
 
 uninstall() {
