@@ -9,6 +9,14 @@ enum SWTORMotion {
     focused && active(visible: visible, enabled: enabled, reduceMotion: reduceMotion)
   }
 
+  static func statusMarkerAnimates(status: LauncherStageStatus, hasSession: Bool) -> Bool {
+    status.indicator == .spinner || (status.tone == .good && hasSession)
+  }
+
+  static func statusTimelineActive(status: LauncherStageStatus, hasSession: Bool, moving: Bool) -> Bool {
+    moving && statusMarkerAnimates(status: status, hasSession: hasSession)
+  }
+
   static func tabOffset(from selection: String, to pane: String, in tabs: [String], moving: Bool) -> CGFloat {
     guard moving, let current = tabs.firstIndex(of: selection), let target = tabs.firstIndex(of: pane) else { return 0 }
     return CGFloat((target - current).signum())

@@ -1,21 +1,47 @@
 import SwiftUI
 
+enum SWTORStageIdentity {
+  enum Content: Hashable, Sendable {
+    case session
+    case pinned
+    case heading(String)
+  }
+
+  enum ActionBar: Hashable, Sendable {
+    case busy
+    case button(String)
+  }
+
+  static func content(for stage: LauncherStageState) -> Content {
+    switch stage.header {
+    case .logo:
+      stage.session != nil ? .session : .pinned
+    case .heading(let title, _):
+      .heading(title)
+    }
+  }
+
+  static func actionBar(for actions: LauncherActionBar) -> ActionBar {
+    switch actions.primary.kind {
+    case .busy:
+      .busy
+    case .button(let title, _, _, _, _):
+      .button(title)
+    }
+  }
+}
+
 struct SWTORStage: View {
   let stage: LauncherStageState
   let actions: LauncherActionBar
   let moving: Bool
   let compact: Bool
-  @State private var hovered = false
   private let palette = LauncherPalette.swtor
 
   private var motion: Animation? { moving ? .easeInOut(duration: 0.22) : nil }
   private var reveal: AnyTransition { moving ? .opacity.combined(with: .offset(y: 5)) : .identity }
-  private var actionTitles: [String] {
-    switch actions.primary.kind {
-    case .busy(let label): ["busy", label]
-    case .button(let label, _, _, _, _): [label, actions.secondary?.title ?? ""]
-    }
-  }
+  private var contentID: SWTORStageIdentity.Content { SWTORStageIdentity.content(for: stage) }
+  private var actionBarID: SWTORStageIdentity.ActionBar { SWTORStageIdentity.actionBar(for: actions) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -26,20 +52,23 @@ struct SWTORStage: View {
       .id(stage.status.label).transition(.opacity)
       .frame(height: 26).padding(.top, compact ? 4 : 18)
       .accessibilityElement(children: .combine).accessibilityLabel(stage.status.label)
+      .animation(motion, value: stage.status.label)
       if let logo = Kit.art(LauncherProfile.swtor.artwork.logoResource) {
         Image(nsImage: logo).resizable().scaledToFit()
           .frame(width: 364, height: compact ? 80 : 104, alignment: .leading)
           .padding(.top, compact ? 8 : 22).accessibilityHidden(true)
       }
-      content.id(stage.status.label).transition(reveal)
-      if case .button = actions.primary.kind, let progress = stage.progress {
+      content.id(contentID).transition(reveal)
+      if let progress = stage.progress {
         progressBar(progress).padding(.bottom, 20).transition(reveal)
       }
       actionBar.frame(height: actions.secondary == nil ? 52 : 114)
-        .id(actionTitles).transition(reveal)
+        .id(actionBarID).transition(reveal)
     }
-    .animation(motion, value: stage.status.label)
-    .animation(motion, value: actionTitles)
+    .animation(motion, value: contentID)
+    .animation(motion, value: actionBarID)
+    .animation(motion, value: actions.secondary?.title)
+    .animation(motion, value: stage.progress != nil)
     .animation(motion, value: stage.progress?.steps)
   }
 
@@ -92,19 +121,25 @@ struct SWTORStage: View {
     }
   }
 
+  @ViewBuilder
   private var marker: some View {
     let spinner = stage.status.indicator == .spinner
-    let pulse = stage.status.tone == .good
-    return TimelineView(.animation(minimumInterval: 1 / 24, paused: !moving || (!spinner && !pulse))) { context in
-      let time = moving ? context.date.timeIntervalSinceReferenceDate : 0
-      if spinner {
-        SWTORIcon("loader-circle", 15).foregroundStyle(palette.accent)
-          .rotationEffect(.degrees(time.truncatingRemainder(dividingBy: 1) * 360))
-      } else {
-        Circle().fill(stage.status.tone.color(in: palette)).frame(width: 7, height: 7)
-          .opacity(pulse && moving ? 0.75 + 0.25 * cos(time * 2 * .pi / (stage.session == nil ? 2.8 : 1.6)) : 1)
-      }
-    }.accessibilityHidden(true)
+    if SWTORMotion.statusMarkerAnimates(status: stage.status, hasSession: stage.session != nil) {
+      let active = SWTORMotion.statusTimelineActive(status: stage.status, hasSession: stage.session != nil, moving: moving)
+      TimelineView(.animation(minimumInterval: 1 / 24, paused: !active)) { context in
+        let time = active ? context.date.timeIntervalSinceReferenceDate : 0
+        if spinner {
+          SWTORIcon("loader-circle", 15).foregroundStyle(palette.accent)
+            .rotationEffect(.degrees(time.truncatingRemainder(dividingBy: 1) * 360))
+        } else {
+          Circle().fill(stage.status.tone.color(in: palette)).frame(width: 7, height: 7)
+            .opacity(active ? 0.75 + 0.25 * cos(time * 2 * .pi / 1.6) : 1)
+        }
+      }.accessibilityHidden(true)
+    } else {
+      Circle().fill(stage.status.tone.color(in: palette)).frame(width: 7, height: 7)
+        .accessibilityHidden(true)
+    }
   }
 
   private func waveform(time: Double) -> some View {
@@ -148,22 +183,19 @@ struct SWTORStage: View {
               Capsule().fill(LinearGradient(colors: [palette.buttonMid, palette.accent],
                                             startPoint: .leading, endPoint: .trailing))
                 .frame(width: proxy.size.width * fraction)
-                .animation(moving ? .linear(duration: 0.15) : nil, value: fraction)
             }
           }
           .accessibilityElement().accessibilityLabel("Progress").accessibilityValue(Text(fraction, format: .percent))
       }
     }
-    .animation(motion, value: progress.fraction)
+    .animation(moving ? .linear(duration: 0.15) : nil, value: progress.fraction)
   }
 
   @ViewBuilder
   private var actionBar: some View {
     switch actions.primary.kind {
     case .busy:
-      if let progress = stage.progress {
-        progressBar(progress)
-      } else { Color.clear.frame(height: 52) }
+      Color.clear.frame(height: 52)
     case .button(let title, let icon, _, let enabled, let action):
       VStack(spacing: 12) {
         if let secondary = actions.secondary {
@@ -174,6 +206,7 @@ struct SWTORStage: View {
             }
           }
           .buttonStyle(StageButton(primary: false, moving: moving)).disabled(!secondary.enabled)
+          .transition(reveal)
         }
         SWTORFocusableButton(action: action) {
           HStack(spacing: 8) {
@@ -183,35 +216,54 @@ struct SWTORStage: View {
         }
         .buttonStyle(StageButton(primary: true, moving: moving))
         .disabled(!enabled)
-        .onHover { hovered = $0 }
-        .scaleEffect(moving && hovered && enabled ? 1.015 : 1)
-        .animation(moving ? .easeOut(duration: 0.13) : nil, value: hovered)
       }
     }
   }
 }
 
 private struct StageButton: ButtonStyle {
-  @Environment(\.isEnabled) private var enabled
-  @Environment(\.colorSchemeContrast) private var contrast
   let primary: Bool
   let moving: Bool
-  private let palette = LauncherPalette.swtor
 
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label.font(.custom(Kit.displayFont, fixedSize: primary ? 20 : 19)).tracking(0.65)
-      .lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(.white)
-      .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: primary ? 52 : 50)
-      .background {
-        if primary {
-          Capsule().fill(LinearGradient(colors: [palette.buttonTop, palette.buttonMid, palette.buttonBottom],
-                                        startPoint: .top, endPoint: .bottom))
-            .shadow(color: palette.buttonShadow, radius: 16, y: 6)
-        } else { Capsule().fill(.white.opacity(0.09)) }
-      }
-      .overlay(Capsule().strokeBorder(primary ? palette.buttonStroke : .white.opacity(contrast == .increased ? 0.45 : 0.22)))
-      .contentShape(Capsule())
-      .scaleEffect(moving && configuration.isPressed ? 0.97 : 1)
-      .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.55)
+    Content(configuration: configuration, primary: primary, moving: moving)
+  }
+
+  private struct Content: View {
+    let configuration: Configuration
+    let primary: Bool
+    let moving: Bool
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hovered = false
+    private let palette = LauncherPalette.swtor
+
+    var body: some View {
+      let activeHover = hovered && enabled
+      let scale: CGFloat = !moving ? 1 : configuration.isPressed ? 0.97 : primary && activeHover ? 1.015 : 1
+      let secondaryFill = activeHover ? 0.14 : 0.09
+      let secondaryStroke = contrast == .increased ? 0.45 : activeHover ? 0.32 : 0.22
+      configuration.label.font(.custom(Kit.displayFont, fixedSize: primary ? 20 : 19)).tracking(0.65)
+        .lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(.white)
+        .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: primary ? 52 : 50)
+        .background {
+          if primary {
+            Capsule().fill(LinearGradient(colors: [palette.buttonTop, palette.buttonMid, palette.buttonBottom],
+                                          startPoint: .top, endPoint: .bottom))
+              .shadow(color: palette.buttonShadow, radius: 16, y: 6)
+          } else {
+            Capsule().fill(.white.opacity(secondaryFill))
+          }
+        }
+        .overlay(Capsule().strokeBorder(primary ? palette.buttonStroke : .white.opacity(secondaryStroke)))
+        .contentShape(Capsule())
+        .scaleEffect(scale)
+        .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.55)
+        .onHover { hovered = enabled && $0 }
+        .onChange(of: enabled) { _, isEnabled in
+          if !isEnabled { hovered = false }
+        }
+        .animation(moving ? .easeOut(duration: 0.13) : nil, value: activeHover)
+    }
   }
 }

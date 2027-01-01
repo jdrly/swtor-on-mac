@@ -223,8 +223,15 @@ enum SWTORModelTests {
           case .button("Skip", _, _, true, let skip) = shaderModel.snapshot.actions.primary.kind else {
       throw SWTORFailure("Missing shader progress or Skip")
     }
+    let beforeSkip = shaderModel.snapshot
+    try check(SWTORStageIdentity.content(for: beforeSkip.stage) == .heading("Starting the game") &&
+              SWTORStageIdentity.actionBar(for: beforeSkip.actions) == .button("Skip"),
+              "shader optimization stage identity before Skip")
     skip()
-    try check(title(shaderModel).isEmpty && shaderModel.snapshot.stage.progress?.fraction == 0.5,
+    let afterSkip = shaderModel.snapshot
+    try check(title(shaderModel).isEmpty && afterSkip.stage.progress?.fraction == 0.5 &&
+              SWTORStageIdentity.content(for: afterSkip.stage) == SWTORStageIdentity.content(for: beforeSkip.stage) &&
+              SWTORStageIdentity.actionBar(for: afterSkip.actions) == .busy,
               "Skip disappears while shader preparation drains")
     await shaderModel.job?.value
     try check(shaderModel.snapshot.stage.bodyText == "Cannot launch outside the official app." &&
@@ -579,6 +586,51 @@ enum SWTORModelTests {
     try check(offset(inputID, inputID) == 0 && offset("unknown", inputID) == 0 && offset(inputID, "unknown") == 0,
               "no slide for the same or unknown tab")
     try check(offset(graphicsID, launcherID, reduced: true) == 0, "Reduce Motion prevents tab travel")
+
+    let readySnapshot = SWTORLauncherModel.preview(.ready).snapshot
+    let offerSnapshot = SWTORLauncherModel.preview(.offer).snapshot
+    let runningSnapshot = SWTORLauncherModel.preview(.running).snapshot
+    let installSnapshot = SWTORLauncherModel.preview(.install).snapshot
+    let installingSnapshot = SWTORLauncherModel.preview(.installing).snapshot
+    let repairSnapshot = SWTORLauncherModel.preview(.repair).snapshot
+    let fixedSnapshot = SWTORLauncherModel.preview(.fixed).snapshot
+    let startingSnapshot = SWTORLauncherModel.preview(.starting).snapshot
+    let shadersSnapshot = SWTORLauncherModel.preview(.shaders).snapshot
+    try check(readySnapshot.stage.status.label == "Ready" &&
+              offerSnapshot.stage.status.label == "Update available" &&
+              readySnapshot.actions.secondary == nil &&
+              offerSnapshot.actions.secondary?.title == "Update to 0.3.0",
+              "ready and update-offer fixtures differ by status and secondary action")
+    try check(SWTORStageIdentity.content(for: readySnapshot.stage) == .pinned &&
+              SWTORStageIdentity.content(for: offerSnapshot.stage) == .pinned,
+              "stage content identity stays stable across Ready and Update available")
+    try check(SWTORStageIdentity.actionBar(for: readySnapshot.actions) == .button("Play") &&
+              SWTORStageIdentity.actionBar(for: offerSnapshot.actions) == .button("Play"),
+              "action bar identity stays stable when secondary update button appears")
+    try check(SWTORStageIdentity.content(for: runningSnapshot.stage) == .session &&
+              SWTORStageIdentity.actionBar(for: runningSnapshot.actions) == .button("Show Game"),
+              "running session uses distinct session content and action bar identities")
+    try check(SWTORStageIdentity.content(for: installSnapshot.stage) == .heading("Install SWTOR on Mac") &&
+              SWTORStageIdentity.content(for: repairSnapshot.stage) == .heading("Repairing the engine") &&
+              SWTORStageIdentity.content(for: shadersSnapshot.stage) == .heading("Starting the game") &&
+              SWTORStageIdentity.actionBar(for: installSnapshot.actions) == .button("Install") &&
+              SWTORStageIdentity.actionBar(for: shadersSnapshot.actions) == .button("Skip") &&
+              SWTORStageIdentity.actionBar(for: installingSnapshot.actions) == .busy &&
+              SWTORStageIdentity.actionBar(for: repairSnapshot.actions) == .busy,
+              "heading and busy stage identities distinguish distinct screens and transitions")
+    try check(!SWTORMotion.statusMarkerAnimates(status: readySnapshot.stage.status, hasSession: false) &&
+              !SWTORMotion.statusTimelineActive(status: readySnapshot.stage.status, hasSession: false, moving: true) &&
+              !SWTORMotion.statusMarkerAnimates(status: offerSnapshot.stage.status, hasSession: false) &&
+              !SWTORMotion.statusMarkerAnimates(status: fixedSnapshot.stage.status, hasSession: false),
+              "idle status dots do not run a 24 Hz timeline")
+    try check(SWTORMotion.statusMarkerAnimates(status: runningSnapshot.stage.status, hasSession: true) &&
+              SWTORMotion.statusTimelineActive(status: runningSnapshot.stage.status, hasSession: true, moving: true) &&
+              !SWTORMotion.statusTimelineActive(status: runningSnapshot.stage.status, hasSession: true, moving: false),
+              "active session dot pulses only while moving")
+    try check(SWTORMotion.statusMarkerAnimates(status: startingSnapshot.stage.status, hasSession: false) &&
+              SWTORMotion.statusTimelineActive(status: startingSnapshot.stage.status, hasSession: false, moving: true) &&
+              !SWTORMotion.statusTimelineActive(status: startingSnapshot.stage.status, hasSession: false, moving: false),
+              "spinner status marker animates only while moving")
 
     for preview in [SWTORPreview.resetAsk, .uninstallAsk, .rollbackAsk] {
       let dialog = SWTORLauncherModel.preview(preview)
