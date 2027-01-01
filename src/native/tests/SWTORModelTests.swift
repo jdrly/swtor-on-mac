@@ -229,15 +229,30 @@ enum SWTORModelTests {
               "handoff failure surfaces launch verification reason")
     model.refresh(interactive: true)
     await model.job?.value
-    var procBuf = [UInt8]()
-    var argcVal: Int32 = 4
-    withUnsafeBytes(of: &argcVal) { procBuf.append(contentsOf: $0) }
-    procBuf.append(contentsOf: "/engine-arm64/bin/wine64-preloader\0\0\0".utf8)
-    procBuf.append(contentsOf: "wine64-preloader\0C:\\game\\swtor.exe\0-set\0username\0".utf8)
-    procBuf.append(contentsOf: "OTHER=1\0WINEPREFIX=/Users/test/prefix-arm64\0".utf8)
+    func makeProcArgs2(execPath: String, args: [String], env: [String]) -> [UInt8] {
+      var buf = [UInt8]()
+      var argcVal = Int32(args.count)
+      withUnsafeBytes(of: &argcVal) { buf.append(contentsOf: $0) }
+      buf.append(contentsOf: execPath.utf8)
+      buf.append(contentsOf: [0, 0, 0])
+      for arg in args {
+        buf.append(contentsOf: arg.utf8)
+        buf.append(0)
+      }
+      for entry in env {
+        buf.append(contentsOf: entry.utf8)
+        buf.append(0)
+      }
+      return buf
+    }
+    let procBuf = makeProcArgs2(
+      execPath: "/engine-arm64/bin/wine64-preloader",
+      args: ["wine64-preloader", "C:\\game\\swtor.exe", "-set", "username"],
+      env: ["OTHER=1", "WINEPREFIX=/Users/test/prefix-arm64"]
+    )
     let parsedProc = SWTORSessionMonitor.parseProcArgs2(procBuf)
     try check(parsedProc?.name == "C:\\game\\swtor.exe" && parsedProc?.prefix == "/Users/test/prefix-arm64",
-              "KERN_PROCARGS2 inspects all argv entries and preserves WINEPREFIX")
+              "KERN_PROCARGS2 extracts guest executable and preserves WINEPREFIX")
     var session = SWTORSessionState(handoff: Handoff(now: now))
     func step(_ offset: Double, official: Bool = false, receipt: Handoff.Receipt? = nil,
               live: Bool = false, game: SWTORSessionState.Game? = nil) -> SWTORSessionState.Action? {
@@ -285,9 +300,148 @@ enum SWTORModelTests {
               !SWTORSessionMonitor.isGame(bundleID: nil, executable: "/bin/other", argument: "swtor.exe"),
               "ignore other Wine clients and unrelated executables")
     let prefix = directory.appendingPathComponent("prefix-arm64")
+    let prewarmPrefix = directory.appendingPathComponent("prefix-prewarm-arm64")
     let alias = directory.appendingPathComponent("alias")
     try FileManager.default.createDirectory(at: prefix, withIntermediateDirectories: false)
+    try FileManager.default.createDirectory(at: prewarmPrefix, withIntermediateDirectories: false)
     try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: prefix)
+
+    let engineWine = "/Users/test/Library/Application Support/SWTOR on Mac/engine-arm64/wine.app/Contents/SharedSupport/wine/bin/wine"
+    let prewarmBuf = makeProcArgs2(
+      execPath: engineWine,
+      args: [
+        engineWine,
+        "/Users/test/Library/Application Support/SWTOR on Mac/engine-arm64/d9mt/d9mt-prewarm.exe",
+        "--progress",
+        "--input", "/Users/test/swtor/retailclient/shaders/shaders.bin",
+        "--input", "/Users/test/swtor/retailclient/swtor.exe",
+      ],
+      env: ["HOME=/Users/test", "WINEPREFIX=\(prewarmPrefix.path)"]
+    )
+    let prewarmProc = SWTORSessionMonitor.parseProcArgs2(prewarmBuf)
+    try check(prewarmProc?.name?.hasSuffix("/d9mt-prewarm.exe") == true &&
+              prewarmProc?.prefix == prewarmPrefix.path &&
+              !SWTORSessionMonitor.isSwtorExe(prewarmProc?.name ?? "") &&
+              !SWTORSessionMonitor.isGame(bundleID: nil, executable: engineWine, argument: prewarmProc?.name),
+              "d9mt-prewarm.exe with --input swtor.exe is never parsed as the game")
+
+    let rewrittenPrewarmBuf = makeProcArgs2(
+      execPath: engineWine,
+      args: [
+        "Z:\\Users\\test\\engine-arm64\\d9mt\\d9mt-prewarm.exe",
+        "--progress",
+        "--input", "/Users/test/swtor/retailclient/shaders/shaders.bin",
+        "--input", "/Users/test/swtor/retailclient/swtor.exe",
+      ],
+      env: ["WINEPREFIX=\(prewarmPrefix.path)"]
+    )
+    let rewrittenPrewarm = SWTORSessionMonitor.parseProcArgs2(rewrittenPrewarmBuf)
+    try check(rewrittenPrewarm?.name == "Z:\\Users\\test\\engine-arm64\\d9mt\\d9mt-prewarm.exe" &&
+              !SWTORSessionMonitor.isGame(bundleID: nil, executable: engineWine, argument: rewrittenPrewarm?.name),
+              "rewritten argv[0] d9mt-prewarm.exe ignores trailing --input swtor.exe")
+
+    let flagArgBuf = makeProcArgs2(
+      execPath: engineWine,
+      args: [engineWine, "--input", "/Users/test/swtor/retailclient/swtor.exe"],
+      env: ["WINEPREFIX=\(prefix.path)"]
+    )
+    try check(SWTORSessionMonitor.parseProcArgs2(flagArgBuf)?.name == nil,
+              "wine option flag before swtor.exe does not match as guest executable")
+
+    let startDirTrapBuf = makeProcArgs2(
+      execPath: engineWine,
+      args: [engineWine, "start", "/d", "/Users/test/swtor.exe", "/unix", "/Users/test/d9mt-prewarm.exe"],
+      env: ["WINEPREFIX=\(prefix.path)"]
+    )
+    try check(SWTORSessionMonitor.parseProcArgs2(startDirTrapBuf)?.name == "/Users/test/d9mt-prewarm.exe",
+              "start /d directory value does not match as guest executable")
+
+    let realSwtorBuf = makeProcArgs2(
+      execPath: engineWine,
+      args: [engineWine, "/Users/test/swtor/retailclient/swtor.exe", "-set", "username"],
+      env: ["WINEPREFIX=\(prefix.path)"]
+    )
+    let startUnixSwtorBuf = makeProcArgs2(
+      execPath: engineWine,
+      args: [engineWine, "start", "/unix", "/Users/test/swtor/retailclient/swtor.exe"],
+      env: ["WINEPREFIX=\(alias.path)"]
+    )
+    let startExecRC2Buf = makeProcArgs2(
+      execPath: engineWine,
+      args: [engineWine, "start.exe", "/wait", "/exec", "C:\\game\\swtor_RC2.exe"],
+      env: ["WINEPREFIX=\(prefix.path)"]
+    )
+    let wrongPrefixSwtorBuf = makeProcArgs2(
+      execPath: engineWine,
+      args: [engineWine, "/Users/test/swtor/retailclient/swtor.exe"],
+      env: ["WINEPREFIX=\(prewarmPrefix.path)"]
+    )
+    let noPrefixSwtorBuf = makeProcArgs2(
+      execPath: engineWine,
+      args: [engineWine, "/Users/test/swtor/retailclient/swtor.exe"],
+      env: ["HOME=/Users/test"]
+    )
+    try check(SWTORSessionMonitor.parseProcArgs2(startUnixSwtorBuf)?.name == "/Users/test/swtor/retailclient/swtor.exe" &&
+              SWTORSessionMonitor.parseProcArgs2(startExecRC2Buf)?.name == "C:\\game\\swtor_RC2.exe",
+              "wine start /unix and start.exe /exec resolve swtor.exe and swtor_RC2.exe")
+
+    let missingReceipt = directory.appendingPathComponent("missing-receipt.txt")
+    func scan(
+      _ candidates: [SWTORSessionMonitor.AppCandidate],
+      procByPID: [pid_t: SWTORSessionMonitor.ProcInfo]
+    ) -> SWTORSessionMonitor.ScanResult {
+      SWTORSessionMonitor.inspectProcesses(
+        candidates: candidates,
+        expectedPrefix: prefix,
+        receiptURL: missingReceipt,
+        receiptSince: nil,
+        minFailureDate: nil,
+        isAlive: { _ in true },
+        readProcInfo: { procByPID[$0] }
+      )
+    }
+    let prewarmCandidate = SWTORSessionMonitor.AppCandidate(
+      pid: 310, bundleID: nil, executablePath: engineWine, bundleName: nil, isRegular: true, isKnownOfficial: false
+    )
+    let officialCandidate = SWTORSessionMonitor.AppCandidate(
+      pid: 311, bundleID: "com.bioware.starwars-theoldrepubliclauncher", executablePath: "/Applications/Star Wars - The Old Republic.app/Contents/MacOS/Star Wars - The Old Republic Launcher",
+      bundleName: "Star Wars - The Old Republic.app", isRegular: true, isKnownOfficial: true
+    )
+    let prewarmOnlyScan = scan([prewarmCandidate, officialCandidate], procByPID: [310: prewarmProc!])
+    try check(prewarmOnlyScan.gamePID == nil && prewarmOnlyScan.gamePrefix == nil && prewarmOnlyScan.officialPID == 311,
+              "inspectProcesses rejects d9mt-prewarm.exe without hiding the official launcher")
+
+    let wrongPrefixCandidate = SWTORSessionMonitor.AppCandidate(
+      pid: 312, bundleID: nil, executablePath: engineWine, bundleName: nil, isRegular: true, isKnownOfficial: false
+    )
+    try check(scan([wrongPrefixCandidate], procByPID: [312: SWTORSessionMonitor.parseProcArgs2(wrongPrefixSwtorBuf)!]).gamePID == nil &&
+              scan([wrongPrefixCandidate], procByPID: [312: SWTORSessionMonitor.parseProcArgs2(noPrefixSwtorBuf)!]).gamePID == nil,
+              "inspectProcesses rejects swtor.exe on non-matching or missing WINEPREFIX")
+
+    let realGameCandidate = SWTORSessionMonitor.AppCandidate(
+      pid: 313, bundleID: nil, executablePath: engineWine, bundleName: nil, isRegular: true, isKnownOfficial: false
+    )
+    for buf in [realSwtorBuf, startUnixSwtorBuf, startExecRC2Buf] {
+      let info = SWTORSessionMonitor.parseProcArgs2(buf)!
+      let result = scan([prewarmCandidate, realGameCandidate], procByPID: [310: prewarmProc!, 313: info])
+      try check(result.gamePID == 313 && result.gamePrefix == info.prefix,
+                "inspectProcesses matches real swtor.exe and swtor_RC2.exe in prefix-arm64")
+    }
+
+    let knownBundleCandidate = SWTORSessionMonitor.AppCandidate(
+      pid: 314, bundleID: "cz.jandrly.swtoronmac.swtor", executablePath: engineWine, bundleName: nil,
+      isRegular: true, isKnownOfficial: false
+    )
+    let directExeCandidate = SWTORSessionMonitor.AppCandidate(
+      pid: 315, bundleID: nil, executablePath: "/Users/test/swtor/retailclient/swtor_RC2.exe", bundleName: nil,
+      isRegular: true, isKnownOfficial: false
+    )
+    try check(scan([knownBundleCandidate], procByPID: [:]).gamePID == 314 &&
+              scan([knownBundleCandidate], procByPID: [314: SWTORSessionMonitor.parseProcArgs2(realSwtorBuf)!]).gamePID == 314 &&
+              scan([knownBundleCandidate], procByPID: [314: prewarmProc!]).gamePID == nil &&
+              scan([directExeCandidate], procByPID: [:]).gamePID == 315 &&
+              scan([directExeCandidate], procByPID: [315: SWTORSessionMonitor.parseProcArgs2(wrongPrefixSwtorBuf)!]).gamePID == nil,
+              "known-game bundles and direct swtor exe keep working while still rejecting foreign prefixes")
     func yieldFocus(_ owner: Handoff.Owner, active: Bool = true, regular: Bool = true, path: String? = nil) -> Bool {
       launch.takeFocus(pid: 91, regularGame: regular, prefix: path, expected: prefix, owner: owner, active: active)
     }

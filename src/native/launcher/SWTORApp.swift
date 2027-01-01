@@ -112,6 +112,12 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuI
     window.title = "SWTOR on Mac"
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
+    window.titlebarSeparatorStyle = .none
+    let toolbar = NSToolbar(identifier: "SWTORMainToolbar")
+    toolbar.allowsUserCustomization = false
+    toolbar.allowsDisplayModeCustomization = false
+    window.toolbar = toolbar
+    window.toolbarStyle = .unified
     window.contentView = NSHostingView(rootView: Root(model: model).ignoresSafeArea())
     window.contentMinSize = .init(width: LauncherShellMetrics.minimumWidth, height: LauncherShellMetrics.minimumHeight)
     window.setContentSize(size)

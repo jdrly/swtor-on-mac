@@ -7,7 +7,7 @@ final class SWTORSessionMonitor: NSObject {
     let prefix: String?
   }
 
-  private struct AppCandidate: Sendable {
+  struct AppCandidate: Sendable {
     let pid: pid_t
     let bundleID: String?
     let executablePath: String?
@@ -16,7 +16,7 @@ final class SWTORSessionMonitor: NSObject {
     let isKnownOfficial: Bool
   }
 
-  private struct ScanResult: Sendable {
+  struct ScanResult: Equatable, Sendable {
     let gamePID: pid_t?
     let gamePrefix: String?
     let officialPID: pid_t?
@@ -193,12 +193,14 @@ final class SWTORSessionMonitor: NSObject {
     let receiptURL = receipt
     let receiptSince = session.receiptSince
     let minFailureDate = lastReportedFailureReceiptDate
+    let expectedPrefix = prefix
     scanGeneration &+= 1
     let generation = scanGeneration
     scanTask?.cancel()
     let task = Task.detached(priority: .userInitiated) {
       let result = Self.inspectProcesses(
         candidates: candidates,
+        expectedPrefix: expectedPrefix,
         receiptURL: receiptURL,
         receiptSince: receiptSince,
         minFailureDate: minFailureDate
@@ -211,11 +213,14 @@ final class SWTORSessionMonitor: NSObject {
     return task
   }
 
-  nonisolated private static func inspectProcesses(
+  nonisolated static func inspectProcesses(
     candidates: [AppCandidate],
+    expectedPrefix: URL,
     receiptURL: URL,
     receiptSince: Date?,
-    minFailureDate: Date?
+    minFailureDate: Date?,
+    isAlive: (pid_t) -> Bool = pidAlive,
+    readProcInfo: (pid_t) -> ProcInfo? = arguments
   ) -> ScanResult {
     var evidence: SWTORHandoff.Receipt?
     var evidenceDate: Date?
@@ -229,28 +234,41 @@ final class SWTORSessionMonitor: NSObject {
     }
     var winePID: pid_t?
     if case .passed(let pid) = evidence { winePID = pid }
-    let wineLive = winePID.map { pidAlive($0) } ?? false
+    let wineLive = winePID.map { isAlive($0) } ?? false
 
     var gamePID: pid_t?
     var gamePrefix: String?
     var officialPID: pid_t?
-    for candidate in candidates where pidAlive(candidate.pid) {
+    for candidate in candidates where isAlive(candidate.pid) {
       var cachedInfo: ProcInfo?
       var loadedInfo = false
       func procInfo() -> ProcInfo? {
         if !loadedInfo {
-          cachedInfo = arguments(candidate.pid)
+          cachedInfo = readProcInfo(candidate.pid)
           loadedInfo = true
         }
         return cachedInfo
       }
+      func prefixAllowed(requireMatch: Bool) -> Bool {
+        if let procPrefix = procInfo()?.prefix {
+          return matchesPrefix(procPrefix, expected: expectedPrefix)
+        }
+        return !requireMatch
+      }
       if isGame(bundleID: candidate.bundleID, executable: candidate.executablePath, argument: procInfo()?.name) {
-        gamePID = candidate.pid
-        gamePrefix = procInfo()?.prefix
-        if candidate.isRegular { break }
+        let needsPrefix = isEngineWineLoader(candidate.executablePath)
+          && !isKnownGameBundle(candidate.bundleID)
+          && !isSwtorExe(candidate.executablePath ?? "")
+        if prefixAllowed(requireMatch: needsPrefix) {
+          gamePID = candidate.pid
+          gamePrefix = procInfo()?.prefix
+          if candidate.isRegular { break }
+        }
       } else if candidate.pid == winePID, candidate.isRegular {
-        gamePID = candidate.pid
-        gamePrefix = procInfo()?.prefix
+        if prefixAllowed(requireMatch: false) {
+          gamePID = candidate.pid
+          gamePrefix = procInfo()?.prefix
+        }
       } else if candidate.isKnownOfficial || isOfficialCandidate(
         bundleID: candidate.bundleID, executable: candidate.executablePath, bundleName: candidate.bundleName
       ) {
@@ -412,6 +430,38 @@ final class SWTORSessionMonitor: NSObject {
     bundleID == "cz.jandrly.swtoronmac.swtor" || bundleID == "cz.jandrly.swtoronmac.game"
   }
 
+  nonisolated static func matchesPrefix(_ path: String, expected: URL) -> Bool {
+    path.hasPrefix("/") && URL(fileURLWithPath: path).resolvingSymlinksInPath().path == expected.resolvingSymlinksInPath().path
+  }
+
+  nonisolated private static func baseName(_ path: String) -> String {
+    String(path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last ?? "").lowercased()
+  }
+
+  nonisolated private static func isWineLoader(_ path: String) -> Bool {
+    ["wine", "wine64", "wine-preloader", "wine64-preloader"].contains(baseName(path))
+  }
+
+  nonisolated private static func isEngineWineLoader(_ path: String?) -> Bool {
+    guard let path, path.contains("/engine-arm64/") else { return false }
+    return isWineLoader(path)
+  }
+
+  nonisolated private static func isStartExe(_ path: String) -> Bool {
+    let name = baseName(path)
+    return name == "start" || name == "start.exe"
+  }
+
+  nonisolated private static let startNoArgFlags: Set<String> = [
+    "/unix", "/exec", "/wait", "/w", "/b", "/i", "/min", "/max",
+    "/low", "/normal", "/high", "/realtime", "/abovenormal", "/belownormal",
+    "/separate", "/shared", "/progidopen", "/?", "/help",
+  ]
+
+  nonisolated private static let startValueFlags: Set<String> = [
+    "/d", "/node", "/affinity", "/machine",
+  ]
+
   nonisolated static func isGame(bundleID: String?, executable: String?, argument: @autoclosure () -> String?) -> Bool {
     if isKnownGameBundle(bundleID) { return true }
     guard let path = executable, !path.isEmpty else { return false }
@@ -419,19 +469,19 @@ final class SWTORSessionMonitor: NSObject {
     if path.contains("/winetemp-") {
       if isSwtorExe(URL(fileURLWithPath: path).resolvingSymlinksInPath().path) { return true }
     } else {
-      guard path.contains("/engine-arm64/"), let loader = path.split(separator: "/").last,
-            ["wine", "wine64", "wine-preloader", "wine64-preloader"].contains(loader) else { return false }
+      guard isEngineWineLoader(path) else { return false }
     }
     return isSwtorExe(argument() ?? "")
   }
 
   nonisolated static func isSwtorExe(_ path: String) -> Bool {
-    let name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last?.lowercased()
+    let name = baseName(path)
     return name == "swtor.exe" || name == "swtor_rc2.exe"
   }
 
   // KERN_PROCARGS2 packs argc, a padded executable path, argv and the environment.
   nonisolated static func parseProcArgs2(_ buf: [UInt8]) -> ProcInfo? {
+    enum ArgState { case initial, afterLoader, afterLoaderDash, afterStart, skipStartValue, done }
     let size = buf.count
     guard size > MemoryLayout<Int32>.size else { return nil }
     var i = MemoryLayout<Int32>.size
@@ -439,16 +489,64 @@ final class SWTORSessionMonitor: NSObject {
     while i < size, buf[i] == 0 { i += 1 }
     let argc = Int(buf.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
     guard argc > 0, argc <= size - i else { return nil }
-    var matchedGame: String?
-    var firstArg: String?
-    for index in 0..<argc {
+    var state = ArgState.initial
+    var guest: String?
+    for _ in 0..<argc {
       let argStart = i
       while i < size, buf[i] != 0 { i += 1 }
       guard i < size else { return nil }
-      if index == 0 || matchedGame == nil {
-        let arg = String(decoding: buf[argStart..<i], as: UTF8.self)
-        if index == 0 { firstArg = arg }
-        if matchedGame == nil, isSwtorExe(arg) { matchedGame = arg }
+      if state == .done {
+        i += 1
+        continue
+      }
+      if state == .skipStartValue {
+        state = .afterStart
+        i += 1
+        continue
+      }
+      let arg = String(decoding: buf[argStart..<i], as: UTF8.self)
+      switch state {
+      case .initial:
+        if isWineLoader(arg) || (arg.contains("/winetemp-") && !baseName(arg).hasSuffix(".exe")) {
+          state = .afterLoader
+        } else if isStartExe(arg) {
+          state = .afterStart
+        } else {
+          guest = arg
+          state = .done
+        }
+      case .afterLoader:
+        if isWineLoader(arg) {
+          break
+        } else if arg == "--" {
+          state = .afterLoaderDash
+        } else if arg.hasPrefix("-") {
+          state = .done
+        } else if isStartExe(arg) {
+          state = .afterStart
+        } else {
+          guest = arg
+          state = .done
+        }
+      case .afterLoaderDash:
+        if isStartExe(arg) {
+          state = .afterStart
+        } else {
+          guest = arg
+          state = .done
+        }
+      case .afterStart:
+        let lower = arg.lowercased()
+        if startValueFlags.contains(lower) {
+          state = .skipStartValue
+        } else if startNoArgFlags.contains(lower) {
+          break
+        } else {
+          guest = arg
+          state = .done
+        }
+      case .skipStartValue, .done:
+        break
       }
       i += 1
     }
@@ -458,7 +556,7 @@ final class SWTORSessionMonitor: NSObject {
       prefix = String(decoding: field.dropFirst(key.count), as: UTF8.self)
       break
     }
-    return ProcInfo(name: matchedGame ?? firstArg, prefix: prefix)
+    return ProcInfo(name: guest, prefix: prefix)
   }
 
   nonisolated static func arguments(_ pid: pid_t) -> ProcInfo? {
