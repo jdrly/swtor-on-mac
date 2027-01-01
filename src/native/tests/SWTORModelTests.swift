@@ -611,5 +611,17 @@ enum SWTORModelTests {
     }
     let notices = LauncherLegalModel.swtor.notices
     try check(notices.count == 8 && notices.allSatisfy { $0.body.count > 200 }, "bundled license texts")
+
+    let wallpapers = SWTORWallpaper.allCases
+    try check(wallpapers.count == 8 && Set(wallpapers.map(\.rawValue)).count == 8 &&
+              Set(wallpapers.map(\.resourceName)).count == 8, "eight distinct wallpapers")
+    try check(SWTORWallpaper.resolved(nil) == .revan && SWTORWallpaper.resolved("invalid") == .revan &&
+              SWTORWallpaper.revan.resourceName == LauncherProfile.swtor.artwork.backgroundResource, "default wallpaper")
+    for wallpaper in wallpapers {
+      let focus = wallpaper.previewFocus
+      try check(SWTORWallpaper.resolved(wallpaper.rawValue) == wallpaper &&
+                (0...1).contains(focus.x) && (0...1).contains(focus.y), "wallpaper selection and crop: " + wallpaper.title)
+      try check(Kit.art(wallpaper.resourceName)?.isValid == true, "bundled wallpaper: " + wallpaper.title)
+    }
   }
 }

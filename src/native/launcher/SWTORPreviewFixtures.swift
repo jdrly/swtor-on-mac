@@ -22,10 +22,14 @@ enum SWTORPreview: String, CaseIterable {
     precondition(Kit.registerFonts(), "Missing Barlow Condensed")
     let profile = LauncherProfile.swtor
     precondition(Kit.art(profile.artwork.backgroundResource) != nil, "Missing SWTOR artwork")
+    for wallpaper in SWTORWallpaper.allCases {
+      precondition(Kit.art(wallpaper.resourceName)?.isValid == true, "Missing or invalid wallpaper: \(wallpaper.title)")
+    }
     for icon in SWTORDockIcon.allCases {
       precondition(icon.image?.isValid == true, "Missing or invalid Dock icon: \(icon.title)")
     }
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    let previewDefaults = UserDefaults(suiteName: UUID().uuidString)!
     var pictures = [(URL, Int, Int)]()
     for preview in SWTORPreview.allCases {
       let small = preview == .minimum || preview == .minimumGraphics || preview == .minimumShaders
@@ -35,6 +39,7 @@ enum SWTORPreview: String, CaseIterable {
       let model = SWTORLauncherModel.preview(preview)
       KitPicture.write(
         SWTORWindow(model: model, navigation: model.navigation)
+          .defaultAppStorage(previewDefaults)
           .frame(width: CGFloat(width), height: CGFloat(height)),
         background: profile.palette.base, to: file
       )
