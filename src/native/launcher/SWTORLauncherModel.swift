@@ -112,16 +112,27 @@ final class SWTORLauncherModel: ObservableObject {
 
   func waitForStartupReady(reduceMotion: Bool, timeout: Duration = startupPresentationCap) async {
     let needsWallpaper = animations && !reduceMotion
-    if isStartupReady(waitingForWallpaper: needsWallpaper) { return }
-    await withTaskGroup(of: Void.self) { group in
-      group.addTask { @MainActor in
-        await self.awaitStartupConditions(needsWallpaper: needsWallpaper)
+    guard !isStartupReady(waitingForWallpaper: needsWallpaper), !Task.isCancelled else { return }
+    let id = UUID()
+    let timer = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: timeout)
+      guard !Task.isCancelled else { return }
+      self?.resumeStartupWaiter(id)
+    }
+    defer { timer.cancel() }
+    await withTaskCancellationHandler {
+      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        if isStartupReady(waitingForWallpaper: needsWallpaper) || Task.isCancelled {
+          continuation.resume()
+        } else {
+          startupWaiters[id] = (needsWallpaper, continuation)
+        }
       }
-      group.addTask {
-        try? await Task.sleep(for: timeout)
+    } onCancel: {
+      timer.cancel()
+      Task { @MainActor [weak self] in
+        self?.resumeStartupWaiter(id)
       }
-      _ = await group.next()
-      group.cancelAll()
     }
   }
 
@@ -135,30 +146,16 @@ final class SWTORLauncherModel: ObservableObject {
     resumeReadyStartupWaiters()
   }
 
+  private func resumeStartupWaiter(_ id: UUID) {
+    startupWaiters.removeValue(forKey: id)?.continuation.resume()
+  }
+
   private func resumeReadyStartupWaiters() {
     let readyIDs = startupWaiters.compactMap { id, entry in
       isStartupReady(waitingForWallpaper: entry.needsWallpaper) ? id : nil
     }
     for id in readyIDs {
-      startupWaiters.removeValue(forKey: id)?.continuation.resume()
-    }
-  }
-
-  private func awaitStartupConditions(needsWallpaper: Bool) async {
-    guard !isStartupReady(waitingForWallpaper: needsWallpaper), !Task.isCancelled else { return }
-    let id = UUID()
-    await withTaskCancellationHandler {
-      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-        if isStartupReady(waitingForWallpaper: needsWallpaper) || Task.isCancelled {
-          continuation.resume()
-        } else {
-          startupWaiters[id] = (needsWallpaper, continuation)
-        }
-      }
-    } onCancel: {
-      Task { @MainActor [weak self] in
-        self?.startupWaiters.removeValue(forKey: id)?.continuation.resume()
-      }
+      resumeStartupWaiter(id)
     }
   }
 
