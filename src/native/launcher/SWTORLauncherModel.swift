@@ -1,10 +1,22 @@
 import Combine
 import SwiftUI
 
+enum LauncherOperation: Equatable, Sendable {
+  case checking
+  case starting
+  case installing
+  case upgrading
+  case repairing
+  case resettingPrefix
+  case rollingBack
+  case uninstalling
+  case collectingLogs
+}
+
 @MainActor
 final class SWTORLauncherModel: ObservableObject {
   let navigation = LauncherNavigationState()
-  private(set) lazy var updater = SWTORUpdater()
+  private(set) lazy var updater = SWTORUpdater(defaults: preferences)
   let debug: SWTORDebugFlows?
   private let monitor: SWTORSessionMonitor?
   private let backend: SWTORBackendClient?
@@ -12,6 +24,8 @@ final class SWTORLauncherModel: ObservableObject {
   static let startupPresentationCap: Duration = .milliseconds(500)
   private(set) var job: Task<Void, Never>?
   private(set) var refreshTask: Task<Void, Never>?
+  private var showTask: Task<Void, Never>?
+  private var refreshGeneration: UInt64 = 0
   private(set) var saveTask: Task<Bool, Never>?
   private(set) var hasCompletedInitialLoad = false
   private var wallpaperReady = false
@@ -20,18 +34,29 @@ final class SWTORLauncherModel: ObservableObject {
   private var startupWaiters = [UUID: (needsWallpaper: Bool, continuation: CheckedContinuation<Void, Never>)]()
   private var confirmed = [String: String]()
   private var edits = [(String, String)]()
+  private var inFlightEditKey: String?
   @Published var windowVisible = false
   @Published var windowFocused = true
-  @Published var animations: Bool
+  private static let animationsKey = "LauncherAnimations"
+  @Published var animations: Bool {
+    didSet {
+      if oldValue != animations {
+        preferences?.set(animations, forKey: Self.animationsKey)
+      }
+    }
+  }
   @Published private var result: ResultStage?
   private var previewUpdate: SWTORPreview?
   private var previewReleases: LauncherReleasesModel?
   @Published private var skipFile: URL?
-  @Published private var busy: String?
+  @Published private var busy: LauncherOperation?
   @Published private var progress = LauncherProgressBlock()
   @Published private var session: LauncherSessionBlock?
+  @Published private(set) var sessionStart: Date?
+  @Published private(set) var sessionTargetTitle: String?
   @Published private var status = [String: String]()
   @Published private(set) var values = [String: String]()
+  @Published private(set) var settingsError: String?
   @Published private var modal: LauncherModal?
   private let preferences: UserDefaults?
   private static let recipeKey = "IncludeSanitizedDX9Recipes"
@@ -40,8 +65,16 @@ final class SWTORLauncherModel: ObservableObject {
   }
   @Published var showLogOptions = false
   @Published private var offeredVersion: String?
+  @Published private(set) var waitingVersion: String?
+  var terminating = false {
+    didSet {
+      if oldValue != terminating { syncPostponeRelaunch() }
+    }
+  }
 
-  var shouldPostponeRelaunch: Bool { busy != nil || session != nil || saveTask != nil }
+  var shouldPostponeRelaunch: Bool {
+    busy != nil || session != nil || saveTask != nil || refreshTask != nil || terminating
+  }
   var canConfigure: Bool { supported && status["generation"] == "arm64" && busy == nil && session == nil }
   var isWindowPresented: Bool { hasPresentedWindow }
   var sessionActivePublisher: AnyPublisher<Bool, Never> {
@@ -49,8 +82,9 @@ final class SWTORLauncherModel: ObservableObject {
   }
 
   init(resources: URL = Bundle.main.resourceURL!,
-       version: String? = nil, debugFlows: Bool = false, preferences: UserDefaults? = nil) {
-    self.preferences = debugFlows ? nil : (preferences ?? .standard)
+       version: String? = nil, debugFlows: Bool = false, preferences: UserDefaults? = nil,
+       persistPreferences: Bool = true) {
+    self.preferences = (debugFlows || !persistPreferences) ? nil : (preferences ?? .standard)
     includeRecipes = self.preferences?.bool(forKey: Self.recipeKey) ?? false
     debug = debugFlows ? SWTORDebugFlows() : nil
     if debugFlows {
@@ -62,7 +96,7 @@ final class SWTORLauncherModel: ObservableObject {
       debug?.show(.ready, animated: false, on: self)
       return
     }
-    animations = UserDefaults.standard.object(forKey: "LauncherAnimations") as? Bool ?? true
+    animations = self.preferences?.object(forKey: Self.animationsKey) as? Bool ?? true
     backend = .init(resources: resources)
     monitor = SWTORSessionMonitor()
     let env = ProcessInfo.processInfo.environment
@@ -70,11 +104,30 @@ final class SWTORLauncherModel: ObservableObject {
     let major = (version ?? override).flatMap { $0.isEmpty ? nil : $0 }.map { Int($0.prefix(while: { $0.isNumber })) ?? 0 }
     supported = (major ?? ProcessInfo.processInfo.operatingSystemVersion.majorVersion) >= 27
     hasCompletedInitialLoad = !supported
-    monitor?.changed = { [weak self] in self?.sessionChanged($0) }
-    updater.offer = { [weak self] in self?.offeredVersion = $0 }
+    monitor?.onUpdate = { [weak self] in self?.handleSessionEvent($0) }
+    updater.offer = { [weak self] version in
+      guard let self, self.supported else { return }
+      if self.offeredVersion != version { self.offeredVersion = version }
+    }
+    updater.onWaitingVersionChanged = { [weak self] version in
+      guard let self else { return }
+      if self.waitingVersion != version { self.waitingVersion = version }
+    }
+  }
+
+  private func syncPostponeRelaunch() {
+    guard debug == nil else { return }
+    updater.shouldPostponeRelaunch = shouldPostponeRelaunch
+  }
+
+  private func cancelRefresh() {
+    refreshGeneration &+= 1
+    refreshTask?.cancel()
+    refreshTask = nil
   }
 
   func checkForUpdates() {
+    guard supported, !terminating else { return }
     if debug != nil { runDebugFlow(.update) }
     else { updater.check() }
   }
@@ -88,11 +141,11 @@ final class SWTORLauncherModel: ObservableObject {
     if supported {
       refresh()
       if job == nil && refreshTask == nil { noteInitialLoadCompleted() }
+      updater.start()
+      objectWillChange.send()
     } else {
       noteInitialLoadCompleted()
     }
-    objectWillChange.send()
-    updater.start()
   }
 
   func noteWallpaperReady() {
@@ -164,40 +217,74 @@ final class SWTORLauncherModel: ObservableObject {
     }
   }
 
-  func sessionChanged(_ block: LauncherSessionBlock?) {
-    if block != nil { refreshTask?.cancel() }
+  func handleSessionEvent(_ event: SWTORSessionTracker.Event) {
+    switch event {
+    case .starting:
+      sessionChanged(.init(elapsedText: "", active: false), start: nil, targetTitle: nil)
+    case .running(let start, let targetTitle):
+      if session?.active == true, sessionStart == start, sessionTargetTitle == targetTitle { return }
+      sessionChanged(.init(elapsedText: SWTORMotion.elapsed(-start.timeIntervalSinceNow)),
+                     start: start, targetTitle: targetTitle)
+    case .ended:
+      sessionChanged(nil, start: nil, targetTitle: nil)
+    case .failed(let message):
+      sessionFailed(message)
+    }
+  }
+
+  func sessionChanged(_ block: LauncherSessionBlock?, start: Date? = nil, targetTitle: String? = nil) {
+    let nextStart: Date? = block?.active == true ? (start ?? sessionStart ?? Date()) : nil
+    let nextTitle: String? = block?.active == true ? (targetTitle ?? sessionTargetTitle) : nil
+    guard block != session || nextStart != sessionStart || nextTitle != sessionTargetTitle else { return }
+    if block != nil { cancelRefresh() }
     let ended = session != nil && block == nil
-    session = block
+    if session != block { session = block }
+    if sessionStart != nextStart { sessionStart = nextStart }
+    if sessionTargetTitle != nextTitle { sessionTargetTitle = nextTitle }
     if block != nil, result != nil { result = nil }
     if debug != nil { return }
     if ended { refresh() }
-    updater.shouldPostponeRelaunch = shouldPostponeRelaunch
+    syncPostponeRelaunch()
   }
 
-  private func perform(_ label: String, _ operation: @escaping @MainActor () async throws -> Void) {
+  func sessionFailed(_ message: String) {
+    cancelRefresh()
+    if session != nil { session = nil }
+    if sessionStart != nil { sessionStart = nil }
+    if sessionTargetTitle != nil { sessionTargetTitle = nil }
+    let next = ResultStage.blocked(message)
+    if result != next { result = next }
+    syncPostponeRelaunch()
+  }
+
+  private func perform(_ operation: LauncherOperation, _ work: @escaping @MainActor () async throws -> Void) {
     guard busy == nil else { return }
-    refreshTask?.cancel()
-    if label != Self.collecting { result = nil }
-    busy = label
-    updater.shouldPostponeRelaunch = shouldPostponeRelaunch
+    cancelRefresh()
+    if operation != .collectingLogs, result != nil { result = nil }
+    busy = operation
+    syncPostponeRelaunch()
     progress = .init()
     job = Task { [saveTask] in
       defer {
         job = nil
         busy = nil
-        updater.shouldPostponeRelaunch = shouldPostponeRelaunch
-        if label == "Checking" { noteInitialLoadCompleted() }
+        syncPostponeRelaunch()
+        if operation == .checking { noteInitialLoadCompleted() }
       }
       if let saveTask, !(await saveTask.value) { return }
-      do { try await operation() }
+      do { try await work() }
       catch {
         let message = error.localizedDescription
-        switch label {
-        case "Checking": status = [:]; result = .retry(message)
-        case "Starting": result = .blocked(message)
-        case "Installing": result = .installError(message)
-        case "Repairing": result = status.isEmpty ? .retry(message) : .broken(message)
-        default: showError(message)
+        switch operation {
+        case .checking:
+          status = [:]
+          settingsError = nil
+          result = .retry(message)
+        case .starting: result = .blocked(message)
+        case .installing: result = .installError(message)
+        case .repairing: result = .broken(message)
+        case .upgrading, .resettingPrefix, .rollingBack, .uninstalling, .collectingLogs:
+          showError(message)
         }
       }
     }
@@ -209,42 +296,78 @@ final class SWTORLauncherModel: ObservableObject {
                   onDismiss: { [weak self] in self?.modal = nil })
   }
 
-  func refresh() {
+  func refresh(interactive: Bool = false) {
     if let debug {
       debug.show(debug.screen == .missing ? .install : .ready, animated: false, on: self)
       return
     }
     guard supported, busy == nil, saveTask == nil else { return }
-    if status.isEmpty {
-      perform("Checking") { try await self.reload() }
+    if interactive || status.isEmpty {
+      perform(.checking) { try await self.reload(quiet: false) }
       return
     }
-    guard session == nil, refreshTask == nil else { return }
+    guard session == nil else { return }
+    if refreshTask?.isCancelled == true { cancelRefresh() }
+    guard refreshTask == nil else { return }
+    refreshGeneration &+= 1
+    let generation = refreshGeneration
     refreshTask = Task {
-      defer { refreshTask = nil }
-      do { try await reload() }
-      catch {
-        if !Task.isCancelled {
-          status = [:]
-          result = .retry(error.localizedDescription)
+      defer {
+        if self.refreshGeneration == generation {
+          self.refreshTask = nil
+          self.syncPostponeRelaunch()
         }
       }
+      do { try await reload(quiet: true) }
+      catch {
+        // Keep last-known status intact on transient background refresh failures.
+      }
     }
+    syncPostponeRelaunch()
   }
 
-  private func reload() async throws {
+  private func reload(quiet: Bool = false) async throws {
     guard let backend else { return }
     let current = try await backend.run("status")
     guard ["none", "legacy", "arm64"].contains(current["generation"] ?? ""),
           current["official_app"] != nil else { throw SWTORFailure("Incomplete installation status.") }
-    let settings = try await readSettings()
     try Task.checkCancellation()
-    if current["generation"] != status["generation"] || current["official_app"] != status["official_app"] {
-      result = nil
+    if current["generation"] != status["generation"] || current["official_app"] != status["official_app"]
+        || current["engine_sync"] != status["engine_sync"] || current["hook_state"] != status["hook_state"]
+        || current["settings_state"] != status["settings_state"] {
+      if result != nil { result = nil }
     }
-    confirmed = settings
-    status = current
-    values = settings
+    if status != current { status = current }
+
+    if current["settings_state"] == "invalid" {
+      let message = "The launcher couldn’t read your settings. Check again or open Maintenance."
+      if settingsError != message { settingsError = message }
+      if current["generation"] == "arm64", current["official_app"] != "missing" {
+        let next = ResultStage.settingsError(message)
+        if result != next { result = next }
+      }
+      return
+    }
+
+    do {
+      let settings = try await readSettings()
+      try Task.checkCancellation()
+      if confirmed != settings { confirmed = settings }
+      if values != settings { values = settings }
+      if settingsError != nil { settingsError = nil }
+      if case .settingsError = result { result = nil }
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      try Task.checkCancellation()
+      if quiet, !values.isEmpty { return }
+      let message = error.localizedDescription
+      if settingsError != message { settingsError = message }
+      if current["generation"] == "arm64", current["official_app"] != "missing" {
+        let next = ResultStage.settingsError(message)
+        if result != next { result = next }
+      }
+    }
   }
 
   private func readSettings() async throws -> [String: String] {
@@ -270,13 +393,22 @@ final class SWTORLauncherModel: ObservableObject {
 
   func set(_ key: String, _ value: String) {
     guard canConfigure, values[key] != value else { return }
-    refreshTask?.cancel()
+    cancelRefresh()
     values[key] = value
     guard debug == nil else { return }
-    edits.append((key, value))
-    guard saveTask == nil else { return }
-    saveTask = Task { await drainEdits() }
-    updater.shouldPostponeRelaunch = shouldPostponeRelaunch
+    if let index = edits.firstIndex(where: { $0.0 == key }) {
+      if confirmed[key] == value && inFlightEditKey != key {
+        edits.remove(at: index)
+      } else {
+        edits[index] = (key, value)
+      }
+    } else if confirmed[key] != value || inFlightEditKey == key {
+      edits.append((key, value))
+    }
+    if saveTask == nil, !edits.isEmpty {
+      saveTask = Task { await drainEdits() }
+    }
+    syncPostponeRelaunch()
   }
 
   func canTerminate(after save: Task<Bool, Never>) async -> Bool {
@@ -293,25 +425,42 @@ final class SWTORLauncherModel: ObservableObject {
     var failure: String?
     while !edits.isEmpty {
       let (key, value) = edits.removeFirst()
+      inFlightEditKey = key
       do {
         _ = try await backend.run("settings-set", [key, value])
         confirmed[key] = value
       } catch {
-        if failure == nil { failure = error.localizedDescription }
-        if let current = try? await readSettings() { confirmed = current }
-        var pending = confirmed
-        for (key, value) in edits { pending[key] = value }
-        values = pending
+        let superseded = edits.contains { $0.0 == key }
+        if !superseded {
+          if failure == nil { failure = error.localizedDescription }
+          if let current = try? await readSettings() { confirmed = current }
+          var pending = confirmed
+          for (pendingKey, pendingValue) in edits { pending[pendingKey] = pendingValue }
+          if values != pending { values = pending }
+        }
       }
+      inFlightEditKey = nil
     }
     if let failure { showError(failure) }
     saveTask = nil
-    updater.shouldPostponeRelaunch = shouldPostponeRelaunch
+    syncPostponeRelaunch()
     return failure == nil
   }
 
+  private static func operation(for command: String) -> LauncherOperation? {
+    switch command {
+    case "install": .installing
+    case "migrate": .upgrading
+    case "repair": .repairing
+    case "reset-prefix": .resettingPrefix
+    case "rollback": .rollingBack
+    case "uninstall": .uninstalling
+    default: nil
+    }
+  }
+
   func change(_ command: String, label: String, confirmation: String? = nil) {
-    guard supported, busy == nil, session == nil else { return }
+    guard supported, busy == nil, session == nil, let operation = Self.operation(for: command) else { return }
     if ["reset-prefix", "rollback", "uninstall", "repair"].contains(command) {
       guard canConfigure, command != "rollback" || status["legacy"] == "1" else { return }
     }
@@ -332,31 +481,79 @@ final class SWTORLauncherModel: ObservableObject {
       return
     }
     if let debug {
-      let stages: [String: SWTORPreview] = ["install": .installing, "migrate": .upgrade, "repair": .repair,
-                                            "reset-prefix": .reset, "uninstall": .remove, "rollback": .rollback]
-      if let stage = stages[command] { debug.show(stage, animated: true, on: self) }
+      let stages: [LauncherOperation: SWTORPreview] = [
+        .installing: .installing, .upgrading: .upgrade, .repairing: .repair,
+        .resettingPrefix: .reset, .uninstalling: .remove, .rollingBack: .rollback,
+      ]
+      if let stage = stages[operation] { debug.show(stage, animated: true, on: self) }
       return
     }
     guard let backend else { return }
     navigation.closeDrawer()
-    perform(label) {
+    perform(operation) {
       guard self.session == nil else { return }
       _ = try await backend.run(command) { self.progress = $0 }
       self.status = [:]
-      try await self.reload()
-      if command == "repair", self.status["generation"] == "arm64" { self.result = .fixed }
+      self.settingsError = nil
+      do {
+        try await self.reload()
+      } catch {
+        self.status = [:]
+        self.settingsError = nil
+        self.result = .retry(error.localizedDescription)
+        return
+      }
+      if operation == .repairing, self.status["generation"] == "arm64", self.settingsError == nil {
+        self.result = .fixed
+      }
     }
   }
 
-  func play() {
-    guard supported, busy == nil, session?.active != false else { return }
+  func showGame() {
+    guard supported, busy == nil, session?.active == true else { return }
     if let debug {
-      debug.show(session == nil ? .starting : .ready, animated: true, on: self)
+      debug.show(debug.screen == .later ? .updated : .ready, animated: debug.screen != .later, on: self)
+      return
+    }
+    guard let monitor, showTask == nil else { return }
+    if !monitor.isObserving {
+      if monitor.show() { return }
+      finishMissingGameTarget()
+      return
+    }
+    showTask = Task {
+      defer { self.showTask = nil }
+      if await monitor.showOrRescan() { return }
+      if self.session?.active == true { self.sessionChanged(nil) }
+      guard self.session == nil, self.busy == nil, self.modal == nil else { return }
+      self.showGameClosedNotice()
+    }
+  }
+
+  private func finishMissingGameTarget() {
+    sessionChanged(nil)
+    showGameClosedNotice()
+  }
+
+  private func showGameClosedNotice() {
+    modal = .init(
+      id: "game-closed",
+      title: "Game closed",
+      body: .message("The game is no longer running."),
+      primaryAction: .init(title: "OK") { [weak self] in self?.modal = nil },
+      onDismiss: { [weak self] in self?.modal = nil }
+    )
+  }
+
+  func play() {
+    guard supported, busy == nil, session == nil else { return }
+    if let debug {
+      debug.show(.starting, animated: true, on: self)
       return
     }
     guard let monitor, let backend else { return }
     let focus = monitor.focusGeneration
-    perform("Starting") {
+    perform(.starting) {
       if monitor.show() { return }
       guard self.status["generation"] == "arm64" else {
         try await self.reload()
@@ -381,8 +578,7 @@ final class SWTORLauncherModel: ObservableObject {
     }
   }
 
-  private static let collecting = "Collecting logs"
-  var collectingLogs: Bool { busy == Self.collecting }
+  var collectingLogs: Bool { busy == .collectingLogs }
 
   func collectLogs(optIn: Bool = false) {
     guard busy == nil else { return }
@@ -394,7 +590,7 @@ final class SWTORLauncherModel: ObservableObject {
       return
     }
     guard let backend else { return }
-    perform(Self.collecting) {
+    perform(.collectingLogs) {
       let limit = NSScreen.screens.first.map {
         "\($0.maximumFramesPerSecond) " + String(format: "%.1f %.1f", $0.minimumRefreshInterval * 1000,
                                                  $0.maximumRefreshInterval * 1000)
@@ -404,8 +600,8 @@ final class SWTORLauncherModel: ObservableObject {
     }
   }
 
-  private enum ResultStage {
-    case retry(String), installError(String), blocked(String), fixed, broken(String)
+  private enum ResultStage: Equatable {
+    case retry(String), installError(String), blocked(String), fixed, broken(String), settingsError(String)
   }
 
   func openSettings(tab: String = "settings-graphics") {
@@ -417,17 +613,16 @@ final class SWTORLauncherModel: ObservableObject {
     navigation.dismissForemostLayer(hasModal: modal != nil) { self.modal?.onDismiss() }
   }
 
-  private var waitingVersion: String? {
-    if let debug { return debug.screen == .later ? "0.3.0" : nil }
-    return updater.waitingVersion
-  }
-
   var snapshot: LauncherSnapshot {
     let (stage, bar) = stageAndActions
-    let actions = LauncherActionBar(primary: bar.primary, secondary: bar.secondary ?? (busy == nil && session?.active != false && waitingVersion == nil ? updateAction : nil))
+    let activeOffer = supported ? offeredVersion : nil
+    let actions = LauncherActionBar(
+      primary: bar.primary,
+      secondary: bar.secondary ?? (supported && busy == nil && session?.active != false && waitingVersion == nil ? updateAction : nil)
+    )
     return .init(stage: stage, actions: actions,
                  settings: settings(legacy: status["legacy"] == "1"), legal: .swtor,
-                 releases: previewReleases ?? .github(profile: .swtor, offeredVersion: offeredVersion), modal: modal)
+                 releases: previewReleases ?? .github(profile: .swtor, offeredVersion: activeOffer), modal: modal)
   }
 
   private var optimizingShaders: Bool {
@@ -451,7 +646,7 @@ final class SWTORLauncherModel: ObservableObject {
     }
     let maintenance = LauncherSecondaryAction(title: "Maintenance") { self.openSettings(tab: "settings-maintenance") }
     let play = LauncherPrimaryAction.button("Play", icon: .init("play-fill"), enabled: canConfigure) { self.play() }
-    let retryScan = LauncherPrimaryAction.button("Try Again", icon: .init("rotate-cw")) { self.refresh() }
+    let retryScan = LauncherPrimaryAction.button("Check Again", icon: .init("rotate-cw")) { self.refresh(interactive: true) }
     if !supported {
       return task("Unsupported macOS", "macOS 27 required", "On macOS 26, use SWTOR on Mac v0.1.19.",
                   .button("Get v0.1.19", icon: .init("external-link")) {
@@ -468,8 +663,7 @@ final class SWTORLauncherModel: ObservableObject {
         return (stage, .init(primary: .busy("Starting")))
       }
       let show = LauncherPrimaryAction.button(debug == nil ? "Show Game" : "Exit Game", enabled: busy == nil) {
-        if self.debug?.screen == .later { self.debug?.show(.updated, animated: false, on: self) }
-        else { self.play() }
+        self.showGame()
       }
       if let version = waitingVersion {
         return task("Restart pending", "Waiting for the game to close",
@@ -478,20 +672,20 @@ final class SWTORLauncherModel: ObservableObject {
       return (.init(status: .init(label: "Running", tone: .good), header: .logo, session: session),
               .init(primary: show))
     }
-    if let busy, !collectingLogs {
+    if let busy, busy != .collectingLogs {
       let label: String
       let heading: String
       var detail: String?
       switch busy {
-      case "Checking":
+      case .checking:
         label = "Checking installation"
         heading = "Checking your setup"
         detail = "Looking for the official SWTOR app and an existing installation."
-      case "Starting":
-        label = busy
+      case .starting:
+        label = "Starting"
         heading = "Starting the game"
         if optimizingShaders {
-          let stage = LauncherStageState(status: .init(indicator: .spinner, label: busy),
+          let stage = LauncherStageState(status: .init(indicator: .spinner, label: label),
                                          header: .heading(heading), progress: progress)
           if let debug {
             return (stage, .init(primary: .button("Skip") { debug.show(.running, animated: true, on: self) }))
@@ -499,17 +693,17 @@ final class SWTORLauncherModel: ObservableObject {
           let primary = skipFile.map { file in
             LauncherPrimaryAction.button("Skip") { self.skipShaders(file) }
           }
-          return (stage, .init(primary: primary ?? .busy(busy)))
+          return (stage, .init(primary: primary ?? .busy(label)))
         }
         detail = "Checking your installation before opening the official SWTOR app."
-      case "Installing": label = busy; heading = "Installing SWTOR on Mac"
-      case "Upgrading": label = busy; heading = "Upgrading to " + SWTORApp.version
-      case "Repairing": label = busy; heading = "Repairing the engine"
-      case "Reset Prefix": label = "Resetting prefix"; heading = "Resetting the prefix"
-      case "Roll back to 0.1.x": label = "Rolling back"; heading = "Restoring 0.1.x"
-      default: label = "Uninstalling"; heading = "Removing SWTOR on Mac"
+      case .installing: label = "Installing"; heading = "Installing SWTOR on Mac"
+      case .upgrading: label = "Upgrading"; heading = "Upgrading to " + SWTORApp.version
+      case .repairing: label = "Repairing"; heading = "Repairing the engine"
+      case .resettingPrefix: label = "Resetting prefix"; heading = "Resetting the prefix"
+      case .rollingBack: label = "Rolling back"; heading = "Restoring 0.1.x"
+      case .uninstalling, .collectingLogs: label = "Uninstalling"; heading = "Removing SWTOR on Mac"
       }
-      let primary: LauncherPrimaryAction = debug != nil && busy == "Installing"
+      let primary: LauncherPrimaryAction = debug != nil && busy == .installing
         ? .button("Cancel") { self.debug?.show(.install, animated: false, on: self) } : .busy(label)
       return (.init(status: .init(indicator: .spinner, label: label), header: .heading(heading),
                     bodyText: detail, progress: detail == nil ? progress : nil), .init(primary: primary))
@@ -537,7 +731,19 @@ final class SWTORLauncherModel: ObservableObject {
       return task("Repair failed", "Couldn’t repair the engine", reason,
                   .button("Try Again", icon: .init("rotate-cw")) { self.change("repair", label: "Repairing") },
                   tone: .danger, secondary: maintenance)
+    case .settingsError(let reason):
+      return task("Settings unreadable", "Couldn’t read your settings", reason,
+                  retryScan, tone: .danger, secondary: maintenance)
     case nil: break
+    }
+
+    if status["official_app"] == "missing", ["none", "legacy", "arm64"].contains(status["generation"] ?? "") {
+      return task("Setup required", "Official SWTOR app not found",
+                  "Install the Mac app from swtor.com and open it once. Then check again here.",
+                  .button("Get SWTOR", icon: .init("external-link")) {
+        if let debug = self.debug { debug.show(.install, animated: false, on: self); return }
+        NSWorkspace.shared.open(URL(string: "https://www.swtor.com/download")!)
+      }, secondary: .init(title: "Check Again") { self.refresh(interactive: true) })
     }
 
     switch status["generation"] {
@@ -545,17 +751,22 @@ final class SWTORLauncherModel: ObservableObject {
       let upgrade = "Upgrade to " + SWTORApp.version
       return task("Previous installation", upgrade, "Bring your existing settings and player data over to the new engine.",
                   .button(upgrade, icon: .init("circle-arrow-up")) { self.change("migrate", label: "Upgrading") })
-    case "none" where status["official_app"] == "missing":
-      return task("Setup required", "Official SWTOR app not found",
-                  "Install the Mac app from swtor.com and open it once. Then check again here.",
-                  .button("Get SWTOR", icon: .init("external-link")) {
-            if let debug = self.debug { debug.show(.install, animated: false, on: self); return }
-            NSWorkspace.shared.open(URL(string: "https://www.swtor.com/download")!)
-      }, secondary: .init(title: "Check Again") { self.refresh() })
     case "none":
       return task("Setup", "Install SWTOR on Mac", "The official app is ready. Install the engine and set up the launcher to play.",
                   .button("Install", icon: .init("download")) { self.change("install", label: "Installing") })
     case "arm64":
+      if status["engine_sync"] == "needs_repair" {
+        return task("Engine update required", "Repair the engine",
+                    "The installed engine is out of sync with this version of SWTOR on Mac. Repair the engine before playing; your settings and player data stay intact.",
+                    .button("Repair Engine", icon: .init("arrow-right")) { self.change("repair", label: "Repairing") },
+                    tone: .warning, secondary: maintenance)
+      }
+      if status["hook_state"] == "missing" {
+        return task("Hook missing", "Repair the Launcher Hook",
+                    "A launcher update replaced the launcher hook. Repair it to play through SWTOR on Mac.",
+                    .button("Repair Engine", icon: .init("arrow-right")) { self.change("repair", label: "Repairing") },
+                    tone: .warning, secondary: maintenance)
+      }
       return (.init(status: .init(label: offeredVersion == nil ? "Ready" : "Update available",
                                   tone: offeredVersion == nil ? .good : .warning),
                     header: .logo, pinnedContent: AnyView(renderer)), .init(primary: play))
@@ -565,18 +776,17 @@ final class SWTORLauncherModel: ObservableObject {
   }
 
   private var updateAction: LauncherSecondaryAction? {
-    offeredVersion.map { version in
-      LauncherSecondaryAction(title: "Update to " + version) {
-        if let debug = self.debug { debug.show(.update, animated: true, on: self) }
-        else { self.updater.check() }
-      }
+    guard supported, let version = offeredVersion else { return nil }
+    return LauncherSecondaryAction(title: "Update to " + version) {
+      if let debug = self.debug { debug.show(.update, animated: true, on: self) }
+      else { self.updater.check() }
     }
   }
 }
 
 extension SWTORLauncherModel {
   static func preview(_ preview: SWTORPreview) -> SWTORLauncherModel {
-    let model = SWTORLauncherModel(version: preview == .unsupported ? "26" : "27")
+    let model = SWTORLauncherModel(version: preview == .unsupported ? "26" : "27", persistPreferences: false)
     applyPreview(preview, to: model)
     return model
   }
@@ -595,29 +805,29 @@ extension SWTORLauncherModel {
       if preview == .rollbackAsk || preview == .legacyTools { debug.legacy = true }
       if debug.legacy { model.status["legacy"] = "1" }
     }
-    func progress(_ label: String, _ steps: [String], _ step: Int, _ fraction: Double) {
-      model.busy = label
+    func progress(_ operation: LauncherOperation, _ steps: [String], _ step: Int, _ fraction: Double) {
+      model.busy = operation
       model.progress = .init(fraction: fraction, detail: "Step \(step) of \(steps.count)",
                              steps: steps.enumerated().map { index, title in
         .init(id: String(index), title: title, state: index + 1 == step ? .current : index < step ? .done : .pending)
       })
     }
     switch preview {
-    case .scan: model.busy = "Checking"
+    case .scan: model.busy = .checking
     case .missing: model.status = ["generation": "none", "official_app": "missing"]
     case .retry: model.result = .retry("The launcher couldn’t read the installation status. Try checking again.")
     case .install: model.status = ["generation": "none", "official_app": "present"]
     case .installing:
-      progress("Installing", ["Check the official app", "Download the engine", "Prepare the prefix",
-                               "Install the launcher hook"], 3, 0.54)
+      progress(.installing, ["Check the official app", "Download the engine", "Prepare the prefix",
+                             "Install the launcher hook"], 3, 0.54)
     case .installError: model.result = .installError("The engine download was interrupted. Check your connection and try again.")
     case .legacy: model.status = ["generation": "legacy"]
     case .upgrade:
-      progress("Upgrading", ["Back up the previous installation", "Import settings and player data",
-                              "Install the launcher hook"], 2, 0.42)
-    case .starting: model.busy = "Starting"
+      progress(.upgrading, ["Back up the previous installation", "Import settings and player data",
+                            "Install the launcher hook"], 2, 0.42)
+    case .starting: model.busy = .starting
     case .shaders, .minimumShaders:
-      model.busy = "Starting"
+      model.busy = .starting
       if model.debug == nil { model.skipFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString) }
       model.progress = .init(fraction: 0.5, detail: "Optimizing shaders (125/250)", steps: [
         .init(id: "verify", title: "Installation verified", state: .done),
@@ -625,6 +835,7 @@ extension SWTORLauncherModel {
       ])
     case .running, .runningSettings:
       model.session = .init(elapsedText: "01:24:36")
+      model.sessionStart = Date().addingTimeInterval(-5076)
       if preview == .runningSettings { model.openSettings() }
     case .blocked: model.result = .blocked("Repair the engine before trying again.")
     case .graphics, .input, .maintenance: model.openSettings(tab: preview.rawValue)
@@ -638,24 +849,25 @@ extension SWTORLauncherModel {
     case .collecting, .legacyTools, .resetAsk, .uninstallAsk, .rollbackAsk:
       model.openSettings(tab: SWTORPreview.maintenance.rawValue)
       if preview == .legacyTools || preview == .rollbackAsk { model.status["legacy"] = "1" }
-      if preview == .collecting { model.busy = collecting }
+      if preview == .collecting { model.busy = .collectingLogs }
       let actions: [SWTORPreview: String] = [.resetAsk: "Reset Prefix", .uninstallAsk: "Uninstall",
                                             .rollbackAsk: "Roll back to 0.1.x"]
       if let id = actions[preview], let action = model.snapshot.settings.tabs.last(where: { $0.id == SWTORPreview.maintenance.rawValue })?
           .sections.flatMap(\.rows).first(where: { $0.id == id }), case .action(_, _, let tap) = action.kind {
         tap()
       }
-    case .repair: progress("Repairing", ["Check engine components", "Verify settings and prefix", "Restore the launcher hook"], 2, 0.5)
+    case .repair: progress(.repairing, ["Check engine components", "Verify settings and prefix", "Restore the launcher hook"], 2, 0.5)
     case .fixed: model.result = .fixed
     case .broken: model.result = .broken("The launcher couldn’t read your settings. Try again or collect logs in Maintenance.")
-    case .reset: progress("Reset Prefix", ["Save player data", "Prepare a fresh prefix", "Restore player data"], 2, 0.48)
-    case .rollback: progress("Roll back to 0.1.x", ["Check the previous installation", "Restore the launcher hook", "Restore settings"], 3, 0.78)
-    case .remove: progress("Uninstall", ["Restore the official launcher", "Remove the engine", "Remove launcher settings"], 3, 0.7)
+    case .reset: progress(.resettingPrefix, ["Save player data", "Prepare a fresh prefix", "Restore player data"], 2, 0.48)
+    case .rollback: progress(.rollingBack, ["Check the previous installation", "Restore the launcher hook", "Restore settings"], 3, 0.78)
+    case .remove: progress(.uninstalling, ["Restore the official launcher", "Remove the engine", "Remove launcher settings"], 3, 0.7)
     case .offer: model.offeredVersion = "0.3.0"
     case .later:
       model.sessionChanged(.init(elapsedText: "01:24:36"))
       model.offeredVersion = "0.3.0"
-      if model.debug == nil { _ = model.updater.postpone(version: "0.3.0") {} }
+      if model.debug != nil { model.waitingVersion = "0.3.0" }
+      else { _ = model.updater.postpone(version: "0.3.0") {} }
     case .check, .restart, .update, .updated, .current, .offline: model.previewUpdate = preview
     case .ready, .readyDX9, .readyDX12, .unsupported, .minimum: break
     }
@@ -694,14 +906,21 @@ extension SWTORLauncherModel {
     modal = nil
     busy = nil
     session = nil
+    sessionStart = nil
+    sessionTargetTitle = nil
     result = nil
+    settingsError = nil
     progress = .init()
     offeredVersion = nil
+    waitingVersion = nil
     previewUpdate = nil
     supported = screen != .unsupported
     Self.applyPreview(screen, to: self)
     if debug.active {
-      if screen == .running { session = .init(elapsedText: "00:00:00") }
+      if screen == .running {
+        session = .init(elapsedText: "00:00:00")
+        sessionStart = Date()
+      }
       updateDebugProgress(screen, fraction: 0)
     }
   }
@@ -729,7 +948,7 @@ extension SWTORLauncherModel {
 
   var debugLogProgress: String? {
     guard debug != nil, collectingLogs, let fraction = progress.fraction else { return nil }
-    return (progress.detail ?? Self.collecting) + " · " + String(Int(fraction * 100)) + "%"
+    return (progress.detail ?? "Collecting logs") + " · " + String(Int(fraction * 100)) + "%"
   }
 
   func finishDebugLogs() {

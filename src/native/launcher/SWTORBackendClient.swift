@@ -18,7 +18,7 @@ extension LauncherProgressBlock {
   }
 }
 
-struct SWTORFrames {
+struct SWTORFrames: Sendable {
   private var started = false
   private var done = false
   private var failure: String?
@@ -26,24 +26,28 @@ struct SWTORFrames {
   private(set) var values = [String: String]()
   private(set) var progress = LauncherProgressBlock()
 
+  var hasStarted: Bool { started }
+  var hasFailure: Bool { failure != nil }
+
   mutating func receive(_ line: String) {
     guard line.hasPrefix("@") else { return }
     guard started else {
       if line == "@protocol 1" { started = true }
-      else { failure = "Expected backend protocol 1." }
+      else { failure = failure ?? "Expected backend protocol 1." }
       return
     }
     let parts = line.split(maxSplits: 1, whereSeparator: { $0.isWhitespace })
     let payload = parts.count == 2 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
     if parts.first == "@error" {
-      failure = failure ?? (payload.isEmpty ? "Backend operation failed." : payload)
+      let clean = SWTORBackendClient.sanitizeErrorContext(payload)
+      failure = failure ?? (clean ?? "Backend operation failed.")
       return
     }
     guard !done else { failure = failure ?? "Unexpected output after completion."; return }
     let fields = payload.split(separator: " ", maxSplits: 1).map(String.init)
     switch parts.first {
     case "@protocol":
-      failure = "Unexpected protocol version."
+      failure = failure ?? "Unexpected protocol version."
     case "@kv" where fields.count == 2:
       values[fields[0]] = fields[1]
     case "@step":
@@ -65,16 +69,16 @@ struct SWTORFrames {
       progress = .init(fraction: fraction, detail: fields[1], steps: progress.steps)
     case "@notice":
       switch payload.split(whereSeparator: { $0.isWhitespace }).first {
-      case "busy": failure = "Another operation is in progress."
-      case "changing": failure = "The launcher is updating. Try again shortly."
-      case "dry-run": failure = "Dry run. No changes were made."
+      case "busy": failure = failure ?? "Another operation is in progress."
+      case "changing": failure = failure ?? "The launcher is updating. Try again shortly."
+      case "dry-run": failure = failure ?? "Dry run. No changes were made."
       default: break
       }
     case "@ready":
       guard ready == nil, line == "@ready " + payload, fields.count == 2,
             fields[0] == "broadsword-mac", fields[1].hasPrefix("/"), fields[1].hasSuffix(".app"),
             !payload.contains(where: { $0.isNewline || $0 == "\0" }) else {
-        failure = "Invalid launcher target."
+        failure = failure ?? "Invalid launcher target."
         return
       }
       ready = (fields[0], URL(fileURLWithPath: fields[1]))
@@ -98,34 +102,77 @@ struct SWTORBackendClient: Sendable {
 
   let resources: URL
 
+  static func sanitizeErrorContext(
+    _ text: String,
+    home: String = FileManager.default.homeDirectoryForCurrentUser.path
+  ) -> String? {
+    var sanitized = ""
+    sanitized.reserveCapacity(min(text.count, 256))
+    for scalar in text.unicodeScalars {
+      if scalar == "\n" || scalar == "\r" || scalar == "\t" {
+        sanitized.append(" ")
+      } else if !CharacterSet.controlCharacters.contains(scalar) {
+        sanitized.unicodeScalars.append(scalar)
+      }
+    }
+    if !home.isEmpty, home != "/" {
+      sanitized = sanitized.replacingOccurrences(of: home, with: "~")
+    }
+    sanitized = sanitized.replacingOccurrences(
+      of: "/Users/[^/\\s:\"'<>]+", with: "/Users/USER", options: .regularExpression
+    )
+    sanitized = sanitized.replacingOccurrences(
+      of: "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", with: "EMAIL", options: .regularExpression
+    )
+    let collapsed = sanitized.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    guard !collapsed.isEmpty else { return nil }
+    if collapsed.count <= 160 { return collapsed }
+    return String(collapsed.prefix(159)) + "…"
+  }
+
+  private static func unexpectedStopMessage(
+    _ outcome: BackendRunner.Outcome, stderr: String, prefix: String = "The backend stopped unexpectedly"
+  ) -> String {
+    let detail = sanitizeErrorContext(stderr)
+    let suffix: String
+    switch outcome {
+    case .exited(let code) where code != 0: suffix = " (exit \(code))"
+    case .signalled(let signal): suffix = " (signal \(signal))"
+    default: suffix = ""
+    }
+    if let detail { return "\(prefix)\(suffix): \(detail)" }
+    return "\(prefix)\(suffix)."
+  }
+
   private func stream(
     _ script: String, _ arguments: [String], timeout: Duration,
     lines: AsyncStream<String>.Continuation, environment: [String: String]? = nil
-  ) async throws -> BackendRunner.Outcome {
+  ) async throws -> BackendRunner.Result {
     defer { lines.finish() }
-    let result = try await BackendRunner.run(
+    return try await BackendRunner.run(
       executableURL: URL(fileURLWithPath: "/bin/bash"),
       arguments: [resources.appendingPathComponent(script).path] + arguments,
       environment: environment,
       timeout: timeout, onLine: { lines.yield($0) }
     )
-    return result.outcome
   }
 
   func run(
     _ command: String, _ arguments: [String] = [],
+    timeout: Duration? = nil,
     progress: @MainActor @Sendable (LauncherProgressBlock) -> Void = { _ in }
   ) async throws -> [String: String] {
-    try await request(command, arguments, progress: progress).values
+    try await request(command, arguments, timeout: timeout, progress: progress).values
   }
 
   private func request(
     _ command: String, _ arguments: [String], environment: [String: String]? = nil,
+    timeout: Duration? = nil,
     progress: @MainActor @Sendable (LauncherProgressBlock) -> Void
   ) async throws -> SWTORFrames {
     let (lines, sink) = AsyncStream<String>.makeStream()
-    let timeout: Duration = ["status", "settings-get", "settings-set"].contains(command) ? .seconds(30) : .seconds(1800)
-    async let outcome = stream("backend/main.sh", [command] + arguments, timeout: timeout, lines: sink, environment: environment)
+    let effectiveTimeout = timeout ?? (["status", "settings-get", "settings-set"].contains(command) ? .seconds(30) : .seconds(1800))
+    async let outcome = stream("backend/main.sh", [command] + arguments, timeout: effectiveTimeout, lines: sink, environment: environment)
     var frames = SWTORFrames()
     for await line in lines {
       let previous = frames.progress
@@ -134,9 +181,15 @@ struct SWTORBackendClient: Sendable {
     }
     let result = try await outcome
     try Task.checkCancellation()
-    if result == .timedOut { throw SWTORFailure("The operation timed out.") }
+    if result.outcome == .timedOut { throw SWTORFailure("The operation timed out.") }
+    if result.outcome == .cancelled { throw CancellationError() }
+    if !frames.hasFailure, !frames.hasStarted, result.outcome != .exited(0) {
+      throw SWTORFailure(Self.unexpectedStopMessage(result.outcome, stderr: result.stderrTail))
+    }
     try frames.validate()
-    guard result == .exited(0) else { throw SWTORFailure("The backend stopped unexpectedly.") }
+    guard result.outcome == .exited(0) else {
+      throw SWTORFailure(Self.unexpectedStopMessage(result.outcome, stderr: result.stderrTail))
+    }
     return frames
   }
 
@@ -152,15 +205,25 @@ struct SWTORBackendClient: Sendable {
     } catch { return .blocked(error.localizedDescription) }
   }
 
-  func collectLogs(screenLimit: String?, includeRecipes: Bool) async throws -> URL {
+  func collectLogs(screenLimit: String?, includeRecipes: Bool, timeout: Duration = .seconds(300)) async throws -> URL {
     var environment = ProcessInfo.processInfo.environment
     environment["SWTOR_SCREEN_LIMIT"] = screenLimit
     let (lines, sink) = AsyncStream<String>.makeStream()
     let arguments = includeRecipes ? ["--include-recipes"] : []
-    async let outcome = stream("collect-logs.sh", arguments, timeout: .seconds(300), lines: sink, environment: environment)
+    async let outcome = stream("collect-logs.sh", arguments, timeout: timeout, lines: sink, environment: environment)
     var path = ""
-    for await line in lines { path = line }
-    guard try await outcome == .exited(0), path.hasPrefix("/"), path.hasSuffix(".zip") else {
+    for await line in lines {
+      let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmed.isEmpty { path = trimmed }
+    }
+    let result = try await outcome
+    try Task.checkCancellation()
+    if result.outcome == .timedOut { throw SWTORFailure("The operation timed out.") }
+    if result.outcome == .cancelled { throw CancellationError() }
+    guard result.outcome == .exited(0) else {
+      throw SWTORFailure(Self.unexpectedStopMessage(result.outcome, stderr: result.stderrTail, prefix: "Could not collect logs"))
+    }
+    guard path.hasPrefix("/"), path.hasSuffix(".zip") else {
       throw SWTORFailure("Could not collect logs.")
     }
     return URL(fileURLWithPath: path)

@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import SwiftUI
 
 @MainActor
@@ -64,6 +65,31 @@ enum SWTORModelTests {
               "error before done")
     try check(try await play(header + "@notice changing\n@error The launcher is updating", exit: 1) ==
               .blocked("The launcher is updating. Try again shortly."), "friendly notice survives the error")
+    try check(try await play(header + "@error Primary failure\n@notice busy\n@done", exit: 1) ==
+              .blocked("Primary failure"), "first error survives later notice")
+    try check(SWTORBackendClient.sanitizeErrorContext("fail at /Users/alice/dir test@example.com\nline2", home: "/Users/alice") ==
+              "fail at ~/dir EMAIL line2", "error context sanitization")
+    try """
+    echo '/tmp/SWTOR-on-Mac-logs-2027-01-01-1200.zip'
+    echo ''
+    echo '   '
+    """.write(to: directory.appendingPathComponent("collect-logs.sh"), atomically: true, encoding: .utf8)
+    let logArchive = try await backend.collectLogs(screenLimit: nil, includeRecipes: false)
+    try check(logArchive.path == "/tmp/SWTOR-on-Mac-logs-2027-01-01-1200.zip", "collect-logs ignores trailing blank lines")
+    try "sleep 2\n".write(to: script, atomically: true, encoding: .utf8)
+    do {
+      _ = try await backend.run("status", timeout: .milliseconds(50))
+      throw SWTORFailure("Expected timeout error")
+    } catch {
+      try check(error.localizedDescription == "The operation timed out.", "run timeout message")
+    }
+    try "sleep 2\n".write(to: directory.appendingPathComponent("collect-logs.sh"), atomically: true, encoding: .utf8)
+    do {
+      _ = try await backend.collectLogs(screenLimit: nil, includeRecipes: false, timeout: .milliseconds(50))
+      throw SWTORFailure("Expected collect-logs timeout error")
+    } catch {
+      try check(error.localizedDescription == "The operation timed out.", "collect-logs timeout message")
+    }
     for (output, code) in [
       ("", 1), (header + complete, 1), (complete, 0), ("@protocol 2\n" + complete, 0),
       ("@kv a b\n" + header + complete, 0), (header + "@notice busy\n" + complete, 0),
@@ -79,11 +105,14 @@ enum SWTORModelTests {
       if case .button(let label, _, _, _, _) = model.snapshot.actions.primary.kind { return label }
       return ""
     }
-    let old = SWTORLauncherModel(resources: directory, version: "26.7.3")
-    try check(title(old) == "Get v0.1.19" && old.snapshot.stage.header == .heading("macOS 27 required"), "floor")
     let suite = UUID().uuidString
     let preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
+    let old = SWTORLauncherModel(resources: directory, version: "26.7.3", preferences: preferences)
+    try check(title(old) == "Get v0.1.19" && old.snapshot.stage.header == .heading("macOS 27 required"), "floor")
+    old.updater.offer("0.4.0")
+    try check(old.snapshot.releases.offeredVersion == nil && old.snapshot.actions.secondary == nil,
+              "unsupported macOS suppresses update offers")
     let model = SWTORLauncherModel(resources: directory, version: "27.0", preferences: preferences)
     for (generation, app, button) in [("none", "missing", "Get SWTOR"), ("none", "/Applications/App.app", "Install"),
                                       ("legacy", "/Applications/App.app", "Upgrade to " + SWTORApp.version),
@@ -114,23 +143,87 @@ enum SWTORModelTests {
     let passed = Handoff.Receipt.read(receiptFile, since: now.addingTimeInterval(-1))
     try check(passed == .passed(91) && Handoff.Receipt.read(receiptFile, since: now.addingTimeInterval(10)) == nil,
               "only the current launch receipt counts")
+    let failedReceiptFile = directory.appendingPathComponent("launch-receipt-failed.txt")
+    try "wine_pid=91\nexe=swtor.exe\nverification=failed: components\n"
+      .write(to: failedReceiptFile, atomically: true, encoding: .utf8)
+    try check(Handoff.Receipt.read(failedReceiptFile, since: now.addingTimeInterval(-1)) == .failed("components"),
+              "preserve failure reason from launch receipt")
+    try "wine_pid=91\nexe=swtor.exe\nverification=failed\n"
+      .write(to: failedReceiptFile, atomically: true, encoding: .utf8)
+    try check(Handoff.Receipt.read(failedReceiptFile, since: now.addingTimeInterval(-1)) == .failed(nil),
+              "handle bare verification=failed receipt")
     var launch = Handoff(now: now)
     func waiting(_ offset: Double, official: Bool = false, receipt: Handoff.Receipt? = nil, live: Bool = false) -> Bool {
       launch.waiting(now: now.addingTimeInterval(offset), official: official, receipt: receipt, live: live)
     }
     model.sessionChanged(.init(elapsedText: "", active: false))
-    try check(waiting(45, official: true) && waiting(46) && waiting(53, receipt: passed, live: true),
-              "official launcher to bootstrap to live Wine PID")
+    try check(waiting(45, official: true) && waiting(2400, official: true) && waiting(2405) &&
+              waiting(2410, receipt: passed, live: true),
+              "active official launcher survives >30-min patching into bootstrap and live Wine PID")
     model.play()
     try check(model.job == nil && model.snapshot.stage.status.label == "Starting" && !model.canConfigure &&
               model.shouldPostponeRelaunch && title(model).isEmpty, "no Play during startup")
-    model.sessionChanged(.init(elapsedText: "00:00:00"))
-    try check(title(model) == "Show Game", "running after discovery")
+    let sessionOrigin = now.addingTimeInterval(-12)
+    model.handleSessionEvent(.running(start: sessionOrigin, targetTitle: "Star Wars: The Old Republic"))
+    try check(title(model) == "Show Game" && model.sessionStart == sessionOrigin &&
+              model.sessionTargetTitle == "Star Wars: The Old Republic", "running after discovery")
+    var steadyTicks = 0
+    let tickWatch = model.objectWillChange.sink { _ in steadyTicks += 1 }
+    model.handleSessionEvent(.running(start: sessionOrigin, targetTitle: "Star Wars: The Old Republic"))
+    if let currentSession = model.snapshot.stage.session {
+      model.sessionChanged(currentSession, start: sessionOrigin, targetTitle: "Star Wars: The Old Republic")
+    }
+    try await Task.sleep(for: .milliseconds(120))
+    tickWatch.cancel()
+    try check(steadyTicks == 0, "zero objectWillChange ticks during steady-state running session")
     model.sessionChanged(nil)
     await model.refreshTask?.value
-    try check(title(model) == "Play" && !waiting(54, receipt: passed) && !waiting(55, receipt: .failed) &&
-              !waiting(67) && !waiting(1801, official: true) && !waiting(1801, receipt: passed, live: true),
-              "release on exit, failure and timeout")
+    try check(title(model) == "Play" && !waiting(2411, receipt: passed) &&
+              !waiting(2412, official: true, receipt: .failed("components")) && waiting(2413) && !waiting(2434),
+              "release on exit, failed receipt and post-official 20s bootstrap timeout")
+    var tracker = SWTORSessionTracker()
+    let officialStart = now
+    let gameStart = now.addingTimeInterval(1500)
+    try check(tracker.apply(action: .official, pid: 400, kind: .official, launchDate: officialStart,
+                            title: "Official Launcher", now: now) ==
+              .running(start: officialStart, targetTitle: "Official Launcher"), "track external official launcher")
+    tracker.clearDeadTargetIfNeeded(alive: false)
+    try check(tracker.active == nil, "clear dead official target during handoff")
+    try check(tracker.apply(action: .game, pid: 500, kind: .game, launchDate: gameStart,
+                            title: "Star Wars: The Old Republic", now: gameStart) ==
+              .running(start: gameStart, targetTitle: "Star Wars: The Old Republic"),
+              "external official->game promotion resets start to game launchDate")
+    try check(tracker.apply(action: .game, pid: 500, kind: .game, launchDate: gameStart,
+                            title: "Star Wars: The Old Republic", now: gameStart.addingTimeInterval(5)) == nil,
+              "steady-state game refresh emits zero events")
+    var closedTracker = SWTORSessionTracker()
+    try check(closedTracker.apply(action: .official, pid: 401, kind: .official, launchDate: officialStart,
+                                  title: "Official Launcher", now: officialStart) ==
+              .running(start: officialStart, targetTitle: "Official Launcher"),
+              "track external official launcher before close")
+    closedTracker.clearDeadTargetIfNeeded(alive: false)
+    try check(closedTracker.apply(action: .keep, pid: nil, kind: nil, launchDate: nil,
+                                  title: nil, now: officialStart.addingTimeInterval(1)) == nil &&
+              closedTracker.apply(action: nil, pid: nil, kind: nil, launchDate: nil,
+                                  title: nil, now: officialStart.addingTimeInterval(22)) == .ended &&
+              closedTracker.apply(action: nil, pid: nil, kind: nil, launchDate: nil,
+                                  title: nil, now: officialStart.addingTimeInterval(25)) == nil,
+              "closing external official launcher emits ended once after bootstrap timeout")
+    model.handleSessionEvent(.failed(Handoff.failureMessage(for: "components")))
+    try check(model.snapshot.stage.status.label == "Launch failed" && title(model) == "Repair Engine" &&
+              (model.snapshot.stage.bodyText?.contains("components") == true),
+              "handoff failure surfaces launch verification reason")
+    model.refresh(interactive: true)
+    await model.job?.value
+    var procBuf = [UInt8]()
+    var argcVal: Int32 = 4
+    withUnsafeBytes(of: &argcVal) { procBuf.append(contentsOf: $0) }
+    procBuf.append(contentsOf: "/engine-arm64/bin/wine64-preloader\0\0\0".utf8)
+    procBuf.append(contentsOf: "wine64-preloader\0C:\\game\\swtor.exe\0-set\0username\0".utf8)
+    procBuf.append(contentsOf: "OTHER=1\0WINEPREFIX=/Users/test/prefix-arm64\0".utf8)
+    let parsedProc = SWTORSessionMonitor.parseProcArgs2(procBuf)
+    try check(parsedProc?.name == "C:\\game\\swtor.exe" && parsedProc?.prefix == "/Users/test/prefix-arm64",
+              "KERN_PROCARGS2 inspects all argv entries and preserves WINEPREFIX")
     var session = SWTORSessionState(handoff: Handoff(now: now))
     func step(_ offset: Double, official: Bool = false, receipt: Handoff.Receipt? = nil,
               live: Bool = false, game: SWTORSessionState.Game? = nil) -> SWTORSessionState.Action? {
@@ -151,12 +244,20 @@ enum SWTORModelTests {
     try check(step(1, official: true) == .official && step(2) == .keep && step(3, official: true) == .official &&
               session.handoff != nil && !session.finishOnShow && step(4) == .keep,
               "showing the official launcher preserves the handoff")
-    for failure in [nil, Handoff.Receipt.failed, passed] {
+    for failure in [nil, passed] as [Handoff.Receipt?] {
       session = SWTORSessionState()
       try check(step(1, official: true) == .official && step(2) == .keep &&
                 step(failure == nil ? 22 : 3, receipt: failure) == nil && session.handoff == nil,
-                "release an external session on close, failed verification or dead Wine")
+                "release an external session on close or dead Wine")
     }
+    session = SWTORSessionState()
+    try check(step(1, official: true) == .official && step(2) == .keep &&
+              step(3, receipt: .failed("DXVK_CONFIG")) == .failed("DXVK_CONFIG") && session.handoff == nil,
+              "preserve failure reason on failed verification")
+    session = SWTORSessionState(handoff: Handoff(now: now))
+    try check(step(1, official: true) == .keep &&
+              step(2, official: true, receipt: .failed("components")) == .failed("components") && session.handoff == nil,
+              "failed receipt stays distinct from lingering official launcher")
     session = SWTORSessionState(handoff: Handoff(now: now))
     try check(step(1) == .keep && step(21, game: .accessory) == .game && session.handoff == nil,
               "hand an accessory game directly to Running when the grace period expires")
@@ -197,7 +298,7 @@ enum SWTORModelTests {
       try check(!yieldFocus(.launcher), "no focus bounce after game activation or switching away")
     }
 
-    let shaderModel = SWTORLauncherModel(resources: directory, version: "27")
+    let shaderModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
     shaderModel.refresh()
     await shaderModel.job?.value
     try """
@@ -283,8 +384,8 @@ enum SWTORModelTests {
     try check(model.updater.postpone { resumed += 1 }, "Sparkle deferred")
     model.play()
     await model.job?.value
-    try check(try calls() == ["settings-set metalfx performance", "settings-set renderer dx12", "settings-set renderer dx9",
-                              "settings-set vsync 0", "prepare-play"], "Play follows ordered saves")
+    try check(try calls() == ["settings-set metalfx performance", "settings-set vsync 0", "prepare-play"],
+              "Play follows coalesced ordered saves")
     try check(model.values["renderer"] == "dx9" && model.values["vsync"] == "0" && resumed == 1 &&
               !model.shouldPostponeRelaunch, "latest edits and one idle resume")
     model.snapshot.modal?.onDismiss()
@@ -318,24 +419,33 @@ enum SWTORModelTests {
     try FileManager.default.removeItem(at: directory.appendingPathComponent("backend/unreadable"))
 
     model.refresh()
-    try check(model.refreshTask != nil && model.job == nil && model.canConfigure && title(model) == "Play",
-              "quiet reactivation")
+    try check(model.refreshTask != nil && model.job == nil && model.canConfigure && title(model) == "Play" &&
+              model.shouldPostponeRelaunch && model.updater.shouldPostponeRelaunch,
+              "quiet reactivation postpones relaunch while refresh is active")
     model.set("renderer", "dx12")
     resumed = 0
-    try check(model.updater.postpone { resumed += 1 }, "session handoff deferred")
+    try check(model.updater.postpone(version: "0.4.0") { resumed += 1 }, "session handoff deferred")
+    try check(model.waitingVersion == "0.4.0", "waitingVersion publishes immediately without clock ticks")
     model.sessionChanged(.init(elapsedText: "00:00:01"))
     _ = await model.saveTask?.value
     await model.refreshTask?.value
     model.set("renderer", "dx9")
     try check(model.job == nil && model.values["renderer"] == "dx12" && !model.canConfigure &&
-              model.snapshot.stage.session?.active == true && title(model) == "Show Game" &&
+              model.snapshot.stage.status.label == "Restart pending" && title(model) == "Show Game" &&
               model.updater.shouldPostponeRelaunch && resumed == 0, "active session")
+    let callsBeforeShowGame = try calls()
     model.play()
-    model.sessionChanged(nil)
-    try check(resumed == 0, "handoff hold")
-    await model.job?.value
-    try check(model.snapshot.stage.bodyText == "Target exited" && title(model) == "Try Again", "Show Game rechecks prepare-play")
-    try check(!model.updater.shouldPostponeRelaunch && resumed == 1, "idle resumes once")
+    try check(model.job == nil, "Play is ignored during an active session")
+    model.showGame()
+    try check(model.job == nil && model.snapshot.modal?.title == "Game closed" &&
+              model.snapshot.stage.session == nil, "Show Game on stale target never starts a launch job")
+    model.snapshot.modal?.onDismiss()
+    await model.refreshTask?.value
+    let callsAfterShowGame = try calls()
+    let addedCalls = Array(callsAfterShowGame.dropFirst(callsBeforeShowGame.count))
+    try check(!addedCalls.contains("prepare-play"), "Show Game stale target calls prepare-play 0 times")
+    try check(title(model) == "Play" && !model.updater.shouldPostponeRelaunch && model.waitingVersion == nil && resumed == 1,
+              "idle resumes once after Show Game rescan")
 
     func logPhase() -> LauncherRowActionPhase? {
       let rows = model.snapshot.settings.tabs.flatMap { $0.sections }.flatMap { $0.rows }
@@ -486,6 +596,8 @@ enum SWTORModelTests {
     try check(demo.job == nil && demo.refreshTask == nil && demo.saveTask == nil && (try calls()) == beforeDebug,
               "no real backend, settings or archive jobs in Debug Flows")
 
+    model.set("renderer", "dx12")
+    _ = await model.saveTask?.value
     func overlayRows() -> [String]? {
       model.snapshot.settings.tabs[0].sections.first { $0.id == "overlay" }?.rows.map { $0.id }
     }
@@ -510,8 +622,8 @@ enum SWTORModelTests {
     model.setOverlayLine("gpu", enabled: false)
     try check(overlayRows()?.count == 4 && model.overlayLines == ["gpu"], "keep at least one overlay line")
     _ = await model.saveTask?.value
-    try check(try calls().suffix(3) == ["settings-set overlay_lines fps", "settings-set overlay_lines fps,gpu",
-                                      "settings-set overlay_lines gpu"], "queued overlay edits")
+    try check(try calls().suffix(2) == ["settings-set overlay 1", "settings-set overlay_lines gpu"],
+              "coalesced overlay edits")
 
     try """
     cd "${0%/*}" || exit 1
@@ -530,7 +642,7 @@ enum SWTORModelTests {
                  "game_mode": "0", "metal_hud": "1", "physical_keyboard": "0", "mouse_look_speed": "2",
                  "cursor_size": "2", "debug_logging": "1", "overlay": "0", "overlay_lines": "fps,draws",
                  "overlay_position": "bottom-center", "overlay_x": "-4096", "overlay_y": "4096"]
-    let writer = SWTORLauncherModel(resources: directory, version: "27")
+    let writer = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
     try "@kv renderer dx9\n".write(to: directory.appendingPathComponent("backend/settings"), atomically: true, encoding: .utf8)
     writer.refresh()
     await writer.job?.value
@@ -540,16 +652,267 @@ enum SWTORModelTests {
     try check(writer.values == saved && writer.snapshot.stage.status.label == "Repair complete",
               "all settings survive repair and reload")
 
-    try "echo '@protocol 1'; test \"$1\" = repair || exit 1; echo '@done'".write(to: script, atomically: true, encoding: .utf8)
-    writer.change("repair", label: "Repairing")
-    await writer.job?.value
-    guard case .button("Try Again", _, _, true, let retry) = writer.snapshot.actions.primary.kind else {
-      throw SWTORFailure("No retry after status read failed")
+    let reloadCases: [(command: String, label: String, generation: String, legacy: String)] = [
+      ("install", "Installing", "none", "0"),
+      ("migrate", "Upgrading", "legacy", "1"),
+      ("repair", "Repairing", "arm64", "0"),
+      ("reset-prefix", "Reset Prefix", "arm64", "0"),
+      ("rollback", "Roll back to 0.1.x", "arm64", "1"),
+      ("uninstall", "Uninstall", "arm64", "0"),
+    ]
+    for item in reloadCases {
+      let opLog = directory.appendingPathComponent("backend/op-\(item.command).log")
+      try? FileManager.default.removeItem(at: opLog)
+      try """
+      echo '@protocol 1'
+      case "$1" in
+        status) echo '@kv generation \(item.generation)'; echo '@kv official_app /Applications/App.app'; echo '@kv legacy \(item.legacy)' ;;
+        settings-get) echo '@kv renderer dx9'; echo '@kv vsync 1'; echo '@kv fps_limit 0' ;;
+        *) exit 1 ;;
+      esac
+      echo '@done'
+      """.write(to: script, atomically: true, encoding: .utf8)
+      let opModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+      opModel.refresh()
+      await opModel.job?.value
+      try """
+      echo '@protocol 1'
+      echo "$1" >>"\(opLog.path)"
+      test "$1" = "\(item.command)" || exit 1
+      echo '@done'
+      """.write(to: script, atomically: true, encoding: .utf8)
+      opModel.change(item.command, label: item.label)
+      await opModel.job?.value
+      guard opModel.snapshot.stage.status.label == "Setup",
+            opModel.snapshot.stage.header == .heading("Check installation"),
+            opModel.snapshot.modal == nil,
+            case .button("Check Again", _, _, true, let retry) = opModel.snapshot.actions.primary.kind else {
+        throw SWTORFailure("Post-command reload failure did not route to Check Again for \(item.command)")
+      }
+      retry()
+      try check(opModel.job != nil && opModel.snapshot.stage.status.label == "Checking installation",
+                "Check Again gives immediate checking feedback for \(item.command)")
+      await opModel.job?.value
+      let recorded = try String(contentsOf: opLog, encoding: .utf8).split(whereSeparator: \.isNewline).map(String.init)
+      try check(recorded.filter { $0 == item.command }.count == 1,
+                "Check Again never re-runs \(item.command)")
     }
-    retry()
-    try check(writer.job != nil && writer.snapshot.stage.status.label == "Checking installation",
-              "retry checks installation after a successful repair with unreadable status")
-    await writer.job?.value
+
+    try """
+    echo '@protocol 1'
+    case "$1" in
+      status) echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app'; echo '@kv legacy 1' ;;
+      settings-get) echo '@error Invalid settings'; exit 1 ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+    let brokenSettingsModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    brokenSettingsModel.refresh()
+    await brokenSettingsModel.job?.value
+    try check(brokenSettingsModel.canConfigure && brokenSettingsModel.snapshot.stage.status.label == "Settings unreadable" &&
+              title(brokenSettingsModel) == "Check Again" &&
+              brokenSettingsModel.snapshot.actions.secondary?.title == "Maintenance",
+              "settings-get failure keeps arm64 status intact and Maintenance accessible")
+
+    try """
+    echo '@protocol 1'
+    case "$1" in
+      status) echo '@kv generation arm64'; echo '@kv official_app missing' ;;
+      settings-get) echo '@kv renderer dx9' ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+    brokenSettingsModel.refresh(interactive: true)
+    await brokenSettingsModel.job?.value
+    try check(brokenSettingsModel.snapshot.stage.status.label == "Setup required" &&
+              title(brokenSettingsModel) == "Get SWTOR" &&
+              brokenSettingsModel.snapshot.actions.secondary?.title == "Check Again",
+              "missing official app surfaces even when generation is arm64")
+    brokenSettingsModel.snapshot.actions.secondary?.action()
+    try check(brokenSettingsModel.job != nil && brokenSettingsModel.snapshot.stage.status.label == "Checking installation",
+              "explicit Check Again on missing app shows immediate Checking installation")
+    await brokenSettingsModel.job?.value
+
+    for (extraKV, expectedStatus, expectedButton) in [
+      ("echo '@kv engine_sync needs_repair'", "Engine update required", "Repair Engine"),
+      ("echo '@kv engine_sync needs_sync'", "Ready", "Play"),
+      ("echo '@kv hook_state missing'", "Hook missing", "Repair Engine"),
+    ] {
+      try """
+      echo '@protocol 1'
+      case "$1" in
+        status) echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app'; \(extraKV) ;;
+        settings-get) echo '@kv renderer dx9' ;;
+        *) exit 1 ;;
+      esac
+      echo '@done'
+      """.write(to: script, atomically: true, encoding: .utf8)
+      brokenSettingsModel.refresh(interactive: true)
+      await brokenSettingsModel.job?.value
+      try check(brokenSettingsModel.snapshot.stage.status.label == expectedStatus &&
+                title(brokenSettingsModel) == expectedButton, "status key \(expectedStatus)")
+    }
+
+    try """
+    echo '@protocol 1'
+    case "$1" in
+      status) echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app' ;;
+      settings-get) echo '@kv renderer dx9'; echo '@kv vsync 1' ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+    let quietModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    quietModel.refresh()
+    await quietModel.job?.value
+    var quietTicks = 0
+    let quietWatch = quietModel.objectWillChange.sink { _ in quietTicks += 1 }
+    quietModel.refresh()
+    await quietModel.refreshTask?.value
+    quietWatch.cancel()
+    try check(quietTicks == 0, "unchanged quiet refresh emits 0 objectWillChange notifications")
+
+    try "echo '@protocol 1'; echo '@error Transient glitch'; exit 1\n".write(to: script, atomically: true, encoding: .utf8)
+    quietModel.refresh()
+    await quietModel.refreshTask?.value
+    try check(title(quietModel) == "Play" && quietModel.canConfigure,
+              "transient background refresh failure keeps last-known status intact")
+
+    try """
+    echo '@protocol 1'
+    case "$1" in
+      status) echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app' ;;
+      settings-get) echo '@error Transient settings timeout'; exit 1 ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+    quietModel.refresh()
+    await quietModel.refreshTask?.value
+    try check(title(quietModel) == "Play" && quietModel.canConfigure && quietModel.values["renderer"] == "dx9",
+              "transient background settings-get failure keeps Ready and loaded values intact")
+
+    try """
+    echo '@protocol 1'
+    sleep 0.12
+    case "$1" in
+      status) echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app' ;;
+      settings-get) echo '@kv renderer dx9'; echo '@kv vsync 1' ;;
+      settings-set|repair) ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+    var refreshResumed = 0
+    quietModel.refresh()
+    try check(quietModel.updater.postpone(version: "0.4.1") { refreshResumed += 1 },
+              "postpone relaunch during active quiet refresh")
+    quietModel.set("vsync", "0")
+    try check(refreshResumed == 0 && quietModel.updater.shouldPostponeRelaunch,
+              "cancelling refresh for set does not release postponed relaunch early")
+    _ = await quietModel.saveTask?.value
+    try check(refreshResumed == 1, "postponed relaunch runs once after save finishes")
+
+    refreshResumed = 0
+    quietModel.refresh()
+    try check(quietModel.updater.postpone(version: "0.4.1") { refreshResumed += 1 },
+              "postpone relaunch during refresh before change")
+    quietModel.change("repair", label: "Repairing")
+    try check(refreshResumed == 0 && quietModel.updater.shouldPostponeRelaunch,
+              "cancelling refresh for change does not release postponed relaunch early")
+    await quietModel.job?.value
+    try check(refreshResumed == 1, "postponed relaunch runs once after change finishes")
+
+    refreshResumed = 0
+    quietModel.refresh()
+    try check(quietModel.updater.postpone(version: "0.4.1") { refreshResumed += 1 },
+              "postpone relaunch during refresh before session")
+    quietModel.sessionChanged(.init(elapsedText: "00:00:01"))
+    try check(refreshResumed == 0 && quietModel.updater.shouldPostponeRelaunch,
+              "cancelling refresh for sessionChanged does not release postponed relaunch early")
+    quietModel.sessionChanged(nil)
+    await quietModel.refreshTask?.value
+    try check(refreshResumed == 1, "postponed relaunch runs once after session and rescan finish")
+
+    try """
+    echo '@protocol 1'
+    sleep 0.15
+    case "$1" in
+      status) echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app'; echo '@kv hook_state missing' ;;
+      settings-get) echo '@kv renderer dx9' ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+    quietModel.refresh()
+    let firstRefresh = quietModel.refreshTask
+    firstRefresh?.cancel()
+    quietModel.refresh()
+    let secondRefresh = quietModel.refreshTask
+    try check(secondRefresh != nil, "follow-up refresh is not dropped after cancelling an older refresh")
+    await firstRefresh?.value
+    await secondRefresh?.value
+    try check(quietModel.snapshot.stage.status.label == "Hook missing" && quietModel.refreshTask == nil,
+              "follow-up refresh completes and clears refreshTask cleanly")
+
+    quietModel.terminating = true
+    try check(quietModel.shouldPostponeRelaunch && quietModel.updater.shouldPostponeRelaunch,
+              "terminating postpones Sparkle relaunch")
+    quietModel.terminating = false
+    try check(!quietModel.shouldPostponeRelaunch && !quietModel.updater.shouldPostponeRelaunch,
+              "clearing terminating releases relaunch postponement")
+
+    try """
+    echo '@protocol 1'
+    case "$1" in
+      status) echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app' ;;
+      settings-get) echo '@kv renderer dx9'; echo '@kv fps_limit 0' ;;
+      settings-set)
+        if [ "$2" = fps_limit ] && [ "$3" = 120 ]; then
+          sleep 0.2
+          echo '@error Superseded write failed'
+        fi ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+    let editModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    editModel.refresh()
+    await editModel.job?.value
+    editModel.set("fps_limit", "120")
+    try await Task.sleep(for: .milliseconds(25))
+    editModel.set("fps_limit", "60")
+    guard let editSave = editModel.saveTask else { throw SWTORFailure("Missing superseded save task") }
+    try check(await editModel.canTerminate(after: editSave) && editModel.snapshot.modal == nil &&
+              editModel.values["fps_limit"] == "60", "superseded edit error does not fail Quit")
+
+    let animSuite = UUID().uuidString
+    let animPrefs = UserDefaults(suiteName: animSuite)!
+    defer { animPrefs.removePersistentDomain(forName: animSuite) }
+    let animModel = SWTORLauncherModel(resources: directory, version: "27", preferences: animPrefs)
+    try check(animModel.animations == true, "animations default on in clean preferences")
+    animModel.animations = false
+    let animRestored = SWTORLauncherModel(resources: directory, version: "27", preferences: animPrefs)
+    let animOther = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    try check(!animRestored.animations && animOther.animations,
+              "animations persistence stays isolated to injected UserDefaults")
+
+    let rcUpdater = SWTORUpdater(version: "1.0.0-rc.1", channel: "dev", defaults: animPrefs)
+    let devUpdater = SWTORUpdater(version: "0.3.0-dev.1", channel: "dev", defaults: animPrefs)
+    let relUpdater = SWTORUpdater(version: "1.0.0", channel: "release", defaults: animPrefs)
+    try check(!rcUpdater.development && rcUpdater.releaseCandidate &&
+              devUpdater.development && !devUpdater.releaseCandidate &&
+              !relUpdater.development && !relUpdater.releaseCandidate,
+              "RC builds participate in automatic checks while dev builds stay isolated")
+    var offeredVersions = [String?]()
+    rcUpdater.offer = { offeredVersions.append($0) }
+    rcUpdater.handleShowingUpdate(true, version: "1.0.0")
+    rcUpdater.handleShowingUpdate(false, version: "1.0.0")
+    try check(offeredVersions == ["1.0.0"],
+              "manual update check does not mutate stage behind Sparkle dialog")
+
     let pending = SWTORLauncherModel.preview(.later)
     try check(pending.snapshot.stage.status.label == "Restart pending" && title(pending) == "Show Game" &&
               pending.snapshot.actions.secondary == nil, "no second update offer while waiting")

@@ -2,19 +2,46 @@ import AppKit
 
 @MainActor
 final class SWTORSessionMonitor: NSObject {
+  struct ProcInfo: Equatable, Sendable {
+    let name: String?
+    let prefix: String?
+  }
+
+  private struct AppCandidate: Sendable {
+    let pid: pid_t
+    let bundleID: String?
+    let executablePath: String?
+    let bundleName: String?
+    let isRegular: Bool
+    let isKnownOfficial: Bool
+  }
+
+  private struct ScanResult: Sendable {
+    let gamePID: pid_t?
+    let gamePrefix: String?
+    let officialPID: pid_t?
+    let receipt: SWTORHandoff.Receipt?
+    let receiptModified: Date?
+    let wineLive: Bool
+  }
+
   private var applications: NSKeyValueObservation?
-  private var clock: Task<Void, Never>?
-  private var start: Date?
   private var target: NSRunningApplication?
   private var session = SWTORSessionState()
+  private var tracker = SWTORSessionTracker()
   private(set) var focusGeneration = 0
   private var poll: Task<Void, Never>?
+  private var scanTask: Task<Void, Never>?
+  private var scanGeneration: UInt64 = 0
+  private var launchAttempt: UInt64 = 0
   private var official: NSRunningApplication?
+  private var lastReportedFailureReceiptDate: Date?
+  private var failedOfficialPID: pid_t?
   private let prefix = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Application Support/SWTOR on Mac/prefix-arm64")
   private let receipt = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Logs/SWTOR on Mac/launch-receipt.txt")
-  var changed: (LauncherSessionBlock?) -> Void = { _ in }
+  var onUpdate: (SWTORSessionTracker.Event) -> Void = { _ in }
 
   func observe() {
     guard ProcessInfo.processInfo.environment["SWTOR_ON_MAC_ROOT", default: ""].isEmpty else { return }
@@ -37,29 +64,46 @@ final class SWTORSessionMonitor: NSObject {
 
   deinit {
     poll?.cancel()
-    clock?.cancel()
+    scanTask?.cancel()
     NSWorkspace.shared.notificationCenter.removeObserver(self)
     DistributedNotificationCenter.default().removeObserver(self)
     NotificationCenter.default.removeObserver(self)
   }
 
   func openLauncher(_ url: URL, focus: Int) async throws {
+    launchAttempt &+= 1
+    let attempt = launchAttempt
+    scanGeneration &+= 1
+    scanTask?.cancel()
+    scanTask = nil
+    failedOfficialPID = nil
     session = SWTORSessionState(handoff: .init(now: Date()))
     if focus != focusGeneration { session.handoff?.activated(.other) }
-    changed(.init(elapsedText: "", active: false))
+    if let event = tracker.beginStarting() { onUpdate(event) }
     recordActivation(NSWorkspace.shared.frontmostApplication)
     do {
       let configuration = NSWorkspace.OpenConfiguration()
       configuration.activates = NSApp.isActive && session.handoff?.focusPending == true
       let app = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
-      guard session.handoff != nil else { return }
-      official = app
+      guard attempt == launchAttempt else { return }
+      if alive(app) {
+        official = app
+        if session.handoff == nil, target == nil {
+          var resumed = SWTORHandoff(now: Date())
+          resumed.activated(.other)
+          session = SWTORSessionState(handoff: resumed)
+          if let event = tracker.beginStarting() { onUpdate(event) }
+        }
+      }
+      refresh()
     } catch {
+      guard attempt == launchAttempt else { throw error }
       finishHandoff()
-      if target == nil { changed(nil) }
+      if target == nil, let event = tracker.apply(action: nil, pid: nil, kind: nil, launchDate: nil, title: nil, now: Date()) {
+        onUpdate(event)
+      }
       throw error
     }
-    refresh()
   }
 
   private func pollHandoff() {
@@ -99,14 +143,20 @@ final class SWTORSessionMonitor: NSObject {
   }
 
   private func isOfficial(_ app: NSRunningApplication) -> Bool {
-    app == official || Self.isLauncher(bundleID: app.bundleIdentifier, executable: app.executableURL?.path)
-      || app.bundleURL?.lastPathComponent == "Star Wars - The Old Republic.app"
+    app == official || Self.isOfficialCandidate(bundleID: app.bundleIdentifier,
+                                                executable: app.executableURL?.path,
+                                                bundleName: app.bundleURL?.lastPathComponent)
+  }
+
+  nonisolated private static func isOfficialCandidate(bundleID: String?, executable: String?, bundleName: String?) -> Bool {
+    isLauncher(bundleID: bundleID, executable: executable) || bundleName == "Star Wars - The Old Republic.app"
   }
 
   private func owner(_ app: NSRunningApplication?) -> SWTORHandoff.Owner {
     guard let app else { return .unknown }
     if app == .current { return .launcher }
-    if Self.isGame(app) { return .game }
+    if let target, app == target, tracker.active?.kind == .game { return .game }
+    if Self.isKnownGameBundle(app.bundleIdentifier) || Self.isSwtorExe(app.executableURL?.path ?? "") { return .game }
     return isOfficial(app) ? .official : .other
   }
 
@@ -117,30 +167,137 @@ final class SWTORSessionMonitor: NSObject {
     if session.handoff?.focusPending == false { NSLog("Startup owner=\(front) result=focus released") }
   }
 
+  var isObserving: Bool { applications != nil }
+
   func refresh() {
-    guard applications != nil else { return }
+    _ = startScan()
+  }
+
+  @discardableResult
+  private func startScan() -> Task<Void, Never>? {
+    guard applications != nil else { return nil }
     let workspace = NSWorkspace.shared
-    var launcher = official.flatMap { alive($0) ? $0 : nil }
-    var game: NSRunningApplication?
-    let evidence = session.receiptSince.flatMap { SWTORHandoff.Receipt.read(receipt, since: $0) }
+    let knownOfficialPID = official.flatMap { alive($0) ? $0.processIdentifier : nil }
+    let candidates: [AppCandidate] = workspace.runningApplications.compactMap { app in
+      let pid = app.processIdentifier
+      guard !app.isTerminated, pid > 0 else { return nil }
+      return AppCandidate(
+        pid: pid,
+        bundleID: app.bundleIdentifier,
+        executablePath: app.executableURL?.path,
+        bundleName: app.bundleURL?.lastPathComponent,
+        isRegular: app.activationPolicy == .regular,
+        isKnownOfficial: pid == knownOfficialPID
+      )
+    }
+    let receiptURL = receipt
+    let receiptSince = session.receiptSince
+    let minFailureDate = lastReportedFailureReceiptDate
+    scanGeneration &+= 1
+    let generation = scanGeneration
+    scanTask?.cancel()
+    let task = Task.detached(priority: .userInitiated) {
+      let result = Self.inspectProcesses(
+        candidates: candidates,
+        receiptURL: receiptURL,
+        receiptSince: receiptSince,
+        minFailureDate: minFailureDate
+      )
+      await MainActor.run { [weak self] in
+        self?.applyScan(result, generation: generation)
+      }
+    }
+    scanTask = task
+    return task
+  }
+
+  nonisolated private static func inspectProcesses(
+    candidates: [AppCandidate],
+    receiptURL: URL,
+    receiptSince: Date?,
+    minFailureDate: Date?
+  ) -> ScanResult {
+    var evidence: SWTORHandoff.Receipt?
+    var evidenceDate: Date?
+    if let since = receiptSince, let found = SWTORHandoff.Receipt.readWithDate(receiptURL, since: since) {
+      if found.receipt.isFailed, let minFailureDate, found.modified <= minFailureDate {
+        evidence = nil
+      } else {
+        evidence = found.receipt
+        evidenceDate = found.modified
+      }
+    }
     var winePID: pid_t?
     if case .passed(let pid) = evidence { winePID = pid }
-    for app in workspace.runningApplications where !app.isTerminated {
-      let pid = app.processIdentifier
-      if Self.isGame(app), alive(app) {
-        game = app
-        if app.activationPolicy == .regular { break }
-      } else if pid == winePID, app.activationPolicy == .regular, alive(app) {
-        game = app
-      } else if isOfficial(app), alive(app) { launcher = app }
+    let wineLive = winePID.map { pidAlive($0) } ?? false
+
+    var gamePID: pid_t?
+    var gamePrefix: String?
+    var officialPID: pid_t?
+    for candidate in candidates where pidAlive(candidate.pid) {
+      var cachedInfo: ProcInfo?
+      var loadedInfo = false
+      func procInfo() -> ProcInfo? {
+        if !loadedInfo {
+          cachedInfo = arguments(candidate.pid)
+          loadedInfo = true
+        }
+        return cachedInfo
+      }
+      if isGame(bundleID: candidate.bundleID, executable: candidate.executablePath, argument: procInfo()?.name) {
+        gamePID = candidate.pid
+        gamePrefix = procInfo()?.prefix
+        if candidate.isRegular { break }
+      } else if candidate.pid == winePID, candidate.isRegular {
+        gamePID = candidate.pid
+        gamePrefix = procInfo()?.prefix
+      } else if candidate.isKnownOfficial || isOfficialCandidate(
+        bundleID: candidate.bundleID, executable: candidate.executablePath, bundleName: candidate.bundleName
+      ) {
+        officialPID = candidate.pid
+      }
     }
+    return ScanResult(
+      gamePID: gamePID,
+      gamePrefix: gamePrefix,
+      officialPID: officialPID,
+      receipt: evidence,
+      receiptModified: evidenceDate,
+      wineLive: wineLive
+    )
+  }
+
+  private func applyScan(_ result: ScanResult, generation: UInt64) {
+    guard !Task.isCancelled, scanGeneration == generation else { return }
+    let workspace = NSWorkspace.shared
+    let running = workspace.runningApplications
+    var appsByPID = [pid_t: NSRunningApplication]()
+    appsByPID.reserveCapacity(running.count)
+    for app in running where !app.isTerminated && app.processIdentifier > 0 {
+      appsByPID[app.processIdentifier] = app
+    }
+
+    var launcher = result.officialPID.flatMap { appsByPID[$0] }.flatMap { alive($0) ? $0 : nil }
+      ?? official.flatMap { alive($0) ? $0 : nil }
+    let game = result.gamePID.flatMap { appsByPID[$0] }.flatMap { alive($0) ? $0 : nil }
+
+    if let failedPID = failedOfficialPID {
+      if game != nil || result.receipt != nil || appsByPID[failedPID] == nil {
+        failedOfficialPID = nil
+      } else if launcher?.processIdentifier == failedPID {
+        launcher = nil
+      }
+    }
+
     if game == nil, launcher == nil, let target, alive(target) { return }
     let now = Date()
-    let starting = session.handoff != nil && target == nil
-    let live = winePID.map { kill($0, 0) == 0 || errno == EPERM } ?? false
-    let action = session.refresh(now: now, official: launcher.map { $0.launchDate ?? start ?? now },
-                                 receipt: evidence, live: live,
-                                 game: game.map { $0.activationPolicy == .regular ? .regular : .accessory })
+    let action = session.refresh(
+      now: now,
+      official: launcher.map { $0.launchDate ?? tracker.active?.start ?? now },
+      receipt: result.receipt,
+      live: result.wineLive,
+      game: game.map { $0.activationPolicy == .regular ? .regular : .accessory }
+    )
     if session.handoff != nil {
       official = launcher
       recordActivation(workspace.frontmostApplication)
@@ -148,20 +305,37 @@ final class SWTORSessionMonitor: NSObject {
     } else if poll != nil || official != nil {
       finishHandoff()
     }
+
     switch action {
-    case .keep: return
-    case .official: update(launcher)
+    case .keep:
+      if let target, !alive(target) {
+        self.target = nil
+        tracker.clearDeadTargetIfNeeded(alive: false)
+      }
+      return
+    case .official:
+      guard let launcher else { return }
+      target = launcher
+      let title = launcher.localizedName ?? "Official Launcher"
+      if let event = tracker.apply(action: .official, pid: launcher.processIdentifier, kind: .official,
+                                   launchDate: launcher.launchDate, title: title, now: now) {
+        onUpdate(event)
+      }
     case .game:
       guard let game else { return }
-      update(game)
+      target = game
+      let title = game.localizedName ?? "Star Wars: The Old Republic"
+      if let event = tracker.apply(action: .game, pid: game.processIdentifier, kind: .game,
+                                   launchDate: game.launchDate, title: title, now: now) {
+        onUpdate(event)
+      }
       guard session.handoff != nil else { return }
       if game.isActive { recordActivation(game) }
       if session.handoff?.focusPending == true {
         let pid = game.processIdentifier
-        let path = Self.arguments(pid)?.prefix
         let front = owner(workspace.frontmostApplication)
         if session.handoff?.takeFocus(pid: pid, regularGame: alive(game) && game.activationPolicy == .regular,
-                                      prefix: path, expected: prefix, owner: front, active: NSApp.isActive) == true,
+                                      prefix: result.gamePrefix, expected: prefix, owner: front, active: NSApp.isActive) == true,
            NSApp.isActive {
           NSApp.yieldActivation(to: game)
           let accepted = NSApp.isActive && game.activate(from: .current, options: [])
@@ -169,53 +343,64 @@ final class SWTORSessionMonitor: NSObject {
         }
       }
       if session.handoff?.focusPending == false { finishHandoff() }
+    case .failed(let reason):
+      if let modified = result.receiptModified { lastReportedFailureReceiptDate = modified }
+      failedOfficialPID = launcher?.processIdentifier
+      finishHandoff()
+      target = nil
+      if let event = tracker.apply(action: .failed(reason), pid: nil, kind: nil, launchDate: nil, title: nil, now: now) {
+        onUpdate(event)
+      }
     case nil:
-      update(nil)
-      if starting { changed(nil) }
+      target = nil
+      if let event = tracker.apply(action: nil, pid: nil, kind: nil, launchDate: nil, title: nil, now: now) {
+        onUpdate(event)
+      }
     }
   }
 
   private func alive(_ app: NSRunningApplication) -> Bool {
-    let pid = app.processIdentifier
-    return !app.isTerminated && pid > 0 && (kill(pid, 0) == 0 || errno == EPERM)
+    !app.isTerminated && Self.pidAlive(app.processIdentifier)
+  }
+
+  nonisolated private static func pidAlive(_ pid: pid_t) -> Bool {
+    pid > 0 && (kill(pid, 0) == 0 || errno == EPERM)
+  }
+
+  private func activateTargetIfAlive() -> Bool {
+    guard let app = target, alive(app) else { return false }
+    if session.finishOnShow { finishHandoff() }
+    app.unhide()
+    if NSApp.isActive { NSApp.yieldActivation(to: app) }
+    return app.activate() || alive(app)
   }
 
   func show() -> Bool {
+    if activateTargetIfAlive() { return true }
+    if let target, !alive(target) {
+      self.target = nil
+      tracker.clearDeadTargetIfNeeded(alive: false)
+    }
     refresh()
-    if let app = target, alive(app) {
-      if session.finishOnShow { finishHandoff() }
-      app.unhide()
-      if NSApp.isActive { NSApp.yieldActivation(to: app) }
-      if app.activate() || alive(app) { return true }
-    }
-    if target != nil, session.handoff == nil { refresh() }
-    return session.handoff != nil || target != nil
+    return session.handoff != nil
   }
 
-  func update(_ app: NSRunningApplication?) {
-    target = app
-    if let app {
-      guard start == nil else { return }
-      start = app.launchDate ?? Date()
-      tick()
-      clock = Task { [weak self] in
-        while !Task.isCancelled {
-          do { try await Task.sleep(for: .seconds(1)) } catch { return }
-          guard let self else { return }
-          self.tick()
-        }
-      }
-    } else if start != nil {
-      clock?.cancel()
-      clock = nil
-      start = nil
-      changed(nil)
+  func showOrRescan() async -> Bool {
+    if activateTargetIfAlive() { return true }
+    if let target, !alive(target) {
+      self.target = nil
+      tracker.clearDeadTargetIfNeeded(alive: false)
     }
-  }
-
-  private func tick() {
-    guard let start else { return }
-    changed(.init(elapsedText: SWTORMotion.elapsed(-start.timeIntervalSinceNow)))
+    var pending = startScan()
+    while let task = pending {
+      let awaitedGeneration = scanGeneration
+      await task.value
+      guard !Task.isCancelled else { break }
+      if scanGeneration == awaitedGeneration { break }
+      pending = scanTask
+    }
+    if activateTargetIfAlive() { return true }
+    return session.handoff != nil
   }
 
   nonisolated static func isLauncher(bundleID: String?, executable: String?) -> Bool {
@@ -223,13 +408,12 @@ final class SWTORSessionMonitor: NSObject {
       || executable?.hasSuffix("/Star Wars - The Old Republic Launcher") == true
   }
 
-  private static func isGame(_ app: NSRunningApplication) -> Bool {
-    isGame(bundleID: app.bundleIdentifier, executable: app.executableURL?.path,
-           argument: arguments(app.processIdentifier)?.name)
+  nonisolated private static func isKnownGameBundle(_ bundleID: String?) -> Bool {
+    bundleID == "cz.jandrly.swtoronmac.swtor" || bundleID == "cz.jandrly.swtoronmac.game"
   }
 
   nonisolated static func isGame(bundleID: String?, executable: String?, argument: @autoclosure () -> String?) -> Bool {
-    if bundleID == "cz.jandrly.swtoronmac.swtor" || bundleID == "cz.jandrly.swtoronmac.game" { return true }
+    if isKnownGameBundle(bundleID) { return true }
     guard let path = executable, !path.isEmpty else { return false }
     if isSwtorExe(path) { return true }
     if path.contains("/winetemp-") {
@@ -247,28 +431,42 @@ final class SWTORSessionMonitor: NSObject {
   }
 
   // KERN_PROCARGS2 packs argc, a padded executable path, argv and the environment.
-  nonisolated static func arguments(_ pid: pid_t) -> (name: String, prefix: String?)? {
-    var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
-    var size = 0
-    guard pid > 0, sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
-    var buf = [UInt8](repeating: 0, count: size)
-    guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0 else { return nil }
+  nonisolated static func parseProcArgs2(_ buf: [UInt8]) -> ProcInfo? {
+    let size = buf.count
+    guard size > MemoryLayout<Int32>.size else { return nil }
     var i = MemoryLayout<Int32>.size
     while i < size, buf[i] != 0 { i += 1 }
     while i < size, buf[i] == 0 { i += 1 }
     let argc = Int(buf.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
     guard argc > 0, argc <= size - i else { return nil }
-    let start = i
-    for _ in 0..<argc {
+    var matchedGame: String?
+    var firstArg: String?
+    for index in 0..<argc {
+      let argStart = i
       while i < size, buf[i] != 0 { i += 1 }
       guard i < size else { return nil }
+      if index == 0 || matchedGame == nil {
+        let arg = String(decoding: buf[argStart..<i], as: UTF8.self)
+        if index == 0 { firstArg = arg }
+        if matchedGame == nil, isSwtorExe(arg) { matchedGame = arg }
+      }
       i += 1
     }
-    let name = String(decoding: buf[start..<i].prefix { $0 != 0 }, as: UTF8.self)
     let key = "WINEPREFIX=".utf8
+    var prefix: String?
     for field in buf[i..<size].split(separator: 0) where field.starts(with: key) {
-      return (name, String(decoding: field.dropFirst(key.count), as: UTF8.self))
+      prefix = String(decoding: field.dropFirst(key.count), as: UTF8.self)
+      break
     }
-    return (name, nil)
+    return ProcInfo(name: matchedGame ?? firstArg, prefix: prefix)
+  }
+
+  nonisolated static func arguments(_ pid: pid_t) -> ProcInfo? {
+    var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+    var size = 0
+    guard pid > 0, sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
+    var buf = [UInt8](repeating: 0, count: size)
+    guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0 else { return nil }
+    return parseProcArgs2(size == buf.count ? buf : Array(buf.prefix(size)))
   }
 }
