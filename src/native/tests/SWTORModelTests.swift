@@ -128,7 +128,46 @@ enum SWTORModelTests {
     model.sessionChanged(nil)
     await model.refreshTask?.value
     try check(title(model) == "Play" && !waiting(54, receipt: passed) && !waiting(55, receipt: .failed) &&
-              !waiting(67) && !waiting(1801, official: true), "release on exit, failure and timeout")
+              !waiting(67) && !waiting(1801, official: true) && !waiting(1801, receipt: passed, live: true),
+              "release on exit, failure and timeout")
+    var session = SWTORSessionState(handoff: Handoff(now: now))
+    func step(_ offset: Double, official: Bool = false, receipt: Handoff.Receipt? = nil,
+              live: Bool = false, game: SWTORSessionState.Game? = nil) -> SWTORSessionState.Action? {
+      session.refresh(now: now.addingTimeInterval(offset), official: official ? now : nil,
+                      receipt: receipt, live: live, game: game)
+    }
+    try check(step(1, official: true) == .keep && step(2) == .keep &&
+              step(7, receipt: passed, live: true) == .keep && step(35, receipt: passed, live: true) == .keep &&
+              step(36, receipt: passed, game: .accessory) == .keep && step(40, receipt: passed, game: .regular) == .game &&
+              session.finishOnShow,
+              "keep Starting through slow Wine startup and accessory promotion")
+    session = SWTORSessionState()
+    try check(step(1, official: true) == .official && step(2) == .keep && session.receiptSince == now &&
+              step(7) == .keep && step(8, receipt: passed, live: true) == .keep &&
+              session.handoff?.focusPending == false && step(36, receipt: passed, game: .regular) == .game,
+              "keep an external session running without claiming focus")
+    session = SWTORSessionState()
+    try check(step(1, official: true) == .official && step(2) == .keep && step(3, official: true) == .official &&
+              session.handoff != nil && !session.finishOnShow && step(4) == .keep,
+              "showing the official launcher preserves the handoff")
+    for failure in [nil, Handoff.Receipt.failed, passed] {
+      session = SWTORSessionState()
+      try check(step(1, official: true) == .official && step(2) == .keep &&
+                step(failure == nil ? 22 : 3, receipt: failure) == nil && session.handoff == nil,
+                "release an external session on close, failed verification or dead Wine")
+    }
+    session = SWTORSessionState(handoff: Handoff(now: now))
+    try check(step(1) == .keep && step(21, game: .accessory) == .game && session.handoff == nil,
+              "hand an accessory game directly to Running when the grace period expires")
+    let engine = "/engine-arm64/bin/wine"
+    for name in ["swtor.exe", "C:\\game\\swtor_RC2.exe"] {
+      try check(SWTORSessionMonitor.isGame(bundleID: nil, executable: engine, argument: name),
+                "identify the game before Wine sets its bundle ID")
+    }
+    try check(!SWTORSessionMonitor.isGame(bundleID: nil, executable: engine, argument: "other.exe") &&
+              !SWTORSessionMonitor.isGame(bundleID: nil, executable: engine + "server", argument: "swtor.exe") &&
+              !SWTORSessionMonitor.isGame(bundleID: nil, executable: "/bin/other", argument: "swtor.exe"),
+              "ignore other Wine clients and unrelated executables")
     let prefix = directory.appendingPathComponent("prefix-arm64")
     let alias = directory.appendingPathComponent("alias")
     try FileManager.default.createDirectory(at: prefix, withIntermediateDirectories: false)
