@@ -112,7 +112,7 @@ check_versions() {
     short=$(sed -n 's|.*<sparkle:shortVersionString>\([^<]*\)</sparkle:shortVersionString>.*|\1|p' "$d/appcast.xml")
     long=$(sed -n 's|.*<sparkle:version>\([^<]*\)</sparkle:version>.*|\1|p' "$d/appcast.xml")
     local prefix=""
-    if [[ $v = 0.3.* ]]; then prefix=0.1.18.1$'\n'; fi
+    case $v in 0.3.*|[1-9].*) prefix=0.1.19$'\n' ;; esac
     [ "$short" = "$prefix$v" ] && [ "$long" = "$prefix$b" ] && ok "the feed names $v (build $b)" ||
       no "the feed names ${short//$'\n'/ } (build ${long//$'\n'/ }), the receipt $v (build $b)"
   elif [ "$c" = release ]; then

@@ -361,10 +361,10 @@ final class SWTORLauncherModel: ObservableObject {
     let play = LauncherPrimaryAction.button("Play", icon: .init("play-fill"), enabled: canConfigure) { self.play() }
     let retryScan = LauncherPrimaryAction.button("Try Again", icon: .init("rotate-cw")) { self.refresh() }
     if !supported {
-      return task("Unsupported macOS", "macOS 27 required", "On macOS 26, use SWTOR on Mac v0.1.18.1.",
-                  .button("Get v0.1.18.1", icon: .init("external-link")) {
+      return task("Unsupported macOS", "macOS 27 required", "On macOS 26, use SWTOR on Mac v0.1.19.",
+                  .button("Get v0.1.19", icon: .init("external-link")) {
         if let debug = self.debug { debug.show(.legacy, animated: false, on: self); return }
-        NSWorkspace.shared.open(URL(string: "https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.18.1")!)
+        NSWorkspace.shared.open(URL(string: "https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.19")!)
       })
     }
     if let previewUpdate { return updateFixture(previewUpdate, play: play, liveProgress: debug?.active == true ? progress : nil) }

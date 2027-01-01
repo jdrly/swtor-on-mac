@@ -73,30 +73,26 @@ fi
 # SWTOR_ON_MAC_VERSION overrides the version for test builds.
 APP_VERSION=${SWTOR_ON_MAC_VERSION:-0.3.0-dev.1}
 
-# Development builds: a version with a prerelease suffix, X.Y.Z-dev.N. They are published only
-# as GitHub pre-releases, never in the appcast. CFBundleShortVersionString is the version as is;
-# CFBundleVersion (what Sparkle compares) is numeric and sorts above the previous release and
-# below X.Y.Z: 0.0.6-dev.N -> 0.0.5.(1000+N), 0.1.0-dev.N -> 0.0.9999.(1000+N),
-# 0.1.1-dev.N -> 0.1.0.(1000+N). Sparkle's standard comparator orders 0.0.5 < 0.0.5.1001 <
-# 0.0.5.1002 < 0.0.6 (and 0.0.6 < 0.0.9999.1001 < 0.1.0 < 0.1.0.1001 < 0.1.1), so a dev build
-# is never offered the previous release again and is offered the public X.Y.Z once that is
-# out. Releases: CFBundleVersion = the version. Any other form (no dev number, two components, a
-# zero-padded number, which bash would read as octal) stops the build: its CFBundleVersion would
-# sort in the wrong place.
+# I keep the suffix in CFBundleShortVersionString. Sparkle compares the numeric
+# CFBundleVersion, so I put dev builds and then release candidates above the
+# previous release, e.g. 1.0.0-rc.1 becomes 0.9999.9999.100001.
 bundle_version() {
-  local v=$1 d='(0|[1-9][0-9]*)' re core n x y z
-  re="^$d\\.$d\\.$d(\\.$d|-dev\\.[1-9][0-9]*)?\$"
-  if ! [[ $v =~ $re ]] || [[ $v = 0.0.0-dev.* ]]; then
-    echo "Unsupported version $v (X.Y.Z, X.Y.Z.W or X.Y.Z-dev.N with N from 1)" >&2; return 1
+  local v=$1 d='(0|[1-9][0-9]*)' re core n=${1##*.} x y z
+  re="^$d\\.$d\\.$d(\\.$d|-(dev|rc)\\.[1-9][0-9]*)?\$"
+  if ! [[ $v =~ $re ]] || [[ $v = 0.0.0-* ]] ||
+     { [[ $v = *-dev.* ]] && ! [ "$n" -lt 99000 ]; }; then
+    echo "Unsupported version $v (X.Y.Z, X.Y.Z.W, X.Y.Z-dev.N with N 1 to 98999 or X.Y.Z-rc.N with N from 1)" >&2; return 1
   fi
   case "$v" in
-    *-dev.*) core=${v%%-*}; n=${v##*-dev.} ;;
+    *-dev.*) n=$((1000 + n)) ;;
+    *-rc.*) n=$((100000 + n)) ;;
     *) echo "$v"; return ;;
   esac
+  core=${v%%-*}
   IFS=. read -r x y z <<<"$core"
-  if [ "$z" -gt 0 ]; then echo "$x.$y.$((z - 1)).$((1000 + n))"
-  elif [ "$y" -gt 0 ]; then echo "$x.$((y - 1)).9999.$((1000 + n))"
-  else echo "$((x - 1)).9999.9999.$((1000 + n))"; fi
+  if [ "$z" -gt 0 ]; then echo "$x.$y.$((z - 1)).$n"
+  elif [ "$y" -gt 0 ]; then echo "$x.$((y - 1)).9999.$n"
+  else echo "$((x - 1)).9999.9999.$n"; fi
 }
 BUNDLE_VERSION=$(bundle_version "$APP_VERSION")
 case "$APP_VERSION" in *-*) CHANNEL=dev ;; *) CHANNEL=release ;; esac

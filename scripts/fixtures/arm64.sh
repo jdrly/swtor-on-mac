@@ -454,10 +454,17 @@ fx_prebuilt_lock() {
   rc=0
   SWTOR_ON_MAC_STANDIN=0 "$d/scripts/release.sh" --no-release >"$d/error" 2>&1 || rc=$?
   check "release refuses a staged stand-in" eval '[ "$rc" = 1 ] && grep -q STANDIN "$d/error"'
-  echo '<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>0.3.0-dev.1</string></dict></plist>' >"$d/dist/SWTOR on Mac.app/Contents/Info.plist"
+  local prerelease
+  for prerelease in 0.3.0-dev.1 1.0.0-rc.1; do
+    echo "<plist version=\"1.0\"><dict><key>CFBundleShortVersionString</key><string>$prerelease</string></dict></plist>" >"$d/dist/SWTOR on Mac.app/Contents/Info.plist"
+    rc=0
+    SWTOR_ON_MAC_KIT_DIR="$src" "$BASH" "$d/scripts/release.sh" --sign-only >"$d/error" 2>&1 || rc=$?
+    check "$prerelease sign-only permits overrides but refuses stand-ins" eval '[ "$rc" = 1 ] && grep -q STANDIN "$d/error"'
+  done
+  rm "$components/STANDIN"
   rc=0
-  SWTOR_ON_MAC_KIT_DIR="$src" "$d/scripts/release.sh" --sign-only >"$d/error" 2>&1 || rc=$?
-  check "dev sign-only permits overrides but refuses stand-ins" eval '[ "$rc" = 1 ] && grep -q STANDIN "$d/error"'
+  SWTOR_ON_MAC_STANDIN=0 RELEASE_NOTES="$d/missing" "$BASH" "$d/scripts/release.sh" --dev --no-release >"$d/error" 2>&1 || rc=$?
+  check "the RC reaches the pre-release notes check" eval '[ "$rc" = 1 ] && grep -q "Missing release notes" "$d/error"'
   echo 'APP_VERSION=${SWTOR_ON_MAC_VERSION:-9.8.7}' >"$d/build.sh"
   rc=0
   SWTOR_ON_MAC_STANDIN=0 "$d/scripts/release.sh" >"$d/error" 2>&1 || rc=$?
@@ -763,9 +770,8 @@ fx_collect_logs_030() {
 }
 
 fx_appcast_030() {
-  local d=$1 signature=fixture pub="" feed=$1/appcast.xml rc=0
+  local d=$1 signature=fixture pub=""
   mkdir -p "$d"
-  printf abc >"$d/SWTOR-on-Mac-0.3.0.dmg"
   if [ "$(uname -s)" = Darwin ]; then
     swift - >"$d/keys" <<'SWIFT'
 import CryptoKit
@@ -777,37 +783,45 @@ SWIFT
     pub=$(head -1 "$d/keys")
     signature=$(tail -1 "$d/keys")
   fi
+  fx_appcast_feed "$d/0.3.0" 0.3.0 "$signature" "$pub"
+  fx_appcast_feed "$d/1.0.0" 1.0.0 "$signature" "$pub"
+}
+
+fx_appcast_feed() {
+  local d=$1 v=$2 signature=$3 pub=$4 feed=$1/appcast.xml rc=0
+  mkdir -p "$d"
+  printf abc >"$d/SWTOR-on-Mac-$v.dmg"
   cat >"$d/current" <<XML
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
 <item>
-<sparkle:version>0.3.0</sparkle:version>
-<sparkle:shortVersionString>0.3.0</sparkle:shortVersionString>
+<sparkle:version>$v</sparkle:version>
+<sparkle:shortVersionString>$v</sparkle:shortVersionString>
 <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-<enclosure url="https://example.org/SWTOR-on-Mac-0.3.0.dmg" length="3" sparkle:edSignature="$signature"/>
+<enclosure url="https://example.org/SWTOR-on-Mac-$v.dmg" length="3" sparkle:edSignature="$signature"/>
 </item>
 </channel></rss>
 XML
   awk -f scripts/insert-legacy-item.awk release-notes/appcast-legacy-0.1.xml "$d/current" >"$feed"
-  check "the old wrapper sees 0.1.18.1" test "$(sed -n 's|.*<sparkle:shortVersionString>\([^<]*\).*|\1|p' "$feed" | head -1)" = 0.1.18.1
+  check "the old wrapper sees 0.1.19" test "$(sed -n 's|.*<sparkle:shortVersionString>\([^<]*\).*|\1|p' "$feed" | head -1)" = 0.1.19
   check "two items with the new floor second" test "$(sed -n 's|.*<sparkle:minimumSystemVersion>\([^<]*\).*|\1|p' "$feed" | paste -sd, -)" = "26.0,27.0"
   local res="$d/SWTOR on Mac.app/Contents/Resources"
   mkdir -p "$res"
-  printf '%s\n' version=0.3.0 build=0.3.0 channel=release >"$res/app.properties"
+  printf '%s\n' "version=$v" "build=$v" channel=release >"$res/app.properties"
   echo 'source unknown' >"$res/VERSIONS"
   scripts/release-receipt.sh write "$d" "$d/current" >/dev/null
-  check "the two-item feed passes receipt verification" scripts/release-receipt.sh verify "$d"
+  check "the two-item $v feed passes receipt verification" scripts/release-receipt.sh verify "$d"
   if [ -n "$pub" ]; then
-    check "only the current DMG needs a local signature check" swift scripts/check-appcast.swift "$feed" "$d" "$pub" --allow-remote-legacy 0.3.0
+    check "only the $v DMG needs a local signature check" swift scripts/check-appcast.swift "$feed" "$d" "$pub" --allow-remote-legacy "$v"
     sed 's/>27.0</>26.0</' "$feed" >"$d/bad.xml"
-    swift scripts/check-appcast.swift "$d/bad.xml" "$d" "$pub" --allow-remote-legacy 0.3.0 >"$d/error" || rc=$?
+    swift scripts/check-appcast.swift "$d/bad.xml" "$d" "$pub" --allow-remote-legacy "$v" >"$d/error" || rc=$?
     check "wrong macOS floor rejected" test "$rc" = 1
     sed 's|<enclosure url="https://example.org|<enclosure xmlns:sparkle="urn:other" url="https://example.org|' "$feed" >"$d/bad.xml"
     rc=0
-    swift scripts/check-appcast.swift "$d/bad.xml" "$d" "$pub" --allow-remote-legacy 0.3.0 >"$d/error" || rc=$?
+    swift scripts/check-appcast.swift "$d/bad.xml" "$d" "$pub" --allow-remote-legacy "$v" >"$d/error" || rc=$?
     check "signature in another namespace rejected" test "$rc" = 1
-    printf xyz >"$d/SWTOR-on-Mac-0.3.0.dmg"
+    printf xyz >"$d/SWTOR-on-Mac-$v.dmg"
     rc=0
-    swift scripts/check-appcast.swift "$feed" "$d" "$pub" --allow-remote-legacy 0.3.0 >"$d/error" || rc=$?
+    swift scripts/check-appcast.swift "$feed" "$d" "$pub" --allow-remote-legacy "$v" >"$d/error" || rc=$?
     check "same-length replacement rejected" test "$rc" = 1
   fi
 }

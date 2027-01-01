@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # oldest first; each sorts above the one before it
 VT_ORDER="0.0.5 0.0.6-dev.1 0.0.6-dev.2 0.0.6 0.1.0-dev.1 0.1.0 0.1.1-dev.1 0.1.1 0.1.5 0.1.5.1
-0.1.6-dev.1 0.1.6 0.1.7 0.1.7.1 0.1.8 0.1.9-dev.1 0.1.9-dev.908 0.1.9-dev.9080 0.1.9 0.1.10-dev.3
-0.1.10-dev.909 0.1.10 0.1.18.1 0.2.0-dev.1 0.2.0 0.3.0-dev.1 0.3.0
-1.0.0-dev.1 1.0.0"
+0.1.6-dev.1 0.1.6 0.1.7 0.1.7.1 0.1.8 0.1.9-dev.1 0.1.9-dev.908 0.1.9-dev.9080 0.1.9-rc.1 0.1.9
+0.1.10-dev.3 0.1.10-dev.909 0.1.10 0.1.18.1 0.2.0-dev.1 0.2.0 0.3.0-dev.1 0.3.0
+1.0.0-dev.1 1.0.0-dev.98999 1.0.0-rc.1 1.0.0-rc.2 1.0.0"
 # version and CFBundleVersion (build.sh's comment)
 VT_MAP="0.0.6-dev.1 0.0.5.1001
 0.1.0-dev.2 0.0.9999.1002
@@ -12,11 +12,15 @@ VT_MAP="0.0.6-dev.1 0.0.5.1001
 0.1.10-dev.3 0.1.9.1003
 0.1.10-dev.909 0.1.9.1909
 0.1.9-dev.9080 0.1.8.10080
+0.1.9-rc.1 0.1.8.100001
 1.0.0-dev.1 0.9999.9999.1001
+1.0.0-dev.98999 0.9999.9999.99999
+1.0.0-rc.1 0.9999.9999.100001
+1.0.0-rc.2 0.9999.9999.100002
 0.1.8 0.1.8
 0.1.7.1 0.1.7.1"
-# versions build.sh refuses (#136: no dev number, a dev number 0, two components, zero-padded)
-VT_REFUSED="0.0.0-dev.1 0.1.5.2-dev.1 0.1.8-rc.1 0.1.8-dev. 0.1.8-dev.0 0.1-dev.1 0.1 0.1.010-dev.1"
+VT_REFUSED="0.0.0-dev.1 0.1.5.2-dev.1 0.1.8-dev. 0.1.8-dev.0 0.1-dev.1 0.1 0.1.010-dev.1
+1.0.0-dev.99000 0.1.8-rc. 0.1.8-rc.0 0.1.8-rc.01 0.0.0-rc.1 0.1.8.1-rc.1 0.1.8-beta.1"
 
 # vt_older <a> <b>: dotted numbers, a before b
 vt_older() {

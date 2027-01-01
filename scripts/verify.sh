@@ -266,7 +266,10 @@ run_docs_checks() {
     for notes in "${TOUCHED_NOTES[@]}"; do
       [ -f "$notes" ] && [ "$notes" != release-notes/README.md ] || continue
       version=$(basename "$notes" .md)
-      case "$version" in *-dev.*) version="$version (development build)" ;; esac
+      case "$version" in
+        *-dev.*) version="$version (development build)" ;;
+        *-rc.*) version="$version (release candidate)" ;;
+      esac
       if [ "$DRY_RUN" = 1 ]; then
         echo "[dry-run] release-notes format check: $notes"
       else

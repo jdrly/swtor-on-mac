@@ -13,6 +13,8 @@ I open **Patch Notes** and **Social** from the top right and **Legal info**
 from the footer. While the game runs, I see the elapsed time and **Show Game**.
 I choose the Dock icon in **Settings > Launcher**. When I quit, the Dock
 returns to the bundle icon. My choice reappears the next time I open the app.
+In **Wallpapers**, just below **App Icon**, I choose from eight built-in
+backdrops. I save that choice locally on this Mac.
 I can turn off the waveform and transitions in that tab or with Reduce Motion
 in macOS.
 

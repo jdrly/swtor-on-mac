@@ -36,18 +36,21 @@ let items = try doc.nodes(forXPath: "/rss/channel/item").compactMap { $0 as? XML
 guard let current = items.last, let version = field(current, "shortVersionString"),
       field(current, "version") == version, items.count == (remote ? 2 : 1),
       args.count != 6 || version == args[5] else { fail("unexpected appcast items or version") }
+let arm64Release = version.range(of: #"^(0\.3|[1-9]\.[0-9]+)\.[0-9]+(\.[0-9]+)?$"#, options: .regularExpression) != nil
 if remote {
+    guard arm64Release else { fail("unexpected current release version") }
     let legacy = items[0]
     let old = try legacy.nodes(forXPath: ".//enclosure").compactMap { $0 as? XMLElement }
-    guard field(legacy, "shortVersionString") == "0.1.18.1", field(legacy, "version") == "0.1.18.1",
+    guard field(legacy, "shortVersionString") == "0.1.19", field(legacy, "version") == "0.1.19",
           field(legacy, "minimumSystemVersion") == "26.0", old.count == 1,
-          old[0].attribute(forName: "url")?.stringValue == "https://github.com/jdrly/swtor-on-mac/releases/download/v0.1.18.1/SWTOR-on-Mac-0.1.18.1.dmg",
-          old[0].attribute(forName: "length")?.stringValue == "22636728",
-          signature(old[0]) == "1zvW674wk2DBS+RVnEXOE+HighLr5tizlkCI01f8YqmhI1nBOiIE1F3GNBdwyq/Pp5Ju0lvxLnfpqgMX83mPBg==",
-          version.hasPrefix("0.3.") else { fail("expected the pinned 0.1.18.1 update first") }
+          old[0].attribute(forName: "url")?.stringValue == "https://github.com/jdrly/swtor-on-mac/releases/download/v0.1.19/SWTOR-on-Mac-0.1.19.dmg",
+          old[0].attribute(forName: "length")?.stringValue == "22782712",
+          signature(old[0]) == "fc/gO5qoSWlaXIIE/3d1XaNfQZTAKLsa2Mr98hLxyz7QLP2ExaAR7gMA6o9p3p/hhKUe2Xz+ySMJh69+aykYDQ==" else {
+        fail("expected the pinned 0.1.19 update first")
+    }
 }
-if version.hasPrefix("0.3.") && field(current, "minimumSystemVersion") != "27.0" {
-    fail("0.3 requires macOS 27.0")
+if arm64Release && field(current, "minimumSystemVersion") != "27.0" {
+    fail("\(version) requires macOS 27.0")
 }
 let full = try current.nodes(forXPath: "./enclosure")
 guard full.count == 1 else { fail("expected one full update") }

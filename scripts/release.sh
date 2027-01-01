@@ -28,7 +28,7 @@
 #                                    GitHub release (local dry runs and update tests)
 #   scripts/release.sh --no-release  sign, notarize, staple and build the feed, without a GitHub
 #                                    release (to look first)
-#   scripts/release.sh --dev         development builds (version X.Y.Z-dev.N, build.sh): sign,
+#   scripts/release.sh --dev         X.Y.Z-dev.N and X.Y.Z-rc.N (build.sh): sign,
 #                                    notarize and staple the DMG, then a GitHub pre-release with
 #                                    the DMG only. No feed: releases/latest (the appcast every
 #                                    install reads) stays on the last release.
@@ -62,7 +62,7 @@ case "$MODE" in
   --dev) dev=1 ;;
   --sign-only)
     version=$(plutil -extract CFBundleShortVersionString raw "$SRC/Contents/Info.plist")
-    case "$version" in *-dev.*) dev=1 ;; esac ;;
+    case "$version" in *-dev.*|*-rc.*) dev=1 ;; esac ;;
   "")
     VERSION=$(sed -n 's/^APP_VERSION=\${SWTOR_ON_MAC_VERSION:-\(.*\)}$/\1/p' build.sh)
     [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){2,3}$ ]] || { echo "Expected a release version in build.sh" >&2; exit 1; }
@@ -93,11 +93,12 @@ ENT="$PWD/src/entitlements"
 if [ -z "$version" ]; then version=$(plutil -extract CFBundleShortVersionString raw "$SRC/Contents/Info.plist"); fi
 if [ -z "$MODE" ] && [ "$version" != "$VERSION" ]; then echo "Candidate version mismatch" >&2; exit 1; fi
 VERSION=$version
-# Development builds never go into a feed or a regular release, and releases are never dev builds.
+# I keep both kinds of pre-release out of the feed.
 case "$VERSION:$MODE" in
-  *-dev.*:--dev|*-dev.*:--sign-only) ;;
-  *-*:*) echo "$VERSION is a development build: use --dev (or --sign-only)" >&2; exit 1 ;;
-  *:--dev) echo "$VERSION is not a development build (X.Y.Z-dev.N)" >&2; exit 1 ;;
+  *-dev.*:--dev|*-dev.*:--sign-only) label="development build" ;;
+  *-rc.*:--dev|*-rc.*:--sign-only) label="release candidate" ;;
+  *-*:*) echo "$VERSION is a pre-release: use --dev (or --sign-only)" >&2; exit 1 ;;
+  *:--dev) echo "$VERSION is not a pre-release (X.Y.Z-dev.N or X.Y.Z-rc.N)" >&2; exit 1 ;;
 esac
 OUT="$RELEASE_DIR/$VERSION"
 UPDATES="$RELEASE_DIR/updates"
@@ -241,7 +242,7 @@ case "$MODE" in
     git branch -r --contains "$head" | grep -q . || { echo "Push $head first" >&2; exit 1; }
     scripts/release-receipt.sh verify "$OUT" --commit "$head" --notes "$NOTES"
     gh release create "v$VERSION" --repo "$REPO" --prerelease --target "$head" \
-      --title "SWTOR on Mac $VERSION (development build)" --notes-file "$NOTES" "$DMG"
+      --title "SWTOR on Mac $VERSION ($label)" --notes-file "$NOTES" "$DMG"
     echo "[release] $DMG ($(du -h "$DMG" | cut -f1)); pre-release v$VERSION"
     exit 0 ;;
 esac

@@ -78,12 +78,20 @@ With Native Fullscreen on I enable `warn+nativefs` for both clients, even with D
 Logging off.
 
 I run `scripts/release.sh --no-release` to prepare the signed candidate. I keep
-0.1.18.1 first in the update feed and set the macOS floor for 0.3 to 27.0.
+0.1.19 first in the update feed for macOS 26. I require macOS 27 for the second
+item (0.3.x or 1.0.x).
 After I test the candidate I record each result with
 `scripts/release-receipt.sh gate release/<version> <name> pass|fail`. I require
 `launcher-renders`, `d9mt-hash-debug`, `migration`, `rollback` and `game-identity`.
 I run `scripts/release.sh` to verify the receipt and create the draft from those
-same files. I keep development builds out of the feed with `--dev --no-release`.
+same files.
+
+I use `scripts/release.sh --dev` for both development builds (`X.Y.Z-dev.N`) and
+release candidates (`X.Y.Z-rc.N`). I publish only the signed, notarized and stapled
+DMG as a GitHub pre-release. I add `--no-release` to keep it local. Neither goes
+into the feed. I start both counters at 1 and stop development builds at 98999.
+Sparkle orders `1.0.0-dev.1` (build `0.9999.9999.1001`) before `1.0.0-rc.1`
+(build `0.9999.9999.100001`) and both before `1.0.0`.
 
 ## How I built 0.1.x
 

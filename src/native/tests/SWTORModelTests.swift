@@ -79,7 +79,7 @@ enum SWTORModelTests {
       return ""
     }
     let old = SWTORLauncherModel(resources: directory, version: "26.7.3")
-    try check(title(old) == "Get v0.1.18.1" && old.snapshot.stage.header == .heading("macOS 27 required"), "floor")
+    try check(title(old) == "Get v0.1.19" && old.snapshot.stage.header == .heading("macOS 27 required"), "floor")
     let suite = UUID().uuidString
     let preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
