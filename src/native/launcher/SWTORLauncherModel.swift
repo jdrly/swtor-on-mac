@@ -11,6 +11,60 @@ enum LauncherOperation: Equatable, Sendable {
   case rollingBack
   case uninstalling
   case collectingLogs
+
+  struct QuitAlert: Equatable, Sendable {
+    let messageText: String
+    let informativeText: String
+    let canCancel: Bool
+  }
+
+  var canCancelOnQuit: Bool {
+    switch self {
+    case .checking, .collectingLogs: true
+    case .starting, .installing, .upgrading, .repairing, .resettingPrefix, .rollingBack, .uninstalling: false
+    }
+  }
+
+  var quitAlert: QuitAlert {
+    switch self {
+    case .checking:
+      .init(messageText: "Checking your setup",
+            informativeText: "SWTOR on Mac is still checking your installation. Wait for it to finish, or cancel and quit.",
+            canCancel: true)
+    case .collectingLogs:
+      .init(messageText: "Collecting logs",
+            informativeText: "Log collection is still in progress. Wait for it to finish, or cancel it and quit.",
+            canCancel: true)
+    case .starting:
+      .init(messageText: "Starting the game",
+            informativeText: "Wait for the game launch check to finish before quitting.",
+            canCancel: false)
+    case .installing:
+      .init(messageText: "Installing SWTOR on Mac",
+            informativeText: "Wait for installation to finish before quitting so your installation stays intact.",
+            canCancel: false)
+    case .upgrading:
+      .init(messageText: "Upgrading SWTOR on Mac",
+            informativeText: "Wait for the upgrade to finish before quitting so your installation stays intact.",
+            canCancel: false)
+    case .repairing:
+      .init(messageText: "Repairing the engine",
+            informativeText: "Wait for the repair to finish before quitting so your installation stays intact.",
+            canCancel: false)
+    case .resettingPrefix:
+      .init(messageText: "Resetting the game environment",
+            informativeText: "Wait for the reset to finish before quitting so your installation stays intact.",
+            canCancel: false)
+    case .rollingBack:
+      .init(messageText: "Rolling back to 0.1.x",
+            informativeText: "Wait for the rollback to finish before quitting so your installation stays intact.",
+            canCancel: false)
+    case .uninstalling:
+      .init(messageText: "Uninstalling SWTOR on Mac",
+            informativeText: "Wait for uninstall to finish before quitting so the official launcher is restored cleanly.",
+            canCancel: false)
+    }
+  }
 }
 
 @MainActor
@@ -72,6 +126,8 @@ final class SWTORLauncherModel: ObservableObject {
     }
   }
 
+  var activeOperation: LauncherOperation? { busy }
+  var isSupportedMacOS: Bool { supported }
   var shouldPostponeRelaunch: Bool {
     busy != nil || session != nil || saveTask != nil || refreshTask != nil || terminating
   }
@@ -273,6 +329,7 @@ final class SWTORLauncherModel: ObservableObject {
       }
       if let saveTask, !(await saveTask.value) { return }
       do { try await work() }
+      catch is CancellationError { return }
       catch {
         let message = error.localizedDescription
         switch operation {
@@ -467,13 +524,23 @@ final class SWTORLauncherModel: ObservableObject {
     if let confirmation {
       let dismiss: @MainActor () -> Void = { [weak self] in self?.modal = nil }
       let title: String
+      let primaryTitle: String
       switch command {
-      case "uninstall": title = "Uninstall SWTOR on Mac?"
-      case "reset-prefix": title = "Reset prefix?"
-      default: title = label + "?"
+      case "uninstall":
+        title = "Uninstall SWTOR on Mac?"
+        primaryTitle = label
+      case "reset-prefix":
+        title = "Reset Game Environment?"
+        primaryTitle = "Reset Game Environment"
+      case "rollback":
+        title = label + "?"
+        primaryTitle = "Roll back"
+      default:
+        title = label + "?"
+        primaryTitle = label
       }
       modal = .init(id: command, title: title, body: .message(confirmation),
-                    primaryAction: .init(title: command == "rollback" ? "Roll back" : label, role: .destructive) { [weak self] in
+                    primaryAction: .init(title: primaryTitle, role: .destructive) { [weak self] in
                       dismiss()
                       self?.change(command, label: label)
                     }, secondaryAction: .init(title: "Cancel", role: .secondary, action: dismiss),
@@ -614,7 +681,29 @@ final class SWTORLauncherModel: ObservableObject {
   }
 
   var snapshot: LauncherSnapshot {
-    let (stage, bar) = stageAndActions
+    let (rawStage, bar) = stageAndActions
+    let stage: LauncherStageState
+    if collectingLogs {
+      stage = LauncherStageState(
+        status: .init(indicator: .spinner, label: "Collecting logs…", tone: .accent),
+        header: rawStage.header,
+        headline: rawStage.headline,
+        bodyText: rawStage.bodyText,
+        bodyTone: rawStage.bodyTone,
+        footnoteText: rawStage.footnoteText,
+        summaryChips: rawStage.summaryChips,
+        sourceCards: rawStage.sourceCards,
+        commandBox: rawStage.commandBox,
+        fileChecks: rawStage.fileChecks,
+        progress: rawStage.progress,
+        session: rawStage.session,
+        inlinePill: rawStage.inlinePill,
+        pinnedContent: rawStage.pinnedContent,
+        customContent: rawStage.customContent
+      )
+    } else {
+      stage = rawStage
+    }
     let activeOffer = supported ? offeredVersion : nil
     let actions = LauncherActionBar(
       primary: bar.primary,
@@ -835,7 +924,6 @@ extension SWTORLauncherModel {
       ])
     case .running, .runningSettings:
       model.session = .init(elapsedText: "01:24:36")
-      model.sessionStart = Date().addingTimeInterval(-5076)
       if preview == .runningSettings { model.openSettings() }
     case .blocked: model.result = .blocked("Repair the engine before trying again.")
     case .graphics, .input, .maintenance: model.openSettings(tab: preview.rawValue)
