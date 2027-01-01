@@ -25,7 +25,10 @@ fx_stage_diff() {
       ./Contents/Resources/helpers/hold-launcher|\
       ./Contents/Resources/Assets.car|./Contents/Resources/AppIcon.icns|\
       ./Contents/Resources/Art/dock-republic.icns|./Contents/Resources/Art/dock-revan.icns|\
-      ./Contents/Resources/Art/dock-malgus.icns|./Contents/Resources/Art/dock-jadus.icns) ;;
+      ./Contents/Resources/Art/dock-malgus.icns|./Contents/Resources/Art/dock-jadus.icns|\
+      ./Contents/Resources/Art/dock-nihilus.icns|./Contents/Resources/Art/dock-lana.icns|\
+      ./Contents/Resources/Art/dock-theron.icns|./Contents/Resources/Art/dock-rikan.icns|\
+      ./Contents/Resources/Art/dock-sahar.icns|./Contents/Resources/Art/dock-nul.icns) ;;
       *) [ -e "$1/$f" ] || echo "not staged: $f" ;;
     esac
   done
@@ -49,6 +52,9 @@ fx_stage() {
   done
   check "stage: the Old Republic tile uses the app icon" cmp -s "$app/Contents/Resources/AppIcon.icns" \
     "$app/Contents/Resources/Art/dock-republic.icns"
+  for file in Art/dock-{revan,malgus,jadus,nihilus,lana,theron,rikan,sahar,nul}.icns; do
+    check "stage: $file" test -s "$app/Contents/Resources/$file"
+  done
   check "stage: launcher version" test "$("$app/Contents/MacOS/SWTORonMac" --version)" = "$version"
   out=$(fx_stage_diff "$t" "$app")
   check "stage: its files are the built app's, all but the compiled ones (${out:-no difference})" test -z "$out"

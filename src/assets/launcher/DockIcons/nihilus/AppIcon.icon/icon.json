@@ -1,0 +1,30 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.45098,0.13725,0.23137,1.00000",
+      "srgb:0.23922,0.07059,0.14118,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "name": "Darth Nihilus",
+      "layers": [
+        {
+          "image-name": "nihilus.svg",
+          "name": "Darth Nihilus"
+        }
+      ],
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  },
+  "specular": true
+}

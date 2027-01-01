@@ -1,0 +1,30 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.50980,0.21961,0.13333,1.00000",
+      "srgb:0.25882,0.10588,0.08627,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "name": "Lana Beniko",
+      "layers": [
+        {
+          "image-name": "lana.svg",
+          "name": "Lana Beniko"
+        }
+      ],
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  },
+  "specular": true
+}

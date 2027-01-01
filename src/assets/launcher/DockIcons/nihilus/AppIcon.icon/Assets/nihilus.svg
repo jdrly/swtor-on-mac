@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<radialGradient id="nihilus-g1">
+<stop offset="0" stop-color="#ff3d6e" stop-opacity=".70">
+</stop>
+<stop offset=".55" stop-color="#c4194a" stop-opacity=".32">
+</stop>
+<stop offset="1" stop-color="#9c103b" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<ellipse cx="512" cy="492" rx="348" ry="340" fill="url(#nihilus-g1)">
+</ellipse>
+<defs>
+<linearGradient id="nihilus-g2" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#220c1f">
+</stop>
+<stop offset=".55" stop-color="#110718">
+</stop>
+<stop offset="1" stop-color="#1c0a18">
+</stop>
+</linearGradient>
+</defs>
+<path d="M512,118 C294,174 200,486 202,718 L512,920 L822,718 C824,486 730,174 512,118 Z" fill="url(#nihilus-g2)">
+</path>
+<defs>
+<linearGradient id="nihilus-g3" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#6b455e">
+</stop>
+<stop offset=".35" stop-color="#3c2238">
+</stop>
+<stop offset=".75" stop-color="#221226">
+</stop>
+<stop offset="1" stop-color="#170b1c">
+</stop>
+</linearGradient>
+<linearGradient id="nihilus-g4" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#482942">
+</stop>
+<stop offset=".5" stop-color="#231226">
+</stop>
+<stop offset="1" stop-color="#140919">
+</stop>
+</linearGradient>
+<linearGradient id="nihilus-g5" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ff8da8">
+</stop>
+<stop offset=".55" stop-color="#cc3b64">
+</stop>
+<stop offset="1" stop-color="#6e1b3c">
+</stop>
+</linearGradient>
+</defs>
+<path d="M512,92 C310,136 172,418 106,772 L206,734 L178,864 L322,786 L282,664 C290,418 400,224 512,190 C624,224 734,418 742,664 L702,786 L846,864 L818,734 L918,772 C852,418 714,136 512,92 Z" fill="#14050e" transform="translate(0 12)" opacity=".65">
+</path>
+<path d="M512,92 C310,136 172,418 106,772 L206,734 L178,864 L322,786 L282,664 C290,418 400,224 512,190 C624,224 734,418 742,664 L702,786 L846,864 L818,734 L918,772 C852,418 714,136 512,92 Z" fill="url(#nihilus-g3)">
+</path>
+<path d="M512,132 C332,212 246,480 226,652 L282,664 C290,418 400,224 512,190 Z M512,132 C692,212 778,480 798,652 L742,664 C734,418 624,224 512,190 Z" fill="url(#nihilus-g4)">
+</path>
+<path d="M512,92 C310,136 172,418 106,772 C194,404 344,162 512,108 Z M512,92 C714,136 852,418 918,772 C830,404 680,162 512,108 Z" fill="url(#nihilus-g5)">
+</path>
+<path d="M226,652 L178,864 L276,746 Z M798,652 L846,864 L748,746 Z" fill="#2d1730">
+</path>
+<defs>
+<linearGradient id="nihilus-g6" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fffbf2">
+</stop>
+<stop offset=".32" stop-color="#f2e9e6">
+</stop>
+<stop offset=".68" stop-color="#c9bdc9">
+</stop>
+<stop offset="1" stop-color="#8b7d94">
+</stop>
+</linearGradient>
+<linearGradient id="nihilus-g7" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#eee4e4">
+</stop>
+<stop offset=".45" stop-color="#bdb0c2">
+</stop>
+<stop offset="1" stop-color="#6c607a">
+</stop>
+</linearGradient>
+<linearGradient id="nihilus-g8" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#d4c6d4">
+</stop>
+<stop offset="1" stop-color="#6e5e78">
+</stop>
+</linearGradient>
+</defs>
+<path d="M512,212 C384,218 308,324 308,452 L320,564 L362,670 L424,798 L512,866 L600,798 L662,670 L704,564 L716,452 C716,324 640,218 512,212 Z" fill="#0d0410" transform="translate(0 12)" opacity=".75">
+</path>
+<path d="M512,212 C384,218 308,324 308,452 L320,564 L362,670 L424,798 L512,866 L600,798 L662,670 L704,564 L716,452 C716,324 640,218 512,212 Z" fill="url(#nihilus-g6)">
+</path>
+<path d="M512,212 C640,218 716,324 716,452 L704,564 L662,670 L600,798 L512,866 Z" fill="url(#nihilus-g7)">
+</path>
+<path d="M320,564 L412,598 L452,756 L424,798 L362,670 Z M704,564 L612,598 L572,756 L600,798 L662,670 Z" fill="url(#nihilus-g8)">
+</path>
+<path d="M512,212 C384,218 308,324 308,452 C328,326 402,238 512,226 C622,238 696,326 716,452 C716,324 640,218 512,212 Z" fill="#ffffff">
+</path>
+<path d="M512,494 L536,608 L512,638 L488,608 Z" fill="#46354f">
+</path>
+<path d="M512,510 L528,604 L512,626 L496,604 Z" fill="#180a1c">
+</path>
+<path d="M446,728 L470,746 L464,812 L444,794 Z M578,728 L554,746 L560,812 L580,794 Z M488,754 L512,764 L536,754 L526,834 L512,846 L498,834 Z" fill="#231229">
+</path>
+<defs>
+<linearGradient id="nihilus-g9" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ff4c4c">
+</stop>
+<stop offset=".5" stop-color="#c9122e">
+</stop>
+<stop offset="1" stop-color="#6b0a22">
+</stop>
+</linearGradient>
+</defs>
+<path d="M512,228 L544,322 L528,444 L512,474 L496,444 L480,322 Z" fill="url(#nihilus-g9)">
+</path>
+<path d="M448,256 L478,366 L444,394 L416,320 Z M576,256 L546,366 L580,394 L608,320 Z" fill="url(#nihilus-g9)">
+</path>
+<path d="M326,412 L374,458 L352,554 L318,496 Z M698,412 L650,458 L672,554 L706,496 Z" fill="url(#nihilus-g9)" opacity=".90">
+</path>
+<defs>
+<radialGradient id="nihilus-g10">
+<stop offset="0" stop-color="#ff3842" stop-opacity=".95">
+</stop>
+<stop offset=".55" stop-color="#d60b2e" stop-opacity=".45">
+</stop>
+<stop offset="1" stop-color="#b00024" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<path d="M342,450 L476,488 L466,554 L378,566 L338,504 Z M682,450 L548,488 L558,554 L646,566 L686,504 Z" fill="#140614">
+</path>
+<ellipse cx="412" cy="512" rx="68" ry="42" fill="url(#nihilus-g10)">
+</ellipse>
+<ellipse cx="612" cy="512" rx="68" ry="42" fill="url(#nihilus-g10)">
+</ellipse>
+<path d="M370,492 L456,512 L434,536 L384,528 Z M654,492 L568,512 L590,536 L640,528 Z" fill="#ff3b2e">
+</path>
+<path d="M392,502 L442,514 L424,526 L396,520 Z M632,502 L582,514 L600,526 L628,520 Z" fill="#ffe8a6">
+</path>
+</svg>

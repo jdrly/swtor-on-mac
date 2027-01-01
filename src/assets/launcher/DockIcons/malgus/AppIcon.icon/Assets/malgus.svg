@@ -1,44 +1,44 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
 <defs>
-<radialGradient id="fullmalgus1">
-<stop offset="0" stop-color="#ffb134">
+<radialGradient id="malgus-g1">
+<stop offset="0" stop-color="#ffb83d" stop-opacity=".82">
 </stop>
-<stop offset=".56" stop-color="#ff6505" stop-opacity=".64">
+<stop offset=".55" stop-color="#ff6a0d" stop-opacity=".42">
 </stop>
 <stop offset="1" stop-color="#ff3913" stop-opacity="0">
 </stop>
 </radialGradient>
 </defs>
-<ellipse cx="512" cy="500" rx="504" ry="489" fill="url(#fullmalgus1)">
+<ellipse cx="512" cy="496" rx="358" ry="348" fill="url(#malgus-g1)">
 </ellipse>
 <defs>
-<linearGradient id="fullmalgus2" x1="0" y1="0" x2="0" y2="1">
-<stop offset="0" stop-color="#512c26">
+<linearGradient id="malgus-g2" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#5a312b">
 </stop>
-<stop offset="0.5" stop-color="#180f19">
+<stop offset="0.5" stop-color="#231624">
 </stop>
-<stop offset="1" stop-color="#08060d">
+<stop offset="1" stop-color="#140d1a">
 </stop>
 </linearGradient>
-<linearGradient id="fullmalgus3" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g3" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#ffdc8c">
 </stop>
 <stop offset="0.5" stop-color="#d86427">
 </stop>
-<stop offset="1" stop-color="#522226">
+<stop offset="1" stop-color="#5a262a">
 </stop>
 </linearGradient>
 </defs>
-<path d="M103,529 L249,451 L512,766 L512,927 L258,844 L103,700 Z M921,529 L775,451 L512,766 L512,927 L766,844 L921,700 Z" fill="#00020c" transform="translate(0 12)" opacity=".70">
+<path d="M103,529 L249,451 L512,766 L512,927 L258,844 L103,700 Z M921,529 L775,451 L512,766 L512,927 L766,844 L921,700 Z" fill="#160a08" transform="translate(0 12)" opacity=".65">
 </path>
-<path d="M103,529 L249,451 L512,766 L512,927 L258,844 L103,700 Z M921,529 L775,451 L512,766 L512,927 L766,844 L921,700 Z" fill="url(#fullmalgus2)">
+<path d="M103,529 L249,451 L512,766 L512,927 L258,844 L103,700 Z M921,529 L775,451 L512,766 L512,927 L766,844 L921,700 Z" fill="url(#malgus-g2)">
 </path>
-<path d="M103,529 L249,451 L250,486 L112,557 L103,700 Z M921,529 L775,451 L774,486 L912,557 L921,700 Z" fill="url(#fullmalgus3)">
+<path d="M103,529 L249,451 L250,486 L112,557 L103,700 Z M921,529 L775,451 L774,486 L912,557 L921,700 Z" fill="url(#malgus-g3)">
 </path>
 <path d="M103,529 L249,451 L249,462 Z M921,529 L775,451 L775,462 Z" fill="#ffdc99">
 </path>
 <defs>
-<linearGradient id="fullmalgus4" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g4" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#fff1c8">
 </stop>
 <stop offset=".14" stop-color="#efe0cf">
@@ -50,35 +50,35 @@
 <stop offset=".91" stop-color="#36202a">
 </stop>
 </linearGradient>
-<linearGradient id="fullmalgus5" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g5" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#f8e6d0">
 </stop>
-<stop offset="0.3333333333333333" stop-color="#bfa9a4">
+<stop offset="0.333" stop-color="#bfa9a4">
 </stop>
-<stop offset="0.6666666666666666" stop-color="#846067">
+<stop offset="0.666" stop-color="#846067">
 </stop>
 <stop offset="1" stop-color="#371d2a">
 </stop>
 </linearGradient>
-<linearGradient id="fullmalgus6" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g6" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#cc9882">
 </stop>
 <stop offset="1" stop-color="#5a3541">
 </stop>
 </linearGradient>
 </defs>
-<path d="M512,100 C342,100 246,214 246,396 L255,505 L300,621 L512,728 L724,621 L769,505 L778,396 C778,214 682,100 512,100 Z" fill="#00020c" transform="translate(0 12)" opacity=".70">
+<path d="M512,100 C342,100 246,214 246,396 L255,505 L300,621 L512,728 L724,621 L769,505 L778,396 C778,214 682,100 512,100 Z" fill="#160a08" transform="translate(0 12)" opacity=".65">
 </path>
-<path d="M512,100 C342,100 246,214 246,396 L255,505 L300,621 L512,728 L724,621 L769,505 L778,396 C778,214 682,100 512,100 Z" fill="url(#fullmalgus4)">
+<path d="M512,100 C342,100 246,214 246,396 L255,505 L300,621 L512,728 L724,621 L769,505 L778,396 C778,214 682,100 512,100 Z" fill="url(#malgus-g4)">
 </path>
-<path d="M512,100 C682,100 778,214 778,396 L769,505 L724,621 L512,728 L512,384 L597,312 L573,215 Z" fill="url(#fullmalgus5)">
+<path d="M512,100 C682,100 778,214 778,396 L769,505 L724,621 L512,728 L512,384 L597,312 L573,215 Z" fill="url(#malgus-g5)">
 </path>
 <path d="M246,396 Q241,103 512,100 Q276,116 246,396 Z M778,396 Q783,103 512,100 Q748,116 778,396 Z" fill="#ffedb4">
 </path>
-<path d="M246,396 L258,310 L298,450 L291,506 L255,505 Z M778,396 L766,310 L726,450 L733,506 L769,505 Z" fill="url(#fullmalgus6)">
+<path d="M246,396 L258,310 L298,450 L291,506 L255,505 Z M778,396 L766,310 L726,450 L733,506 L769,505 Z" fill="url(#malgus-g6)">
 </path>
 <defs>
-<linearGradient id="fullmalgus7" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g7" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#55232a">
 </stop>
 <stop offset="0.5" stop-color="#160b15">
@@ -86,7 +86,7 @@
 <stop offset="1" stop-color="#400e14">
 </stop>
 </linearGradient>
-<linearGradient id="fullmalgus8" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g8" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#e3380d">
 </stop>
 <stop offset="0.5" stop-color="#fd5301">
@@ -94,29 +94,29 @@
 <stop offset="1" stop-color="#bc0d10">
 </stop>
 </linearGradient>
-<linearGradient id="fullmalgus9" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g9" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#e9c9ad">
 </stop>
 <stop offset="1" stop-color="#986d60">
 </stop>
 </linearGradient>
 </defs>
-<path d="M265,352 L470,428 L504,474 L471,507 L333,538 L278,453 Z M759,352 L554,428 L520,474 L553,507 L691,538 L746,453 Z" fill="url(#fullmalgus7)">
+<path d="M265,352 L470,428 L504,474 L471,507 L333,538 L278,453 Z M759,352 L554,428 L520,474 L553,507 L691,538 L746,453 Z" fill="url(#malgus-g7)">
 </path>
-<path d="M289,393 L471,447 L430,485 L333,464 Z M735,393 L553,447 L594,485 L691,464 Z" fill="url(#fullmalgus8)">
+<path d="M289,393 L471,447 L430,485 L333,464 Z M735,393 L553,447 L594,485 L691,464 Z" fill="url(#malgus-g8)">
 </path>
 <path d="M306,407 L461,449 L420,466 L341,448 Z M718,407 L563,449 L604,466 L683,448 Z" fill="#ffb01c">
 </path>
 <path d="M340,417 L433,442 Q380,481 340,417 Z M684,417 L591,442 Q644,481 684,417 Z" fill="#fffabe">
 </path>
-<path d="M263,347 L452,392 L488,437 L348,389 Z M761,347 L572,392 L536,437 L676,389 Z" fill="url(#fullmalgus9)">
+<path d="M263,347 L452,392 L488,437 L348,389 Z M761,347 L572,392 L536,437 L676,389 Z" fill="url(#malgus-g9)">
 </path>
 <path d="M408,291 L480,344 L502,389 L465,355 Z M616,291 L544,344 L522,389 L559,355 Z" fill="#805b59">
 </path>
 <path d="M627,214 L658,272 L630,323 L668,381 L650,387 L605,329 L635,276 Z M685,463 L676,511 L669,467 Z" fill="#8b4d43">
 </path>
 <defs>
-<linearGradient id="fullmalgus10" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g10" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#f4cba3">
 </stop>
 <stop offset="0.5" stop-color="#a07366">
@@ -125,19 +125,19 @@
 </stop>
 </linearGradient>
 </defs>
-<path d="M251,471 L322,506 L435,490 L356,623 L282,580 Z M773,471 L702,506 L589,490 L668,623 L742,580 Z" fill="url(#fullmalgus10)">
+<path d="M251,471 L322,506 L435,490 L356,623 L282,580 Z M773,471 L702,506 L589,490 L668,623 L742,580 Z" fill="url(#malgus-g10)">
 </path>
 <path d="M251,471 L322,506 L362,537 L282,580 Z M773,471 L702,506 L662,537 L742,580 Z" fill="#946963">
 </path>
 <path d="M251,471 L322,506 L435,490 L333,521 Z M773,471 L702,506 L589,490 L691,521 Z" fill="#f3cdb3">
 </path>
 <defs>
-<linearGradient id="fullmalgus11" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g11" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#fbaf5f">
 </stop>
-<stop offset="0.3333333333333333" stop-color="#87635c">
+<stop offset="0.333" stop-color="#87635c">
 </stop>
-<stop offset="0.6666666666666666" stop-color="#28212a">
+<stop offset="0.666" stop-color="#28212a">
 </stop>
 <stop offset="1" stop-color="#7f6a66">
 </stop>
@@ -145,14 +145,14 @@
 </defs>
 <path d="M333,629 C125,548 95,763 330,798 L385,804 M691,629 C899,548 929,763 694,798 L639,804" fill="none" stroke="#090812" stroke-width="108">
 </path>
-<path d="M333,629 C125,548 95,763 330,798 L385,804 M691,629 C899,548 929,763 694,798 L639,804" fill="none" stroke="url(#fullmalgus11)" stroke-width="80">
+<path d="M333,629 C125,548 95,763 330,798 L385,804 M691,629 C899,548 929,763 694,798 L639,804" fill="none" stroke="url(#malgus-g11)" stroke-width="80">
 </path>
 <path d="M333,629 C125,548 95,763 330,798 L385,804 M691,629 C899,548 929,763 694,798 L639,804" fill="none" stroke="#15101c" stroke-width="81" stroke-dasharray="14 32">
 </path>
 <path d="M333,629 C125,548 95,763 330,798 L385,804 M691,629 C899,548 929,763 694,798 L639,804" fill="none" stroke="#ffcc7b" stroke-width="56" stroke-dasharray="4 42" opacity=".58">
 </path>
 <defs>
-<linearGradient id="fullmalgus12" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g12" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#342630">
 </stop>
 <stop offset="0.5" stop-color="#13111a">
@@ -160,7 +160,7 @@
 <stop offset="1" stop-color="#07070e">
 </stop>
 </linearGradient>
-<linearGradient id="fullmalgus13" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g13" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#fff0c1">
 </stop>
 <stop offset="0.5" stop-color="#cb9670">
@@ -168,7 +168,7 @@
 <stop offset="1" stop-color="#66413b">
 </stop>
 </linearGradient>
-<linearGradient id="fullmalgus14" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g14" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#967473">
 </stop>
 <stop offset="0.5" stop-color="#35303b">
@@ -176,39 +176,39 @@
 <stop offset="1" stop-color="#211826">
 </stop>
 </linearGradient>
-<linearGradient id="fullmalgus15" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g15" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#a37764">
 </stop>
 <stop offset="1" stop-color="#3c2c32">
 </stop>
 </linearGradient>
 </defs>
-<path d="M512,425 L576,466 L611,529 L736,569 L761,676 L650,845 L512,921 L374,845 L263,676 L288,569 L413,529 L448,466 Z" fill="#00020c" transform="translate(0 12)" opacity=".70">
+<path d="M512,425 L576,466 L611,529 L736,569 L761,676 L650,845 L512,921 L374,845 L263,676 L288,569 L413,529 L448,466 Z" fill="#12090a" transform="translate(0 12)" opacity=".65">
 </path>
-<path d="M512,425 L576,466 L611,529 L736,569 L761,676 L650,845 L512,921 L374,845 L263,676 L288,569 L413,529 L448,466 Z" fill="url(#fullmalgus12)">
+<path d="M512,425 L576,466 L611,529 L736,569 L761,676 L650,845 L512,921 L374,845 L263,676 L288,569 L413,529 L448,466 Z" fill="url(#malgus-g12)">
 </path>
-<path d="M512,425 L448,466 L413,529 L288,569 L263,676 L316,604 L433,555 L461,490 Z M512,425 L576,466 L611,529 L736,569 L761,676 L708,604 L591,555 L563,490 Z" fill="url(#fullmalgus13)">
+<path d="M512,425 L448,466 L413,529 L288,569 L263,676 L316,604 L433,555 L461,490 Z M512,425 L576,466 L611,529 L736,569 L761,676 L708,604 L591,555 L563,490 Z" fill="url(#malgus-g13)">
 </path>
-<path d="M304,617 L412,569 L352,725 L302,677 Z M720,617 L612,569 L672,725 L722,677 Z" fill="url(#fullmalgus14)">
+<path d="M304,617 L412,569 L352,725 L302,677 Z M720,617 L612,569 L672,725 L722,677 Z" fill="url(#malgus-g14)">
 </path>
 <path d="M302,677 L352,725 L350,753 L278,684 Z M722,677 L672,725 L674,753 L746,684 Z" fill="#806160">
 </path>
-<path d="M420,552 L512,470 L512,546 L420,605 Z M604,552 L512,470 L512,546 L604,605 Z" fill="url(#fullmalgus15)">
+<path d="M420,552 L512,470 L512,546 L420,605 Z M604,552 L512,470 L512,546 L604,605 Z" fill="url(#malgus-g15)">
 </path>
 <path d="M512,470 L604,552 L604,605 L512,546 Z" fill="#241a23">
 </path>
 <defs>
-<linearGradient id="fullmalgus16" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g16" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#e0b48d">
 </stop>
-<stop offset="0.3333333333333333" stop-color="#766263">
+<stop offset="0.333" stop-color="#766263">
 </stop>
-<stop offset="0.6666666666666666" stop-color="#332c3d">
+<stop offset="0.666" stop-color="#332c3d">
 </stop>
 <stop offset="1" stop-color="#917262">
 </stop>
 </linearGradient>
-<linearGradient id="fullmalgus17" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g17" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#a17967">
 </stop>
 <stop offset="0.5" stop-color="#4f414a">
@@ -216,7 +216,7 @@
 <stop offset="1" stop-color="#2e2430">
 </stop>
 </linearGradient>
-<linearGradient id="fullmalgus18" x1="0" y1="0" x2="0" y2="1">
+<linearGradient id="malgus-g18" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#f1bb8a">
 </stop>
 <stop offset="0.5" stop-color="#8e685a">
@@ -225,13 +225,13 @@
 </stop>
 </linearGradient>
 </defs>
-<path d="M512,545 L593,593 L651,809 L512,897 L373,809 L431,593 Z" fill="url(#fullmalgus16)">
+<path d="M512,545 L593,593 L651,809 L512,897 L373,809 L431,593 Z" fill="url(#malgus-g16)">
 </path>
 <path d="M512,575 L573,611 L618,791 L512,859 L406,791 L451,611 Z" fill="#080610">
 </path>
-<path d="M467,626 L487,615 L473,815 L439,793 Z M557,626 L537,615 L551,815 L585,793 Z" fill="url(#fullmalgus17)">
+<path d="M467,626 L487,615 L473,815 L439,793 Z M557,626 L537,615 L551,815 L585,793 Z" fill="url(#malgus-g17)">
 </path>
-<path d="M500,607 L512,598 L524,607 L531,828 L512,842 L493,828 Z" fill="url(#fullmalgus18)">
+<path d="M500,607 L512,598 L524,607 L531,828 L512,842 L493,828 Z" fill="url(#malgus-g18)">
 </path>
 <path d="M373,809 L512,897 L512,882 Z M651,809 L512,897 L512,882 Z" fill="#ce8351">
 </path>
