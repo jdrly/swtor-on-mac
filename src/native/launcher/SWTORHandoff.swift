@@ -40,13 +40,13 @@ struct SWTORHandoff {
 
   mutating func waiting(now: Date, official: Bool, receipt: Receipt?, live: Bool) -> Bool {
     guard now.timeIntervalSince(began) < 1800, receipt != .failed else { return false }
-    if official && receipt == nil {
+    if case .passed = receipt { return live }
+    if official {
       deadline = nil
       return true
     }
     let limit = deadline ?? now.addingTimeInterval(20)
     deadline = limit
-    if case .passed = receipt, !live { return false }
     return now < limit
   }
 
@@ -59,5 +59,39 @@ struct SWTORHandoff {
     guard prefix.map({ Self.matches($0, expected) }) ?? notified else { return false }
     focusPending = false
     return true
+  }
+}
+
+struct SWTORSessionState {
+  enum Game { case accessory, regular }
+  enum Action { case keep, official, game }
+
+  var handoff: SWTORHandoff?
+  private var officialSince: Date?
+  var finishOnShow: Bool { handoff != nil && officialSince == nil }
+  var receiptSince: Date? { officialSince ?? handoff?.began }
+
+  init(handoff: SWTORHandoff? = nil) { self.handoff = handoff }
+
+  mutating func refresh(now: Date, official: Date?, receipt: SWTORHandoff.Receipt?,
+                        live: Bool, game: Game?) -> Action? {
+    if handoff == nil, officialSince != nil, official == nil, game == nil {
+      // I can observe an existing session without having permission to take focus.
+      handoff = SWTORHandoff(now: now)
+      handoff?.activated(.other)
+    }
+    if handoff?.waiting(now: now, official: official != nil && game == nil,
+                        receipt: receipt, live: live || game != nil) == true {
+      if game == nil, officialSince != nil, let official {
+        officialSince = official
+        return .official
+      }
+      if game != .regular { return .keep }
+    } else {
+      handoff = nil
+    }
+    officialSince = game == nil ? official : nil
+    if game != nil { return .game }
+    return official == nil ? nil : .official
   }
 }

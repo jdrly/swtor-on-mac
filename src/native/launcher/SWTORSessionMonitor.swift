@@ -6,7 +6,7 @@ final class SWTORSessionMonitor: NSObject {
   private var clock: Task<Void, Never>?
   private var start: Date?
   private var target: NSRunningApplication?
-  private var handoff: SWTORHandoff?
+  private var session = SWTORSessionState()
   private(set) var focusGeneration = 0
   private var poll: Task<Void, Never>?
   private var official: NSRunningApplication?
@@ -44,22 +44,26 @@ final class SWTORSessionMonitor: NSObject {
   }
 
   func openLauncher(_ url: URL, focus: Int) async throws {
-    handoff = .init(now: Date())
-    if focus != focusGeneration { handoff?.activated(.other) }
+    session = SWTORSessionState(handoff: .init(now: Date()))
+    if focus != focusGeneration { session.handoff?.activated(.other) }
     changed(.init(elapsedText: "", active: false))
     recordActivation(NSWorkspace.shared.frontmostApplication)
     do {
       let configuration = NSWorkspace.OpenConfiguration()
-      configuration.activates = NSApp.isActive && handoff?.focusPending == true
+      configuration.activates = NSApp.isActive && session.handoff?.focusPending == true
       let app = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
-      guard handoff != nil else { return }
+      guard session.handoff != nil else { return }
       official = app
     } catch {
       finishHandoff()
+      if target == nil { changed(nil) }
       throw error
     }
     refresh()
-    guard handoff != nil else { return }
+  }
+
+  private func pollHandoff() {
+    guard poll == nil else { return }
     // A policy change from accessory to regular need not change runningApplications.
     poll = Task { [weak self] in
       while !Task.isCancelled {
@@ -73,16 +77,15 @@ final class SWTORSessionMonitor: NSObject {
   private func finishHandoff() {
     poll?.cancel()
     poll = nil
-    handoff = nil
+    session.handoff = nil
     official = nil
-    if target == nil { changed(nil) }
   }
 
   @objc private func wineWillActivate(_ note: Notification) {
-    guard handoff != nil, let number = note.userInfo?["ActivatingAppPID"] as? NSNumber,
+    guard session.handoff != nil, let number = note.userInfo?["ActivatingAppPID"] as? NSNumber,
           let pid = pid_t(exactly: number), pid > 0 else { return }
     let path = note.userInfo?["ActivatingAppPrefix"] as? String ?? ""
-    handoff?.requested(pid: pid, prefix: path, expected: prefix)
+    session.handoff?.requested(pid: pid, prefix: path, expected: prefix)
     refresh()
   }
 
@@ -103,17 +106,15 @@ final class SWTORSessionMonitor: NSObject {
   private func owner(_ app: NSRunningApplication?) -> SWTORHandoff.Owner {
     guard let app else { return .unknown }
     if app == .current { return .launcher }
-    if Self.isGame(bundleID: app.bundleIdentifier, executable: app.executableURL?.path, pid: app.processIdentifier) {
-      return .game
-    }
+    if Self.isGame(app) { return .game }
     return isOfficial(app) ? .official : .other
   }
 
   private func recordActivation(_ app: NSRunningApplication?) {
-    guard handoff?.focusPending == true else { return }
+    guard session.handoff?.focusPending == true else { return }
     let front = owner(app)
-    handoff?.activated(front)
-    if handoff?.focusPending == false { NSLog("Startup owner=\(front) result=focus released") }
+    session.handoff?.activated(front)
+    if session.handoff?.focusPending == false { NSLog("Startup owner=\(front) result=focus released") }
   }
 
   func refresh() {
@@ -121,49 +122,57 @@ final class SWTORSessionMonitor: NSObject {
     let workspace = NSWorkspace.shared
     var launcher = official.flatMap { alive($0) ? $0 : nil }
     var game: NSRunningApplication?
-    let evidence = handoff.flatMap { SWTORHandoff.Receipt.read(receipt, since: $0.began) }
+    let evidence = session.receiptSince.flatMap { SWTORHandoff.Receipt.read(receipt, since: $0) }
     var winePID: pid_t?
     if case .passed(let pid) = evidence { winePID = pid }
     for app in workspace.runningApplications where !app.isTerminated {
       let pid = app.processIdentifier
-      if Self.isGame(bundleID: app.bundleIdentifier, executable: app.executableURL?.path, pid: pid), alive(app) {
+      if Self.isGame(app), alive(app) {
         game = app
         if app.activationPolicy == .regular { break }
       } else if pid == winePID, app.activationPolicy == .regular, alive(app) {
         game = app
       } else if isOfficial(app), alive(app) { launcher = app }
     }
-    if handoff != nil {
+    if game == nil, launcher == nil, let target, alive(target) { return }
+    let now = Date()
+    let starting = session.handoff != nil && target == nil
+    let live = winePID.map { kill($0, 0) == 0 || errno == EPERM } ?? false
+    let action = session.refresh(now: now, official: launcher.map { $0.launchDate ?? start ?? now },
+                                 receipt: evidence, live: live,
+                                 game: game.map { $0.activationPolicy == .regular ? .regular : .accessory })
+    if session.handoff != nil {
       official = launcher
       recordActivation(workspace.frontmostApplication)
-      let live = winePID.map { kill($0, 0) == 0 || errno == EPERM } ?? false
-      let waiting = handoff?.waiting(now: Date(), official: launcher != nil && game == nil,
-                                     receipt: evidence, live: live || game != nil) == true
-      if let game, game.activationPolicy == .regular {
-        update(game)
-        if game.isActive { recordActivation(game) }
-        if waiting, handoff?.focusPending == true {
-          let pid = game.processIdentifier
-          let path = Self.arguments(pid)?.prefix
-          let front = owner(workspace.frontmostApplication)
-          if handoff?.takeFocus(pid: pid, regularGame: alive(game) && game.activationPolicy == .regular,
-                                prefix: path, expected: prefix, owner: front, active: NSApp.isActive) == true,
-             NSApp.isActive {
-            NSApp.yieldActivation(to: game)
-            let accepted = NSApp.isActive && game.activate(from: .current, options: [])
-            NSLog("Startup owner=launcher result=yield accepted=\(accepted) pid=\(pid)")
-          }
-        }
-        if !waiting || handoff?.focusPending == false { finishHandoff() }
-        return
-      }
-      if waiting && target == nil { return }
-      NSLog("Startup owner=\(owner(workspace.frontmostApplication)) result=ended without a regular game")
+      pollHandoff()
+    } else if poll != nil || official != nil {
       finishHandoff()
     }
-    if let game { update(game); return }
-    if let target, alive(target), launcher == nil { return }
-    update(launcher)
+    switch action {
+    case .keep: return
+    case .official: update(launcher)
+    case .game:
+      guard let game else { return }
+      update(game)
+      guard session.handoff != nil else { return }
+      if game.isActive { recordActivation(game) }
+      if session.handoff?.focusPending == true {
+        let pid = game.processIdentifier
+        let path = Self.arguments(pid)?.prefix
+        let front = owner(workspace.frontmostApplication)
+        if session.handoff?.takeFocus(pid: pid, regularGame: alive(game) && game.activationPolicy == .regular,
+                                      prefix: path, expected: prefix, owner: front, active: NSApp.isActive) == true,
+           NSApp.isActive {
+          NSApp.yieldActivation(to: game)
+          let accepted = NSApp.isActive && game.activate(from: .current, options: [])
+          NSLog("Startup owner=launcher result=yield accepted=\(accepted) pid=\(pid)")
+        }
+      }
+      if session.handoff?.focusPending == false { finishHandoff() }
+    case nil:
+      update(nil)
+      if starting { changed(nil) }
+    }
   }
 
   private func alive(_ app: NSRunningApplication) -> Bool {
@@ -174,13 +183,13 @@ final class SWTORSessionMonitor: NSObject {
   func show() -> Bool {
     refresh()
     if let app = target, alive(app) {
-      if handoff != nil { finishHandoff() }
+      if session.finishOnShow { finishHandoff() }
       app.unhide()
       if NSApp.isActive { NSApp.yieldActivation(to: app) }
       if app.activate() || alive(app) { return true }
     }
-    update(nil)
-    return false
+    if target != nil, session.handoff == nil { refresh() }
+    return session.handoff != nil || target != nil
   }
 
   func update(_ app: NSRunningApplication?) {
@@ -214,12 +223,22 @@ final class SWTORSessionMonitor: NSObject {
       || executable?.hasSuffix("/Star Wars - The Old Republic Launcher") == true
   }
 
-  nonisolated static func isGame(bundleID: String?, executable: String?, pid: pid_t) -> Bool {
+  private static func isGame(_ app: NSRunningApplication) -> Bool {
+    isGame(bundleID: app.bundleIdentifier, executable: app.executableURL?.path,
+           argument: arguments(app.processIdentifier)?.name)
+  }
+
+  nonisolated static func isGame(bundleID: String?, executable: String?, argument: @autoclosure () -> String?) -> Bool {
     if bundleID == "cz.jandrly.swtoronmac.swtor" || bundleID == "cz.jandrly.swtoronmac.game" { return true }
     guard let path = executable, !path.isEmpty else { return false }
     if isSwtorExe(path) { return true }
-    guard path.contains("/winetemp-") else { return false }
-    return isSwtorExe(URL(fileURLWithPath: path).resolvingSymlinksInPath().path) || isSwtorExe(arguments(pid)?.name ?? "")
+    if path.contains("/winetemp-") {
+      if isSwtorExe(URL(fileURLWithPath: path).resolvingSymlinksInPath().path) { return true }
+    } else {
+      guard path.contains("/engine-arm64/"), let loader = path.split(separator: "/").last,
+            ["wine", "wine64", "wine-preloader", "wine64-preloader"].contains(loader) else { return false }
+    }
+    return isSwtorExe(argument() ?? "")
   }
 
   nonisolated static func isSwtorExe(_ path: String) -> Bool {
