@@ -15,7 +15,6 @@ struct SWTORDrawer: View {
   @FocusState private var tabFocus: String?
   @FocusState private var socialFocus: String?
   @State private var hoveredTab: String?
-  @State private var mountedTabs = Set<String>()
   @Environment(\.colorSchemeContrast) private var contrast
   private let palette = LauncherPalette.swtor
 
@@ -45,42 +44,44 @@ struct SWTORDrawer: View {
 
   private var tabAnimation: Animation? { moving ? .smooth(duration: 0.26) : nil }
 
+  static func tabStripOffset(selection: String, in tabs: [String], width: CGFloat) -> CGFloat {
+    guard width > 0, let index = tabs.firstIndex(of: selection) else { return 0 }
+    return -CGFloat(index) * width
+  }
+
+  static func spinnerAnimating(active: Bool, moving: Bool, blocked: Bool, reducedMotion: Bool) -> Bool {
+    !reducedMotion && active && moving && !blocked
+  }
+
   private func slider(selection: String) -> some View {
     let ids = settings.tabs.map(\.id)
+    let selectedIndex = ids.firstIndex(of: selection) ?? 0
     return GeometryReader { proxy in
-      ZStack {
+      HStack(spacing: 0) {
         ForEach(settings.tabs) { tab in
           let active = tab.id == selection
-          let offset = SWTORMotion.tabOffset(from: selection, to: tab.id, in: ids, moving: moving)
-          Group {
-            if active || mountedTabs.contains(tab.id) {
-              pane(tab)
-            } else {
-              Color.clear
-            }
-          }
-          .opacity(active ? 1 : 0)
-          .allowsHitTesting(active)
-          .accessibilityHidden(!active)
-          .environment(\.launcherInteractionBlocked, !active)
-          .offset(x: proxy.size.width * offset)
-          .animation(tabAnimation, value: selection)
+          pane(tab, active: active)
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
+            .allowsHitTesting(active)
+            .accessibilityHidden(!active)
+            .environment(\.launcherMoving, moving && active)
+            .environment(\.launcherInteractionBlocked, !active)
         }
       }
-    }
-    .clipped()
-    .onAppear {
-      mountedTabs.insert(selection)
+      .offset(x: Self.tabStripOffset(selection: selection, in: ids, width: proxy.size.width))
+      .animation(tabAnimation, value: selectedIndex)
+      .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
+      .clipped()
     }
     .onChange(of: selection) { _, id in
-      mountedTabs.insert(id)
       navigation.settingsMenuID = nil
       returnAction = nil
       if tabFocus != nil { tabFocus = id }
     }
   }
 
-  private func pane(_ tab: LauncherSettingsTab?) -> some View {
+  private func pane(_ tab: LauncherSettingsTab?, active: Bool = true) -> some View {
     let actionWidth = tab.map {
       LauncherButtonWidthMeasurer.uniformWidth(for: $0.allActionMeasurements, minimum: 148)
     } ?? 148
@@ -113,7 +114,7 @@ struct SWTORDrawer: View {
                       }
                     }
                     Spacer(minLength: 0)
-                    control(row, actionWidth: actionWidth)
+                    control(row, actionWidth: actionWidth, active: active)
                   }
                   .padding(.horizontal, 16).padding(.vertical, 8)
                   .frame(minHeight: row.subtitle == nil ? 54 : 58)
@@ -183,7 +184,7 @@ struct SWTORDrawer: View {
   }
 
   @ViewBuilder
-  private func control(_ row: LauncherSettingsRow, actionWidth: CGFloat) -> some View {
+  private func control(_ row: LauncherSettingsRow, actionWidth: CGFloat, active: Bool) -> some View {
     switch row.kind {
     case .toggle(let on, let enabled, let change):
       Toggle(row.title, isOn: Binding(get: { on }, set: { change($0) }))
@@ -197,7 +198,7 @@ struct SWTORDrawer: View {
       } label: {
         if phase == .busy {
           HStack(spacing: 6) {
-            SWTORBusySpinner(size: 13)
+            SWTORBusySpinner(size: 13, active: active)
             Text(labels.busy ?? labels.idle)
           }
         } else {
@@ -267,6 +268,7 @@ private struct SWTORDrawerCloseButton: View {
 
 private struct SWTORBusySpinner: View {
   let size: CGFloat
+  let active: Bool
 
   @Environment(\.launcherMoving) private var moving
   @Environment(\.launcherReducedMotion) private var reducedMotion
@@ -282,7 +284,7 @@ private struct SWTORBusySpinner: View {
       }
       .frame(width: size, height: size)
       .accessibilityHidden(true)
-    } else if moving && !blocked {
+    } else if SWTORDrawer.spinnerAnimating(active: active, moving: moving, blocked: blocked, reducedMotion: reducedMotion) {
       TimelineView(.animation(minimumInterval: 1 / 24, paused: false)) { context in
         let time = context.date.timeIntervalSinceReferenceDate
         SWTORIcon("loader-circle", size).foregroundStyle(palette.accent)

@@ -1007,6 +1007,20 @@ enum SWTORModelTests {
     try check(offset(inputID, inputID) == 0 && offset("unknown", inputID) == 0 && offset(inputID, "unknown") == 0,
               "no slide for the same or unknown tab")
     try check(offset(graphicsID, launcherID, reduced: true) == 0, "Reduce Motion prevents tab travel")
+    let maintenanceID = "settings-maintenance"
+    try check(SWTORDrawer.tabStripOffset(selection: graphicsID, in: tabs, width: 512) == 0 &&
+              SWTORDrawer.tabStripOffset(selection: inputID, in: tabs, width: 512) == -512 &&
+              SWTORDrawer.tabStripOffset(selection: maintenanceID, in: tabs, width: 512) == -1024 &&
+              SWTORDrawer.tabStripOffset(selection: launcherID, in: tabs, width: 512) == -1536 &&
+              SWTORDrawer.tabStripOffset(selection: "unknown", in: tabs, width: 512) == 0 &&
+              SWTORDrawer.tabStripOffset(selection: maintenanceID, in: tabs, width: 0) == 0,
+              "tab strip offset places every Settings tab at its contiguous viewport slot")
+    try check(SWTORDrawer.spinnerAnimating(active: true, moving: true, blocked: false, reducedMotion: false) &&
+              !SWTORDrawer.spinnerAnimating(active: false, moving: true, blocked: false, reducedMotion: false) &&
+              !SWTORDrawer.spinnerAnimating(active: true, moving: false, blocked: false, reducedMotion: false) &&
+              !SWTORDrawer.spinnerAnimating(active: true, moving: true, blocked: true, reducedMotion: false) &&
+              !SWTORDrawer.spinnerAnimating(active: true, moving: true, blocked: false, reducedMotion: true),
+              "inactive, blocked, occluded, or reduced-motion tabs run zero spinner ticks")
 
     for preview in [SWTORPreview.resetAsk, .uninstallAsk, .rollbackAsk] {
       let dialog = SWTORLauncherModel.preview(preview)
@@ -1033,8 +1047,8 @@ enum SWTORModelTests {
               legal.dismiss() == .footerLegal, "return to notice, then footer")
     let resetDialog = SWTORLauncherModel.preview(.resetAsk)
     try check(resetDialog.snapshot.modal?.title == "Reset Game Environment?" &&
-              resetDialog.snapshot.modal?.primaryAction.title == "Reset Game Environment",
-              "Reset confirmation dialog aligns with Reset Game Environment label")
+              resetDialog.snapshot.modal?.primaryAction.title == "Reset",
+              "Reset confirmation dialog uses single-line Reset primary action")
     let resetStage = SWTORLauncherModel.preview(.reset)
     try check(resetStage.snapshot.stage.status.label == "Resetting game environment" &&
               resetStage.snapshot.stage.header == .heading("Resetting the game environment"),

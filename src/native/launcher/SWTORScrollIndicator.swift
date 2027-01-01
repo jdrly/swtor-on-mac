@@ -19,16 +19,20 @@ struct SWTORScrollIndicator: ViewModifier {
         thumb = value
       }
       .overlay(alignment: .bottomTrailing) {
-        if let thumb {
-          Capsule().fill(.white.opacity(contrast == .increased ? 0.6 : 0.28))
-            .frame(width: 4, height: thumb.height)
-            .offset(y: thumb.top)
-            .frame(height: thumb.viewport, alignment: .top)
-            .padding(.trailing, trailing).padding(.bottom, footer)
-            .allowsHitTesting(false).accessibilityHidden(true)
-            .transition(.opacity)
+        ZStack(alignment: .bottomTrailing) {
+          if let thumb {
+            Capsule().fill(.white.opacity(contrast == .increased ? 0.6 : 0.28))
+              .frame(width: 4, height: thumb.height)
+              .offset(y: thumb.top)
+              .frame(height: thumb.viewport, alignment: .top)
+              .padding(.trailing, trailing).padding(.bottom, footer)
+              .transaction { $0.animation = nil }
+              .transition(.opacity)
+          }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .allowsHitTesting(false).accessibilityHidden(true)
+        .animation(moving ? .easeOut(duration: 0.14) : nil, value: thumb != nil)
       }
-      .animation(moving ? .easeOut(duration: 0.14) : nil, value: thumb != nil)
   }
 }

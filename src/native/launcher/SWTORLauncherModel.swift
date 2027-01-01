@@ -531,7 +531,7 @@ final class SWTORLauncherModel: ObservableObject {
         primaryTitle = label
       case "reset-prefix":
         title = "Reset Game Environment?"
-        primaryTitle = "Reset Game Environment"
+        primaryTitle = "Reset"
       case "rollback":
         title = label + "?"
         primaryTitle = "Roll back"
