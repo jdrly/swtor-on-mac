@@ -79,7 +79,10 @@ Broadsword's `Wine/bin` changed). Install and Uninstall remove it since 0.1.4.
 `cx-26.3.0-8`), downloaded at install time and pinned by size and sha256, with d9mt's winemetal
 bridge and SWTOR on Mac's builds of `ntdll.so` and `d3dx9_43.dll` (and of the Mac driver, when a setting needs it)
 in place of the engine's own files, which are kept as `.stock` (docs/how-it-works.md, *What it changes*; README,
-*Pinned components*; `src/som.sh`; ADR-0001).
+*Pinned components*; `src/som.sh`; ADR-0001). In 0.3, `engine-arm64/` is Mach9 (`v0.9.0`) with
+SWTOR on Mac's builds of `ntdll.so`, `winemac.so`, `d3dx9_43.dll`, `kernel32.dll` (with Mach9's
+original kept as `kernel32.dll.stock`), FEX, d9mt and Mullion (`prebuilt.lock`;
+[ADR 0010](docs/adr/0010-mach9-arm64.md)).
 _Avoid_: “Wine version” for the engine as a whole, “bottle”.
 
 **Prefix**
@@ -186,9 +189,9 @@ alone ([Settings](docs/settings.md#cursor-size-in-03)).
 
 **Launch receipt**
 `launch-receipt.txt` in the logs for 0.3. I record the Wine launch PID, selected game,
-generation, compatibility rules, frame limit, scene scale and staged component hashes
-before Wine starts. I check the files on disk at launch. A later process started by
-`start.exe` can have a different PID ([README](README.md)).
+generation, compatibility rules, frame limit, scene scale, component revisions (including
+`kernel32_revision`) and staged component hashes before Wine starts. I check the files on
+disk at launch. A later process started by `start.exe` can have a different PID ([README](README.md)).
 
 **MetalFX Upscaling**
 One preset shared by DirectX 9 and DirectX 12. It scales only the 3D scene, keeping the interface

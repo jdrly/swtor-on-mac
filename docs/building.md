@@ -14,8 +14,10 @@ I use `scripts/stage-components.sh --standin <new-directory>` for an offline fix
 Without that flag I download the pinned archives and verify their SHA-256 hashes
 before unpacking them. I keep the downloads under `$SWTOR_ON_MAC_CACHE_DIR/downloads`.
 
-I pin Wine `2ac12aa` (including d3dx9), FEX `6134748`, d9mt `7be8ae5` and Mullion
-`ac664ff` in [prebuilt.lock](../prebuilt.lock). I keep d9mt's licenses, notices
+I pin Wine `2ac12aa` (ntdll, Mac driver and d3dx9), Wine `eda3ccf` (kernel32
+own-PID module snapshot fast path), FEX `a266c2b` (`NativeLeafCalls` Group 4:
+`_wcsicmp`, `_stricmp`, `sinf`, `cosf`), d9mt `7be8ae5` and Mullion `ac664ff`
+in [prebuilt.lock](../prebuilt.lock). I keep d9mt's licenses, notices
 and private `d9mtmetal` bridge together under `components-arm64/d9mt/`.
 I run `scripts/stage-components.sh --bundle <new-directory>` to stage the replacements
 and `scripts/stage-components.sh --verify-release <new-directory>` to check them.
@@ -44,7 +46,7 @@ driver build in `MANIFEST`. I install it beside a hard link to `d3d9.dll` in
 `engine-arm64/d9mt/` and verify both with `manifest-arm64.sha256`. I use a C
 compiler for the portable `backend-030` lease tests.
 
-I check that the pinned ntdll, Mac driver, d3dx9 and FEX archives name the same
+I check that the pinned ntdll, Mac driver, d3dx9, kernel32 and FEX archives name the same
 Mach9 version and SHA-256 as the engine. I include the lock digest in the component
 manifest and check it at Install and launch to keep Wine and its server compatible.
 I accept relative Wine Mono links only to regular files inside `share/wine/mono/`.
@@ -52,7 +54,7 @@ I disable `mscoree` for `rundll32.exe` so new prefixes skip Mono installation.
 
 For local development I can point `SWTOR_ON_MAC_COMPONENTS_DIR` at a complete
 replacement tree with its own `VERSION` in the format of `prebuilt.lock`. I check
-the `engine:` lines in `wine/{ntdll,macdrv,d3dx9}/VERSION` and `fex/VERSION`
+the `engine:` lines in `wine/{ntdll,macdrv,d3dx9,kernel32}/VERSION` and `fex/VERSION`
 against that file, then bundle it as the lock Install uses to download Mach9.
 I use `./build.sh --install` for a Developer ID build.
 I keep Mach9’s `mmdevapi.dll`. Repair Engine replaces an older audio override with

@@ -353,7 +353,7 @@ fx_local_mach9() {
   sed -e 's/^mach9_version=.*/mach9_version=v0.9.0/' -e 's|^mach9_url=.*|mach9_url=https://github.com/fixture/next.tar.xz|' \
     -e "s/^mach9_sha256=.*/mach9_sha256=$hash/" prebuilt.lock >"$src/VERSION"
   expected="engine: Mach9 v0.9.0 (next.tar.xz, sha256 $hash)"
-  for sub in wine/ntdll wine/macdrv wine/d3dx9 fex; do
+  for sub in wine/ntdll wine/macdrv wine/d3dx9 wine/kernel32 fex; do
     echo "$expected" >"$src/$sub/VERSION"
   done
   echo "engine: Mach9 v0.8.1 (next.tar.xz, sha256 $hash)" >"$src/wine/ntdll/VERSION"
@@ -412,6 +412,7 @@ set -eu
 [ "$*" = "cmd /c exit 0" ] && [ "$WINEPREFIX" = "$HOME/prefix" ] || exit 1
 lib=${0%/bin/wine64}/lib/wine
 grep -q eventcount "$lib/aarch64-unix/ntdll.so"
+grep -Fq wine/kernel32/kernel32.dll "$lib/aarch64-windows/kernel32.dll"
 cmp "$lib/aarch64-windows/libarm64ecfex.dll" "$lib/aarch64-windows/xtajit64.dll"
 test -s "$lib/dxgi/dxmt/aarch64-unix/winemetal.so"
 test -s "$lib/aarch64-unix/d9mtmetal.so"
@@ -438,6 +439,8 @@ fx_prebuilt_lock() {
   cp prebuilt.lock "$d/"
   check "d9mt ARM64 release by commit" grep -Exq 'd9mt_url=https://github\.com/jdrly/d9mt/releases/download/arm64-builds/d9mt-arm64-[0-9a-f]{40}\.tar\.xz' prebuilt.lock
   check "d9mt archive checksum" grep -Exq 'd9mt_sha256=[0-9a-f]{64}' prebuilt.lock
+  check "kernel32 ARM64 release by commit" grep -Exq 'kernel32_url=https://github\.com/jdrly/wine/releases/download/arm64-builds/kernel32-arm64-[0-9a-f]{40}\.tar\.xz' prebuilt.lock
+  check "kernel32 archive checksum" grep -Exq 'kernel32_sha256=[0-9a-f]{64}' prebuilt.lock
   "$d/scripts/stage-components.sh" --standin "$src"
   check "marked offline payload" test -s "$src/STANDIN"
   check "independent Metal bridges" test ! "$src/d9mt/aarch64-unix/d9mtmetal.so" -ef "$src/mullion/aarch64-unix/winemetal.so"
@@ -473,6 +476,10 @@ fx_prebuilt_lock() {
   if "$d/scripts/stage-components.sh" --verify-release "$src" 2>"$d/error"; then
     bad "release accepted incomplete pins"
   else check "release requires all driver pins" grep -q "missing d3dx9 URL or SHA-256" "$d/error"; fi
+  sed '/^kernel32_/s/=.*/=/' prebuilt.lock >"$d/prebuilt.lock"
+  if "$d/scripts/stage-components.sh" --verify-release "$src" 2>"$d/error"; then
+    bad "release accepted incomplete kernel32 pin"
+  else check "release requires kernel32 pin" grep -q "missing kernel32 URL or SHA-256" "$d/error"; fi
   echo "x[\$(touch '$d/injected')]=1" >>"$d/prebuilt.lock"
   rc=0
   "$d/scripts/stage-components.sh" --standin "$d/bad" 2>"$d/error" || rc=$?
@@ -481,14 +488,14 @@ fx_prebuilt_lock() {
   echo "mach9_version=$version" >"$d/prebuilt.lock"
   mkdir -p "$d/wine/wine.app"
   echo mock >"$d/wine/wine.app/loader"
-  for kind in mach9 ntdll macdrv fex d3dx9 d9mt mullion; do
+  for kind in mach9 ntdll macdrv fex d3dx9 kernel32 d9mt mullion; do
     case "$kind" in
       mach9) path=$d ;;
       fex|d9mt|mullion) path=$src/$kind ;;
       *) path=$src/wine/$kind ;;
     esac
     case "$kind" in
-      ntdll|macdrv|fex|d3dx9)
+      ntdll|macdrv|fex|d3dx9|kernel32)
         echo "engine: Mach9 $version (mach9.tar.xz, sha256 $engine_hash)" >"$path/VERSION" ;;
     esac
     archive=$kind.tar.xz
@@ -545,7 +552,7 @@ fx_prebuilt_lock() {
   cp "$d/prebuilt.lock" "$d/verified/VERSION"
   echo "engine: Mach9 v0.8.1 (mach9.tar.xz, sha256 $next_hash)" >"$d/verified/wine/macdrv/VERSION"
   echo "engine: Mach9 v0.9.0 (mach9.tar.xz, sha256 $engine_hash)" >"$d/verified/fex/VERSION"
-  for sub in wine/ntdll wine/macdrv wine/d3dx9 fex; do
+  for sub in wine/ntdll wine/macdrv wine/d3dx9 wine/kernel32 fex; do
     if "$d/scripts/stage-components.sh" --after-signing "$d/verified" 2>"$d/error"; then
       bad "accepted stale $sub"
     else check "stale $sub named" grep -q "$sub.*Mach9" "$d/error"; fi

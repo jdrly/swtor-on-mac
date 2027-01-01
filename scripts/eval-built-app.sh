@@ -110,7 +110,8 @@ PY
 rm -f "$dst/aarch64-unix/winemetal.so"
 install -m 755 "$source/wine/ntdll/ntdll.so" "$source/wine/macdrv/winemac.so" \
   "$source/fex/aarch64-unix/libarm64ecfex.so" "$source/d9mt/aarch64-unix/d9mtmetal.so" "$lib/aarch64-unix/"
-install -m 644 "$source/wine/d3dx9/d3dx9_43.dll" "$source/fex/aarch64-windows/libarm64ecfex.dll" \
+install -m 644 "$source/wine/d3dx9/d3dx9_43.dll" "$source/wine/kernel32/kernel32.dll" \
+  "$source/fex/aarch64-windows/libarm64ecfex.dll" \
   "$source/d9mt/aarch64-windows/d9mtmetal.dll" "$lib/aarch64-windows/"
 install -m 644 "$source/fex/aarch64-windows/libarm64ecfex.dll" "$lib/aarch64-windows/xtajit64.dll"
 install -m 644 "$source/d9mt/aarch64-windows/d3d9.dll" "$tree/d3d9.dll"

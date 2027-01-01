@@ -15,7 +15,7 @@ esac
 if [ "$mode" = --mach9 ] && [ "$#" = 2 ]; then lock=$1; shift; fi
 [ "$#" = 1 ] && [ -n "$1" ] || die "expected a staging directory"
 dest=${1%/}
-kinds="mach9 ntdll macdrv fex d3dx9 d9mt mullion"
+kinds="mach9 ntdll macdrv fex d3dx9 kernel32 d9mt mullion"
 read_lock() {
   local line key value kind url sha seen=" "
   while IFS= read -r line || [ -n "$line" ]; do
@@ -49,7 +49,7 @@ read_lock "$lock"
 prewarm=d9mt/aarch64-windows/d9mt-prewarm.exe
 seed=d9mt/swtor-seed-common.d9mtstate
 dx12_seed=mullion/swtor-dx12-seed.bin
-files="wine/ntdll/ntdll.so wine/macdrv/winemac.so wine/d3dx9/d3dx9_43.dll
+files="wine/ntdll/ntdll.so wine/macdrv/winemac.so wine/d3dx9/d3dx9_43.dll wine/kernel32/kernel32.dll
 fex/aarch64-windows/libarm64ecfex.dll fex/aarch64-windows/libwow64fex.dll fex/aarch64-unix/libarm64ecfex.so
 d9mt/aarch64-windows/d3d9.dll d9mt/aarch64-windows/d9mtmetal.dll d9mt/aarch64-unix/d9mtmetal.so
 d9mt/VERSION d9mt/LICENSE d9mt/THIRD_PARTY_NOTICES.md d9mt/bridge/COPYING.LIB d9mt/bridge/LICENSE
@@ -84,7 +84,7 @@ validate() {
   if [ -e "$root/STANDIN" ]; then return 0; fi
   # shellcheck disable=SC2154 # I set the validated lock keys with printf -v.
   expected="engine: Mach9 $mach9_version (${mach9_url##*/}, sha256 $mach9_sha256)"
-  for sub in wine/ntdll wine/macdrv wine/d3dx9 fex; do
+  for sub in wine/ntdll wine/macdrv wine/d3dx9 wine/kernel32 fex; do
     [ "$(grep '^engine:' "$root/$sub/VERSION")" = "$expected" ] || die "$sub requires a different or unknown Mach9 build"
   done
 }
@@ -92,7 +92,7 @@ manifest() (
   cd "$1"
   local kind sub rev url file wake=no
   local -a binaries=(VERSION)
-  for kind in ntdll macdrv d3dx9 fex d9mt mullion; do
+  for kind in ntdll macdrv d3dx9 kernel32 fex d9mt mullion; do
     case "$kind" in fex|d9mt|mullion) sub=$kind ;; *) sub=wine/$kind ;; esac
     rev=""
     if [ -f "$sub/VERSION" ]; then
@@ -164,7 +164,7 @@ elif [ "$mode" != --mach9 ]; then
     cp -RP "$SWTOR_ON_MAC_COMPONENTS_DIR/." "$tmp/"
     touch "$tmp/LOCAL"
   else
-    for kind in ntdll macdrv d3dx9 fex d9mt mullion; do
+    for kind in ntdll macdrv d3dx9 kernel32 fex d9mt mullion; do
       case "$kind" in fex|d9mt|mullion) sub=$kind ;; *) sub=wine/$kind ;; esac
       archive=$(fetch "$kind")
       mkdir -p "$tmp/$sub"
