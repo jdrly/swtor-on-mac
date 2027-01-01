@@ -622,14 +622,48 @@ enum SWTORModelTests {
               Set(wallpapers.map(\.resourceName)).count == 8, "eight distinct wallpapers")
     try check(SWTORWallpaper.resolved(nil) == .revan && SWTORWallpaper.resolved("invalid") == .revan &&
               SWTORWallpaper.revan.resourceName == LauncherProfile.swtor.artwork.backgroundResource, "default wallpaper")
+    try check(SWTORWallpaper.heroCacheCountLimit == SWTORWallpaper.heroCacheLimit && SWTORWallpaper.heroCacheLimit == 2,
+              "hero wallpaper cache limit stays bounded")
+
+    let savedResources = Kit.resources
+    let emptyResources = directory.appendingPathComponent("empty-resources")
+    try FileManager.default.createDirectory(at: emptyResources, withIntermediateDirectories: true)
+    defer { Kit.resources = savedResources }
+
     for wallpaper in wallpapers {
       try check(wallpaper.videoResourceName == "wallpaper-\(wallpaper.rawValue).mp4",
                 "video for " + wallpaper.title)
       let focus = wallpaper.previewFocus
       try check(SWTORWallpaper.resolved(wallpaper.rawValue) == wallpaper &&
                 (0...1).contains(focus.x) && (0...1).contains(focus.y), "wallpaper selection and crop: " + wallpaper.title)
+      guard let hero = wallpaper.image, hero.isValid,
+            let thumb = wallpaper.thumbnailImage, thumb.isValid else {
+        throw SWTORFailure("Missing wallpaper image or thumbnail: " + wallpaper.title)
+      }
+      let thumbMax = max(thumb.size.width, thumb.size.height)
+      let heroAspect = hero.size.width / hero.size.height
+      let thumbAspect = thumb.size.width / thumb.size.height
+      try check(thumbMax > 0 && thumbMax <= CGFloat(SWTORWallpaper.thumbnailMaxPixelSize) &&
+                abs(heroAspect - thumbAspect) < 0.02,
+                "downsampled thumbnail bounds and aspect ratio: " + wallpaper.title)
+    }
+    let retainedHeroes = wallpapers.filter { SWTORWallpaper.hasCachedHero(for: $0) }.count
+    try check(retainedHeroes <= SWTORWallpaper.heroCacheLimit, "hero wallpaper cache evicts beyond limit")
+    let revanFirst = SWTORWallpaper.revan.image
+    let revanSecond = SWTORWallpaper.revan.image
+    try check(revanFirst != nil && revanFirst === revanSecond, "hero wallpaper cache reuses hot entry")
+
+    Kit.resources = emptyResources
+    try check(SWTORWallpaper.nihilus.image == nil && SWTORWallpaper.nihilus.thumbnailImage == nil,
+              "wallpaper caches are scoped by resources path")
+    try check(Kit.art(SWTORWallpaper.nihilus.resourceName) == nil,
+              "wallpaper loaders do not populate Kit.artCache")
+    Kit.resources = savedResources
+
+    for wallpaper in wallpapers {
       try check(Kit.art(wallpaper.resourceName)?.isValid == true, "bundled wallpaper: " + wallpaper.title)
     }
+
     let backdrop = SWTORWallpaperVideoView.VideoView()
     backdrop.start(url: SWTORWallpaper.revan.videoURL, model: demo, reduceMotion: false)
     guard let video = backdrop.layer?.sublayers?.compactMap({ $0 as? AVPlayerLayer }).first else {
@@ -638,20 +672,80 @@ enum SWTORModelTests {
     guard let player = video.player as? AVQueuePlayer else {
       throw SWTORFailure("Wallpaper player did not pre-warm while hidden")
     }
-    try check((video.isReadyForDisplay || video.opacity == 0) && player.rate == 0,
+    try check(backdrop.hasActivePlayer && (video.isReadyForDisplay || video.opacity == 0) && player.rate == 0,
               "hidden window pre-warms wallpaper paused")
     backdrop.frame = NSRect(x: 0, y: 0, width: 800, height: 500)
     backdrop.layout()
     try check(video.frame == backdrop.bounds, "layout updates wallpaper layer frame")
     demo.windowVisible = true
     demo.windowFocused = false
-    try check(player.rate == 0, "focus loss pauses before the next redraw")
+    try check(video.player === player && backdrop.hasActivePlayer && player.rate == 0,
+              "focus loss pauses the same player while visible")
     demo.windowFocused = true
     demo.windowVisible = false
-    try check(video.player === player && player.rate == 0, "occlusion pauses the same player")
-    SWTORWallpaperVideoView.dismantleNSView(backdrop, coordinator: ())
+    try check(video.player == nil && !backdrop.hasActivePlayer && player.items().isEmpty && video.opacity == 0,
+              "occlusion tears down wallpaper player after presentation")
     demo.windowVisible = true
-    try check(video.player == nil && player.items().isEmpty, "removed wallpaper stays detached")
+    guard let resumedPlayer = video.player as? AVQueuePlayer, resumedPlayer !== player else {
+      throw SWTORFailure("Wallpaper player did not lazily re-prepare on reveal")
+    }
+    try check(backdrop.hasActivePlayer, "revealed window restores active wallpaper player")
+    demo.sessionChanged(.init(elapsedText: "00:00:01"))
+    try check(video.player == nil && !backdrop.hasActivePlayer && resumedPlayer.items().isEmpty && video.opacity == 0,
+              "active session tears down wallpaper player")
+    demo.sessionChanged(nil)
+    guard let afterSessionPlayer = video.player as? AVQueuePlayer else {
+      throw SWTORFailure("Wallpaper player did not re-prepare after session ended")
+    }
+    demo.animations = false
+    try check(video.player == nil && !backdrop.hasActivePlayer && afterSessionPlayer.items().isEmpty && video.opacity == 0,
+              "disabling animations tears down wallpaper player")
+    demo.animations = true
+    guard let afterAnimPlayer = video.player as? AVQueuePlayer else {
+      throw SWTORFailure("Wallpaper player did not re-prepare when animations re-enabled")
+    }
+    SWTORWallpaperVideoView.dismantleNSView(backdrop, coordinator: ())
+    demo.windowVisible = false
+    demo.windowVisible = true
+    try check(video.player == nil && !backdrop.hasActivePlayer && afterAnimPlayer.items().isEmpty,
+              "removed wallpaper stays detached")
+
+    let presentationModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    presentationModel.animations = true
+    presentationModel.windowVisible = false
+    presentationModel.windowFocused = false
+    let presentationBackdrop = SWTORWallpaperVideoView.VideoView()
+    presentationBackdrop.start(url: SWTORWallpaper.revan.videoURL, model: presentationModel, reduceMotion: false)
+    guard let presentationLayer = presentationBackdrop.layer?.sublayers?.compactMap({ $0 as? AVPlayerLayer }).first,
+          let prewarmedPlayer = presentationLayer.player as? AVQueuePlayer else {
+      throw SWTORFailure("Startup pre-warm player missing before presentation")
+    }
+    presentationModel.noteWindowPresented()
+    presentationModel.windowFocused = true
+    try check(presentationLayer.player === prewarmedPlayer,
+              "focus callbacks during presentation keep pre-warmed player intact")
+    presentationModel.windowVisible = true
+    try check(presentationLayer.player === prewarmedPlayer && presentationBackdrop.hasActivePlayer,
+              "first reveal keeps pre-warmed player without recreating it")
+    presentationModel.windowVisible = false
+    try check(presentationLayer.player == nil && !presentationBackdrop.hasActivePlayer && prewarmedPlayer.items().isEmpty,
+              "hiding after presentation tears down pre-warmed player")
+    SWTORWallpaperVideoView.dismantleNSView(presentationBackdrop, coordinator: ())
+
+    presentationModel.windowVisible = true
+    let deinitLayer: AVPlayerLayer
+    let deinitPlayer: AVQueuePlayer
+    (deinitLayer, deinitPlayer) = try autoreleasepool {
+      let tempView = SWTORWallpaperVideoView.VideoView()
+      tempView.start(url: SWTORWallpaper.revan.videoURL, model: presentationModel, reduceMotion: false)
+      guard let layer = tempView.layer?.sublayers?.compactMap({ $0 as? AVPlayerLayer }).first,
+            let player = layer.player as? AVQueuePlayer else {
+        throw SWTORFailure("Missing deinit test player")
+      }
+      return (layer, player)
+    }
+    try check(deinitLayer.player == nil && deinitPlayer.items().isEmpty,
+              "deinit tears down wallpaper player")
 
     let startupLog = directory.appendingPathComponent("backend/startup-calls")
     func startupCalls() throws -> [String] {
