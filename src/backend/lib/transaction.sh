@@ -2,8 +2,34 @@
 # shellcheck disable=SC2034 # Lock state is consumed by release.
 WORK="" changes=0 committed=0 locked=0 legacy_locked=0 reported=0
 
-# replace <destination> [staged item]. Keep the previous inode until commit.
-# Hard-link files so replacing a live preloader never leaves an empty slot.
+# A cross-device mv can expose a partial preloader. Publish only verified
+# copies, including during undo where errexit is off.
+move_item() {
+  local src=$1 dst=$2 devices
+  devices=$(stat "$STAT_FORMAT" %d "$src" "${dst%/*}") || return 1
+  if [ "${devices%%$'\n'*}" = "${devices##*$'\n'}" ]; then
+    mv -f "$src" "$dst"
+  else
+    copy_across "$src" "$dst"
+  fi
+}
+
+copy_across() (
+  local src=$1 dst=$2 tmp=""
+  trap 'exit 1' HUP INT TERM
+  trap 'if [ -n "${tmp:-}" ]; then rm -rf "$tmp"; fi' EXIT
+  if [ -d "$src" ]; then
+    tmp=$(mktemp -d "${dst%/*}/.stage.XXXXXX") || exit 1
+    cp -Rp "$src/." "$tmp" || exit 1
+  else
+    tmp=$(mktemp "${dst%/*}/.stage.XXXXXX") || exit 1
+    cp -p "$src" "$tmp" && cmp -s "$src" "$tmp" || exit 1
+  fi
+  mv -f "$tmp" "$dst" || exit 1
+  tmp=""
+  rm -rf "$src"
+)
+
 replace() {
   local dst=$1 old="$WORK/old.$changes"
   safe_path "$dst"
@@ -13,16 +39,21 @@ replace() {
     changes=$((changes + 1))
     if [ -f "$dst" ] && [ -n "${2:-}" ]; then
       [ -f "$2" ] || die "Unexpected file in installation"
-      ln "$dst" "$old"
+      if ! ln "$dst" "$old" 2>/dev/null; then
+        # A partial backup must never become eligible for undo.
+        cp -p "$dst" "$old.tmp"
+        cmp -s "$dst" "$old.tmp"
+        mv -f "$old.tmp" "$old"
+      fi
     else
       [ -z "${2:-}" ] || { [ -d "$dst" ] && [ -d "$2" ]; } || die "Unexpected directory in installation"
-      mv "$dst" "$old"
+      move_item "$dst" "$old"
     fi
   else
     existed[changes]=0
     changes=$((changes + 1))
   fi
-  if [ -n "${2:-}" ]; then mv -f "$2" "$dst"; fi
+  if [ -n "${2:-}" ]; then move_item "$2" "$dst"; fi
 }
 
 ensure_dir() {
@@ -42,11 +73,11 @@ undo() {
     if [ -e "$old" ]; then
       if [ "$dst" -ef "$old" ]; then continue; fi
       if [ -d "$old" ] && [ -e "$dst" ]; then
-        mv "$dst" "$WORK/failed.$changes" || { failed=1; continue; }
+        move_item "$dst" "$WORK/failed.$changes" || { failed=1; continue; }
       fi
-      mv -f "$old" "$dst" || failed=1
+      move_item "$old" "$dst" || failed=1
     elif [ "${existed[changes]}" = 0 ] && [ -e "$dst" ]; then
-      mv "$dst" "$WORK/failed.$changes" || failed=1
+      move_item "$dst" "$WORK/failed.$changes" || failed=1
     fi
   done
   return "$failed"

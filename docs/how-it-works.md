@@ -24,6 +24,11 @@ to switch back later.
 
 ## What it changes
 
+If you keep the game on an external drive, connect it before opening SWTOR on Mac.
+You can link `com.broadsword.swtor`, `Star Wars - The Old Republic` or `swtor-precompiled`
+to a writable game folder on that drive. Keep `Libraries/Wine`, both preloader folders
+and their files in place. Upgrade, Repair and Uninstall reject symbolic links there.
+
 In Broadsword's install (`~/Library/Application Support/com.broadsword.swtor/Star Wars - The
 Old Republic/swtor-precompiled/Libraries/Wine`), and nowhere else in it:
 

@@ -1272,4 +1272,89 @@ STANDIN
   fx_030 ok install
   fx_030 ok uninstall
   check "reinstall preserves the old bundle" diff -r "$som/gamemode" "$d/legacy/gamemode"
+  fx_030_external
+}
+
+fx_030_external() {
+  local container link target op external="$d/External Disk" fault=""
+  local -x ORIGINAL_STAT
+  ORIGINAL_STAT=$(command -v stat)
+  local -x PATH="$d/cross:$PATH"
+  mkdir "$d/cross"
+  cat >"$d/cross/ln" <<'STANDIN'
+#!/bin/bash
+case $1 in
+  "$SWTOR_ON_MAC_ROOT/External Disk/"*) echo EXDEV >>"$SWTOR_ON_MAC_ROOT/moves"; exit 1 ;;
+esac
+exec /bin/ln "$@"
+STANDIN
+  cat >"$d/cross/stat" <<'STANDIN'
+#!/bin/bash
+if [ "$2" = %d ]; then
+  shift 2
+  for path in "$@"; do
+    case $path in "$SWTOR_ON_MAC_ROOT/External Disk"*) echo 2 ;; *) echo 1 ;; esac
+  done
+  exit
+fi
+exec "$ORIGINAL_STAT" "$@"
+STANDIN
+  cat >"$d/cross/mv" <<'STANDIN'
+#!/bin/bash
+[ "$1" != -f ] || shift
+case $2 in
+  "$SWTOR_ON_MAC_ROOT/External Disk/"*/bin/*-preloader)
+    [ "${1%/*}" = "${2%/*}" ] && [ -x "$1" ] && [ -s "$2" ] || exit 1
+    echo rename >>"$SWTOR_ON_MAC_ROOT/moves" ;;
+esac
+exec /bin/mv -f "$@"
+STANDIN
+  chmod +x "$d/cross/"*
+  for container in "$base/com.broadsword.swtor" "$bs" "$bs/swtor-precompiled"; do
+    echo "== external ${container##*/}"
+    rm -rf "${som:?}" "${bs:?}" "${cache:?}"
+    cp -R "$d/legacy" "$som"
+    cp -R "$d/previous" "$bs"
+    mv "$container" "$external"
+    ln -s "$external" "$container"
+    fx_030 ok status
+    : >"$d/moves"
+    fault=hook
+    fx_030 fail migrate
+    if ! grep -Fxq '@error Injected hook failure' "$out"; then
+      cat "$out"
+      bad "external migration stopped before hook replacement"
+      return
+    fi
+    check "external replace and undo rename next to the live slot" test "$(<"$d/moves")" = $'EXDEV\nrename\nrename'
+    check "external undo restores both wrappers without debris" diff -r "$d/previous" "$bs"
+    fault=""
+    for op in migrate repair prepare-play rollback; do fx_030 ok "$op"; done
+    check "external rollback restores the old hook" diff -r "$d/previous" "$bs"
+    fx_030 ok migrate
+    for link in "$d/home/Library" "$base" "${wine%/*}" "$wine" "$wine/bin" "$wine/bin/wine64" "$wine/bin/wine-preloader" \
+        "$wine/bin-real" "$wine/bin-real/wine64-preloader"; do
+      mv "$link" "$d/linked"
+      ln -s "$d/linked" "$link"
+      fx_030 fail repair
+      check "reject external inner link ${link##*/}" grep -Fxq '@error Unexpected symbolic link' "$out"
+      rm "$link"
+      mv "$d/linked" "$link"
+    done
+    # Apply the same launcher update as the stock snapshot.
+    cp -p "$d/stock/swtor-precompiled/Libraries/Wine/bin/wine-preloader" "$wine/bin/"
+    for op in prepare-play uninstall install uninstall; do fx_030 ok "$op"; done
+    check "external uninstall restores stock without debris" diff -r "$d/stock" "$bs"
+    rm "$container"
+    mv "$external" "$container"
+  done
+  mv "$bs" "$external"
+  mkdir -p "$d/"$'control\n'
+  for target in / /usr /System "$d/missing" "$d/macho" "$d/"$'control\n'; do
+    ln -s "$target" "$bs"
+    fx_030 fail status
+    check "reject unsafe game directory" grep -Fxq '@error Unexpected symbolic link' "$out"
+    rm "$bs"
+  done
+  mv "$external" "$bs"
 }
