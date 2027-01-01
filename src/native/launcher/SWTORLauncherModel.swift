@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 @MainActor
@@ -42,6 +43,10 @@ final class SWTORLauncherModel: ObservableObject {
 
   var shouldPostponeRelaunch: Bool { busy != nil || session != nil || saveTask != nil }
   var canConfigure: Bool { supported && status["generation"] == "arm64" && busy == nil && session == nil }
+  var isWindowPresented: Bool { hasPresentedWindow }
+  var sessionActivePublisher: AnyPublisher<Bool, Never> {
+    $session.map { $0 != nil }.removeDuplicates().eraseToAnyPublisher()
+  }
 
   init(resources: URL = Bundle.main.resourceURL!,
        version: String? = nil, debugFlows: Bool = false, preferences: UserDefaults? = nil) {

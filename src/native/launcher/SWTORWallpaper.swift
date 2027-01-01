@@ -1,5 +1,6 @@
 import AVFoundation
 import Combine
+import ImageIO
 import QuartzCore
 import SwiftUI
 
@@ -7,7 +8,21 @@ enum SWTORWallpaper: String, CaseIterable, Identifiable {
   case revan, nihilus, jadus, lana, theron, rikan, sahar, nul
 
   static let key = "LauncherWallpaper"
+  static let thumbnailMaxPixelSize = 480
+  static let heroCacheLimit = 2
   var id: String { rawValue }
+
+  @MainActor private static let heroCache: NSCache<NSString, NSImage> = {
+    let cache = NSCache<NSString, NSImage>()
+    cache.countLimit = heroCacheLimit
+    return cache
+  }()
+
+  @MainActor private static let thumbnailCache: NSCache<NSString, NSImage> = {
+    let cache = NSCache<NSString, NSImage>()
+    cache.countLimit = allCases.count
+    return cache
+  }()
 
   static func resolved(_ rawValue: String?) -> Self {
     rawValue.flatMap(Self.init(rawValue:)) ?? .revan
@@ -44,7 +59,52 @@ enum SWTORWallpaper: String, CaseIterable, Identifiable {
     }
   }
 
-  @MainActor var image: NSImage? { Kit.art(resourceName) ?? Kit.art(Self.revan.resourceName) }
+  @MainActor private static func cacheKey(for resourceName: String) -> NSString {
+    "\(Kit.resources.path)\u{0}\(resourceName)" as NSString
+  }
+
+  @MainActor private static func fullImage(named resourceName: String) -> NSImage? {
+    let key = cacheKey(for: resourceName)
+    if let cached = heroCache.object(forKey: key) { return cached }
+    let url = Kit.resources.appendingPathComponent("Art/\(resourceName)")
+    guard let image = NSImage(contentsOf: url) else { return nil }
+    heroCache.setObject(image, forKey: key)
+    return image
+  }
+
+  @MainActor private static func downsampledThumbnail(named resourceName: String) -> NSImage? {
+    let key = cacheKey(for: resourceName)
+    if let cached = thumbnailCache.object(forKey: key) { return cached }
+    let url = Kit.resources.appendingPathComponent("Art/\(resourceName)")
+    let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions as CFDictionary) else { return nil }
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceShouldCacheImmediately: true,
+      kCGImageSourceThumbnailMaxPixelSize: thumbnailMaxPixelSize,
+    ]
+    guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+          cgImage.width > 0, cgImage.height > 0 else { return nil }
+    let image = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+    thumbnailCache.setObject(image, forKey: key)
+    return image
+  }
+
+  @MainActor static var heroCacheCountLimit: Int { heroCache.countLimit }
+
+  @MainActor static func hasCachedHero(for wallpaper: SWTORWallpaper) -> Bool {
+    heroCache.object(forKey: cacheKey(for: wallpaper.resourceName)) != nil
+  }
+
+  @MainActor var image: NSImage? {
+    Self.fullImage(named: resourceName) ?? (self == .revan ? nil : Self.fullImage(named: Self.revan.resourceName))
+  }
+
+  @MainActor var thumbnailImage: NSImage? {
+    Self.downsampledThumbnail(named: resourceName)
+      ?? (self == .revan ? nil : Self.downsampledThumbnail(named: Self.revan.resourceName))
+  }
 }
 
 struct SWTORWallpaperVideoView: NSViewRepresentable {
@@ -53,43 +113,119 @@ struct SWTORWallpaperVideoView: NSViewRepresentable {
   let reduceMotion: Bool
 
   final class VideoView: NSView {
+    private final class PlaybackResources: @unchecked Sendable {
+      let video = AVPlayerLayer()
+      var looper: AVPlayerLooper?
+      var readiness: NSKeyValueObservation?
+      var looperStatus: NSKeyValueObservation?
+      var playerStatus: NSKeyValueObservation?
+      var currentItem: NSKeyValueObservation?
+      var itemStatus: NSKeyValueObservation?
+
+      var hasActivePlayer: Bool { video.player != nil }
+
+      @discardableResult
+      func teardown() -> Bool {
+        let hadPlayer = video.player != nil || looper != nil
+        readiness?.invalidate()
+        readiness = nil
+        looperStatus?.invalidate()
+        looperStatus = nil
+        playerStatus?.invalidate()
+        playerStatus = nil
+        currentItem?.invalidate()
+        currentItem = nil
+        itemStatus?.invalidate()
+        itemStatus = nil
+        video.player?.pause()
+        looper?.disableLooping()
+        looper = nil
+        (video.player as? AVQueuePlayer)?.removeAllItems()
+        video.player = nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        video.opacity = 0
+        CATransaction.commit()
+        return hadPlayer
+      }
+    }
+
     private weak var model: SWTORLauncherModel?
+    private var videoURL: URL?
+    private var reduceMotion = false
     private var playback: AnyCancellable?
-    private var readiness: NSKeyValueObservation?
-    private var looperStatus: NSKeyValueObservation?
-    private var playerStatus: NSKeyValueObservation?
-    private var currentItem: NSKeyValueObservation?
-    private var itemStatus: NSKeyValueObservation?
     private var prerolled = false
-    private var looper: AVPlayerLooper?
-    private let video = AVPlayerLayer()
+    private var hasBeenPresented = false
+    private var hasTornDown = false
+    private let resources = PlaybackResources()
+
+    var hasActivePlayer: Bool { resources.hasActivePlayer }
+
+    deinit {
+      let resources = self.resources
+      if Thread.isMainThread {
+        resources.teardown()
+        resources.video.removeFromSuperlayer()
+      } else {
+        DispatchQueue.main.async {
+          resources.teardown()
+          resources.video.removeFromSuperlayer()
+        }
+      }
+    }
 
     override func layout() {
       super.layout()
       CATransaction.begin()
       CATransaction.setDisableActions(true)
-      video.frame = bounds
+      resources.video.frame = bounds
       CATransaction.commit()
     }
 
     func start(url: URL, model: SWTORLauncherModel, reduceMotion: Bool) {
+      playback = nil
+      teardownPlayer()
       self.model = model
+      videoURL = url
+      self.reduceMotion = reduceMotion
+      hasBeenPresented = model.isWindowPresented || model.windowVisible
+      hasTornDown = false
       wantsLayer = true
-      video.videoGravity = .resizeAspectFill
-      video.opacity = 0
-      video.frame = bounds
-      layer?.addSublayer(video)
-      prepare(url)
+      resources.video.videoGravity = .resizeAspectFill
+      resources.video.opacity = 0
+      resources.video.frame = bounds
+      if resources.video.superlayer == nil { layer?.addSublayer(resources.video) }
 
-      // Occluded windows can stop drawing before SwiftUI updates the view.
-      playback = model.$windowVisible.combineLatest(model.$windowFocused, model.$animations)
-        .map { SWTORMotion.videoActive(visible: $0, focused: $1, enabled: $2, reduceMotion: reduceMotion) }
-        .removeDuplicates()
-        .sink { [weak self] playing in
-          guard let self else { return }
-          if playing { video.player?.play() }
-          else { video.player?.pause() }
+      // Track presentation on visibility updates so makeKeyAndOrderFront focus callbacks
+      // do not tear down the startup pre-warm before windowVisible becomes true.
+      let visibility = model.$windowVisible.map { [weak model] visible in
+        (visible: visible, presented: visible || model?.isWindowPresented == true)
+      }
+      playback = visibility
+        .combineLatest(model.$windowFocused, model.$animations, model.sessionActivePublisher)
+        .sink { [weak self] visibility, focused, animations, sessionActive in
+          self?.applyPlaybackState(visible: visibility.visible, presented: visibility.presented,
+                                   focused: focused, animations: animations, sessionActive: sessionActive)
         }
+    }
+
+    private func applyPlaybackState(visible: Bool, presented: Bool, focused: Bool,
+                                    animations: Bool, sessionActive: Bool) {
+      if presented { hasBeenPresented = true }
+      let shouldRetain = (visible || !hasBeenPresented) && !sessionActive && animations && !reduceMotion
+      guard shouldRetain else {
+        if !hasBeenPresented { model?.noteWallpaperReady() }
+        teardownPlayer()
+        return
+      }
+      if !resources.hasActivePlayer, let videoURL {
+        prepare(videoURL)
+      }
+      let shouldPlay = !sessionActive && SWTORMotion.videoActive(
+        visible: visible, focused: focused, enabled: animations, reduceMotion: reduceMotion
+      )
+      if shouldPlay { resources.video.player?.play() }
+      else { resources.video.player?.pause() }
     }
 
     private func prepare(_ url: URL) {
@@ -97,48 +233,55 @@ struct SWTORWallpaperVideoView: NSViewRepresentable {
         model?.noteWallpaperReady()
         return
       }
+      prerolled = false
       let player = AVQueuePlayer()
       player.isMuted = true
       player.preventsDisplaySleepDuringVideoPlayback = false
       player.audiovisualBackgroundPlaybackPolicy = .pauses
       player.actionAtItemEnd = .none
-      looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
-      video.player = player
-      readiness = video.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] _, _ in
+      let looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+      resources.looper = looper
+      resources.video.player = player
+      resources.readiness = resources.video.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] _, _ in
         Task { @MainActor [weak self] in self?.updateReadiness() }
       }
-      looperStatus = looper?.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
+      resources.looperStatus = looper.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
         Task { @MainActor [weak self] in self?.updatePlaybackState() }
       }
-      playerStatus = player.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
+      resources.playerStatus = player.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
         Task { @MainActor [weak self] in self?.updatePlaybackState() }
       }
-      currentItem = player.observe(\.currentItem, options: [.initial, .new]) { [weak self] _, _ in
+      resources.currentItem = player.observe(\.currentItem, options: [.initial, .new]) { [weak self] _, _ in
         Task { @MainActor [weak self] in self?.observeCurrentItem() }
       }
     }
 
     private func updateReadiness() {
-      guard video.player != nil else { return }
+      guard resources.hasActivePlayer else { return }
+      let ready = resources.video.isReadyForDisplay
       CATransaction.begin()
-      CATransaction.setDisableActions(true)
-      video.opacity = video.isReadyForDisplay ? 1 : 0
+      if ready && hasTornDown {
+        CATransaction.setAnimationDuration(0.18)
+      } else {
+        CATransaction.setDisableActions(true)
+      }
+      resources.video.opacity = ready ? 1 : 0
       CATransaction.commit()
-      if video.isReadyForDisplay { model?.noteWallpaperReady() }
+      if ready { model?.noteWallpaperReady() }
     }
 
     private func observeCurrentItem() {
-      itemStatus?.invalidate()
-      itemStatus = nil
-      guard let item = video.player?.currentItem else { return }
-      itemStatus = item.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
+      resources.itemStatus?.invalidate()
+      resources.itemStatus = nil
+      guard let item = resources.video.player?.currentItem else { return }
+      resources.itemStatus = item.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
         Task { @MainActor [weak self] in self?.updatePlaybackState() }
       }
     }
 
     private func updatePlaybackState() {
-      guard let player = video.player as? AVQueuePlayer else { return }
-      if looper?.status == .failed || player.status == .failed || player.currentItem?.status == .failed {
+      guard let player = resources.video.player as? AVQueuePlayer else { return }
+      if resources.looper?.status == .failed || player.status == .failed || player.currentItem?.status == .failed {
         model?.noteWallpaperReady()
         return
       }
@@ -146,31 +289,24 @@ struct SWTORWallpaperVideoView: NSViewRepresentable {
             player.status == .readyToPlay,
             player.currentItem?.status == .readyToPlay,
             player.rate == 0,
-            !video.isReadyForDisplay else { return }
+            !resources.video.isReadyForDisplay else { return }
       prerolled = true
       player.preroll(atRate: 1)
     }
 
+    private func teardownPlayer() {
+      prerolled = false
+      if resources.teardown() {
+        hasTornDown = true
+      }
+    }
+
     func stop() {
       playback = nil
-      readiness?.invalidate()
-      readiness = nil
-      looperStatus?.invalidate()
-      looperStatus = nil
-      playerStatus?.invalidate()
-      playerStatus = nil
-      currentItem?.invalidate()
-      currentItem = nil
-      itemStatus?.invalidate()
-      itemStatus = nil
-      prerolled = false
+      videoURL = nil
       model = nil
-      video.player?.pause()
-      looper?.disableLooping()
-      looper = nil
-      (video.player as? AVQueuePlayer)?.removeAllItems()
-      video.player = nil
-      video.removeFromSuperlayer()
+      teardownPlayer()
+      resources.video.removeFromSuperlayer()
     }
   }
 
@@ -249,7 +385,7 @@ private struct SWTORWallpaperPicker: View {
 
   private func thumbnail(_ wallpaper: SWTORWallpaper) -> some View {
     GeometryReader { proxy in
-      if let image = wallpaper.image {
+      if let image = wallpaper.thumbnailImage {
         let size = proxy.size
         let scale = max(size.width / image.size.width, size.height / image.size.height)
         let width = image.size.width * scale
