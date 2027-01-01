@@ -635,9 +635,15 @@ enum SWTORModelTests {
     guard let video = backdrop.layer?.sublayers?.compactMap({ $0 as? AVPlayerLayer }).first else {
       throw SWTORFailure("Missing wallpaper layer")
     }
-    try check(video.opacity == 0 && video.player == nil, "hidden window starts with a still wallpaper")
+    guard let player = video.player as? AVQueuePlayer else {
+      throw SWTORFailure("Wallpaper player did not pre-warm while hidden")
+    }
+    try check((video.isReadyForDisplay || video.opacity == 0) && player.rate == 0,
+              "hidden window pre-warms wallpaper paused")
+    backdrop.frame = NSRect(x: 0, y: 0, width: 800, height: 500)
+    backdrop.layout()
+    try check(video.frame == backdrop.bounds, "layout updates wallpaper layer frame")
     demo.windowVisible = true
-    guard let player = video.player as? AVQueuePlayer else { throw SWTORFailure("Missing wallpaper player") }
     demo.windowFocused = false
     try check(player.rate == 0, "focus loss pauses before the next redraw")
     demo.windowFocused = true
@@ -646,5 +652,104 @@ enum SWTORModelTests {
     SWTORWallpaperVideoView.dismantleNSView(backdrop, coordinator: ())
     demo.windowVisible = true
     try check(video.player == nil && player.items().isEmpty, "removed wallpaper stays detached")
+
+    let startupLog = directory.appendingPathComponent("backend/startup-calls")
+    func startupCalls() throws -> [String] {
+      guard FileManager.default.fileExists(atPath: startupLog.path) else { return [] }
+      return try String(contentsOf: startupLog, encoding: .utf8).components(separatedBy: .newlines).filter { !$0.isEmpty }
+    }
+    try """
+    cd "${0%/*}" || exit 1
+    echo '@protocol 1'
+    echo "$1" >>startup-calls
+    case "$1" in
+      status) echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app' ;;
+      settings-get) echo '@kv renderer dx9'; echo '@kv vsync 1'; echo '@kv fps_limit 0' ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+
+    try check(SWTORLauncherModel.startupPresentationCap <= .milliseconds(500), "startup cap stays at or below 500 ms")
+
+    let activationModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    activationModel.animations = true
+    activationModel.refresh()
+    activationModel.handleApplicationDidBecomeActive()
+    await activationModel.waitForStartupReady(reduceMotion: true, timeout: .seconds(5))
+    try check(activationModel.hasCompletedInitialLoad && title(activationModel) == "Play",
+              "reduced motion startup waits for initial load without wallpaper")
+    activationModel.noteWindowPresented()
+    activationModel.handleApplicationDidBecomeActive()
+    try check(activationModel.refreshTask == nil && (try startupCalls()).filter { $0 == "status" }.count == 1,
+              "initial activation does not double-refresh")
+    activationModel.handleApplicationDidResignActive()
+    activationModel.handleApplicationDidBecomeActive()
+    try check(activationModel.refreshTask != nil, "reactivation after resign triggers quiet refresh")
+    await activationModel.refreshTask?.value
+    try check((try startupCalls()).filter { $0 == "status" }.count == 2,
+              "subsequent activation refreshes status once")
+
+    let bothModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    bothModel.animations = true
+    bothModel.refresh()
+    await bothModel.job?.value
+    let bothStart = ContinuousClock.now
+    var notified = false
+    let wakeTask = Task { @MainActor in
+      try? await Task.sleep(for: .milliseconds(30))
+      notified = true
+      bothModel.noteWallpaperReady()
+    }
+    await bothModel.waitForStartupReady(reduceMotion: false, timeout: .seconds(5))
+    await wakeTask.value
+    try check(notified && ContinuousClock.now - bothStart < .seconds(1),
+              "startup waits for and wakes when wallpaper reports ready")
+
+    let stillModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    stillModel.animations = false
+    stillModel.refresh()
+    let stillStart = ContinuousClock.now
+    await stillModel.waitForStartupReady(reduceMotion: false, timeout: .seconds(5))
+    try check(stillModel.hasCompletedInitialLoad && ContinuousClock.now - stillStart < .seconds(1),
+              "animations-off startup skips waiting for wallpaper")
+
+    let cappedModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    cappedModel.animations = true
+    cappedModel.refresh()
+    let capStart = ContinuousClock.now
+    await cappedModel.waitForStartupReady(reduceMotion: false, timeout: .milliseconds(60))
+    try check(ContinuousClock.now - capStart < .seconds(1), "startup presentation cap bounds missing wallpaper readiness")
+    await cappedModel.job?.value
+
+    let missingBackdrop = SWTORWallpaperVideoView.VideoView()
+    let missingModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    missingModel.animations = true
+    missingModel.refresh()
+    missingBackdrop.start(url: directory.appendingPathComponent("missing.mp4"), model: missingModel, reduceMotion: false)
+    let missingStart = ContinuousClock.now
+    await missingModel.waitForStartupReady(reduceMotion: false, timeout: .seconds(5))
+    try check(ContinuousClock.now - missingStart < .seconds(1), "missing wallpaper asset does not stall startup")
+    SWTORWallpaperVideoView.dismantleNSView(missingBackdrop, coordinator: ())
+
+    try """
+    echo '@protocol 1'
+    sleep 0.35
+    case "$1" in
+      status) echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app' ;;
+      settings-get) echo '@kv renderer dx9'; echo '@kv vsync 1'; echo '@kv fps_limit 0' ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+    let slowModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    slowModel.refresh()
+    let slowStart = ContinuousClock.now
+    await slowModel.waitForStartupReady(reduceMotion: true, timeout: .milliseconds(50))
+    try check(ContinuousClock.now - slowStart < .milliseconds(250) && !slowModel.hasCompletedInitialLoad,
+              "startup cap does not hang on a slow backend")
+    await slowModel.job?.value
+    try check(slowModel.hasCompletedInitialLoad && title(slowModel) == "Play",
+              "slow backend completes cleanly after capped presentation")
   }
 }

@@ -7,6 +7,8 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
   private let model: SWTORLauncherModel
   private var flows: SWTORDebugPanel?
   private var window: NSWindow?
+  private var startupTask: Task<Void, Never>?
+  private var windowPresented = false
 
   private init(debugFlows: Bool) {
     model = SWTORLauncherModel(debugFlows: debugFlows)
@@ -86,11 +88,33 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
       window.isRestorable = false
       flows = SWTORDebugPanel(model: model, debug: debug, window: window, menu: menu)
       flows?.arrange()
+      model.start()
+      presentWindow()
+      return
     }
     model.start()
+    window.layoutIfNeeded()
+    let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    startupTask = Task { @MainActor [weak self] in
+      guard let self else { return }
+      await self.model.waitForStartupReady(reduceMotion: reduceMotion)
+      guard !Task.isCancelled, !self.windowPresented else { return }
+      self.presentWindow()
+    }
+  }
+
+  private func presentWindow() {
+    guard let window else { return }
+    windowPresented = true
+    startupTask?.cancel()
+    startupTask = nil
+    model.noteWindowPresented()
+    window.layoutIfNeeded()
     window.makeKeyAndOrderFront(nil)
     flows?.place()
     NSApp.activate()
+    model.windowVisible = window.isVisible
+    updateWindowFocus()
   }
 
   private struct Root: View {
@@ -150,7 +174,10 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
   func windowDidBecomeKey(_ notification: Notification) { updateWindowFocus() }
   func windowDidResignKey(_ notification: Notification) { updateWindowFocus() }
-  func applicationDidResignActive(_ notification: Notification) { updateWindowFocus() }
+  func applicationDidResignActive(_ notification: Notification) {
+    updateWindowFocus()
+    model.handleApplicationDidResignActive()
+  }
   func windowDidResize(_ notification: Notification) { flows?.place() }
   func windowDidMove(_ notification: Notification) { flows?.place() }
   func windowDidChangeScreen(_ notification: Notification) { flows?.place() }
@@ -173,12 +200,16 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
   func applicationDidBecomeActive(_ notification: Notification) {
     updateWindowFocus()
-    if model.debug == nil && !model.shouldPostponeRelaunch { model.refresh() }
+    model.handleApplicationDidBecomeActive()
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-    window?.makeKeyAndOrderFront(nil)
-    flows?.place()
+    if !windowPresented {
+      presentWindow()
+    } else {
+      window?.makeKeyAndOrderFront(nil)
+      flows?.place()
+    }
     return true
   }
 
@@ -194,14 +225,16 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
   }
 
   @objc private func settings() {
-    window?.makeKeyAndOrderFront(nil)
+    if !windowPresented { presentWindow() }
+    else { window?.makeKeyAndOrderFront(nil) }
     model.openSettings()
   }
 
   @objc private func check() { model.checkForUpdates() }
   @objc private func logs() {
     guard model.job == nil, model.snapshot.modal == nil else { return }
-    window?.makeKeyAndOrderFront(nil)
+    if !windowPresented { presentWindow() }
+    else { window?.makeKeyAndOrderFront(nil) }
     if model.debug != nil { model.runDebugFlow(.logs); return }
     model.openSettings(tab: "settings-maintenance")
     model.showLogOptions = true

@@ -63,14 +63,16 @@ struct SWTORFocusableButton<Label: View>: View {
 
 private struct DebugBackdrop: View {
   @ObservedObject var debug: SWTORDebugFlows
+  let animations: Bool
   let model: SWTORLauncherModel
 
-  var body: some View { WallpaperImage(wallpaper: debug.wallpaper, model: model) }
+  var body: some View { WallpaperImage(wallpaper: debug.wallpaper, animations: animations, model: model) }
 }
 
 private struct WallpaperImage: View {
   let wallpaper: SWTORWallpaper
-  @ObservedObject var model: SWTORLauncherModel
+  let animations: Bool
+  let model: SWTORLauncherModel
   @Environment(\.kitChrome) private var chrome
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -79,7 +81,7 @@ private struct WallpaperImage: View {
       if let image = wallpaper.image {
         Image(nsImage: image).resizable().scaledToFill()
       }
-      if chrome == .window && model.animations && !reduceMotion {
+      if chrome == .window && animations && !reduceMotion {
         SWTORWallpaperVideoView(wallpaper: wallpaper, model: model, reduceMotion: reduceMotion)
           .id(wallpaper).transition(.identity).allowsHitTesting(false)
       }
@@ -197,8 +199,8 @@ struct SWTORWindow: View {
     return palette.base
       .overlay(alignment: .topLeading) {
         Group {
-          if let debug = model.debug { DebugBackdrop(debug: debug, model: model) }
-          else { WallpaperImage(wallpaper: storedWallpaper, model: model) }
+          if let debug = model.debug { DebugBackdrop(debug: debug, animations: model.animations, model: model) }
+          else { WallpaperImage(wallpaper: storedWallpaper, animations: model.animations, model: model) }
         }
         .frame(width: 1120 * scale, height: 700 * scale).clipped()
         .offset(x: -20 * scale)
