@@ -292,7 +292,8 @@ stage_bundle() {
   install -m 644 "$KIT/Resources/Fonts/BarlowCondensed-Bold.ttf" "$R/Fonts/"
   install -m 644 src/assets/launcher/Fonts/Inter.ttf "$R/Fonts/"
   install -m 644 src/assets/launcher/Icons/*.svg "$R/Art/"
-  install -m 644 src/assets/launcher/Art/swtor-background.jpg src/assets/launcher/Art/swtor-logo.png "$R/Art/"
+  install -m 644 src/assets/launcher/Art/swtor-background.jpg src/assets/launcher/Art/wallpaper-*.jpg \
+    src/assets/launcher/Art/swtor-logo.png "$R/Art/"
   stage_licenses "$R/Licenses"
   stage_metadata "$R"
 }

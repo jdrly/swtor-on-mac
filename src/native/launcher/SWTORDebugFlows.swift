@@ -26,6 +26,7 @@ final class SWTORDebugFlows: ObservableObject {
   @Published var slow = false
   @Published var failNext = false
   @Published var dock = SWTORDockIcon.republic
+  @Published var wallpaper = SWTORWallpaper.revan
   var automatic = false
   var legacy = false
   var recipes = false

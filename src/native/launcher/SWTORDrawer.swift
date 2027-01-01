@@ -77,8 +77,13 @@ struct SWTORDrawer: View {
           links("Websites", LauncherProfile.swtor.websiteLinks)
         } else if let tab {
           if tab.id == "settings-launcher" {
-            if let debug { DebugDockPicker(debug: debug) }
-            else { SWTORStoredDockPicker() }
+            if let debug {
+              DebugDockPicker(debug: debug)
+              DebugWallpaperPicker(debug: debug)
+            } else {
+              SWTORStoredDockPicker()
+              SWTORStoredWallpaperPicker()
+            }
           }
           ForEach(tab.sections) { section in
             VStack(alignment: .leading, spacing: 7) {
