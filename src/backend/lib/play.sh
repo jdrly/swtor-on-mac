@@ -7,12 +7,24 @@ check_floor() {
 }
 
 prepare_play() {
+  local synced=0
   check_floor
   require_arm64
   proto_step verify active "Checking the installation"
-  components_match || die "Repair the engine"
+  if ! components_match; then
+    can_sync_bundled || die "Repair the engine"
+    proto_step verify active "Updating components"
+    stage_components sync
+    synced=1
+  fi
   verify_prefix
   safe_path "$PREFIX/drive_c/windows/system32/d3d9.dll"
+  if [ "$synced" = 1 ] || ! cmp -s "$ENGINE/d3d9.dll" "$PREFIX/drive_c/windows/system32/d3d9.dll"; then
+    install_d3d9
+  fi
+  if [ "$synced" = 1 ]; then
+    components_match || die "Repair the engine"
+  fi
   cmp -s "$ENGINE/d3d9.dll" "$PREFIX/drive_c/windows/system32/d3d9.dll" || die "Repair DirectX 9"
   settings_load
   verify_identity

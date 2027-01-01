@@ -538,7 +538,16 @@ fx_030_receipt() {
   echo 'd3d12.preferredMaxFrameRate = 60' >"$d/cap"
   check "explicit battery limit wins over display rate" cmp "$d/cap" "$config"
   fx_030_launch AC "$game"
-  check "battery-only limit stays off on AC with VSync" test ! -e "$config"
+  echo 'd3d12.preferredMaxFrameRate = 144' >"$d/cap"
+  check "battery-only limit on AC respects VSync display cap" cmp "$d/cap" "$config"
+  fx_030 ok settings-set vsync 0
+  fx_030 ok prepare-play
+  fx_030_launch Battery "$game"
+  echo 'd3d12.preferredMaxFrameRate = 60' >"$d/cap"
+  check "explicit battery limit applies with VSync off" cmp "$d/cap" "$config"
+  fx_030_launch AC "$game"
+  check "battery-only limit on AC is uncapped with VSync off" test ! -e "$config"
+  fx_030 ok settings-set vsync 1
   fx_030 ok settings-set fps_limit 0
   fx_030 ok prepare-play
   rm "$bs/game/swtor_RC2.exe"
@@ -551,6 +560,8 @@ fx_030_receipt() {
   fx_030 ok prepare-play
   fx_030_launch Battery "$game"
   check "turning VSync off clears the DX12 cap" test ! -e "$config"
+  fx_030_launch AC "$game"
+  check "DX12 uncapped on AC with VSync off and limit off" test ! -e "$config"
   check "DX12 settings untouched" test "$settings/client_settings_DX12.ini" -ef "$d/ini"
   check "DX12 settings content" grep -Fxq untouched "$d/ini"
   rm "$settings/client_settings_DX12.ini"
@@ -767,7 +778,15 @@ fi
 trap 'echo caller >>"$cache/traps"' EXIT
 trap 'exit 77' INT TERM
 trap -p EXIT INT TERM >"$root/before"
-curl() { cp "$root/$name.tar.xz" "$4"; }
+curl() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -o) cp "$root/$name.tar.xz" "$2"; return 0 ;;
+    esac
+    shift
+  done
+  return 1
+}
 if [ "$sig" = success ]; then
   som_ensure_kit >"$root/path"
   [ "$(cat "$root/path")" = "$cache/kit/$name" ]
@@ -804,6 +823,555 @@ CACHE
   done
 }
 
+fx_030_fetch_resume() {
+  local root=$1 resources=$2 archive="$1/mach9-fixture.tar.xz" sha port pid rc=0
+  local mock_root="$1/mock-install" mock_app="$1/mock-install/app" mock_home="$1/mock-install/home"
+  local mock_bs="$1/mock-install/home/Library/Application Support/com.broadsword.swtor/Star Wars - The Old Republic"
+  local mock_bin="$1/mock-install/bin" mock_out="$1/mock-install/out"
+  local mach9_tar="$1/mock-install/mach9.tar.xz" mach9_sha b
+  mkdir -p "$root/data/wine/wine.app/Contents/SharedSupport/wine/bin" \
+    "$root/data/wine/wine.app/Contents/SharedSupport/wine/lib/wine/aarch64-unix" \
+    "$root/data/wine/wine.app/Contents/SharedSupport/wine/lib/wine/aarch64-windows" \
+    "$root/data/wine/wine.app/Contents/SharedSupport/wine/lib/wine/dxgi/dxmt/aarch64-unix" \
+    "$root/data/wine/wine.app/Contents/SharedSupport/wine/lib/wine/dxgi/dxmt/aarch64-windows"
+  python3 -I - "$root/data/wine/wine.app/payload.bin" <<'PY'
+import sys
+# Deterministic non-trivial content (~200 KB) so partial resume and byte progress are real.
+data = bytes((i * 131 + 17) & 0xff for i in range(200 * 1024))
+open(sys.argv[1], "wb").write(data)
+PY
+  tar -cJf "$archive" -C "$root/data" wine/wine.app
+  sha=$(som_sha256_file "$archive")
+
+  python3 -I - "$archive" "$root/server.port" "$root/server.log" <<'PY' &
+import http.server, os, socketserver, sys, time
+
+archive_path, port_file, log_file = sys.argv[1], sys.argv[2], sys.argv[3]
+payload = open(archive_path, "rb").read()
+total = len(payload)
+state = {"drop_once": 0, "persist": 0}
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+
+    def record(self, msg):
+        with open(log_file, "a") as f:
+            f.write(msg + "\n")
+
+    def do_GET(self):
+        rng = self.headers.get("Range")
+        self.record(f"GET {self.path} Range={rng or 'none'}")
+        start = 0
+        if rng and rng.startswith("bytes="):
+            spec = rng[6:].split("-", 1)[0]
+            if spec.isdigit():
+                start = int(spec)
+        if self.path == "/drop-once.tar.xz":
+            state["drop_once"] += 1
+            if state["drop_once"] == 1:
+                half = total // 2
+                self.send_response(200)
+                self.send_header("Content-Length", str(total))
+                self.end_headers()
+                self.wfile.write(payload[:half])
+                self.wfile.flush()
+                return
+            if start > 0 and start < total:
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{total - 1}/{total}")
+                self.send_header("Content-Length", str(total - start))
+                self.end_headers()
+                self.wfile.write(payload[start:])
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(total))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        if self.path == "/persist.tar.xz":
+            state["persist"] += 1
+            if state["persist"] == 1:
+                cut = total // 3
+                self.send_response(200)
+                self.send_header("Content-Length", str(total))
+                self.end_headers()
+                self.wfile.write(payload[:cut])
+                self.wfile.flush()
+                return
+            if start > 0 and start < total:
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{total - 1}/{total}")
+                self.send_header("Content-Length", str(total - start))
+                self.end_headers()
+                self.wfile.write(payload[start:])
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(total))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        if self.path == "/stall.tar.xz":
+            self.send_response(200)
+            self.send_header("Content-Length", str(total))
+            self.end_headers()
+            self.wfile.write(payload[:16])
+            self.wfile.flush()
+            time.sleep(2.5)
+            return
+        if self.path == "/bad-hash.tar.xz":
+            bad = b"\xfd7zXZ\x00" + b"corrupt-data" * 32
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(bad)))
+            self.end_headers()
+            self.wfile.write(bad)
+            return
+        if self.path == "/range-416.tar.xz":
+            if rng:
+                self.send_response(416)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(total))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        if self.path == "/clean.tar.xz":
+            self.send_response(200)
+            self.send_header("Content-Length", str(total))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        self.send_response(404)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+class ReuseServer(socketserver.TCPServer):
+    allow_reuse_address = True
+
+with ReuseServer(("127.0.0.1", 0), Handler) as srv:
+    open(port_file, "w").write(str(srv.server_address[1]))
+    srv.serve_forever()
+PY
+  pid=$!
+  local i=0
+  while [ ! -s "$root/server.port" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
+  port=$(cat "$root/server.port" 2>/dev/null || true)
+  if [ -z "$port" ]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    bad "fetch resume: test HTTP server did not start"
+    return
+  fi
+
+  (
+    export SWTOR_ON_MAC_CACHE_DIR="$root/cache-1"
+    export SWTOR_ON_MAC_FETCH_PROTOCOL=1
+    export SWTOR_ON_MAC_FETCH_RETRY_DELAY=0
+    export SWTOR_ON_MAC_FETCH_ERROR="$root/err-1"
+    . scripts/cache-env.sh
+    som_fetch_verified "http://127.0.0.1:$port/drop-once.tar.xz" "$sha" >"$root/path-1" 2>"$root/proto-1"
+  ) || rc=$?
+  check "interrupted download resumes and completes" eval '[ "$rc" = 0 ] && cmp -s "$archive" "$(cat "$root/path-1")"'
+  check "resume sent Range header on retry" grep -Eq '^GET /drop-once\.tar\.xz Range=bytes=[1-9][0-9]*-$' "$root/server.log"
+  check "fetch protocol emitted download progress" grep -Eq '^@fetch progress [1-9][0-9]* [1-9][0-9]*$' "$root/proto-1"
+  check "fetch protocol emitted verify and extract phases" eval 'grep -Fxq "@fetch phase verifying" "$root/proto-1" && grep -Fxq "@fetch phase extracting" "$root/proto-1"'
+
+  rc=0
+  (
+    export SWTOR_ON_MAC_CACHE_DIR="$root/cache-2"
+    export SWTOR_ON_MAC_FETCH_PROTOCOL=1
+    export SWTOR_ON_MAC_FETCH_TRIES=1
+    export SWTOR_ON_MAC_FETCH_RETRY_DELAY=0
+    export SWTOR_ON_MAC_FETCH_ERROR="$root/err-2"
+    . scripts/cache-env.sh
+    som_fetch_verified "http://127.0.0.1:$port/persist.tar.xz" "$sha" >"$root/path-2" 2>"$root/proto-2"
+  ) || rc=$?
+  check "first run fails cleanly and keeps SHA-keyed partial" eval '[ "$rc" != 0 ] && [ -s "$root/cache-2/downloads/$sha/persist.tar.xz.$sha.part" ]'
+  check "network drop reports specific player-safe reason" grep -Fxq "Download interrupted by network error" "$root/err-2"
+  rc=0
+  (
+    export SWTOR_ON_MAC_CACHE_DIR="$root/cache-2"
+    export SWTOR_ON_MAC_FETCH_PROTOCOL=1
+    export SWTOR_ON_MAC_FETCH_TRIES=2
+    export SWTOR_ON_MAC_FETCH_RETRY_DELAY=0
+    export SWTOR_ON_MAC_FETCH_ERROR="$root/err-2b"
+    . scripts/cache-env.sh
+    som_fetch_verified "http://127.0.0.1:$port/persist.tar.xz" "$sha" >"$root/path-2b" 2>"$root/proto-2b"
+  ) || rc=$?
+  check "second run resumes persistent partial" eval '[ "$rc" = 0 ] && cmp -s "$archive" "$(cat "$root/path-2b")" && [ ! -e "$root/cache-2/downloads/$sha/persist.tar.xz.$sha.part" ]'
+  check "second run sent Range header" grep -Eq '^GET /persist\.tar\.xz Range=bytes=[1-9][0-9]*-$' "$root/server.log"
+
+  rc=0
+  (
+    export SWTOR_ON_MAC_CACHE_DIR="$root/cache-3"
+    export SWTOR_ON_MAC_FETCH_PROTOCOL=1
+    export SWTOR_ON_MAC_FETCH_TRIES=1
+    export SWTOR_ON_MAC_FETCH_SPEED_TIME=1
+    export SWTOR_ON_MAC_FETCH_SPEED_LIMIT=1024
+    export SWTOR_ON_MAC_FETCH_RETRY_DELAY=0
+    export SWTOR_ON_MAC_FETCH_ERROR="$root/err-3"
+    . scripts/cache-env.sh
+    som_fetch_verified "http://127.0.0.1:$port/stall.tar.xz" "$sha" >"$root/path-3" 2>"$root/proto-3"
+  ) || rc=$?
+  check "stalled download aborts with specific reason" eval '[ "$rc" != 0 ] && grep -Fxq "Download stalled (connection too slow)" "$root/err-3"'
+  check "stalled download keeps partial for resume" test -s "$root/cache-3/downloads/$sha/stall.tar.xz.$sha.part"
+
+  mkdir -p "$root/cache-4/downloads/$sha"
+  printf '<html>captive portal</html>' >"$root/cache-4/downloads/$sha/clean.tar.xz.$sha.part"
+  rc=0
+  (
+    export SWTOR_ON_MAC_CACHE_DIR="$root/cache-4"
+    export SWTOR_ON_MAC_FETCH_PROTOCOL=1
+    export SWTOR_ON_MAC_FETCH_RETRY_DELAY=0
+    . scripts/cache-env.sh
+    som_fetch_verified "http://127.0.0.1:$port/clean.tar.xz" "$sha" >"$root/path-4" 2>"$root/proto-4"
+  ) || rc=$?
+  check "non-XZ partial discarded and downloaded cleanly" eval '[ "$rc" = 0 ] && cmp -s "$archive" "$(cat "$root/path-4")"'
+
+  mkdir -p "$root/cache-4b/downloads/$sha"
+  cp "$archive" "$root/cache-4b/downloads/$sha/range-416.tar.xz.$sha.part"
+  printf 'extra' >>"$root/cache-4b/downloads/$sha/range-416.tar.xz.$sha.part"
+  rc=0
+  (
+    export SWTOR_ON_MAC_CACHE_DIR="$root/cache-4b"
+    export SWTOR_ON_MAC_FETCH_PROTOCOL=1
+    export SWTOR_ON_MAC_FETCH_RETRY_DELAY=0
+    . scripts/cache-env.sh
+    som_fetch_verified "http://127.0.0.1:$port/range-416.tar.xz" "$sha" >"$root/path-4b" 2>"$root/proto-4b"
+  ) || rc=$?
+  check "HTTP 416 range error resets partial and downloads cleanly" eval '[ "$rc" = 0 ] && cmp -s "$archive" "$(cat "$root/path-4b")"'
+
+  rc=0
+  (
+    export SWTOR_ON_MAC_CACHE_DIR="$root/cache-5"
+    export SWTOR_ON_MAC_FETCH_PROTOCOL=1
+    export SWTOR_ON_MAC_FETCH_TRIES=1
+    export SWTOR_ON_MAC_FETCH_RETRY_DELAY=0
+    export SWTOR_ON_MAC_FETCH_ERROR="$root/err-5"
+    . scripts/cache-env.sh
+    som_fetch_verified "http://127.0.0.1:$port/bad-hash.tar.xz" "$sha" >"$root/path-5" 2>"$root/proto-5"
+  ) || rc=$?
+  check "checksum mismatch fails with specific reason and removes partial" eval '[ "$rc" != 0 ] && grep -Fxq "Download verification failed (checksum mismatch)" "$root/err-5" && grep -q "SHA-256 mismatch" "$root/proto-5" && [ ! -e "$root/cache-5/downloads/$sha/bad-hash.tar.xz.$sha.part" ]'
+
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+
+  mkdir -p "$mock_app/Contents/Resources" "$mock_root/Applications/Star Wars - The Old Republic.app/Contents/MacOS" \
+    "$mock_bs/swtor-precompiled/Libraries/Wine/bin" "$mock_bs/game" "$mock_bin"
+  cp -R "$resources/backend" "$resources/scripts" "$resources/prebuilt.lock" "$mock_app/Contents/Resources/"
+  mkdir -p "$mock_app/Contents/Resources/helpers"
+  fx_hold "$mock_app/Contents/Resources/helpers/hold-launcher"
+  scripts/stage-components.sh --standin "$mock_root/standin"
+  rm "$mock_root/standin/STANDIN"
+  echo ' eventcount' >>"$mock_root/standin/wine/ntdll/ntdll.so"
+  cat >"$root/data/wine/wine.app/Contents/SharedSupport/wine/bin/wine" <<'MOCKWINE'
+#!/bin/bash
+if [ "$1" = wineboot ]; then
+  echo system >"$WINEPREFIX/system.reg"
+  echo empty >"$WINEPREFIX/pending"
+else
+  sed 's/^\[HKEY_CURRENT_USER\\/[/; s/\\/\\\\/g; s/\]$/] 1700000000/' >"$WINEPREFIX/pending"
+fi
+MOCKWINE
+  printf '#!/bin/bash\n[ "$1" = -w ] && mv "$WINEPREFIX/pending" "$WINEPREFIX/user.reg"\n' >"$root/data/wine/wine.app/Contents/SharedSupport/wine/bin/wineserver"
+  chmod +x "$root/data/wine/wine.app/Contents/SharedSupport/wine/bin/"*
+  tar -cJf "$mach9_tar" -C "$root/data" wine/wine.app
+  mach9_sha=$(som_sha256_file "$mach9_tar")
+  sed -e "s/^mach9_sha256=.*/mach9_sha256=$mach9_sha/" -e 's|^mach9_url=.*|mach9_url=https://github.com/fixture/mach9.tar.xz|' \
+    "$mock_app/Contents/Resources/prebuilt.lock" >"$mock_root/prebuilt.lock"
+  mv "$mock_root/prebuilt.lock" "$mock_app/Contents/Resources/prebuilt.lock"
+  cp "$mock_app/Contents/Resources/prebuilt.lock" "$mock_root/standin/VERSION"
+  local mach9_ver expected_eng sub
+  mach9_ver=$(sed -n 's/^mach9_version=//p' "$mock_app/Contents/Resources/prebuilt.lock")
+  expected_eng="engine: Mach9 $mach9_ver (mach9.tar.xz, sha256 $mach9_sha)"
+  for sub in wine/ntdll wine/macdrv wine/d3dx9 fex; do echo "$expected_eng" >"$mock_root/standin/$sub/VERSION"; done
+  SWTOR_ON_MAC_DX12_SEED="" SWTOR_ON_MAC_COMPONENTS_DIR="$mock_root/standin" \
+    scripts/stage-components.sh --bundle "$mock_app/Contents/Resources/components-arm64"
+  echo '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>launcher</string></dict></plist>' \
+    >"$mock_root/Applications/Star Wars - The Old Republic.app/Contents/Info.plist"
+  sandbox_launcher "$mock_root/Applications/Star Wars - The Old Republic.app/Contents/MacOS/launcher"
+  printf '\317\372\355\376\014\000\000\001\000\000\000\000\002\000\000\000' >"$mock_root/macho"
+  for b in wine64 wine-preloader wine64-preloader; do
+    install -m 755 "$mock_root/macho" "$mock_bs/swtor-precompiled/Libraries/Wine/bin/$b"
+    echo "$b" >>"$mock_bs/swtor-precompiled/Libraries/Wine/bin/$b"
+  done
+  cat >"$mock_bin/curl" <<'MOCK'
+#!/bin/bash
+out="" hdr=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out=$2; shift 2 ;;
+    -D) hdr=$2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+if [ "${MOCK_CURL_MODE:-ok}" = stall ]; then
+  echo "curl: (28) Operation too slow. Less than 1024 bytes/sec transferred the last 30 seconds" >&2
+  exit 28
+fi
+if [ "${MOCK_CURL_MODE:-ok}" = badhash ]; then
+  printf 'HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n' >"$hdr"
+  printf 'wrongbytes' >"$out"
+  printf '200'
+  exit 0
+fi
+size=$(wc -c <"$MOCK_MACH9_TAR" | tr -d ' ')
+printf 'HTTP/1.1 200 OK\r\nContent-Length: %s\r\n\r\n' "$size" >"$hdr"
+cp "$MOCK_MACH9_TAR" "$out"
+printf '200'
+MOCK
+  chmod +x "$mock_bin/curl"
+
+  rc=0
+  PATH="$mock_bin:$PATH" MOCK_CURL_MODE=stall MOCK_MACH9_TAR="$mach9_tar" \
+    HOME="$mock_home" SWTOR_ON_MAC_ROOT="$mock_root" SWTOR_ON_MAC_TEST_MACOS_VERSION=27.0 \
+    SWTOR_ON_MAC_SETTLE=0 SWTOR_ON_MAC_FETCH_TRIES=1 SWTOR_ON_MAC_FETCH_RETRY_DELAY=0 \
+    "$BASH" "$mock_app/Contents/Resources/backend/main.sh" install >"$mock_out" || rc=$?
+  check "install surfaces stalled download error" eval '[ "$rc" != 0 ] && grep -Fxq "@error Download stalled (connection too slow)" "$mock_out"'
+
+  rc=0
+  PATH="$mock_bin:$PATH" MOCK_CURL_MODE=badhash MOCK_MACH9_TAR="$mach9_tar" \
+    HOME="$mock_home" SWTOR_ON_MAC_ROOT="$mock_root" SWTOR_ON_MAC_TEST_MACOS_VERSION=27.0 \
+    SWTOR_ON_MAC_SETTLE=0 SWTOR_ON_MAC_FETCH_TRIES=1 SWTOR_ON_MAC_FETCH_RETRY_DELAY=0 \
+    "$BASH" "$mock_app/Contents/Resources/backend/main.sh" install >"$mock_out" || rc=$?
+  check "install surfaces checksum mismatch error" eval '[ "$rc" != 0 ] && grep -Fxq "@error Download verification failed (checksum mismatch)" "$mock_out"'
+
+  rc=0
+  PATH="$mock_bin:$PATH" MOCK_CURL_MODE=ok MOCK_MACH9_TAR="$mach9_tar" \
+    HOME="$mock_home" SWTOR_ON_MAC_ROOT="$mock_root" SWTOR_ON_MAC_TEST_MACOS_VERSION=27.0 \
+    SWTOR_ON_MAC_SETTLE=0 SWTOR_ON_MAC_FETCH_TRIES=1 SWTOR_ON_MAC_FETCH_RETRY_DELAY=0 \
+    "$BASH" "$mock_app/Contents/Resources/backend/main.sh" install >"$mock_out" || rc=$?
+  check "install with real fetch path emits truthful download/verify/extract steps" eval '
+    grep -Fxq "@step engine active Downloading engine" "$mock_out" &&
+    grep -Eq "^@progress 0\.[0-9]+ Downloading engine \(" "$mock_out" &&
+    grep -Fxq "@step engine active Verifying engine" "$mock_out" &&
+    grep -Fxq "@step engine active Extracting engine" "$mock_out" &&
+    grep -Fxq "@step settings active Preparing settings" "$mock_out" &&
+    grep -Fxq "@progress 0.68 Preparing settings" "$mock_out" &&
+    grep -Fxq "@progress 1 Launcher hook installed" "$mock_out"
+  '
+}
+
+fx_030_update_sync() {
+  local resources=$1 app_b="$d/app-bundle-b" payload_b="$d/app-bundle-b/components-arm64"
+  local main_b="$d/app-bundle-b/backend/main.sh" player_keep="$prefix/drive_c/users/keep-across-sync.txt"
+  local saved_main=$main saved_payload=$payload settle=0
+  mkdir -p "$app_b/helpers"
+  cp -R "$resources/backend" "$resources/prebuilt.lock" "$app_b/"
+  if [ -x "$resources/helpers/hold-launcher" ]; then
+    cp "$resources/helpers/hold-launcher" "$app_b/helpers/hold-launcher"
+  else
+    cp "$payload/hold-launcher" "$app_b/helpers/hold-launcher"
+  fi
+  check "bundle B helper locks backend directory" eval '"$app_b/helpers/hold-launcher" --lock-backend <"$som"'
+  cp -R "$payload" "$payload_b"
+  echo updated-d3d9-b >>"$payload_b/d9mt/aarch64-windows/d3d9.dll"
+  echo updated-bridge-b >>"$payload_b/d9mt/aarch64-unix/d9mtmetal.so"
+  echo '# updated-launch-b' >>"$app_b/backend/launch-game.sh"
+  echo '# updated-helper-b' >>"$payload_b/hold-launcher"
+  "$BASH" scripts/stage-components.sh --after-signing "$payload_b"
+
+  echo keep-me >"$player_keep"
+  cp "$conf" "$d/settings-before-sync"
+  cp "$som/engine-arm64/d3d9.dll" "$d/d3d9-a"
+
+  main=$main_b payload=$payload_b
+  fx_030 ok status
+  check "post-update status detects engine drift as needs_sync" grep -Fxq "@kv engine_sync needs_sync" "$out"
+  check "post-update status sees intact hook" grep -Fxq "@kv hook_state ok" "$out"
+  check "status check is strictly read-only" cmp -s "$d/d3d9-a" "$som/engine-arm64/d3d9.dll"
+
+  fx_030 ok prepare-play --skip-prewarm
+  check "auto-sync updated engine d3d9.dll" cmp -s "$payload_b/d9mt/aarch64-windows/d3d9.dll" "$som/engine-arm64/d3d9.dll"
+  check "auto-sync updated prefix d3d9.dll" cmp -s "$payload_b/d9mt/aarch64-windows/d3d9.dll" "$prefix/drive_c/windows/system32/d3d9.dll"
+  check "auto-sync updated bundled bridge" cmp -s "$payload_b/d9mt/aarch64-unix/d9mtmetal.so" "$som/engine-arm64/wine.app/Contents/SharedSupport/wine/lib/wine/aarch64-unix/d9mtmetal.so"
+  check "auto-sync updated launch-game.sh" cmp -s "$app_b/backend/launch-game.sh" "$som/engine-arm64/launch-game.sh"
+  check "auto-sync preserved settings-03.conf" cmp -s "$d/settings-before-sync" "$conf"
+  check "auto-sync preserved prefix player data" grep -Fxq keep-me "$player_keep"
+
+  fx_030 ok status
+  check "status after auto-sync reports engine_sync ok" grep -Fxq "@kv engine_sync ok" "$out"
+  check "status after auto-sync reports hook_state ok" grep -Fxq "@kv hook_state ok" "$out"
+
+  local real_b="$d/app-packaged-b"
+  mkdir -p "$real_b/helpers"
+  cp -R "$app_b/backend" "$app_b/prebuilt.lock" "$app_b/components-arm64" "$real_b/"
+  rm -rf "$real_b/components-arm64/wine.app" "$real_b/components-arm64/hold-launcher" "$real_b/components-arm64/STANDIN"
+  cp "$app_b/helpers/hold-launcher" "$real_b/helpers/hold-launcher"
+  echo system >"$prefix/system.reg"
+  sed 's/^\[HKEY_CURRENT_USER\\/[/; s/\\/\\\\/g; s/\]$/] 1700000000/' "$prefix/mac-driver.reg" >"$prefix/user.reg"
+  main="$real_b/backend/main.sh" payload=""
+  fx_030 ok status
+  check "packaged layout reports needs_sync when helper or payload differs on same Mach9 pin" grep -Fxq "@kv engine_sync needs_sync" "$out"
+  fx_030 ok prepare-play --skip-prewarm
+  check "packaged layout auto-syncs helper and bundled payload" cmp -s "$real_b/helpers/hold-launcher" "$som/engine-arm64/hold-launcher"
+  fx_030 ok status
+  check "packaged layout reports engine_sync ok after sync" grep -Fxq "@kv engine_sync ok" "$out"
+  touch "$real_b/components-arm64/STANDIN"
+  fx_030 fail prepare-play --skip-prewarm
+  check "packaged layout sync refuses STANDIN payload" grep -Fxq "@error Fixture components cannot run the game" "$out"
+  rm -f "$real_b/components-arm64/STANDIN" "$prefix/system.reg" "$prefix/user.reg"
+  main=$main_b payload=$payload_b
+  fx_030 ok prepare-play --skip-prewarm
+
+  echo stale-prefix-dll >"$prefix/drive_c/windows/system32/d3d9.dll"
+  fx_030 ok status
+  check "status detects prefix-only d3d9.dll drift as needs_sync" grep -Fxq "@kv engine_sync needs_sync" "$out"
+  fx_030 ok prepare-play --skip-prewarm
+  check "prepare-play syncs stale prefix d3d9.dll in-place" cmp -s "$som/engine-arm64/d3d9.dll" "$prefix/drive_c/windows/system32/d3d9.dll"
+  fx_030 ok status
+  check "status ok after prefix d3d9.dll sync" grep -Fxq "@kv engine_sync ok" "$out"
+
+  echo updated-again >>"$payload_b/d9mt/aarch64-windows/d3d9.dll"
+  "$BASH" scripts/stage-components.sh --after-signing "$payload_b"
+  cp -p "$wine/bin/wine-preloader" "$d/saved-arm64-hook"
+  printf '#!/bin/bash\n# FOREIGN_WRAPPER_TOOL\nexec /bin/false\n' >"$wine/bin/wine-preloader"
+  chmod +x "$wine/bin/wine-preloader"
+  cp -p "$wine/bin/wine-preloader" "$d/foreign-hook"
+  fx_030 ok status
+  check "status detects foreign wrapper" grep -Fxq "@kv hook_state foreign" "$out"
+  check "status detects simultaneous engine drift" grep -Fxq "@kv engine_sync needs_sync" "$out"
+  fx_030 fail prepare-play --skip-prewarm
+  check "prepare-play refuses foreign wrapper" grep -Fxq "@error Unknown launcher hook" "$out"
+  check "foreign wrapper untouched byte-for-byte" cmp -s "$d/foreign-hook" "$wine/bin/wine-preloader"
+  check "failed foreign-hook play rolled back engine sync" eval '! cmp -s "$payload_b/d9mt/aarch64-windows/d3d9.dll" "$som/engine-arm64/d3d9.dll"'
+
+  cp -p "$d/stock/swtor-precompiled/Libraries/Wine/bin/wine-preloader" "$wine/bin/wine-preloader"
+  fx_030 ok status
+  check "status reports missing hook when stock preloader returned" grep -Fxq "@kv hook_state missing" "$out"
+  check "status did not clobber stock preloader" cmp -s "$d/stock/swtor-precompiled/Libraries/Wine/bin/wine-preloader" "$wine/bin/wine-preloader"
+  rm "$wine/bin/wine-preloader"
+  fx_030 ok status
+  check "status reports missing hook when preloader deleted" grep -Fxq "@kv hook_state missing" "$out"
+  cp -p "$d/saved-arm64-hook" "$wine/bin/wine-preloader"
+
+  mv "$app" "$d/app-temporarily-missing"
+  fx_030 ok status
+  check "status reports missing official app" grep -Fxq "@kv official_app missing" "$out"
+  check "status reports no_official hook_state" grep -Fxq "@kv hook_state no_official" "$out"
+  mv "$d/app-temporarily-missing" "$app"
+
+  cp "$app_b/prebuilt.lock" "$d/lock-b"
+  sed 's/^mach9_sha256=.*/mach9_sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/' "$d/lock-b" >"$app_b/prebuilt.lock"
+  cp "$app_b/prebuilt.lock" "$payload_b/VERSION"
+  "$BASH" scripts/stage-components.sh --after-signing "$payload_b"
+  fx_030 ok status
+  check "status detects Mach9 pin change as needs_repair" grep -Fxq "@kv engine_sync needs_repair" "$out"
+  fx_030 fail prepare-play --skip-prewarm
+  check "Mach9 pin change requires Repair" grep -Fxq "@error Repair the engine" "$out"
+
+  rm -f "$player_keep"
+  main=$saved_main payload=$saved_payload
+  fx_030 ok prepare-play --skip-prewarm
+  fx_030 ok status
+  check "restored bundle A reports engine_sync ok" grep -Fxq "@kv engine_sync ok" "$out"
+}
+
+fx_030_settings_recovery() {
+  cp "$conf" "$d/rec-settings"
+  cp "$som/overlay-03.conf" "$d/rec-overlay"
+  cp "$som/cursor-03.conf" "$d/rec-cursor"
+
+  printf '%s\n' 'future_flag=1' 'future_profile=high-2.0,a:b' 'future_empty=' >>"$conf"
+  echo 'overlay_future=compact' >>"$som/overlay-03.conf"
+  echo 'cursor_future=custom_1' >>"$som/cursor-03.conf"
+  fx_030 ok status
+  check "status accepts safe unknown future keys" grep -Fxq "@kv settings_state ok" "$out"
+  fx_030 ok settings-get
+  fx_030 ok settings-set game_mode 1
+  check "future_flag preserved verbatim in settings-03.conf" grep -Fxq 'future_flag=1' "$conf"
+  check "future_profile preserved verbatim in settings-03.conf" grep -Fxq 'future_profile=high-2.0,a:b' "$conf"
+  check "future_empty preserved verbatim in settings-03.conf" grep -Fxq 'future_empty=' "$conf"
+  check "overlay_future preserved verbatim in overlay-03.conf" grep -Fxq 'overlay_future=compact' "$som/overlay-03.conf"
+  check "cursor_future preserved verbatim in cursor-03.conf" grep -Fxq 'cursor_future=custom_1' "$som/cursor-03.conf"
+  check "ADR 0013/0014: overlay and cursor keys stay out of settings-03.conf" eval '! grep -Eq "^(overlay|cursor_size)=" "$conf"'
+  fx_030 ok prepare-play --skip-prewarm
+  check "future keys never leak into env-arm64" eval '! grep -q "^future_" "$som/env-arm64"'
+
+  cp "$d/rec-settings" "$conf"
+  printf 'future_bad=$(touch "%s/pwned")\n' "$d" >>"$conf"
+  fx_030 ok status
+  check "status stays alive on unsafe unknown key" eval 'grep -Fxq "@kv generation arm64" "$out" && grep -Fxq "@kv settings_state invalid" "$out"'
+  fx_030 fail settings-get
+  check "unsafe unknown key never executed" test ! -e "$d/pwned"
+
+  cp "$d/rec-settings" "$conf"
+  printf '%s\n' 'future_dup=1' 'future_dup=2' >>"$conf"
+  fx_030 ok status
+  check "status flags duplicate unknown key as invalid" grep -Fxq "@kv settings_state invalid" "$out"
+  fx_030 fail settings-get
+
+  cp "$d/rec-overlay" "$som/overlay-03.conf"
+  cp "$d/rec-cursor" "$som/cursor-03.conf"
+  printf 'corrupt garbage line!\n' >"$conf"
+  fx_030 ok status
+  check "status succeeds on corrupt settings-03.conf" eval 'grep -Fxq "@kv generation arm64" "$out" && grep -Fxq "@kv settings_state invalid" "$out"'
+  fx_030 ok settings-reset
+  local bak
+  bak=$(find "$som" -maxdepth 1 -name 'settings-03.conf.bak.*' | head -n 1)
+  check "settings-reset created timestamped backup" eval '[ -f "$bak" ] && grep -Fxq "corrupt garbage line!" "$bak"'
+  check "settings-reset wrote clean 12-key defaults" eval '[ "$(wc -l <"$conf" | tr -d " ")" = 12 ] && grep -Fxq "renderer=dx9" "$conf" && grep -Fxq "vsync=1" "$conf"'
+  check "settings-reset preserved valid overlay-03.conf" cmp -s "$d/rec-overlay" "$som/overlay-03.conf"
+  check "settings-reset preserved valid cursor-03.conf" cmp -s "$d/rec-cursor" "$som/cursor-03.conf"
+  fx_030 ok status
+  check "status reports valid settings after settings-reset" grep -Fxq "@kv settings_state ok" "$out"
+  fx_030 ok settings-get
+  rm -f "$som"/settings-03.conf.bak.*
+
+  printf 'unreadable-original\n' >"$conf"
+  chmod 000 "$conf"
+  fx_030 ok status
+  check "status succeeds on unreadable settings-03.conf" grep -Fxq "@kv settings_state invalid" "$out"
+  fx_030 ok settings-reset
+  bak=$(find "$som" -maxdepth 1 -name 'settings-03.conf.bak.*' | head -n 1)
+  check "settings-reset backed up unreadable file" test -f "$bak"
+  chmod 600 "$bak"
+  check "unreadable backup kept original bytes" grep -Fxq "unreadable-original" "$bak"
+  fx_030 ok status
+  check "status ok after recovering unreadable settings" grep -Fxq "@kv settings_state ok" "$out"
+  rm -f "$som"/settings-03.conf.bak.*
+
+  echo 'target-untouched' >"$d/link-target"
+  rm -f "$conf"
+  ln -s "$d/link-target" "$conf"
+  fx_030 ok status
+  check "status flags symlinked settings-03.conf as invalid" grep -Fxq "@kv settings_state invalid" "$out"
+  fx_030 ok settings-reset
+  bak=$(find "$som" -maxdepth 1 -name 'settings-03.conf.bak.*' | head -n 1)
+  check "settings-reset moved symlink aside without following" eval '[ -L "$bak" ] && [ ! -L "$conf" ] && [ -f "$conf" ] && grep -Fxq "target-untouched" "$d/link-target"'
+  fx_030 ok status
+  check "status ok after recovering symlinked settings" grep -Fxq "@kv settings_state ok" "$out"
+  rm -f "$som"/settings-03.conf.bak.* "$d/link-target"
+
+  cp "$d/rec-settings" "$conf"
+  echo 'cursor_size=9' >"$som/cursor-03.conf"
+  fx_030 ok status
+  check "status flags invalid cursor-03.conf" grep -Fxq "@kv settings_state invalid" "$out"
+  fx_030 ok settings-reset
+  bak=$(find "$som" -maxdepth 1 -name 'cursor-03.conf.bak.*' | head -n 1)
+  check "settings-reset backed up invalid cursor-03.conf" eval '[ -f "$bak" ] && grep -Fxq "cursor_size=9" "$bak"'
+  check "settings-reset preserved valid settings-03.conf when only cursor was damaged" cmp -s "$d/rec-settings" "$conf"
+  fx_030 ok status
+  check "status ok after cursor recovery" grep -Fxq "@kv settings_state ok" "$out"
+  rm -f "$som"/settings-03.conf.bak.* "$som"/overlay-03.conf.bak.* "$som"/cursor-03.conf.bak.*
+
+  fx_030 ok settings-reset
+  check "full settings-reset backs up all valid files and writes defaults" eval '
+    [ -n "$(find "$som" -maxdepth 1 -name "settings-03.conf.bak.*" | head -n 1)" ] &&
+    [ -n "$(find "$som" -maxdepth 1 -name "overlay-03.conf.bak.*" | head -n 1)" ] &&
+    [ -n "$(find "$som" -maxdepth 1 -name "cursor-03.conf.bak.*" | head -n 1)" ] &&
+    grep -Fxq "renderer=dx9" "$conf" && grep -Fxq "cursor_size=1" "$som/cursor-03.conf"
+  '
+  rm -f "$som"/settings-03.conf.bak.* "$som"/overlay-03.conf.bak.* "$som"/cursor-03.conf.bak.*
+
+  cp "$d/rec-settings" "$conf"
+  cp "$d/rec-overlay" "$som/overlay-03.conf"
+  cp "$d/rec-cursor" "$som/cursor-03.conf"
+  fx_030 ok prepare-play --skip-prewarm
+}
+
 fx_backend_030() {
   local USER=NativePlayer
   export USER
@@ -826,6 +1394,7 @@ fx_backend_030() {
   fi
   fx_030_diagnostic_settings "$resources/collect-logs.sh" "$d/diagnostics"
   fx_030_cache "$d/cache-lock"
+  fx_030_fetch_resume "$d/fetch-resume" "$resources"
   scripts/stage-components.sh --standin "$d/standin"
   echo ' eventcount' >>"$d/standin/wine/ntdll/ntdll.so"
   echo 'commit: abcdef0123456789' >"$d/standin/d9mt/VERSION"
@@ -935,6 +1504,9 @@ STANDIN
   ln "$prefix/mac-driver.reg" "$d/original.reg"
   fx_030 ok status
   check "active generation" grep -Fxq "@kv generation arm64" "$out"
+  check "status reports synced engine" grep -Fxq "@kv engine_sync ok" "$out"
+  check "status reports intact hook" grep -Fxq "@kv hook_state ok" "$out"
+  check "status reports valid settings" grep -Fxq "@kv settings_state ok" "$out"
   check "native d9mt installed" cmp "$prefix/drive_c/windows/system32/d3d9.dll" "$payload/d9mt/aarch64-windows/d3d9.dll"
   file=wine.app/Contents/SharedSupport/wine/lib/wine
   local audio=$som/engine-arm64/$file/aarch64-windows/mmdevapi.dll
@@ -1084,6 +1656,8 @@ STANDIN
   check "helpers get no game identity" grep -Fxq helper "$d/home/launch"
   check "only current runtime controls" eval '[ "$(grep -Ec "^(D9MT_|MULLION_)" "$som/env-arm64")" = 0 ]'
   fx_030_receipt
+  fx_030_update_sync "$1"
+  fx_030_settings_recovery
   fx_prewarm
   fx_mac_driver n n n 2 >"$d/large.reg"
   fx_030 ok install

@@ -135,43 +135,247 @@ som_mktemp() {
   som_part=$(trap '' INT TERM; exec mktemp "$@")
 }
 
+som_file_size() {
+  if [ ! -f "$1" ]; then
+    echo 0
+    return 0
+  fi
+  if [ "$(uname -s)" = Darwin ]; then
+    stat -f %z "$1" 2>/dev/null || echo 0
+  else
+    stat -c %s "$1" 2>/dev/null || echo 0
+  fi
+}
+
+som_parse_content_total() {
+  local hdr=$1 start=${2:-0}
+  [ -s "$hdr" ] || { echo 0; return 0; }
+  awk -v start="$start" '
+    { sub(/\r$/, "") }
+    /^HTTP\// { code = $2 + 0; cl = 0; cr = 0; next }
+    /^[Cc][Oo][Nn][Tt][Ee][Nn][Tt]-[Rr][Aa][Nn][Gg][Ee]:/ {
+      val = $0
+      sub(/^.*\//, "", val)
+      if (val ~ /^[0-9]+$/) cr = val + 0
+      next
+    }
+    /^[Cc][Oo][Nn][Tt][Ee][Nn][Tt]-[Ll][Ee][Nn][Gg][Tt][Hh]:/ {
+      if ($2 ~ /^[0-9]+$/) cl = $2 + 0
+      next
+    }
+    END {
+      if (code == 206 && cr > 0) print cr
+      else if (code == 206 && cl > 0) print start + cl
+      else if (code == 200 && cl > 0) print cl
+      else print 0
+    }
+  ' "$hdr" 2>/dev/null || echo 0
+}
+
+som_fetch_fail() {
+  local safe=$1 detail=${2:-$1}
+  if [ -n "${SWTOR_ON_MAC_FETCH_ERROR:-}" ]; then
+    printf '%s\n' "$safe" >"$SWTOR_ON_MAC_FETCH_ERROR"
+  fi
+  printf '%s\n' "$detail" >&2
+  return 1
+}
+
 som_fetch_verified() (
   local url=$1 sha=$2
-  local base dir file got
+  local base dir file part got proto=${SWTOR_ON_MAC_FETCH_PROTOCOL:-0}
+  local max_tries=${SWTOR_ON_MAC_FETCH_TRIES:-4} retry_delay=${SWTOR_ON_MAC_FETCH_RETRY_DELAY:-2}
+  local connect_timeout=${SWTOR_ON_MAC_FETCH_CONNECT_TIMEOUT:-30}
+  local speed_time=${SWTOR_ON_MAC_FETCH_SPEED_TIME:-30}
+  local speed_limit=${SWTOR_ON_MAC_FETCH_SPEED_LIMIT:-1024}
+  local try start_size had_part curl_rc curl_pid http cur total last_cur last_total magic err_msg
+  case "$max_tries" in ''|0*|*[!0-9]*) max_tries=4 ;; esac
+  case "$retry_delay" in ''|*[!0-9]*) retry_delay=2 ;; esac
+  case "$connect_timeout" in ''|0*|*[!0-9]*) connect_timeout=30 ;; esac
+  case "$speed_time" in ''|0*|*[!0-9]*) speed_time=30 ;; esac
+  case "$speed_limit" in ''|0*|*[!0-9]*) speed_limit=1024 ;; esac
   base=$(basename "$url")
   dir=${3:-$SWTOR_ON_MAC_CACHE_DIR/downloads/$sha}
   file="$dir/$base"
-  if [ -f "$file" ]; then
-    got=$(som_sha256_file "$file") || return 1
-    [ "$got" = "$sha" ] || { echo "SHA-256 mismatch for $file (expected $sha, got ${got:-none})" >&2; return 1; }
-    printf '%s\n' "$file"
-    return 0
-  fi
-
-  som_begin_staging "dl-$sha" || return 1
-  if [ -f "$file" ]; then
-    got=$(som_sha256_file "$file") || return 1
-    if [ "$got" != "$sha" ]; then
-      echo "SHA-256 mismatch for $file (expected $sha, got ${got:-none})" >&2
-      return 1
-    fi
-    printf '%s\n' "$file"
-    return 0
-  fi
-
-  mkdir -p "$dir" || return 1
-  som_part="$file.part.$som_holder"
-  echo "Downloading $url" >&2
-  curl -fL --progress-bar -o "$som_part" "$url" || return 1
-
-  got=$(som_sha256_file "$som_part") || return 1
-  if [ "$got" != "$sha" ]; then
-    echo "SHA-256 mismatch for $url (expected $sha, got ${got:-none})" >&2
+  part="$dir/$base.$sha.part"
+  if [ -L "$dir" ] || [ -L "$file" ] || [ -L "$part" ]; then
+    som_fetch_fail "Invalid download cache path"
     return 1
   fi
-  mv "$som_part" "$file" || return 1
-  som_part=""
-  printf '%s\n' "$file"
+  if [ -f "$file" ]; then
+    [ "$proto" = 1 ] && printf '@fetch phase verifying\n' >&2
+    got=$(som_sha256_file "$file") || { som_fetch_fail "Cannot verify cached download"; return 1; }
+    if [ "$got" != "$sha" ]; then
+      som_fetch_fail "Cached download checksum mismatch" "SHA-256 mismatch for $file (expected $sha, got ${got:-none})"
+      return 1
+    fi
+    [ "$proto" = 1 ] && printf '@fetch cached\n' >&2
+    printf '%s\n' "$file"
+    return 0
+  fi
+
+  som_begin_staging "dl-$sha" || { som_fetch_fail "Download cache is busy"; return 1; }
+  if [ -L "$dir" ] || [ -L "$file" ] || [ -L "$part" ]; then
+    som_fetch_fail "Invalid download cache path"
+    return 1
+  fi
+  if [ -f "$file" ]; then
+    [ "$proto" = 1 ] && printf '@fetch phase verifying\n' >&2
+    got=$(som_sha256_file "$file") || { som_fetch_fail "Cannot verify cached download"; return 1; }
+    if [ "$got" != "$sha" ]; then
+      som_fetch_fail "Cached download checksum mismatch" "SHA-256 mismatch for $file (expected $sha, got ${got:-none})"
+      return 1
+    fi
+    [ "$proto" = 1 ] && printf '@fetch cached\n' >&2
+    printf '%s\n' "$file"
+    return 0
+  fi
+
+  mkdir -p "$dir" || { som_fetch_fail "Cannot prepare download folder"; return 1; }
+  som_mktemp -d "$dir/.fetch.XXXXXX" || { som_fetch_fail "Cannot prepare download folder"; return 1; }
+
+  # Reuse a complete partial left behind by an interrupted move before touching the network.
+  if [ -f "$part" ] && [ -s "$part" ]; then
+    [ "$proto" = 1 ] && printf '@fetch phase verifying\n' >&2
+    got=$(som_sha256_file "$part" 2>/dev/null || true)
+    if [ "$got" = "$sha" ]; then
+      mv -f "$part" "$file" || { som_fetch_fail "Cannot finalize downloaded archive"; return 1; }
+      [ "$proto" = 1 ] && printf '@fetch phase extracting\n' >&2
+      printf '%s\n' "$file"
+      return 0
+    fi
+  fi
+
+  try=1
+  while [ "$try" -le "$max_tries" ]; do
+    if [ -L "$part" ] || { [ -e "$part" ] && [ ! -f "$part" ]; }; then
+      som_fetch_fail "Invalid partial download path"
+      return 1
+    fi
+    start_size=0
+    had_part=0
+    if [ -f "$part" ]; then
+      start_size=$(som_file_size "$part")
+      if [ "$start_size" -ge 6 ]; then
+        case "$base" in
+          *.tar.xz)
+            magic=$(head -c 6 "$part" | od -An -tx1 | tr -d ' \n')
+            if [ "$magic" != fd377a585a00 ]; then
+              rm -f "$part"
+              start_size=0
+            fi ;;
+        esac
+      fi
+      if [ "$start_size" -gt 0 ]; then had_part=1; fi
+    fi
+
+    : >"$som_part/hdr"
+    : >"$som_part/http"
+    : >"$som_part/err"
+    curl_rc=0
+    if [ "$proto" = 1 ]; then
+      printf '@fetch phase downloading\n' >&2
+      last_cur=-1 last_total=-1
+      curl -fsSL --connect-timeout "$connect_timeout" --speed-time "$speed_time" --speed-limit "$speed_limit" \
+        -C - -D "$som_part/hdr" -w '%{http_code}' -o "$part" "$url" >"$som_part/http" 2>"$som_part/err" &
+      curl_pid=$!
+      trap 'kill "$curl_pid" 2>/dev/null || true; exit 130' INT
+      trap 'kill "$curl_pid" 2>/dev/null || true; exit 143' TERM
+      while kill -0 "$curl_pid" 2>/dev/null; do
+        cur=$(som_file_size "$part")
+        total=$(som_parse_content_total "$som_part/hdr" "$start_size")
+        if [ "$cur" != "$last_cur" ] || [ "$total" != "$last_total" ]; then
+          printf '@fetch progress %s %s\n' "$cur" "$total" >&2
+          last_cur=$cur last_total=$total
+        fi
+        sleep 0.25
+      done
+      wait "$curl_pid" || curl_rc=$?
+      trap 'exit 130' INT
+      trap 'exit 143' TERM
+    else
+      if [ "$try" = 1 ]; then echo "Downloading $url" >&2; fi
+      curl -fL --progress-bar --connect-timeout "$connect_timeout" --speed-time "$speed_time" --speed-limit "$speed_limit" \
+        -C - -D "$som_part/hdr" -w '%{http_code}' -o "$part" "$url" >"$som_part/http" || curl_rc=$?
+    fi
+
+    http=$(cat "$som_part/http" 2>/dev/null || true)
+    if [ "$curl_rc" = 0 ]; then
+      if [ "$proto" = 1 ]; then
+        cur=$(som_file_size "$part")
+        total=$(som_parse_content_total "$som_part/hdr" "$start_size")
+        if [ "$total" -le 0 ]; then total=$cur; fi
+        printf '@fetch progress %s %s\n' "$cur" "$total" >&2
+        printf '@fetch phase verifying\n' >&2
+      fi
+      got=$(som_sha256_file "$part") || { som_fetch_fail "Cannot verify downloaded archive"; return 1; }
+      if [ "$got" = "$sha" ]; then
+        mv -f "$part" "$file" || { som_fetch_fail "Cannot finalize downloaded archive"; return 1; }
+        [ "$proto" = 1 ] && printf '@fetch phase extracting\n' >&2
+        printf '%s\n' "$file"
+        return 0
+      fi
+      rm -f "$part"
+      if [ "$had_part" = 1 ] && [ "$try" -lt "$max_tries" ]; then
+        try=$((try + 1))
+        continue
+      fi
+      som_fetch_fail "Download verification failed (checksum mismatch)" "SHA-256 mismatch for $url (expected $sha, got ${got:-none})"
+      return 1
+    fi
+
+    if [ "$curl_rc" = 33 ] || [ "$http" = 416 ]; then
+      rm -f "$part"
+      if [ "$try" -lt "$max_tries" ]; then
+        try=$((try + 1))
+        continue
+      fi
+      som_fetch_fail "Download resume was rejected by the server"
+      return 1
+    fi
+
+    if [ "$curl_rc" = 23 ]; then
+      som_fetch_fail "Cannot write download (check disk space)"
+      return 1
+    fi
+
+    if [ "$curl_rc" = 22 ]; then
+      case "$http" in
+        408|429|5[0-9][0-9]) ;;
+        [0-9][0-9][0-9])
+          som_fetch_fail "Download failed (HTTP $http)"
+          return 1 ;;
+      esac
+    fi
+
+    if [ "$try" -lt "$max_tries" ]; then
+      if [ "$retry_delay" -gt 0 ]; then sleep "$retry_delay"; fi
+      try=$((try + 1))
+      continue
+    fi
+
+    case "$curl_rc" in
+      6|7) err_msg="Cannot reach download server" ;;
+      28)
+        if grep -qi 'too slow' "$som_part/err" 2>/dev/null; then
+          err_msg="Download stalled (connection too slow)"
+        else
+          err_msg="Download timed out"
+        fi ;;
+      18|52|56|92) err_msg="Download interrupted by network error" ;;
+      22)
+        case "$http" in
+          [0-9][0-9][0-9]) err_msg="Download failed (HTTP $http)" ;;
+          *) err_msg="Download failed (server error)" ;;
+        esac ;;
+      35|51|60) err_msg="Secure connection to download server failed" ;;
+      *) err_msg="Download failed (network error $curl_rc)" ;;
+    esac
+    som_fetch_fail "$err_msg"
+    return 1
+  done
+  som_fetch_fail "Download failed"
+  return 1
 )
 
 som_verify_kit() (

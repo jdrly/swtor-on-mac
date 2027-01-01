@@ -48,3 +48,4 @@ This table is the status source of truth. Update both it and the ADR's frontmatt
 | [0015](0015-dx9-pipeline-seed.md) | I verify the bundled DX9 pipeline seed and ask before exporting recipes | `accepted` |
 | [0016](0016-offline-dx9-prewarm.md) | I prepare DirectX 9 shaders before opening the launcher | `accepted` |
 | [0017](0017-dx12-display-limit.md) | I cap DirectX 12 at the display limit by default | `accepted` |
+| [0018](0018-dx12-vsync-on-ac-power.md) | I apply the DirectX 12 VSync display limit on AC power when a battery limit turns off | `accepted` |
