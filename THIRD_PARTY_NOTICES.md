@@ -2,17 +2,17 @@
 
 I distribute SWTOR on Mac under the [zlib license](LICENSE), copyright (c) 2026 Jan Drlý.
 I keep the component versions and archive hashes in `Resources/prebuilt.lock`.
-I download [Mach9 v0.8.1](https://github.com/athei/mach9/releases/tag/v0.8.1)
+I download [Mach9 v0.9.0](https://github.com/athei/mach9/releases/tag/v0.9.0)
 at install time. The official launcher and game come from Broadsword.
 
 I keep the notices from the replacement archives in `Resources/components-arm64`
 alongside their binaries. I build the Wine replacements from
-[jdrly/wine](https://github.com/jdrly/wine/tree/973ac7160542973b8cdda951fbc2bb6fa4fd892b)
+[jdrly/wine](https://github.com/jdrly/wine/tree/2ac12aac35cb70587ffec434bc01dcc81d8b0970)
 (LGPL-2.1-or-later) and the ARM64 translator from
-[jdrly/FEX](https://github.com/jdrly/FEX/tree/361851d84d3dbb2c2cd31388f220672332353168)
+[jdrly/FEX](https://github.com/jdrly/FEX/tree/61347486927656ed667978280cce9f452f326ee3)
 (MIT, with additional notices in `fex/NOTICES`). I use
-[jdrly/d9mt](https://github.com/jdrly/d9mt/tree/f92d2a0e4d140d4ede56ae59081a0934dfec175c) and
-[jdrly/mullion](https://github.com/jdrly/mullion/tree/21cb435eb398e516c493df9f74bbef663b85dac7)
+[jdrly/d9mt](https://github.com/jdrly/d9mt/tree/7be8ae55a587d18ecd8c2fef51699ed28b109bc0) and
+[jdrly/mullion](https://github.com/jdrly/mullion/tree/ac664ff2d5df5d6a6a8d80df02bb5b3c688ff822)
 for Direct3D 9 and 12.
 
 I include Sparkle 2.10.0 and Launcher Kit under their MIT licenses and Barlow
