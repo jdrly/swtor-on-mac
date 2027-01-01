@@ -1,7 +1,7 @@
 # SWTOR on Mac
 
 **0.3 development branch.** I’m building a new launcher for macOS 27. On macOS 26 I link to
-[v0.1.18.1](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.18.1), the release described below.
+[v0.1.19](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.19).
 I ask before upgrading a 0.1.x install. Play checks the hook through `backend/main.sh prepare-play`.
 Show Game brings a running session forward. I lock renderer changes and defer update relaunches
 until the session ends. Closing the window leaves the game running. I pin Mach9 v0.8.1,

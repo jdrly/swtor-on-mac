@@ -40,8 +40,9 @@ never to Broadsword or SWTOR customer support.
   as a change and nothing deeper.
 - Inline code (`` `68c7190` ``) shows as a chip on the site. Code blocks only in development
   builds; the update window doesn't format them.
-- Development builds (`<version>-dev.N`) use the same structure, with `(development build)`
-  after the version in the title. The site leaves them out.
+- I add `(development build)` after `<version>-dev.N` in the title and
+  `(release candidate)` after `<version>-rc.N`. I keep the same structure for
+  both. The site leaves pre-releases out.
 - Support links both [Discord](https://discord.gg/AnV3fZWz2b) and the GitHub issues: not everybody
   who plays has a GitHub account.
 - `scripts/release.sh` stops a release build when the title, the summary or the Discord invite is missing.

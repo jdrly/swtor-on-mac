@@ -53,7 +53,8 @@ EOF
     printf 'app %s\nsource %s\n' "$v" "${2:-$t_feat clean}" >"$res/VERSIONS"
     printf 'a disk image\n' >"$d/SWTOR-on-Mac-$v.dmg"
     printf 'a delta\n' >"$d/SWTOR-on-Mac-$v-from-9.8.6.delta"
-    printf '<sparkle:version>%s</sparkle:version>\n<sparkle:shortVersionString>%s</sparkle:shortVersionString>\n' "$v" "$v" >"$d/appcast.xml"
+    cat "$REPO/release-notes/appcast-legacy-0.1.xml" >"$d/appcast.xml"
+    printf '<sparkle:version>%s</sparkle:version>\n<sparkle:shortVersionString>%s</sparkle:shortVersionString>\n' "$v" "$v" >>"$d/appcast.xml"
     "$rr" write "$d" "$g/release-notes/$v.md" >/dev/null
   }
   # rr_publish <reldir> <rev>: verify, then the upload a publish makes (the stand-in gh)
