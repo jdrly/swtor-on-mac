@@ -164,7 +164,8 @@ struct SWTORWindow: View {
             utilities(snapshot.releases.offeredVersion)
           }
           .frame(height: 40).padding(.top, 20).padding(.trailing, 24)
-          SWTORStage(stage: snapshot.stage, actions: snapshot.actions, moving: moving,
+          SWTORStage(stage: snapshot.stage, actions: snapshot.actions, sessionStart: model.sessionStart,
+                     windowVisible: chrome == .window && model.windowVisible, moving: moving,
                      decorativeMoving: decorativeMoving, reducedMotion: reducedMotion, compact: size.height < 640)
             .disabled(model.collectingLogs)
             .frame(width: 364)

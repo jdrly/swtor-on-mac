@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 @MainActor
-final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
   static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
   private static let windowAutosaveName: NSWindow.FrameAutosaveName = "SWTORLauncherWindow"
   private let model: SWTORLauncherModel
@@ -315,10 +315,12 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard !pendingQuit else { return .terminateCancel }
     if quitAlertOpen {
+      model.terminating = false
       bringWindowToFront()
       return .terminateCancel
     }
     if model.job != nil {
+      model.terminating = false
       bringWindowToFront()
       showRunningJobAlert()
       return .terminateCancel
@@ -327,28 +329,31 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
       drainAndTerminate()
       return .terminateCancel
     }
+    model.terminating = true
     startupTask?.cancel()
     return .terminateNow
   }
 
   private func showRunningJobAlert() {
     guard !quitAlertOpen, let window, window.attachedSheet == nil else { return }
-    let canCancel = model.collectingLogs
+    let info = model.activeOperation?.quitAlert ?? .init(
+      messageText: "An operation is still running",
+      informativeText: "Wait for it to finish before quitting so your installation stays intact.",
+      canCancel: false
+    )
     let alert = NSAlert()
     alert.alertStyle = .informational
-    alert.messageText = "An operation is still running"
-    alert.informativeText = canCancel
-      ? "Log collection is still in progress. Wait for it to finish, or cancel it and quit."
-      : "Wait for it to finish before quitting so your installation stays intact."
+    alert.messageText = info.messageText
+    alert.informativeText = info.informativeText
     alert.addButton(withTitle: "Keep Waiting")
-    if canCancel {
+    if info.canCancel {
       alert.addButton(withTitle: "Cancel & Quit")
     }
     quitAlertOpen = true
     alert.beginSheetModal(for: window) { [weak self] response in
       alert.window.orderOut(nil)
       Task { @MainActor in
-        self?.handleRunningJobAlertResponse(response, canCancel: canCancel)
+        self?.handleRunningJobAlertResponse(response, canCancel: info.canCancel)
       }
     }
   }
@@ -364,13 +369,14 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
       NSApp.terminate(nil)
       return
     }
-    guard model.collectingLogs else { return }
+    guard model.activeOperation?.canCancelOnQuit == true else { return }
     drainAndTerminate(cancelJob: true)
   }
 
   private func drainAndTerminate(cancelJob: Bool = false) {
     guard !pendingQuit else { return }
     pendingQuit = true
+    model.terminating = true
     model.refreshTask?.cancel()
     let initialSave = model.saveTask
     let jobToCancel = cancelJob ? model.job : nil
@@ -382,16 +388,24 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let jobToCancel { await jobToCancel.value }
         guard saved, self.model.job == nil else {
           self.pendingQuit = false
+          self.model.terminating = false
           self.bringWindowToFront()
           return
         }
       } else if let jobToCancel {
         await jobToCancel.value
+        guard self.model.job == nil else {
+          self.pendingQuit = false
+          self.model.terminating = false
+          self.bringWindowToFront()
+          return
+        }
       }
       if let save = self.model.saveTask {
         let ready = await self.model.canTerminate(after: save)
         guard ready else {
           self.pendingQuit = false
+          self.model.terminating = false
           self.bringWindowToFront()
           return
         }
@@ -401,8 +415,27 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         refresh.cancel()
         await refresh.value
       }
+      guard self.model.job == nil else {
+        self.pendingQuit = false
+        self.model.terminating = false
+        self.bringWindowToFront()
+        return
+      }
       self.pendingQuit = false
       NSApp.terminate(nil)
+    }
+  }
+
+  func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    switch menuItem.action {
+    case #selector(check):
+      return model.isSupportedMacOS && !pendingQuit && !quitAlertOpen
+    case #selector(settings):
+      return !pendingQuit && !quitAlertOpen
+    case #selector(logs):
+      return !pendingQuit && !quitAlertOpen && model.job == nil && model.snapshot.modal == nil
+    default:
+      return true
     }
   }
 
@@ -412,7 +445,10 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     model.openSettings()
   }
 
-  @objc private func check() { model.checkForUpdates() }
+  @objc private func check() {
+    guard model.isSupportedMacOS, !pendingQuit, !quitAlertOpen else { return }
+    model.checkForUpdates()
+  }
   @objc private func logs() {
     guard !pendingQuit, !quitAlertOpen, model.job == nil, model.snapshot.modal == nil else { return }
     bringWindowToFront()

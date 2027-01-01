@@ -165,7 +165,7 @@ extension SWTORLauncherModel {
 
   private var updates: LauncherSettingsRow {
     .init(id: "updates", title: "Automatic Updates",
-          kind: .toggle(isOn: debug?.automatic ?? updater.automatic, enabled: debug != nil || !updater.development) { automatic in
+          kind: .toggle(isOn: debug?.automatic ?? updater.automatic, enabled: isSupportedMacOS && (debug != nil || !updater.development)) { automatic in
             self.objectWillChange.send()
             if let debug = self.debug { debug.automatic = automatic }
             else { self.updater.automatic = automatic }
@@ -199,14 +199,14 @@ extension SWTORLauncherModel {
       action("Game Files", "Open Game Folder", enabled: true) { self.openFolder() },
       action("Engine", "Repair Engine", enabled: canConfigure) { self.change("repair", label: "Repairing") },
       action("Game Environment", "Reset Game Environment", id: "Reset Prefix", enabled: canConfigure) {
-        self.change("reset-prefix", label: "Reset Prefix",
+        self.change("reset-prefix", label: "Reset Game Environment",
                     confirmation: "Rebuild the game environment while keeping your SWTOR settings and player data?")
       },
     ]
     if legacy {
       tools.append(action("Previous version", "Roll back to 0.1.x", enabled: canConfigure) {
         self.change("rollback", label: "Roll back to 0.1.x",
-                    confirmation: "Restore the previous launcher integration and settings?")
+                    confirmation: "Restore the previous launcher hook and settings?")
       })
     }
     tools.append(action("SWTOR on Mac", "Uninstall", enabled: canConfigure) {
@@ -227,9 +227,12 @@ extension SWTORLauncherModel {
     }
     display.append(toggle("retina", "Retina Mode", subtitle: "Renders at 2× pixels (1080p scaling renders at 4K)."))
     display.append(toggle("native_fullscreen", "Native Fullscreen", subtitle: "Opens the game in its own fullscreen Space."))
-    if dx9 {
-      display.append(toggle("vsync", "VSync", subtitle: "Reduces screen tearing and overrides the in-game setting."))
-    }
+    display.append(toggle(
+      "vsync", "VSync",
+      subtitle: dx9
+        ? "Reduces screen tearing and overrides the in-game setting."
+        : "Caps the game at your display’s limit when Frame Rate Limit is Off."
+    ))
     let hasFPSLimit = (values["fps_limit"] ?? "0") != "0"
     return .init(footerCaption: debugLogProgress ?? (collectingLogs ? "Preparing a diagnostic archive…" : "Changes apply on next launch"), tabs: [
       .init(id: "settings-graphics", title: "Graphics", symbolName: "monitor", sections: [
@@ -254,7 +257,7 @@ extension SWTORLauncherModel {
       .init(id: "settings-maintenance", title: "Maintenance", symbolName: "wrench",
             sections: [
               .init(id: "updates", title: "SWTOR on Mac", rows: [
-                action("Launcher Updates", "Check Now", enabled: true) { self.checkForUpdates() }, updates,
+                action("Launcher Updates", "Check Now", enabled: isSupportedMacOS) { self.checkForUpdates() }, updates,
               ]),
               logging,
               .init(id: "tools", title: "Installation", rows: tools),
@@ -264,7 +267,6 @@ extension SWTORLauncherModel {
           .init(id: "animations", title: "Launcher Animations", subtitle: "Waveform, status pulse and transitions.",
                 kind: .toggle(isOn: animations) { enabled in
             self.animations = enabled
-            if self.debug == nil { UserDefaults.standard.set(enabled, forKey: "LauncherAnimations") }
           }),
         ]),
       ]),

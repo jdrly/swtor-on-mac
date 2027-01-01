@@ -14,12 +14,19 @@ struct SWTORStage: View {
 
   let stage: LauncherStageState
   let actions: LauncherActionBar
+  let sessionStart: Date?
+  let windowVisible: Bool
   let moving: Bool
   let decorativeMoving: Bool
   let reducedMotion: Bool
   let compact: Bool
   @FocusState private var buttonFocus: String?
   private let palette = LauncherPalette.swtor
+
+  static func sessionElapsedText(fallback: String, start: Date?, at date: Date) -> String {
+    guard let start else { return fallback }
+    return SWTORMotion.elapsed(date.timeIntervalSince(start) + 1e-5)
+  }
 
   private var motion: Animation? { moving ? .easeInOut(duration: 0.22) : nil }
   private var reveal: AnyTransition { moving ? .opacity.combined(with: .offset(y: 5)) : .identity }
@@ -97,10 +104,8 @@ struct SWTORStage: View {
     case .logo:
       if let session = stage.session {
         HStack(spacing: 16) {
-          Text(session.elapsedText).font(.inter(22, .medium)).monospacedDigit().tracking(-0.4)
-            .lineLimit(1).minimumScaleFactor(0.75).frame(width: 96, alignment: .leading)
-            .contentTransition(.numericText()).animation(motion, value: session.elapsedText)
-            .accessibilityLabel("Elapsed time").accessibilityValue(session.elapsedText)
+          SessionClock(fallbackText: session.elapsedText, sessionStart: sessionStart,
+                       windowVisible: windowVisible, motion: motion)
           TimelineView(.animation(minimumInterval: 1 / 24, paused: !decorativeMoving)) { context in
             waveform(time: decorativeMoving ? context.date.timeIntervalSinceReferenceDate : 0)
           }.frame(height: 28).accessibilityHidden(true)
@@ -269,6 +274,30 @@ struct SWTORStage: View {
         .disabled(!enabled)
       }
     }
+  }
+}
+
+private struct SessionClock: View {
+  let fallbackText: String
+  let sessionStart: Date?
+  let windowVisible: Bool
+  let motion: Animation?
+
+  var body: some View {
+    if let sessionStart, windowVisible {
+      TimelineView(.periodic(from: sessionStart, by: 1)) { context in
+        elapsedLabel(SWTORStage.sessionElapsedText(fallback: fallbackText, start: sessionStart, at: context.date))
+      }
+    } else {
+      elapsedLabel(SWTORStage.sessionElapsedText(fallback: fallbackText, start: sessionStart, at: Date()))
+    }
+  }
+
+  private func elapsedLabel(_ text: String) -> some View {
+    Text(text).font(.inter(22, .medium)).monospacedDigit().tracking(-0.4)
+      .lineLimit(1).minimumScaleFactor(0.75).frame(width: 96, alignment: .leading)
+      .contentTransition(.numericText()).animation(motion, value: text)
+      .accessibilityLabel("Elapsed time").accessibilityValue(text)
   }
 }
 

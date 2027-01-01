@@ -109,11 +109,25 @@ enum SWTORModelTests {
     let preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
     let old = SWTORLauncherModel(resources: directory, version: "26.7.3", preferences: preferences)
-    try check(title(old) == "Get v0.1.19" && old.snapshot.stage.header == .heading("macOS 27 required"), "floor")
+    try check(title(old) == "Get v0.1.19" && old.snapshot.stage.header == .heading("macOS 27 required") &&
+              !old.isSupportedMacOS, "floor")
     old.updater.offer("0.4.0")
     try check(old.snapshot.releases.offeredVersion == nil && old.snapshot.actions.secondary == nil,
               "unsupported macOS suppresses update offers")
+    let oldUpdateRows = old.snapshot.settings.tabs.flatMap(\.sections).first { $0.id == "updates" }?.rows ?? []
+    guard let oldCheckNow = oldUpdateRows.first(where: { $0.id == "Check Now" }),
+          case .action(_, .disabled, _) = oldCheckNow.kind,
+          let oldAutoUpdate = oldUpdateRows.first(where: { $0.id == "updates" }),
+          case .toggle(_, false, _) = oldAutoUpdate.kind else {
+      throw SWTORFailure("Unsupported macOS did not disable Maintenance update controls")
+    }
     let model = SWTORLauncherModel(resources: directory, version: "27.0", preferences: preferences)
+    try check(model.isSupportedMacOS, "supported macOS reports isSupportedMacOS")
+    let supportedUpdateRows = model.snapshot.settings.tabs.flatMap(\.sections).first { $0.id == "updates" }?.rows ?? []
+    guard let supportedCheckNow = supportedUpdateRows.first(where: { $0.id == "Check Now" }),
+          case .action(_, .idle, _) = supportedCheckNow.kind else {
+      throw SWTORFailure("Supported macOS did not enable Check Now")
+    }
     for (generation, app, button) in [("none", "missing", "Get SWTOR"), ("none", "/Applications/App.app", "Install"),
                                       ("legacy", "/Applications/App.app", "Upgrade to " + SWTORApp.version),
                                       ("arm64", "/Applications/App.app", "Play")] {
@@ -360,18 +374,31 @@ enum SWTORModelTests {
     func hasVSync() -> Bool {
       model.snapshot.settings.tabs[0].sections[0].rows.contains { $0.id == "vsync" }
     }
+    func vsyncRow() -> LauncherSettingsRow? {
+      model.snapshot.settings.tabs[0].sections[0].rows.first { $0.id == "vsync" }
+    }
     func metalFX() -> LauncherSettingsRow? {
       model.snapshot.settings.tabs[0].sections[0].rows.first { $0.id == "metalfx" }
     }
     guard case .menu(let modes, "off", true, let chooseMode) = metalFX()?.kind else {
       throw SWTORFailure("Missing MetalFX menu")
     }
-    try check(hasVSync() && modes.map { $0.id } == ["off", "quality", "balanced", "performance"],
-              "DX9 offers VSync and all MetalFX modes")
+    try check(hasVSync() && vsyncRow()?.subtitle == "Reduces screen tearing and overrides the in-game setting." &&
+              modes.map { $0.id } == ["off", "quality", "balanced", "performance"],
+              "DX9 offers VSync with DX9 subtitle and all MetalFX modes")
     chooseMode("performance")
     model.set("renderer", "dx12")
-    try check(!hasVSync() && metalFX() == nil && model.values["vsync"] == "1" && model.values["metalfx"] == "performance",
-              "DX12 hides and preserves VSync and MetalFX")
+    guard let dx12VSync = vsyncRow(),
+          case .toggle(true, true, let toggleDX12VSync) = dx12VSync.kind else {
+      throw SWTORFailure("Missing enabled VSync toggle under DX12")
+    }
+    try check(hasVSync() &&
+              dx12VSync.subtitle == "Caps the game at your display’s limit when Frame Rate Limit is Off." &&
+              metalFX() == nil && model.values["vsync"] == "1" && model.values["metalfx"] == "performance",
+              "DX12 shows VSync with DX12 subtitle while hiding and preserving MetalFX")
+    toggleDX12VSync(false)
+    try check(model.values["vsync"] == "0", "DX12 VSync toggle updates value")
+    toggleDX12VSync(true)
     model.set("renderer", "dx9")
     guard case .menu(_, "performance", true, _) = metalFX()?.kind else {
       throw SWTORFailure("DX9 lost the MetalFX selection")
@@ -457,10 +484,14 @@ enum SWTORModelTests {
       .write(to: directory.appendingPathComponent("collect-logs.sh"), atomically: true, encoding: .utf8)
     model.collectLogs()
     model.collectLogs()
-    try check(logPhase() == .busy, "log collection starts in the drawer")
+    try check(logPhase() == .busy && model.activeOperation == .collectingLogs &&
+              model.snapshot.stage.status == .init(indicator: .spinner, label: "Collecting logs…", tone: .accent),
+              "log collection starts in the drawer and surfaces a stage notice")
     await model.job?.value
-    try check(logPhase() == .idle && (try calls()).filter { $0 == "called" }.count == 1,
-              "log collection runs once and resets after failure")
+    try check(logPhase() == .idle && model.activeOperation == nil &&
+              model.snapshot.stage.status.label == "Ready" &&
+              (try calls()).filter { $0 == "called" }.count == 1,
+              "log collection runs once and resets stage notice after failure")
     try check(!model.includeRecipes, "recipe export starts off")
     model.collectLogs(optIn: true)
     await model.job?.value
@@ -858,11 +889,35 @@ enum SWTORModelTests {
               "follow-up refresh completes and clears refreshTask cleanly")
 
     quietModel.terminating = true
-    try check(quietModel.shouldPostponeRelaunch && quietModel.updater.shouldPostponeRelaunch,
+    var terminatingResumed = 0
+    try check(quietModel.shouldPostponeRelaunch && quietModel.updater.shouldPostponeRelaunch &&
+              quietModel.updater.postpone(version: "0.4.2") { terminatingResumed += 1 } && terminatingResumed == 0,
               "terminating postpones Sparkle relaunch")
     quietModel.terminating = false
-    try check(!quietModel.shouldPostponeRelaunch && !quietModel.updater.shouldPostponeRelaunch,
-              "clearing terminating releases relaunch postponement")
+    try check(!quietModel.shouldPostponeRelaunch && !quietModel.updater.shouldPostponeRelaunch &&
+              terminatingResumed == 1,
+              "clearing terminating releases postponed Sparkle relaunch once")
+
+    let allOps: [LauncherOperation] = [
+      .checking, .starting, .installing, .upgrading, .repairing,
+      .resettingPrefix, .rollingBack, .uninstalling, .collectingLogs,
+    ]
+    let cancellableOps = allOps.filter(\.canCancelOnQuit)
+    try check(cancellableOps == [.checking, .collectingLogs],
+              "only non-mutating checking and collectingLogs operations allow Cancel & Quit")
+    try check(Set(allOps.map { $0.quitAlert.messageText }).count == allOps.count &&
+              allOps.allSatisfy { !$0.quitAlert.messageText.isEmpty && !$0.quitAlert.informativeText.isEmpty &&
+                $0.quitAlert.canCancel == $0.canCancelOnQuit },
+              "every LauncherOperation defines distinct quit alert copy matching canCancelOnQuit")
+
+    try "sleep 2\n".write(to: script, atomically: true, encoding: .utf8)
+    quietModel.refresh(interactive: true)
+    try check(quietModel.activeOperation == .checking, "interactive check exposes activeOperation")
+    quietModel.job?.cancel()
+    await quietModel.job?.value
+    try check(quietModel.activeOperation == nil && quietModel.snapshot.modal == nil &&
+              quietModel.snapshot.stage.status.label == "Hook missing",
+              "cancelling a checking job leaves prior status intact without error modal")
 
     try """
     echo '@protocol 1'
@@ -891,13 +946,23 @@ enum SWTORModelTests {
     let animSuite = UUID().uuidString
     let animPrefs = UserDefaults(suiteName: animSuite)!
     defer { animPrefs.removePersistentDomain(forName: animSuite) }
+    let standardAnimBefore = UserDefaults.standard.object(forKey: "LauncherAnimations") as? Bool
     let animModel = SWTORLauncherModel(resources: directory, version: "27", preferences: animPrefs)
     try check(animModel.animations == true, "animations default on in clean preferences")
-    animModel.animations = false
+    func animationsToggle(_ launcher: SWTORLauncherModel) throws -> @MainActor (Bool) -> Void {
+      let rows = launcher.snapshot.settings.tabs.flatMap(\.sections).flatMap(\.rows)
+      guard let row = rows.first(where: { $0.id == "animations" }),
+            case .toggle(_, true, let set) = row.kind else { throw SWTORFailure("Missing animations toggle") }
+      return set
+    }
+    try animationsToggle(animModel)(false)
+    try animationsToggle(animModel)(true)
+    try animationsToggle(animModel)(false)
+    let standardAnimAfter = UserDefaults.standard.object(forKey: "LauncherAnimations") as? Bool
     let animRestored = SWTORLauncherModel(resources: directory, version: "27", preferences: animPrefs)
     let animOther = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
-    try check(!animRestored.animations && animOther.animations,
-              "animations persistence stays isolated to injected UserDefaults")
+    try check(!animRestored.animations && animOther.animations && standardAnimBefore == standardAnimAfter,
+              "animations Settings toggle persists solely via injected preferences with zero UserDefaults.standard writes")
 
     let rcUpdater = SWTORUpdater(version: "1.0.0-rc.1", channel: "dev", defaults: animPrefs)
     let devUpdater = SWTORUpdater(version: "0.3.0-dev.1", channel: "dev", defaults: animPrefs)
@@ -966,9 +1031,32 @@ enum SWTORModelTests {
     let legal = SWTORLauncherModel.preview(.license)
     try check(legal.dismiss() == .licenseRow("swtor") && legal.navigation.activeDrawer == .legal &&
               legal.dismiss() == .footerLegal, "return to notice, then footer")
+    let resetDialog = SWTORLauncherModel.preview(.resetAsk)
+    try check(resetDialog.snapshot.modal?.title == "Reset Game Environment?" &&
+              resetDialog.snapshot.modal?.primaryAction.title == "Reset Game Environment",
+              "Reset confirmation dialog aligns with Reset Game Environment label")
+    let resetStage = SWTORLauncherModel.preview(.reset)
+    try check(resetStage.snapshot.stage.status.label == "Resetting game environment" &&
+              resetStage.snapshot.stage.header == .heading("Resetting the game environment"),
+              "Reset progress stage aligns with Reset Game Environment copy")
+    let rollbackDialog = SWTORLauncherModel.preview(.rollbackAsk)
+    try check(rollbackDialog.snapshot.modal?.body == .message("Restore the previous launcher hook and settings?"),
+              "Rollback confirmation uses launcher hook terminology")
+    let collectingPreview = SWTORLauncherModel.preview(.collecting)
+    try check(collectingPreview.snapshot.stage.status == .init(indicator: .spinner, label: "Collecting logs…", tone: .accent),
+              "collecting preview renders Collecting logs stage status")
+    let runningPreview = SWTORLauncherModel.preview(.running)
     let running = SWTORLauncherModel.preview(.runningSettings)
-    try check(running.dismiss() == .topSettings && running.dismiss() == nil && title(running) == "Show Game" &&
+    try check(runningPreview.sessionStart == nil && running.sessionStart == nil &&
+              running.dismiss() == .topSettings && running.dismiss() == nil && title(running) == "Show Game" &&
               running.snapshot.stage.session?.elapsedText == "01:24:36", "Escape never ends a session")
+    let clockBase = Date(timeIntervalSinceReferenceDate: 800_000_000.3)
+    try check(SWTORStage.sessionElapsedText(fallback: "01:24:36", start: nil, at: clockBase) == "01:24:36" &&
+              SWTORStage.sessionElapsedText(fallback: "00:00:00", start: clockBase, at: clockBase.addingTimeInterval(-2)) == "00:00:00" &&
+              SWTORStage.sessionElapsedText(fallback: "00:00:00", start: clockBase, at: clockBase.addingTimeInterval(0.999)) == "00:00:00" &&
+              SWTORStage.sessionElapsedText(fallback: "00:00:00", start: clockBase, at: clockBase.addingTimeInterval(0.9999999)) == "00:00:01" &&
+              SWTORStage.sessionElapsedText(fallback: "00:00:00", start: clockBase, at: clockBase.addingTimeInterval(5076)) == "01:24:36",
+              "leaf session clock falls back when sessionStart is nil and formats live intervals")
     try check(title(.preview(.blocked)) == "Repair Engine" && title(.preview(.broken)) == "Try Again" &&
               title(.preview(.installError)) == "Try Again", "stage recovery actions")
 

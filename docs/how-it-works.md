@@ -12,17 +12,22 @@ I can choose **Skip** to keep partial work and play, or use `prepare-play --skip
 I record both AIR and PSO cache writes in `~/Library/Caches/SWTOR on Mac/arm64/d9mt/.prewarm-stamp`.
 I check the macOS build, GPU, driver, helper, seed and game file sizes and modification
 times before reuse. I keep `.prewarm-attempt` after failure to avoid repeated attempts.
-I remove both markers and `prefix-prewarm-arm64` on Repair Engine, Reset Prefix or Uninstall.
+I remove both markers and `prefix-prewarm-arm64` on Repair Engine, Reset Game Environment or Uninstall.
 
 ## Starting the game in 0.3
 
-When I click **Play**, I see **Starting** while the official launcher hands
+When I click **Play** (or press **Return** on the ready stage), I see **Starting** while the official launcher hands
 off to the game. If I opened the official launcher separately, I keep
 **Running** on screen while its Wine session stays alive. I allow up to
 20 seconds for the game process to appear after handoff.
 If I switch to another app while loading, I leave focus there. Otherwise I can
 pass focus once to the game when SWTOR on Mac is frontmost. I use **Show Game**
 to switch back later.
+
+In 0.3 Settings, **VSync** is available on both DirectX 9 and DirectX 12,
+**Only on battery** stays disabled while **Frame Rate Limit** is **Off**, the
+DirectX 9 **Performance Overlay** labels its CPU row **Driver CPU**, and
+**Maintenance** labels prefix rebuilds **Reset Game Environment**.
 
 ## What it changes
 

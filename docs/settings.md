@@ -23,15 +23,15 @@ I see a still image and the waveform and transitions stop.
 ## Graphics in 0.3
 
 In **Graphics > Display**, I turn **VSync** on by default for both DirectX 9 and
-DirectX 12. On DirectX 9, I override the game's Vertical Sync setting whether
-VSync is on or off (`d3d9.presentInterval=1` or `0`). On DirectX 12, when
-**Frame Rate Limit** is **Off** (or disabled on AC power with **Only on
-battery**), VSync caps the game to the main screen's display limit (60 to 240
-FPS, falling back to 60 if macOS gives no usable rate); with VSync off and no
-active frame rate limit, DirectX 12 runs uncapped ([ADR 0017](adr/0017-dx12-display-limit.md),
-[ADR 0018](adr/0018-dx12-vsync-on-ac-power.md)). The launcher currently shows the
-**VSync** toggle in **Graphics > Display** while **DirectX 9** is selected and
-applies the saved preference to both renderers.
+DirectX 12 and show the toggle under both renderers ([ADR 0019](adr/0019-dx12-vsync-visibility.md)).
+On DirectX 9, I override the game's Vertical Sync setting whether VSync is on or
+off (`d3d9.presentInterval=1` or `0`). On DirectX 12, when **Frame Rate Limit**
+is **Off** (or disabled on AC power with **Only on battery**), VSync caps the
+game to the main screen's display limit (60 to 240 FPS, falling back to 60 if
+macOS gives no usable rate); with VSync off and no active frame rate limit,
+DirectX 12 runs uncapped ([ADR 0017](adr/0017-dx12-display-limit.md),
+[ADR 0018](adr/0018-dx12-vsync-on-ac-power.md)). Each renderer shows its own
+description under the toggle and saves to the same `vsync` preference.
 
 I leave **MetalFX Upscaling** off by default. On DirectX 9 I can render the
 3D scene at **Quality (75%)**, **Balanced (67%)** or **Performance (50%)**
@@ -51,6 +51,7 @@ I apply the Metal HUD to the game and leave the session helpers alone.
 
 In **Graphics > Performance**, I offer **Off**, **30**, **40**, **60** and **120**
 for **Frame Rate Limit** on both renderers. I read an older 45 FPS limit as 40.
+**Only on battery** stays disabled while **Frame Rate Limit** is **Off**.
 When I choose a positive limit with **Only on battery**, that explicit limit
 applies only on battery power; on AC power it behaves as **Off**, so DirectX 12
 still caps at the main screen's display limit when **VSync** is on and runs
@@ -70,7 +71,7 @@ for DirectX 9, including when the DirectX 12 client is missing.
 | Setting | Default | What I can change |
 |---|---|---|
 | Show Overlay | Off | I can turn the overlay off without resetting the other controls. |
-| Lines | FPS, frame time, draws, version | I can also show GPU time, d9mt CPU time and switches. I keep at least one line selected. |
+| Lines | FPS, frame time, draws, version | I can also show GPU time, Driver CPU and switches. I keep at least one line selected. |
 | Position | Top Right | I choose any corner, the middle of any edge or the center. |
 | Offset in Points | X 0, Y 0 | I can move the overlay by up to 4096 points on either axis. Positive X moves right and positive Y moves down. |
 
