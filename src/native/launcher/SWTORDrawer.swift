@@ -11,7 +11,10 @@ struct SWTORDrawer: View {
   let close: @MainActor () -> Void
   @Namespace private var tabIndicator
   @Environment(\.launcherMoving) private var moving
+  @Environment(\.openURL) private var openURL
   @FocusState private var tabFocus: String?
+  @FocusState private var socialFocus: String?
+  @State private var hoveredTab: String?
   @Environment(\.colorSchemeContrast) private var contrast
   private let palette = LauncherPalette.swtor
 
@@ -21,11 +24,8 @@ struct SWTORDrawer: View {
         Text(social ? "Social" : "Settings").font(.custom(Kit.displayFont, fixedSize: 30))
           .accessibilityAddTraits(.isHeader)
         Spacer()
-        Button(action: close) {
-          Image(systemName: "xmark").frame(width: 30, height: 30)
-            .background(.white.opacity(0.07), in: Circle()).overlay(Circle().strokeBorder(.white.opacity(contrast == .increased ? 0.4 : 0.16)))
-        }
-        .buttonStyle(.plain).accessibilityLabel("Close drawer").focused(focus, equals: .drawerClose)
+        SWTORDrawerCloseButton(focused: focus.wrappedValue == .drawerClose, action: close)
+          .focused(focus, equals: .drawerClose)
       }
       .padding(.horizontal, 22).frame(height: 65)
       if !social { tabs }
@@ -51,26 +51,29 @@ struct SWTORDrawer: View {
         ForEach(settings.tabs) { tab in
           let active = tab.id == selection
           let offset = SWTORMotion.tabOffset(from: selection, to: tab.id, in: ids, moving: moving)
-          Color.clear
-            .overlay {
-              if active { pane(tab).transition(.opacity) }
-            }
+          pane(tab)
+            .opacity(active ? 1 : 0)
             .allowsHitTesting(active)
             .accessibilityHidden(!active)
+            .environment(\.launcherInteractionBlocked, !active)
             .offset(x: proxy.size.width * offset)
-            .animation(tabAnimation, value: active)
+            .animation(tabAnimation, value: selection)
         }
       }
     }
     .clipped()
     .onChange(of: selection) { _, id in
       navigation.settingsMenuID = nil
+      returnAction = nil
       if tabFocus != nil { tabFocus = id }
     }
   }
 
   private func pane(_ tab: LauncherSettingsTab?) -> some View {
-    ScrollView {
+    let actionWidth = tab.map {
+      LauncherButtonWidthMeasurer.uniformWidth(for: $0.allActionMeasurements, minimum: 148)
+    } ?? 148
+    return ScrollView {
       VStack(alignment: .leading, spacing: 18) {
         if social {
           links("Discord", LauncherProfile.swtor.discordLinks)
@@ -99,7 +102,7 @@ struct SWTORDrawer: View {
                       }
                     }
                     Spacer(minLength: 0)
-                    control(row)
+                    control(row, actionWidth: actionWidth)
                   }
                   .padding(.horizontal, 16).padding(.vertical, 8)
                   .frame(minHeight: row.subtitle == nil ? 54 : 58)
@@ -122,6 +125,7 @@ struct SWTORDrawer: View {
     HStack(spacing: 0) {
       ForEach(settings.tabs) { tab in
         let active = tab.id == selected?.id
+        let hovering = !active && hoveredTab == tab.id
         SWTORFocusableButton {
           navigation.selectedSettingsTabID = tab.id
           tabFocus = tab.id
@@ -130,7 +134,7 @@ struct SWTORDrawer: View {
             SWTORIcon(tab.symbolName, 19)
             Text(tab.title).font(.inter(13, active ? .medium : .regular))
           }
-          .foregroundStyle(active ? palette.textPrimary : palette.textMuted)
+          .foregroundStyle(active ? palette.textPrimary : hovering ? palette.textPrimary.opacity(0.85) : palette.textMuted)
           .frame(maxWidth: .infinity, minHeight: 63)
           .background {
             if active {
@@ -139,11 +143,18 @@ struct SWTORDrawer: View {
                 .overlay(alignment: .bottom) { palette.accent.frame(height: 2) }
                 .matchedGeometryEffect(id: "selection", in: tabIndicator)
                 .transition(.identity)
+            } else if hovering {
+              Color.white.opacity(0.05)
             }
           }
+          .swtorFocusRing(tabFocus == tab.id, in: RoundedRectangle(cornerRadius: 8, style: .continuous), inset: 2)
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain).focused($tabFocus, equals: tab.id)
+        .onHover { inside in
+          if inside { hoveredTab = tab.id }
+          else if hoveredTab == tab.id { hoveredTab = nil }
+        }
         .accessibilityAddTraits(active ? .isSelected : [])
       }
     }
@@ -161,21 +172,33 @@ struct SWTORDrawer: View {
   }
 
   @ViewBuilder
-  private func control(_ row: LauncherSettingsRow) -> some View {
+  private func control(_ row: LauncherSettingsRow, actionWidth: CGFloat) -> some View {
     switch row.kind {
     case .toggle(let on, let enabled, let change):
       Toggle(row.title, isOn: Binding(get: { on }, set: { change($0) }))
-        .toggleStyle(LauncherSwitchToggleStyle()).disabled(!enabled).accessibilityLabel(row.title)
+        .toggleStyle(SWTORSwitchToggleStyle()).disabled(!enabled).accessibilityLabel(row.title)
     case .menu(let options, let selection, let enabled, let select):
       SWTORDropdown(id: row.id, title: row.title, options: options, selection: selection, enabled: enabled, select: select)
     case .action(let labels, let phase, let tap):
-      Button {
+      SWTORFocusableButton {
         returnAction = row.id
         tap()
       } label: {
-        Text(phase == .busy ? labels.busy ?? labels.idle : labels.idle)
+        if phase == .busy {
+          HStack(spacing: 6) {
+            SWTORBusySpinner(size: 13)
+            Text(labels.busy ?? labels.idle)
+          }
+        } else {
+          Text(labels.idle)
+        }
       }
-      .buttonStyle(LauncherDrawerPillButtonStyle(width: 148))
+      .buttonStyle(SWTORDrawerPillButtonStyle(
+        width: actionWidth,
+        destructive: row.id == "Uninstall",
+        busy: phase == .busy,
+        focused: actionFocus.wrappedValue == row.id
+      ))
       .focused(actionFocus, equals: row.id).disabled(phase != .idle)
     case .custom(let view): view
     case .value(let text, _, _): Text(text ?? "")
@@ -191,14 +214,150 @@ struct SWTORDrawer: View {
             SWTORIcon(link.symbolName, 19).foregroundStyle(palette.accent)
             Text(link.title).font(.inter(15, .medium))
             Spacer()
-            Button { if debug == nil { NSWorkspace.shared.open(link.url) } } label: {
+            SWTORFocusableButton { openURL(link.url) } label: {
               HStack(spacing: 5) { Text(link.actionLabel); SWTORIcon("arrow-up-right", 13) }
             }
-            .buttonStyle(LauncherDrawerPillButtonStyle(width: 92))
+            .buttonStyle(SWTORDrawerPillButtonStyle(width: 92, focused: socialFocus == link.id))
+            .focused($socialFocus, equals: link.id)
             .accessibilityLabel(link.actionLabel + " " + link.title)
           }
           .padding(.horizontal, 16).frame(height: 54)
         }
+      }
+    }
+  }
+}
+
+private struct SWTORDrawerCloseButton: View {
+  let focused: Bool
+  let action: @MainActor () -> Void
+
+  @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.isEnabled) private var enabled
+  @State private var hovered = false
+
+  var body: some View {
+    let hovering = hovered && enabled
+    SWTORFocusableButton(action: action) {
+      Image(systemName: "xmark")
+        .font(.system(size: 11.5, weight: .semibold))
+        .frame(width: 30, height: 30)
+        .background(.white.opacity(hovering ? 0.14 : 0.07), in: Circle())
+        .overlay(Circle().strokeBorder(.white.opacity(contrast == .increased ? (hovering ? 0.5 : 0.4) : hovering ? 0.28 : 0.16)))
+        .swtorFocusRing(focused, in: Circle())
+        .contentShape(Circle())
+    }
+    .buttonStyle(.plain)
+    .onHover { hovered = $0 }
+    .help("Close")
+    .accessibilityLabel("Close drawer")
+  }
+}
+
+private struct SWTORBusySpinner: View {
+  let size: CGFloat
+
+  @Environment(\.launcherMoving) private var moving
+  private let palette = LauncherPalette.swtor
+
+  var body: some View {
+    if moving {
+      TimelineView(.animation(minimumInterval: 1 / 24, paused: false)) { context in
+        let time = context.date.timeIntervalSinceReferenceDate
+        SWTORIcon("loader-circle", size).foregroundStyle(palette.accent)
+          .rotationEffect(.degrees(time.truncatingRemainder(dividingBy: 1) * 360))
+      }
+      .accessibilityHidden(true)
+    } else {
+      ZStack {
+        Circle().fill(palette.accent.opacity(0.22))
+        Circle().strokeBorder(palette.accent, lineWidth: 1.4)
+        Circle().fill(palette.accent).frame(width: max(4, size * 0.36), height: max(4, size * 0.36))
+      }
+      .frame(width: size, height: size)
+      .accessibilityHidden(true)
+    }
+  }
+}
+
+private struct SWTORDrawerPillButtonStyle: ButtonStyle {
+  var width: CGFloat? = nil
+  var destructive = false
+  var busy = false
+  var focused = false
+
+  @Environment(\.isEnabled) private var enabled
+  @Environment(\.launcherInteractionBlocked) private var blocked
+  @Environment(\.colorSchemeContrast) private var contrast
+  private let palette = LauncherPalette.swtor
+
+  func makeBody(configuration: Configuration) -> some View {
+    let interactive = enabled && !blocked
+    SWTORHoverBox { hovered in
+      let hovering = hovered && interactive
+      let fill: Color = destructive
+        ? palette.danger.opacity(configuration.isPressed ? 0.26 : hovering ? 0.20 : 0.12)
+        : Color.white.opacity(configuration.isPressed ? 0.16 : hovering ? 0.12 : 0.065)
+      let stroke: Color = destructive
+        ? palette.danger.opacity(contrast == .increased ? 0.72 : hovering ? 0.58 : 0.42)
+        : Color.white.opacity(contrast == .increased ? 0.36 : hovering ? 0.28 : 0.16)
+      configuration.label
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(destructive ? palette.danger : palette.textPrimary)
+        .lineLimit(1)
+        .padding(.horizontal, LauncherShellMetrics.settingsButtonHorizontalInset)
+        .frame(width: width, height: LauncherShellMetrics.settingsButtonHeight, alignment: .center)
+        .background(Capsule().fill(fill))
+        .overlay(Capsule().strokeBorder(stroke, lineWidth: 1))
+        .swtorFocusRing(focused, in: Capsule())
+        .opacity(enabled ? 1 : busy ? 0.85 : 0.45)
+        .contentShape(Capsule())
+    }
+  }
+}
+
+private struct SWTORSwitchToggleStyle: ToggleStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    SwitchControl(configuration: configuration)
+  }
+
+  private struct SwitchControl: View {
+    let configuration: ToggleStyleConfiguration
+    @Environment(\.launcherMoving) private var moving
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.launcherInteractionBlocked) private var blocked
+    @FocusState private var focused: Bool
+    @State private var hovered = false
+    private let palette = LauncherPalette.swtor
+
+    var body: some View {
+      let interactive = enabled && !blocked
+      let hovering = hovered && interactive
+      SWTORFocusableButton { configuration.isOn.toggle() } label: {
+        Capsule()
+          .fill(configuration.isOn
+            ? palette.toggleOn
+            : Color(.sRGB, red: 1, green: 1, blue: 1, opacity: hovering ? 0.25 : 0.18))
+          .brightness(configuration.isOn && hovering ? 0.06 : 0)
+          .frame(width: 40, height: 22)
+          .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+            Circle()
+              .fill(Color.white)
+              .frame(width: 18, height: 18)
+              .shadow(color: Color(rgba: 0x0000004D), radius: 1.5, x: 0, y: 1)
+              .padding(2)
+          }
+          .swtorFocusRing(focused, in: Capsule(), inset: -3)
+          .opacity(enabled ? 1 : 0.45)
+          .contentShape(Capsule())
+      }
+      .buttonStyle(.plain)
+      .focused($focused)
+      .onHover { hovered = $0 }
+      .animation(moving ? .easeOut(duration: 0.12) : nil, value: configuration.isOn)
+      .accessibilityRepresentation {
+        Toggle(isOn: configuration.$isOn) { configuration.label }
+          .toggleStyle(.switch)
       }
     }
   }
@@ -217,16 +376,19 @@ struct SWTORCheckboxStyle: ToggleStyle {
   private struct Checkbox: View {
     let configuration: ToggleStyleConfiguration
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.launcherInteractionBlocked) private var blocked
     @Environment(\.colorSchemeContrast) private var contrast
+    @FocusState private var focused: Bool
     @State private var hovered = false
 
     var body: some View {
-      let box = RoundedRectangle(cornerRadius: 4.5)
+      let interactive = enabled && !blocked
+      let box = RoundedRectangle(cornerRadius: 4.5, style: .continuous)
       let border = contrast == .increased ? 0.55 : 0.18
-      Button { configuration.isOn.toggle() } label: {
+      SWTORFocusableButton { configuration.isOn.toggle() } label: {
         HStack(alignment: .top, spacing: 7) {
           box.fill(configuration.isOn ? LauncherPalette.swtor.toggleOn : Color.white.opacity(0.10))
-            .overlay(box.strokeBorder(.white.opacity(enabled && hovered ? 0.7 : border)))
+            .overlay(box.strokeBorder(.white.opacity(interactive && hovered ? 0.7 : border)))
             .overlay {
               if configuration.isOn {
                 Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
@@ -235,9 +397,11 @@ struct SWTORCheckboxStyle: ToggleStyle {
             .frame(width: 16, height: 16)
           configuration.label.font(.inter(13)).multilineTextAlignment(.leading)
         }
+        .swtorFocusRing(focused, in: RoundedRectangle(cornerRadius: 6, style: .continuous), inset: -3)
         .contentShape(Rectangle())
       }
-      .buttonStyle(.plain).focusEffectDisabled()
+      .buttonStyle(.plain)
+      .focused($focused)
       .opacity(enabled ? 1 : 0.45)
       .onHover { hovered = $0 }
       .accessibilityRepresentation {
@@ -255,19 +419,23 @@ private struct SWTORDropdown: View {
   let enabled: Bool
   let select: @MainActor (String) -> Void
   @EnvironmentObject private var navigation: LauncherNavigationState
+  @Environment(\.isEnabled) private var isEnabled
+  @Environment(\.launcherInteractionBlocked) private var blocked
   @Environment(\.colorSchemeContrast) private var contrast
   @FocusState private var focused: Bool
   @State private var hovered = false
 
   var body: some View {
     let open = navigation.settingsMenuID == id
+    let available = isEnabled && enabled && !blocked
+    let hovering = hovered && available
     let label = options.first { $0.id == selection }?.label ?? selection
     let width = LauncherButtonWidthMeasurer.uniformWidth(
       for: options.map { LauncherButtonMeasurement(label: $0.label, extraContentWidth: 48) },
       minimum: 160
     )
-    let shape = RoundedRectangle(cornerRadius: 10)
-    let border = Color.white.opacity(contrast == .increased ? 0.4 : hovered ? 0.28 : 0.14)
+    let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+    let border = Color.white.opacity(contrast == .increased ? 0.4 : hovering ? 0.28 : 0.14)
     SWTORFocusableButton { navigation.settingsMenuID = id } label: {
       HStack(spacing: 8) {
         Text(label).lineLimit(1)
@@ -275,8 +443,9 @@ private struct SWTORDropdown: View {
         Image(systemName: "chevron.down").font(.system(size: 11, weight: .medium))
       }
       .font(.inter(14, .medium)).padding(.horizontal, 12).frame(width: width, height: 32)
-      .background(.white.opacity(hovered || open ? 0.12 : 0.06), in: shape)
-      .overlay(shape.strokeBorder(open || focused ? LauncherPalette.swtor.accent : border))
+      .background(.white.opacity(hovering || open ? 0.12 : 0.06), in: shape)
+      .overlay(shape.strokeBorder(open ? LauncherPalette.swtor.accent : border))
+      .swtorFocusRing(focused, in: shape)
       .contentShape(shape)
     }
     .buttonStyle(.plain).focused($focused)
@@ -284,13 +453,13 @@ private struct SWTORDropdown: View {
     .onHover { hovered = $0 }
     .accessibilityLabel(title).accessibilityValue(label)
     .anchorPreference(key: LauncherMenuAnchor.self, value: .bounds) { bounds in
-      open && enabled ? .init(id: id, bounds: bounds, options: options, selectionID: selection, onSelect: select) : nil
+      open && available ? .init(id: id, bounds: bounds, options: options, selectionID: selection, onSelect: select) : nil
     }
     .onChange(of: open) { _, isOpen in
-      if !isOpen && enabled { focused = true }
+      if !isOpen && available { focused = true }
     }
-    .onChange(of: enabled) { _, available in
-      if open && !available { navigation.settingsMenuID = nil }
+    .onChange(of: available) { _, isAvailable in
+      if open && !isAvailable { navigation.settingsMenuID = nil }
     }
     .onDisappear {
       if navigation.settingsMenuID == id { navigation.settingsMenuID = nil }
@@ -306,28 +475,39 @@ struct SWTORSegments: View {
   @Namespace private var pill
   @Environment(\.launcherMoving) private var moving
   @FocusState private var focus: String?
+  @State private var hovered: String?
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.isEnabled) private var enabled
+  @Environment(\.launcherInteractionBlocked) private var blocked
 
   var body: some View {
+    let interactive = enabled && !blocked
     HStack(spacing: 2) {
       ForEach(options) { option in
         let active = option.id == selection
+        let hovering = interactive && hovered == option.id
         SWTORFocusableButton { select(option.id) } label: {
           Text(option.label).font(.inter(14, active ? .medium : .regular))
-            .foregroundStyle(active ? .white : LauncherPalette.swtor.textMuted)
+            .foregroundStyle(active ? .white : hovering ? LauncherPalette.swtor.textPrimary.opacity(0.88) : LauncherPalette.swtor.textMuted)
             .frame(maxWidth: .infinity, minHeight: 32)
             .background {
               if active {
-                Capsule().fill(LauncherPalette.swtor.toggleOn.opacity(0.5))
+                Capsule().fill(LauncherPalette.swtor.toggleOn.opacity(hovering ? 0.6 : 0.5))
                   .overlay(Capsule().strokeBorder(LauncherPalette.swtor.buttonStroke))
                   .matchedGeometryEffect(id: "selection", in: pill)
                   .transition(.identity)
+              } else if hovering {
+                Capsule().fill(.white.opacity(0.07))
               }
             }
+            .swtorFocusRing(focus == option.id, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain).focused($focus, equals: option.id)
+        .onHover { inside in
+          if inside { hovered = option.id }
+          else if hovered == option.id { hovered = nil }
+        }
         .accessibilityAddTraits(active ? .isSelected : [])
       }
     }
@@ -336,7 +516,7 @@ struct SWTORSegments: View {
     .overlay(Capsule().strokeBorder(.white.opacity(contrast == .increased ? 0.4 : 0.14))).opacity(enabled ? 1 : 0.45)
     .accessibilityElement(children: .contain).accessibilityLabel(label)
     .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
-      guard enabled, let i = options.firstIndex(where: { $0.id == (focus ?? selection) }) else { return .ignored }
+      guard interactive, let i = options.firstIndex(where: { $0.id == (focus ?? selection) }) else { return .ignored }
       let next = i + (press.key == .leftArrow ? -1 : 1)
       if options.indices.contains(next) {
         focus = options[next].id

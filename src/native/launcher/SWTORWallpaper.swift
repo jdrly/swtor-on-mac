@@ -116,6 +116,8 @@ struct SWTORWallpaperVideoView: NSViewRepresentable {
     private final class PlaybackResources: @unchecked Sendable {
       let video = AVPlayerLayer()
       var looper: AVPlayerLooper?
+      var prepareTask: Task<Void, Never>?
+      var prepareGeneration: UInt64 = 0
       var readiness: NSKeyValueObservation?
       var looperStatus: NSKeyValueObservation?
       var playerStatus: NSKeyValueObservation?
@@ -126,7 +128,10 @@ struct SWTORWallpaperVideoView: NSViewRepresentable {
 
       @discardableResult
       func teardown() -> Bool {
-        let hadPlayer = video.player != nil || looper != nil
+        let hadPlayer = video.player != nil || looper != nil || prepareTask != nil
+        prepareGeneration &+= 1
+        prepareTask?.cancel()
+        prepareTask = nil
         readiness?.invalidate()
         readiness = nil
         looperStatus?.invalidate()
@@ -155,6 +160,7 @@ struct SWTORWallpaperVideoView: NSViewRepresentable {
     private var reduceMotion = false
     private var playback: AnyCancellable?
     private var prerolled = false
+    private var wantsPlay = false
     private var hasBeenPresented = false
     private var hasTornDown = false
     private let resources = PlaybackResources()
@@ -214,6 +220,7 @@ struct SWTORWallpaperVideoView: NSViewRepresentable {
       if presented { hasBeenPresented = true }
       let shouldRetain = (visible || !hasBeenPresented) && !sessionActive && animations && !reduceMotion
       guard shouldRetain else {
+        wantsPlay = false
         if !hasBeenPresented { model?.noteWallpaperReady() }
         teardownPlayer()
         return
@@ -224,6 +231,7 @@ struct SWTORWallpaperVideoView: NSViewRepresentable {
       let shouldPlay = !sessionActive && SWTORMotion.videoActive(
         visible: visible, focused: focused, enabled: animations, reduceMotion: reduceMotion
       )
+      wantsPlay = shouldPlay
       if shouldPlay { resources.video.player?.play() }
       else { resources.video.player?.pause() }
     }
@@ -239,20 +247,43 @@ struct SWTORWallpaperVideoView: NSViewRepresentable {
       player.preventsDisplaySleepDuringVideoPlayback = false
       player.audiovisualBackgroundPlaybackPolicy = .pauses
       player.actionAtItemEnd = .none
-      let looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
-      resources.looper = looper
       resources.video.player = player
       resources.readiness = resources.video.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] _, _ in
         Task { @MainActor [weak self] in self?.updateReadiness() }
-      }
-      resources.looperStatus = looper.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
-        Task { @MainActor [weak self] in self?.updatePlaybackState() }
       }
       resources.playerStatus = player.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
         Task { @MainActor [weak self] in self?.updatePlaybackState() }
       }
       resources.currentItem = player.observe(\.currentItem, options: [.initial, .new]) { [weak self] _, _ in
         Task { @MainActor [weak self] in self?.observeCurrentItem() }
+      }
+      resources.prepareGeneration &+= 1
+      let generation = resources.prepareGeneration
+      resources.prepareTask = Task { @MainActor [weak self] in
+        let asset = AVURLAsset(url: url)
+        do {
+          _ = try await asset.load(.duration)
+        } catch {
+          guard let self, !Task.isCancelled, self.resources.prepareGeneration == generation else { return }
+          self.resources.prepareTask = nil
+          self.model?.noteWallpaperReady()
+          return
+        }
+        guard let self, !Task.isCancelled,
+              self.resources.prepareGeneration == generation,
+              self.resources.video.player === player else { return }
+        let looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(asset: asset))
+        self.resources.looper = looper
+        self.resources.looperStatus = looper.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
+          Task { @MainActor [weak self] in self?.updatePlaybackState() }
+        }
+        self.resources.prepareTask = nil
+        if self.wantsPlay {
+          player.play()
+        } else {
+          player.pause()
+          self.updatePlaybackState()
+        }
       }
     }
 
@@ -305,6 +336,7 @@ struct SWTORWallpaperVideoView: NSViewRepresentable {
       playback = nil
       videoURL = nil
       model = nil
+      wantsPlay = false
       teardownPlayer()
       resources.video.removeFromSuperlayer()
     }
@@ -337,6 +369,7 @@ private struct SWTORWallpaperPicker: View {
   @Binding var selection: SWTORWallpaper
   @Environment(\.colorSchemeContrast) private var contrast
   @FocusState private var focus: SWTORWallpaper?
+  @State private var hovered: SWTORWallpaper?
   private let palette = LauncherPalette.swtor
 
   var body: some View {
@@ -345,6 +378,7 @@ private struct SWTORWallpaperPicker: View {
       LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
         ForEach(SWTORWallpaper.allCases) { wallpaper in
           let current = selection == wallpaper
+          let hovering = hovered == wallpaper
           let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
           SWTORFocusableButton {
             selection = wallpaper
@@ -356,6 +390,7 @@ private struct SWTORWallpaperPicker: View {
                 .init(color: Color(rgba: 0x09080B00), location: 0.38),
                 .init(color: Color(rgba: 0x09080BFF).opacity(0.9), location: 1),
               ], startPoint: .top, endPoint: .bottom))
+              .overlay(Color.white.opacity(hovering && !current ? 0.05 : 0))
               .overlay(alignment: .bottomLeading) {
                 Text(wallpaper.title).font(.inter(13.5, .semibold)).tracking(-0.25)
                   .foregroundStyle(palette.textPrimary).lineLimit(1)
@@ -363,17 +398,19 @@ private struct SWTORWallpaperPicker: View {
               }
               .overlay(alignment: .topTrailing) { badge(current).padding(10) }
               .clipShape(shape)
-              .overlay(shape.strokeBorder(current ? Color(rgba: 0xFF5749FF) : .white.opacity(contrast == .increased ? 0.4 : 0.12),
-                                          lineWidth: current ? 1.5 : 1))
-              .overlay {
-                if focus == wallpaper {
-                  shape.inset(by: 3).strokeBorder(palette.accent, lineWidth: 2).allowsHitTesting(false)
-                }
-              }
+              .overlay(shape.strokeBorder(
+                current ? Color(rgba: 0xFF5749FF) : .white.opacity(contrast == .increased ? (hovering ? 0.5 : 0.4) : hovering ? 0.28 : 0.12),
+                lineWidth: current ? 1.5 : 1
+              ))
+              .swtorFocusRing(focus == wallpaper, in: shape, inset: 3)
               .contentShape(shape)
           }
           .buttonStyle(.plain).pointerStyle(.link)
           .focused($focus, equals: wallpaper)
+          .onHover { inside in
+            if inside { hovered = wallpaper }
+            else if hovered == wallpaper { hovered = nil }
+          }
           .accessibilityLabel(wallpaper.title)
           .accessibilityAddTraits(current ? .isSelected : [])
         }
