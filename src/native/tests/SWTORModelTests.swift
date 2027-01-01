@@ -195,6 +195,19 @@ enum SWTORModelTests {
     try check(tracker.apply(action: .game, pid: 500, kind: .game, launchDate: gameStart,
                             title: "Star Wars: The Old Republic", now: gameStart.addingTimeInterval(5)) == nil,
               "steady-state game refresh emits zero events")
+    var closedTracker = SWTORSessionTracker()
+    try check(closedTracker.apply(action: .official, pid: 401, kind: .official, launchDate: officialStart,
+                                  title: "Official Launcher", now: officialStart) ==
+              .running(start: officialStart, targetTitle: "Official Launcher"),
+              "track external official launcher before close")
+    closedTracker.clearDeadTargetIfNeeded(alive: false)
+    try check(closedTracker.apply(action: .keep, pid: nil, kind: nil, launchDate: nil,
+                                  title: nil, now: officialStart.addingTimeInterval(1)) == nil &&
+              closedTracker.apply(action: nil, pid: nil, kind: nil, launchDate: nil,
+                                  title: nil, now: officialStart.addingTimeInterval(22)) == .ended &&
+              closedTracker.apply(action: nil, pid: nil, kind: nil, launchDate: nil,
+                                  title: nil, now: officialStart.addingTimeInterval(25)) == nil,
+              "closing external official launcher emits ended once after bootstrap timeout")
     model.handleSessionEvent(.failed(Handoff.failureMessage(for: "components")))
     try check(model.snapshot.stage.status.label == "Launch failed" && title(model) == "Repair Engine" &&
               (model.snapshot.stage.bodyText?.contains("components") == true),
@@ -695,7 +708,7 @@ enum SWTORModelTests {
     brokenSettingsModel.refresh()
     await brokenSettingsModel.job?.value
     try check(brokenSettingsModel.canConfigure && brokenSettingsModel.snapshot.stage.status.label == "Settings unreadable" &&
-              title(brokenSettingsModel) == "Repair Engine" &&
+              title(brokenSettingsModel) == "Check Again" &&
               brokenSettingsModel.snapshot.actions.secondary?.title == "Maintenance",
               "settings-get failure keeps arm64 status intact and Maintenance accessible")
 
@@ -762,6 +775,62 @@ enum SWTORModelTests {
     await quietModel.refreshTask?.value
     try check(title(quietModel) == "Play" && quietModel.canConfigure,
               "transient background refresh failure keeps last-known status intact")
+
+    try """
+    echo '@protocol 1'
+    case "$1" in
+      status) echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app' ;;
+      settings-get) echo '@error Transient settings timeout'; exit 1 ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+    quietModel.refresh()
+    await quietModel.refreshTask?.value
+    try check(title(quietModel) == "Play" && quietModel.canConfigure && quietModel.values["renderer"] == "dx9",
+              "transient background settings-get failure keeps Ready and loaded values intact")
+
+    try """
+    echo '@protocol 1'
+    sleep 0.12
+    case "$1" in
+      status) echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app' ;;
+      settings-get) echo '@kv renderer dx9'; echo '@kv vsync 1' ;;
+      settings-set|repair) ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+    var refreshResumed = 0
+    quietModel.refresh()
+    try check(quietModel.updater.postpone(version: "0.4.1") { refreshResumed += 1 },
+              "postpone relaunch during active quiet refresh")
+    quietModel.set("vsync", "0")
+    try check(refreshResumed == 0 && quietModel.updater.shouldPostponeRelaunch,
+              "cancelling refresh for set does not release postponed relaunch early")
+    _ = await quietModel.saveTask?.value
+    try check(refreshResumed == 1, "postponed relaunch runs once after save finishes")
+
+    refreshResumed = 0
+    quietModel.refresh()
+    try check(quietModel.updater.postpone(version: "0.4.1") { refreshResumed += 1 },
+              "postpone relaunch during refresh before change")
+    quietModel.change("repair", label: "Repairing")
+    try check(refreshResumed == 0 && quietModel.updater.shouldPostponeRelaunch,
+              "cancelling refresh for change does not release postponed relaunch early")
+    await quietModel.job?.value
+    try check(refreshResumed == 1, "postponed relaunch runs once after change finishes")
+
+    refreshResumed = 0
+    quietModel.refresh()
+    try check(quietModel.updater.postpone(version: "0.4.1") { refreshResumed += 1 },
+              "postpone relaunch during refresh before session")
+    quietModel.sessionChanged(.init(elapsedText: "00:00:01"))
+    try check(refreshResumed == 0 && quietModel.updater.shouldPostponeRelaunch,
+              "cancelling refresh for sessionChanged does not release postponed relaunch early")
+    quietModel.sessionChanged(nil)
+    await quietModel.refreshTask?.value
+    try check(refreshResumed == 1, "postponed relaunch runs once after session and rescan finish")
 
     try """
     echo '@protocol 1'

@@ -155,9 +155,11 @@ struct SWTORSessionTracker: Equatable, Sendable {
 
   private(set) var active: ActiveTarget?
   private(set) var starting = false
+  private var hasSession = false
 
   mutating func beginStarting() -> Event? {
     active = nil
+    hasSession = true
     if starting { return nil }
     starting = true
     return .starting
@@ -182,15 +184,18 @@ struct SWTORSessionTracker: Equatable, Sendable {
       let start = launchDate ?? now
       active = ActiveTarget(pid: pid, kind: kind, start: start, title: title)
       starting = false
+      hasSession = true
       return .running(start: start, targetTitle: title)
     case .failed(let reason):
       active = nil
       starting = false
+      hasSession = false
       return .failed(SWTORHandoff.failureMessage(for: reason))
     case nil:
-      let hadSession = active != nil || starting
+      let hadSession = hasSession || active != nil || starting
       active = nil
       starting = false
+      hasSession = false
       return hadSession ? .ended : nil
     }
   }

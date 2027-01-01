@@ -167,8 +167,15 @@ final class SWTORSessionMonitor: NSObject {
     if session.handoff?.focusPending == false { NSLog("Startup owner=\(front) result=focus released") }
   }
 
+  var isObserving: Bool { applications != nil }
+
   func refresh() {
-    guard applications != nil else { return }
+    _ = startScan()
+  }
+
+  @discardableResult
+  private func startScan() -> Task<Void, Never>? {
+    guard applications != nil else { return nil }
     let workspace = NSWorkspace.shared
     let knownOfficialPID = official.flatMap { alive($0) ? $0.processIdentifier : nil }
     let candidates: [AppCandidate] = workspace.runningApplications.compactMap { app in
@@ -189,7 +196,7 @@ final class SWTORSessionMonitor: NSObject {
     scanGeneration &+= 1
     let generation = scanGeneration
     scanTask?.cancel()
-    scanTask = Task.detached(priority: .userInitiated) {
+    let task = Task.detached(priority: .userInitiated) {
       let result = Self.inspectProcesses(
         candidates: candidates,
         receiptURL: receiptURL,
@@ -200,6 +207,8 @@ final class SWTORSessionMonitor: NSObject {
         self?.applyScan(result, generation: generation)
       }
     }
+    scanTask = task
+    return task
   }
 
   nonisolated private static func inspectProcesses(
@@ -358,18 +367,34 @@ final class SWTORSessionMonitor: NSObject {
     pid > 0 && (kill(pid, 0) == 0 || errno == EPERM)
   }
 
+  private func activateTargetIfAlive() -> Bool {
+    guard let app = target, alive(app) else { return false }
+    if session.finishOnShow { finishHandoff() }
+    app.unhide()
+    if NSApp.isActive { NSApp.yieldActivation(to: app) }
+    return app.activate() || alive(app)
+  }
+
   func show() -> Bool {
-    if let app = target, alive(app) {
-      if session.finishOnShow { finishHandoff() }
-      app.unhide()
-      if NSApp.isActive { NSApp.yieldActivation(to: app) }
-      if app.activate() || alive(app) { return true }
-    }
+    if activateTargetIfAlive() { return true }
     if let target, !alive(target) {
       self.target = nil
       tracker.clearDeadTargetIfNeeded(alive: false)
     }
     refresh()
+    return session.handoff != nil
+  }
+
+  func showOrRescan() async -> Bool {
+    if activateTargetIfAlive() { return true }
+    if let target, !alive(target) {
+      self.target = nil
+      tracker.clearDeadTargetIfNeeded(alive: false)
+    }
+    if let task = startScan() {
+      await task.value
+    }
+    if activateTargetIfAlive() { return true }
     return session.handoff != nil
   }
 

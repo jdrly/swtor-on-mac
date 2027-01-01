@@ -24,6 +24,7 @@ final class SWTORLauncherModel: ObservableObject {
   static let startupPresentationCap: Duration = .milliseconds(500)
   private(set) var job: Task<Void, Never>?
   private(set) var refreshTask: Task<Void, Never>?
+  private var showTask: Task<Void, Never>?
   private var refreshGeneration: UInt64 = 0
   private(set) var saveTask: Task<Bool, Never>?
   private(set) var hasCompletedInitialLoad = false
@@ -123,7 +124,6 @@ final class SWTORLauncherModel: ObservableObject {
     refreshGeneration &+= 1
     refreshTask?.cancel()
     refreshTask = nil
-    syncPostponeRelaunch()
   }
 
   func checkForUpdates() {
@@ -302,11 +302,12 @@ final class SWTORLauncherModel: ObservableObject {
     }
     guard supported, busy == nil, saveTask == nil else { return }
     if interactive || status.isEmpty {
-      perform(.checking) { try await self.reload() }
+      perform(.checking) { try await self.reload(quiet: false) }
       return
     }
+    guard session == nil else { return }
     if refreshTask?.isCancelled == true { cancelRefresh() }
-    guard session == nil, refreshTask == nil else { return }
+    guard refreshTask == nil else { return }
     refreshGeneration &+= 1
     let generation = refreshGeneration
     refreshTask = Task {
@@ -316,7 +317,7 @@ final class SWTORLauncherModel: ObservableObject {
           self.syncPostponeRelaunch()
         }
       }
-      do { try await reload() }
+      do { try await reload(quiet: true) }
       catch {
         // Keep last-known status intact on transient background refresh failures.
       }
@@ -324,7 +325,7 @@ final class SWTORLauncherModel: ObservableObject {
     syncPostponeRelaunch()
   }
 
-  private func reload() async throws {
+  private func reload(quiet: Bool = false) async throws {
     guard let backend else { return }
     let current = try await backend.run("status")
     guard ["none", "legacy", "arm64"].contains(current["generation"] ?? ""),
@@ -338,7 +339,7 @@ final class SWTORLauncherModel: ObservableObject {
     if status != current { status = current }
 
     if current["settings_state"] == "invalid" {
-      let message = "The launcher couldn’t read your settings. Repair the engine or collect logs in Maintenance."
+      let message = "The launcher couldn’t read your settings. Check again or open Maintenance."
       if settingsError != message { settingsError = message }
       if current["generation"] == "arm64", current["official_app"] != "missing" {
         let next = ResultStage.settingsError(message)
@@ -358,6 +359,7 @@ final class SWTORLauncherModel: ObservableObject {
       throw CancellationError()
     } catch {
       try Task.checkCancellation()
+      if quiet, !values.isEmpty { return }
       let message = error.localizedDescription
       if settingsError != message { settingsError = message }
       if current["generation"] == "arm64", current["official_app"] != "missing" {
@@ -402,8 +404,9 @@ final class SWTORLauncherModel: ObservableObject {
     } else if confirmed[key] != value || inFlightEditKey == key {
       edits.append((key, value))
     }
-    guard saveTask == nil, !edits.isEmpty else { return }
-    saveTask = Task { await drainEdits() }
+    if saveTask == nil, !edits.isEmpty {
+      saveTask = Task { await drainEdits() }
+    }
     syncPostponeRelaunch()
   }
 
@@ -511,9 +514,27 @@ final class SWTORLauncherModel: ObservableObject {
       debug.show(debug.screen == .later ? .updated : .ready, animated: debug.screen != .later, on: self)
       return
     }
-    guard let monitor else { return }
-    if monitor.show() { return }
+    guard let monitor, showTask == nil else { return }
+    if !monitor.isObserving {
+      if monitor.show() { return }
+      finishMissingGameTarget()
+      return
+    }
+    showTask = Task {
+      defer { self.showTask = nil }
+      if await monitor.showOrRescan() { return }
+      if self.session?.active == true { self.sessionChanged(nil) }
+      guard self.session == nil, self.busy == nil, self.modal == nil else { return }
+      self.showGameClosedNotice()
+    }
+  }
+
+  private func finishMissingGameTarget() {
     sessionChanged(nil)
+    showGameClosedNotice()
+  }
+
+  private func showGameClosedNotice() {
     modal = .init(
       id: "game-closed",
       title: "Game closed",
@@ -711,8 +732,7 @@ final class SWTORLauncherModel: ObservableObject {
                   tone: .danger, secondary: maintenance)
     case .settingsError(let reason):
       return task("Settings unreadable", "Couldn’t read your settings", reason,
-                  .button("Repair Engine", icon: .init("arrow-right")) { self.change("repair", label: "Repairing") },
-                  tone: .danger, secondary: maintenance)
+                  retryScan, tone: .danger, secondary: maintenance)
     case nil: break
     }
 
