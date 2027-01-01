@@ -27,8 +27,11 @@ DirectX 12. On DirectX 9, I override the game's Vertical Sync setting whether
 VSync is on or off (`d3d9.presentInterval=1` or `0`). On DirectX 12, when
 **Frame Rate Limit** is **Off** (or disabled on AC power with **Only on
 battery**), VSync caps the game to the main screen's display limit (60 to 240
-FPS, falling back to 60 if macOS gives no usable rate); turning VSync off with
-no active frame rate limit leaves DirectX 12 uncapped.
+FPS, falling back to 60 if macOS gives no usable rate); with VSync off and no
+active frame rate limit, DirectX 12 runs uncapped ([ADR 0017](adr/0017-dx12-display-limit.md),
+[ADR 0018](adr/0018-dx12-vsync-on-ac-power.md)). The launcher currently shows the
+**VSync** toggle in **Graphics > Display** while **DirectX 9** is selected and
+applies the saved preference to both renderers.
 
 I leave **MetalFX Upscaling** off by default. On DirectX 9 I can render the
 3D scene at **Quality (75%)**, **Balanced (67%)** or **Performance (50%)**
@@ -51,9 +54,7 @@ for **Frame Rate Limit** on both renderers. I read an older 45 FPS limit as 40.
 When I choose a positive limit with **Only on battery**, that explicit limit
 applies only on battery power; on AC power it behaves as **Off**, so DirectX 12
 still caps at the main screen's display limit when **VSync** is on and runs
-uncapped when **VSync** is off. To run DirectX 12 uncapped, I turn **VSync** off
-and leave **Frame Rate Limit** at **Off** (or use **Only on battery** on AC
-power).
+uncapped when **VSync** is off ([ADR 0018](adr/0018-dx12-vsync-on-ac-power.md)).
 
 I save changes in click order. Play waits for them to finish. If a save fails,
 I show the error and cancel that launch. If I quit while saving, I keep the

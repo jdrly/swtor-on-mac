@@ -59,7 +59,7 @@ case "$command" in
     if [ -d "$APP" ]; then proto_kv official_app "$APP"; else proto_kv official_app missing; fi
     if legacy_present; then proto_kv legacy 1; else proto_kv legacy 0; fi
     if [ "$active" = arm64 ]; then
-      if engine_sync_ok; then proto_kv engine_sync ok; else proto_kv engine_sync needs_update; fi
+      proto_kv engine_sync "$(engine_sync_state)"
       proto_kv hook_state "$(hook_state)"
     fi
     if settings_valid; then proto_kv settings_state ok; else proto_kv settings_state invalid; fi ;;

@@ -1175,7 +1175,7 @@ fx_030_update_sync() {
 
   main=$main_b payload=$payload_b
   fx_030 ok status
-  check "post-update status detects engine drift" grep -Fxq "@kv engine_sync needs_update" "$out"
+  check "post-update status detects engine drift as needs_sync" grep -Fxq "@kv engine_sync needs_sync" "$out"
   check "post-update status sees intact hook" grep -Fxq "@kv hook_state ok" "$out"
   check "status check is strictly read-only" cmp -s "$d/d3d9-a" "$som/engine-arm64/d3d9.dll"
 
@@ -1191,6 +1191,14 @@ fx_030_update_sync() {
   check "status after auto-sync reports engine_sync ok" grep -Fxq "@kv engine_sync ok" "$out"
   check "status after auto-sync reports hook_state ok" grep -Fxq "@kv hook_state ok" "$out"
 
+  echo stale-prefix-dll >"$prefix/drive_c/windows/system32/d3d9.dll"
+  fx_030 ok status
+  check "status detects prefix-only d3d9.dll drift as needs_sync" grep -Fxq "@kv engine_sync needs_sync" "$out"
+  fx_030 ok prepare-play --skip-prewarm
+  check "prepare-play syncs stale prefix d3d9.dll in-place" cmp -s "$som/engine-arm64/d3d9.dll" "$prefix/drive_c/windows/system32/d3d9.dll"
+  fx_030 ok status
+  check "status ok after prefix d3d9.dll sync" grep -Fxq "@kv engine_sync ok" "$out"
+
   echo updated-again >>"$payload_b/d9mt/aarch64-windows/d3d9.dll"
   "$BASH" scripts/stage-components.sh --after-signing "$payload_b"
   cp -p "$wine/bin/wine-preloader" "$d/saved-arm64-hook"
@@ -1199,7 +1207,7 @@ fx_030_update_sync() {
   cp -p "$wine/bin/wine-preloader" "$d/foreign-hook"
   fx_030 ok status
   check "status detects foreign wrapper" grep -Fxq "@kv hook_state foreign" "$out"
-  check "status detects simultaneous engine drift" grep -Fxq "@kv engine_sync needs_update" "$out"
+  check "status detects simultaneous engine drift" grep -Fxq "@kv engine_sync needs_sync" "$out"
   fx_030 fail prepare-play --skip-prewarm
   check "prepare-play refuses foreign wrapper" grep -Fxq "@error Unknown launcher hook" "$out"
   check "foreign wrapper untouched byte-for-byte" cmp -s "$d/foreign-hook" "$wine/bin/wine-preloader"
@@ -1225,7 +1233,7 @@ fx_030_update_sync() {
   cp "$app_b/prebuilt.lock" "$payload_b/VERSION"
   "$BASH" scripts/stage-components.sh --after-signing "$payload_b"
   fx_030 ok status
-  check "status detects Mach9 pin change" grep -Fxq "@kv engine_sync needs_update" "$out"
+  check "status detects Mach9 pin change as needs_repair" grep -Fxq "@kv engine_sync needs_repair" "$out"
   fx_030 fail prepare-play --skip-prewarm
   check "Mach9 pin change requires Repair" grep -Fxq "@error Repair the engine" "$out"
 
@@ -1270,6 +1278,8 @@ fx_030_settings_recovery() {
   check "status flags duplicate unknown key as invalid" grep -Fxq "@kv settings_state invalid" "$out"
   fx_030 fail settings-get
 
+  cp "$d/rec-overlay" "$som/overlay-03.conf"
+  cp "$d/rec-cursor" "$som/cursor-03.conf"
   printf 'corrupt garbage line!\n' >"$conf"
   fx_030 ok status
   check "status succeeds on corrupt settings-03.conf" eval 'grep -Fxq "@kv generation arm64" "$out" && grep -Fxq "@kv settings_state invalid" "$out"'
@@ -1278,6 +1288,8 @@ fx_030_settings_recovery() {
   bak=$(find "$som" -maxdepth 1 -name 'settings-03.conf.bak.*' | head -n 1)
   check "settings-reset created timestamped backup" eval '[ -f "$bak" ] && grep -Fxq "corrupt garbage line!" "$bak"'
   check "settings-reset wrote clean 12-key defaults" eval '[ "$(wc -l <"$conf" | tr -d " ")" = 12 ] && grep -Fxq "renderer=dx9" "$conf" && grep -Fxq "vsync=1" "$conf"'
+  check "settings-reset preserved valid overlay-03.conf" cmp -s "$d/rec-overlay" "$som/overlay-03.conf"
+  check "settings-reset preserved valid cursor-03.conf" cmp -s "$d/rec-cursor" "$som/cursor-03.conf"
   fx_030 ok status
   check "status reports valid settings after settings-reset" grep -Fxq "@kv settings_state ok" "$out"
   fx_030 ok settings-get
@@ -1296,14 +1308,37 @@ fx_030_settings_recovery() {
   check "status ok after recovering unreadable settings" grep -Fxq "@kv settings_state ok" "$out"
   rm -f "$som"/settings-03.conf.bak.*
 
+  echo 'target-untouched' >"$d/link-target"
+  rm -f "$conf"
+  ln -s "$d/link-target" "$conf"
+  fx_030 ok status
+  check "status flags symlinked settings-03.conf as invalid" grep -Fxq "@kv settings_state invalid" "$out"
+  fx_030 ok settings-reset
+  bak=$(find "$som" -maxdepth 1 -name 'settings-03.conf.bak.*' | head -n 1)
+  check "settings-reset moved symlink aside without following" eval '[ -L "$bak" ] && [ ! -L "$conf" ] && [ -f "$conf" ] && grep -Fxq "target-untouched" "$d/link-target"'
+  fx_030 ok status
+  check "status ok after recovering symlinked settings" grep -Fxq "@kv settings_state ok" "$out"
+  rm -f "$som"/settings-03.conf.bak.* "$d/link-target"
+
+  cp "$d/rec-settings" "$conf"
   echo 'cursor_size=9' >"$som/cursor-03.conf"
   fx_030 ok status
   check "status flags invalid cursor-03.conf" grep -Fxq "@kv settings_state invalid" "$out"
   fx_030 ok settings-reset
   bak=$(find "$som" -maxdepth 1 -name 'cursor-03.conf.bak.*' | head -n 1)
   check "settings-reset backed up invalid cursor-03.conf" eval '[ -f "$bak" ] && grep -Fxq "cursor_size=9" "$bak"'
+  check "settings-reset preserved valid settings-03.conf when only cursor was damaged" cmp -s "$d/rec-settings" "$conf"
   fx_030 ok status
   check "status ok after cursor recovery" grep -Fxq "@kv settings_state ok" "$out"
+  rm -f "$som"/settings-03.conf.bak.* "$som"/overlay-03.conf.bak.* "$som"/cursor-03.conf.bak.*
+
+  fx_030 ok settings-reset
+  check "full settings-reset backs up all valid files and writes defaults" eval '
+    [ -n "$(find "$som" -maxdepth 1 -name "settings-03.conf.bak.*" | head -n 1)" ] &&
+    [ -n "$(find "$som" -maxdepth 1 -name "overlay-03.conf.bak.*" | head -n 1)" ] &&
+    [ -n "$(find "$som" -maxdepth 1 -name "cursor-03.conf.bak.*" | head -n 1)" ] &&
+    grep -Fxq "renderer=dx9" "$conf" && grep -Fxq "cursor_size=1" "$som/cursor-03.conf"
+  '
   rm -f "$som"/settings-03.conf.bak.* "$som"/overlay-03.conf.bak.* "$som"/cursor-03.conf.bak.*
 
   cp "$d/rec-settings" "$conf"

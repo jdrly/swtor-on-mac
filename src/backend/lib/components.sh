@@ -63,24 +63,46 @@ components_match() {
     cmp -s "$BACKEND/launch-game.sh" "$ENGINE/launch-game.sh" &&
     [ -x "$ENGINE/blockmap.sh" ] && [ ! -L "$ENGINE/blockmap.sh" ] &&
     cmp -s "$BACKEND/blockmap.sh" "$ENGINE/blockmap.sh" &&
-    [ -f "$ENGINE/components.sha256" ] && [ ! -L "$ENGINE/components.sha256" ] || return 1
-  if [ -n "$WORK" ]; then
+    [ -f "$ENGINE/components.sha256" ] && [ ! -L "$ENGINE/components.sha256" ] &&
     component_inventory >"$WORK/payload" && cmp -s "$ENGINE/components.sha256" "$WORK/payload" &&
-      engine_inventory "$ENGINE" >"$WORK/hashes" && cmp -s "$WORK/hashes" "$MANIFEST"
-  else
-    component_inventory | cmp -s - "$ENGINE/components.sha256" &&
-      engine_inventory "$ENGINE" | cmp -s - "$MANIFEST"
-  fi
+    engine_inventory "$ENGINE" >"$WORK/hashes" && cmp -s "$WORK/hashes" "$MANIFEST"
 }
 
-engine_sync_ok() {
-  components_match &&
-    [ ! -L "$PREFIX" ] && [ ! -L "$PREFIX/drive_c" ] &&
-    [ ! -L "$PREFIX/drive_c/windows" ] && [ ! -L "$PREFIX/drive_c/windows/system32" ] &&
-    [ -f "$PREFIX/drive_c/windows/system32/d3d9.dll" ] &&
-    [ ! -L "$PREFIX/drive_c/windows/system32/d3d9.dll" ] &&
-    [ -f "$ENGINE/d3d9.dll" ] && [ ! -L "$ENGINE/d3d9.dll" ] &&
-    cmp -s "$ENGINE/d3d9.dll" "$PREFIX/drive_c/windows/system32/d3d9.dll"
+engine_sync_state() {
+  local lib=$RUNTIME/lib/wine pin_old pin_new
+  if [ ! -d "$ENGINE" ] || [ -L "$ENGINE" ] || [ ! -f "$MANIFEST" ] || [ -L "$MANIFEST" ] ||
+     [ ! -x "$RUNTIME/bin/wine" ] || [ ! -x "$RUNTIME/bin/wineserver" ] ||
+     [ ! -f "$ENGINE/VERSION" ] || [ -L "$ENGINE/VERSION" ] ||
+     [ ! -d "$SOURCE" ] || [ -L "$SOURCE" ] ||
+     [ ! -f "$SOURCE/VERSION" ] || [ -L "$SOURCE/VERSION" ] ||
+     ! cmp -s "$BACKEND/../prebuilt.lock" "$SOURCE/VERSION" ||
+     [ -L "$PREFIX" ] || [ -L "$PREFIX/drive_c" ] ||
+     [ -L "$PREFIX/drive_c/windows" ] || [ -L "$PREFIX/drive_c/windows/system32" ] ||
+     [ -L "$PREFIX/drive_c/windows/system32/d3d9.dll" ]; then
+    echo needs_repair
+    return 0
+  fi
+  pin_old=$(mach9_pin "$ENGINE/VERSION") || { echo needs_repair; return 0; }
+  pin_new=$(mach9_pin "$SOURCE/VERSION") || { echo needs_repair; return 0; }
+  if [ "$pin_old" != "$pin_new" ]; then
+    echo needs_repair
+    return 0
+  fi
+  if [ -x "$ENGINE/hold-launcher" ] &&
+     [ ! "$lib/aarch64-unix/d9mtmetal.so" -ef "$lib/dxgi/dxmt/aarch64-unix/winemetal.so" ] &&
+     [ -x "$ENGINE/launch-game.sh" ] && [ ! -L "$ENGINE/launch-game.sh" ] &&
+     cmp -s "$BACKEND/launch-game.sh" "$ENGINE/launch-game.sh" &&
+     [ -x "$ENGINE/blockmap.sh" ] && [ ! -L "$ENGINE/blockmap.sh" ] &&
+     cmp -s "$BACKEND/blockmap.sh" "$ENGINE/blockmap.sh" &&
+     [ -f "$ENGINE/components.sha256" ] && [ ! -L "$ENGINE/components.sha256" ] &&
+     component_inventory | cmp -s - "$ENGINE/components.sha256" &&
+     [ -f "$PREFIX/drive_c/windows/system32/d3d9.dll" ] &&
+     [ -f "$ENGINE/d3d9.dll" ] && [ ! -L "$ENGINE/d3d9.dll" ] &&
+     cmp -s "$ENGINE/d3d9.dll" "$PREFIX/drive_c/windows/system32/d3d9.dll"; then
+    echo ok
+  else
+    echo needs_sync
+  fi
 }
 
 mach9_pin() {
@@ -107,7 +129,7 @@ can_sync_bundled() {
 }
 
 consume_fetch_events() {
-  local line tag rest got total got_kb total_kb got_mb total_mb frac_milli frac
+  local line rest got total got_kb total_kb got_mb total_mb frac_milli frac
   while IFS= read -r line; do
     case "$line" in
       '@fetch phase downloading')
@@ -158,7 +180,6 @@ consume_fetch_events() {
             proto_progress 0.20 "Downloading engine (${got_kb} KB)"
           fi
         fi ;;
-      '@fetch '*) tag=$line; : "$tag" ;;
     esac
   done
 }

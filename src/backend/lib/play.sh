@@ -18,11 +18,13 @@ prepare_play() {
     synced=1
   fi
   verify_prefix
-  if [ "$synced" = 1 ]; then
+  safe_path "$PREFIX/drive_c/windows/system32/d3d9.dll"
+  if [ "$synced" = 1 ] || ! cmp -s "$ENGINE/d3d9.dll" "$PREFIX/drive_c/windows/system32/d3d9.dll"; then
     install_d3d9
+  fi
+  if [ "$synced" = 1 ]; then
     components_match || die "Repair the engine"
   fi
-  safe_path "$PREFIX/drive_c/windows/system32/d3d9.dll"
   cmp -s "$ENGINE/d3d9.dll" "$PREFIX/drive_c/windows/system32/d3d9.dll" || die "Repair DirectX 9"
   settings_load
   verify_identity

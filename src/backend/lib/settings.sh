@@ -108,14 +108,21 @@ settings_valid() {
 
 settings_backup_file() {
   local file=$1 stamp=$2 bak n=0
-  safe_path "$file"
-  [ -e "$file" ] || return 0
+  safe_path "${file%/*}"
+  [ -e "$file" ] || [ -L "$file" ] || return 0
   bak="$file.bak.$stamp"
   while [ -e "$bak" ] || [ -L "$bak" ]; do
     n=$((n + 1))
     bak="$file.bak.$stamp.$n"
   done
   safe_path "$bak"
+  if [ -L "$file" ]; then
+    mv "$file" "$bak"
+    # shellcheck disable=SC2034 # undo reads both arrays.
+    targets[changes]=$bak existed[changes]=0
+    changes=$((changes + 1))
+    return 0
+  fi
   if [ -f "$file" ]; then
     if ln "$file" "$bak" 2>/dev/null; then
       # shellcheck disable=SC2034 # undo reads both arrays.
@@ -141,20 +148,41 @@ settings_file_valid() {
 }
 
 settings_reset() {
-  local stamp
+  local stamp base_ok=0 overlay_ok=1 cursor_ok=1
   stamp=$(date +%Y%m%d-%H%M%S)
-  settings_backup_file "$SETTINGS" "$stamp"
+  if settings_file_valid "$SETTINGS" "$base_keys" settings; then base_ok=1; fi
   if [ -e "$OVERLAY_SETTINGS" ] || [ -L "$OVERLAY_SETTINGS" ]; then
-    if ! settings_file_valid "$OVERLAY_SETTINGS" "$overlay_keys" overlay; then
-      settings_backup_file "$OVERLAY_SETTINGS" "$stamp"
-    fi
+    if ! settings_file_valid "$OVERLAY_SETTINGS" "$overlay_keys" overlay; then overlay_ok=0; fi
   fi
   if [ -e "$CURSOR_SETTINGS" ] || [ -L "$CURSOR_SETTINGS" ]; then
-    if ! settings_file_valid "$CURSOR_SETTINGS" cursor_size cursor; then
-      settings_backup_file "$CURSOR_SETTINGS" "$stamp"
-    fi
+    if ! settings_file_valid "$CURSOR_SETTINGS" cursor_size cursor; then cursor_ok=0; fi
   fi
   settings_defaults
+  if [ "$base_ok$overlay_ok$cursor_ok" = 111 ]; then
+    settings_backup_file "$SETTINGS" "$stamp"
+    settings_backup_file "$OVERLAY_SETTINGS" "$stamp"
+    settings_backup_file "$CURSOR_SETTINGS" "$stamp"
+  else
+    if [ "$base_ok" = 1 ]; then
+      read_settings "$SETTINGS" "$base_keys" settings
+    else
+      settings_backup_file "$SETTINGS" "$stamp"
+    fi
+    if [ -e "$OVERLAY_SETTINGS" ] || [ -L "$OVERLAY_SETTINGS" ]; then
+      if [ "$overlay_ok" = 1 ]; then
+        read_settings "$OVERLAY_SETTINGS" "$overlay_keys" overlay
+      else
+        settings_backup_file "$OVERLAY_SETTINGS" "$stamp"
+      fi
+    fi
+    if [ -e "$CURSOR_SETTINGS" ] || [ -L "$CURSOR_SETTINGS" ]; then
+      if [ "$cursor_ok" = 1 ]; then
+        read_settings "$CURSOR_SETTINGS" cursor_size cursor
+      else
+        settings_backup_file "$CURSOR_SETTINGS" "$stamp"
+      fi
+    fi
+  fi
   settings_write
 }
 
