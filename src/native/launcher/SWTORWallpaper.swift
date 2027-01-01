@@ -102,7 +102,6 @@ struct SWTORWallpaperVideoView: NSViewRepresentable {
       player.preventsDisplaySleepDuringVideoPlayback = false
       player.audiovisualBackgroundPlaybackPolicy = .pauses
       player.actionAtItemEnd = .none
-      player.automaticallyWaitsToMinimizeStalling = false
       looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
       video.player = player
       readiness = video.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] _, _ in
