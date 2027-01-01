@@ -170,8 +170,9 @@ enum SWTORModelTests {
     var steadyTicks = 0
     let tickWatch = model.objectWillChange.sink { _ in steadyTicks += 1 }
     model.handleSessionEvent(.running(start: sessionOrigin, targetTitle: "Star Wars: The Old Republic"))
-    model.sessionChanged(.init(elapsedText: SWTORMotion.elapsed(-sessionOrigin.timeIntervalSinceNow)),
-                         start: sessionOrigin, targetTitle: "Star Wars: The Old Republic")
+    if let currentSession = model.snapshot.stage.session {
+      model.sessionChanged(currentSession, start: sessionOrigin, targetTitle: "Star Wars: The Old Republic")
+    }
     try await Task.sleep(for: .milliseconds(120))
     tickWatch.cancel()
     try check(steadyTicks == 0, "zero objectWillChange ticks during steady-state running session")
@@ -595,6 +596,8 @@ enum SWTORModelTests {
     try check(demo.job == nil && demo.refreshTask == nil && demo.saveTask == nil && (try calls()) == beforeDebug,
               "no real backend, settings or archive jobs in Debug Flows")
 
+    model.set("renderer", "dx12")
+    _ = await model.saveTask?.value
     func overlayRows() -> [String]? {
       model.snapshot.settings.tabs[0].sections.first { $0.id == "overlay" }?.rows.map { $0.id }
     }
@@ -733,7 +736,8 @@ enum SWTORModelTests {
     await brokenSettingsModel.job?.value
 
     for (extraKV, expectedStatus, expectedButton) in [
-      ("echo '@kv engine_sync needs_update'", "Engine update required", "Update to " + SWTORApp.version),
+      ("echo '@kv engine_sync needs_repair'", "Engine update required", "Repair Engine"),
+      ("echo '@kv engine_sync needs_sync'", "Ready", "Play"),
       ("echo '@kv hook_state missing'", "Hook missing", "Repair Engine"),
     ] {
       try """
@@ -867,7 +871,7 @@ enum SWTORModelTests {
       settings-get) echo '@kv renderer dx9'; echo '@kv fps_limit 0' ;;
       settings-set)
         if [ "$2" = fps_limit ] && [ "$3" = 120 ]; then
-          sleep 0.1
+          sleep 0.2
           echo '@error Superseded write failed'
         fi ;;
       *) exit 1 ;;

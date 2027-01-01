@@ -391,8 +391,13 @@ final class SWTORSessionMonitor: NSObject {
       self.target = nil
       tracker.clearDeadTargetIfNeeded(alive: false)
     }
-    if let task = startScan() {
+    var pending = startScan()
+    while let task = pending {
+      let awaitedGeneration = scanGeneration
       await task.value
+      guard !Task.isCancelled else { break }
+      if scanGeneration == awaitedGeneration { break }
+      pending = scanTask
     }
     if activateTargetIfAlive() { return true }
     return session.handoff != nil

@@ -222,6 +222,7 @@ final class SWTORLauncherModel: ObservableObject {
     case .starting:
       sessionChanged(.init(elapsedText: "", active: false), start: nil, targetTitle: nil)
     case .running(let start, let targetTitle):
+      if session?.active == true, sessionStart == start, sessionTargetTitle == targetTitle { return }
       sessionChanged(.init(elapsedText: SWTORMotion.elapsed(-start.timeIntervalSinceNow)),
                      start: start, targetTitle: targetTitle)
     case .ended:
@@ -754,11 +755,10 @@ final class SWTORLauncherModel: ObservableObject {
       return task("Setup", "Install SWTOR on Mac", "The official app is ready. Install the engine and set up the launcher to play.",
                   .button("Install", icon: .init("download")) { self.change("install", label: "Installing") })
     case "arm64":
-      if status["engine_sync"] == "needs_update" {
-        let update = "Update to " + SWTORApp.version
-        return task("Engine update required", update,
-                    "SWTOR on Mac was updated. Update the engine before playing; your settings and player data stay intact.",
-                    .button(update, icon: .init("circle-arrow-up")) { self.change("repair", label: "Repairing") },
+      if status["engine_sync"] == "needs_repair" {
+        return task("Engine update required", "Repair the engine",
+                    "The installed engine is out of sync with this version of SWTOR on Mac. Repair the engine before playing; your settings and player data stay intact.",
+                    .button("Repair Engine", icon: .init("arrow-right")) { self.change("repair", label: "Repairing") },
                     tone: .warning, secondary: maintenance)
       }
       if status["hook_state"] == "missing" {
