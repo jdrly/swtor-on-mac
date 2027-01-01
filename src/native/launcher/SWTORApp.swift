@@ -225,6 +225,15 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let hasVisibleOverlap = !bestOverlap.isNull
       && bestOverlap.width >= min(frame.width, 100)
       && bestOverlap.height >= min(frame.height, 100)
+    let titleBarHeight = min(frame.height, 40)
+    let titleBar = NSRect(x: frame.minX, y: frame.maxY - titleBarHeight, width: frame.width, height: titleBarHeight)
+    let titleBarReachable = screens.contains { screen in
+      let overlap = titleBar.intersection(screen.visibleFrame)
+      return !overlap.isNull
+        && overlap.width >= min(frame.width, 100)
+        && overlap.height >= min(titleBarHeight, 20)
+    }
+    if hasVisibleOverlap && titleBarReachable { return }
     guard let targetScreen = hasVisibleOverlap ? best : (NSScreen.main ?? screens.first) else { return }
     let visible = targetScreen.visibleFrame
     let width = min(frame.width, visible.width)
@@ -323,7 +332,7 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
   }
 
   private func showRunningJobAlert() {
-    guard !quitAlertOpen else { return }
+    guard !quitAlertOpen, let window, window.attachedSheet == nil else { return }
     let canCancel = model.collectingLogs
     let alert = NSAlert()
     alert.alertStyle = .informational
@@ -336,15 +345,9 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
       alert.addButton(withTitle: "Cancel & Quit")
     }
     quitAlertOpen = true
-    if let window, window.attachedSheet == nil {
-      alert.beginSheetModal(for: window) { [weak self] response in
-        Task { @MainActor in
-          self?.handleRunningJobAlertResponse(response, canCancel: canCancel)
-        }
-      }
-    } else {
-      Task { @MainActor [weak self] in
-        let response = alert.runModal()
+    alert.beginSheetModal(for: window) { [weak self] response in
+      alert.window.orderOut(nil)
+      Task { @MainActor in
         self?.handleRunningJobAlertResponse(response, canCancel: canCancel)
       }
     }
@@ -354,6 +357,10 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     quitAlertOpen = false
     guard response == .alertSecondButtonReturn, canCancel else { return }
     if model.job == nil {
+      if model.snapshot.modal != nil {
+        bringWindowToFront()
+        return
+      }
       NSApp.terminate(nil)
       return
     }
@@ -365,11 +372,20 @@ final class SWTORApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     guard !pendingQuit else { return }
     pendingQuit = true
     model.refreshTask?.cancel()
+    let initialSave = model.saveTask
     let jobToCancel = cancelJob ? model.job : nil
     jobToCancel?.cancel()
     Task { @MainActor [weak self] in
       guard let self else { return }
-      if let jobToCancel {
+      if let initialSave {
+        let saved = await initialSave.value
+        if let jobToCancel { await jobToCancel.value }
+        guard saved, self.model.job == nil else {
+          self.pendingQuit = false
+          self.bringWindowToFront()
+          return
+        }
+      } else if let jobToCancel {
         await jobToCancel.value
       }
       if let save = self.model.saveTask {
