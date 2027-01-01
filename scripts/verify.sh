@@ -460,42 +460,11 @@ for path in files:
                 i = skip_ws(code, end_paren)
             if i < len(code) and code[i] == "{":
                 end_brace = balanced(code, i, "{", "}")
-                if end_brace is not None and re.search(r"\banimation\s*=\s*nil\b", code[i:end_brace]):
-                    errors.append(f"{path}:{line_of(code, m.start())}: forbidden .transaction setting animation = nil")
+                if end_brace is not None and re.search(r"\banimation\s*=\s*(?:nil|\.\s*none)\b", code[i:end_brace]):
+                    errors.append(f"{path}:{line_of(code, m.start())}: forbidden .transaction disabling animation")
 
     for m in re.finditer(r"(?<![\w.])Link\s*\(", code):
-        end_paren = balanced(code, m.end() - 1, "(", ")")
-        if end_paren is None:
-            continue
-        i = skip_ws(code, end_paren)
-        if i < len(code) and code[i] == "{":
-            end_brace = balanced(code, i, "{", "}")
-            if end_brace is None:
-                continue
-            i = end_brace
-        while True:
-            i = skip_ws(code, i)
-            if i >= len(code) or code[i] != ".":
-                break
-            mod = re.match(r"\.\s*([A-Za-z_]\w*)", code[i:])
-            if not mod:
-                break
-            mod_name = mod.group(1)
-            j = skip_ws(code, i + mod.end())
-            if mod_name == "buttonStyle" and j < len(code) and code[j] == "(":
-                errors.append(f"{path}:{line_of(code, i)}: forbidden Link styled with .buttonStyle")
-                break
-            if j < len(code) and code[j] == "(":
-                end_arg = balanced(code, j, "(", ")")
-                if end_arg is None:
-                    break
-                j = skip_ws(code, end_arg)
-            if j < len(code) and code[j] == "{":
-                end_cl = balanced(code, j, "{", "}")
-                if end_cl is None:
-                    break
-                j = end_cl
-            i = j
+        errors.append(f"{path}:{line_of(code, m.start())}: forbidden SwiftUI Link (use SWTORFocusableButton + openURL)")
 
     for m in re.finditer(r"\.\s*shadow\s*\(", code):
         end_paren = balanced(code, m.end() - 1, "(", ")")
@@ -524,7 +493,7 @@ for path in files:
                 errors.append(f"{path}:{line_of(code, m.start())}: forbidden Color.clear swap in SWTORDrawer.slider")
 
     if name == "SWTORSettings.swift":
-        for m in re.finditer(r"\bUserDefaults\s*\.\s*standard\b", code):
+        for m in re.finditer(r"\bUserDefaults\s*\.\s*standard\b|:\s*UserDefaults\??\s*=\s*\.\s*standard\b", code):
             errors.append(f"{path}:{line_of(code, m.start())}: forbidden direct UserDefaults.standard in SWTORSettings.swift")
 
 if not found_inter:

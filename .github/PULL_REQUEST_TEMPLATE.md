@@ -13,7 +13,7 @@ Closes #
 
 ## Definition of Done
 
-- [ ] `scripts/verify.sh` passes (ShellCheck, Bash 3.2.57 syntax/fixtures, actionlint, launcher static lint, icon pipeline/lightness gate, and Linux Swift 6 SIL when available).
+- [ ] `scripts/verify.sh` passes (ShellCheck, host Bash syntax/fixtures, actionlint, launcher static lint, icon pipeline/lightness gate, and Linux Swift 6 SIL when available), and portable fixtures pass under Bash 3.2.57 (locally or in `Checks`).
 - [ ] Mac checks pass (`./build.sh`, `./build.sh --test-model`, `mac-fixtures` / `scripts/test-fixtures.sh`, and `scripts/eval-built-app.sh` verifying signature and 0 `SWTORModelTests` symbols), or pending Mac checks are listed below while this PR stays a draft.
 - [ ] Backend, update, or helper changes pass `scripts/test-sandbox.sh`, `scripts/test-update.sh`, or `scripts/test-btm.sh` on a Mac where affected.
 - [ ] Launcher UI changes pass `scripts/render-launcher-kit.sh` (`ui-render`) for layout, plus a live macOS runtime check for motion, window chrome, quit, and session handoff when affected.

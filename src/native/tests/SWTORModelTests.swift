@@ -762,9 +762,10 @@ enum SWTORModelTests {
     try check(try calls().last == "called", "revoking consent excludes recipes")
 
     let beforeDebug = try calls()
-    let demo = SWTORLauncherModel(resources: directory, debugFlows: true, preferences: makeIsolatedDefaults())
+    let debugPrefs = makeIsolatedDefaults()
+    let demo = SWTORLauncherModel(resources: directory, debugFlows: true, preferences: debugPrefs)
     try recipeToggle(demo)(true)
-    try check(demo.includeRecipes && !SWTORLauncherModel(resources: directory, preferences: makeIsolatedDefaults()).includeRecipes,
+    try check(demo.includeRecipes && !SWTORLauncherModel(resources: directory, preferences: debugPrefs).includeRecipes,
               "debug consent never saves")
     try recipeToggle(demo)(false)
     guard let flows = demo.debug else { throw SWTORFailure("Missing Debug Flows") }
@@ -1726,10 +1727,12 @@ enum SWTORModelTests {
                 "Cmd+Q during repair reveals window and shows non-cancellable alert")
       quitApp.handleRunningJobAlertResponse(.alertFirstButtonReturn, canCancel: false)
       try check(!quitApp.quitAlertOpen && probe.terminated == 0, "Keep Waiting dismisses alert without quitting")
-      await quitModel.job?.value
+      while quitModel.job != nil {
+        try await Task.sleep(for: .milliseconds(10))
+      }
     }
 
-    try "sleep 2\n".write(to: script, atomically: true, encoding: .utf8)
+    try "sleep 10\n".write(to: script, atomically: true, encoding: .utf8)
     try await withWatchdog("Cmd+Q active cancellable job") {
       probe.terminated = 0
       probe.revealed = 0
