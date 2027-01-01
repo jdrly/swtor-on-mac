@@ -336,7 +336,7 @@ LAUNCHER_STAMP=$({
   som_hash_tree src/entitlements
 } | som_sha256_stdin)
 
-dock_alternates=(revan malgus jadus)
+dock_alternates=(revan malgus jadus nihilus lana theron rikan sahar nul)
 has_launcher_icons() {
   local resources=$1 icon
   som_has_appicon "$resources" || return 1

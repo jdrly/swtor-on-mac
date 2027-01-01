@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<radialGradient id="sahar-g1">
+<stop offset="0" stop-color="#f07aff" stop-opacity=".78">
+</stop>
+<stop offset=".55" stop-color="#a83bff" stop-opacity=".36">
+</stop>
+<stop offset="1" stop-color="#7a1ce0" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<ellipse cx="512" cy="492" rx="354" ry="344" fill="url(#sahar-g1)">
+</ellipse>
+<defs>
+<linearGradient id="sahar-g2" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#d2eb78">
+</stop>
+<stop offset=".45" stop-color="#8bb840">
+</stop>
+<stop offset="1" stop-color="#436324">
+</stop>
+</linearGradient>
+<linearGradient id="sahar-g3" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#a8d156">
+</stop>
+<stop offset=".55" stop-color="#5e8729">
+</stop>
+<stop offset="1" stop-color="#2c451a">
+</stop>
+</linearGradient>
+</defs>
+<path d="M512,186 C362,124 218,220 156,456 L92,742 L212,686 C244,518 294,368 386,294 L512,260 L638,294 C730,368 780,518 812,686 L932,742 L868,456 C806,220 662,124 512,186 Z" fill="#170a24" transform="translate(0 12)" opacity=".68">
+</path>
+<path d="M512,186 C362,124 218,220 156,456 L92,742 L212,686 C244,518 294,368 386,294 L512,260 L638,294 C730,368 780,518 812,686 L932,742 L868,456 C806,220 662,124 512,186 Z" fill="url(#sahar-g2)">
+</path>
+<path d="M512,186 C662,124 806,220 868,456 L932,742 L812,686 C780,518 730,368 638,294 L512,260 Z" fill="url(#sahar-g3)" opacity=".75">
+</path>
+<path d="M214,296 L318,332 L298,374 L194,342 Z M164,436 L268,466 L254,508 L152,482 Z M126,574 L224,598 L216,634 L116,614 Z M810,296 L706,332 L726,374 L830,342 Z M860,436 L756,466 L770,508 L872,482 Z M898,574 L800,598 L808,634 L908,614 Z" fill="#3a5920" opacity=".78">
+</path>
+<path d="M512,186 C362,124 218,220 156,456 C214,254 342,162 496,192 Z" fill="#f5b8ff" opacity=".78">
+</path>
+<defs>
+<linearGradient id="sahar-g4" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fff8f0">
+</stop>
+<stop offset=".5" stop-color="#cfc4d1">
+</stop>
+<stop offset="1" stop-color="#756880">
+</stop>
+</linearGradient>
+<linearGradient id="sahar-g5" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ab2c4d">
+</stop>
+<stop offset=".5" stop-color="#6e1934">
+</stop>
+<stop offset="1" stop-color="#380d22">
+</stop>
+</linearGradient>
+</defs>
+<path d="M138,712 L272,598 L404,634 L512,732 L620,634 L752,598 L886,712 L808,858 L512,928 L216,858 Z" fill="#170a24" transform="translate(0 12)" opacity=".65">
+</path>
+<path d="M138,712 L272,598 L404,634 L512,732 L620,634 L752,598 L886,712 L808,858 L512,928 L216,858 Z" fill="url(#sahar-g5)">
+</path>
+<path d="M138,712 L272,598 L334,638 L228,742 L262,866 L216,858 Z M886,712 L752,598 L690,638 L796,742 L762,866 L808,858 Z" fill="url(#sahar-g4)">
+</path>
+<path d="M352,650 L512,764 L672,650 L632,864 L512,918 L392,864 Z" fill="url(#sahar-g4)">
+</path>
+<path d="M402,684 L512,764 L622,684 L594,856 L512,900 L430,856 Z" fill="url(#sahar-g5)">
+</path>
+<defs>
+<linearGradient id="sahar-g6" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#e4fa96">
+</stop>
+<stop offset=".38" stop-color="#b4db58">
+</stop>
+<stop offset=".76" stop-color="#769e32">
+</stop>
+<stop offset="1" stop-color="#3e5c21">
+</stop>
+</linearGradient>
+<linearGradient id="sahar-g7" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#c2e86d">
+</stop>
+<stop offset=".5" stop-color="#80a838">
+</stop>
+<stop offset="1" stop-color="#334f1d">
+</stop>
+</linearGradient>
+</defs>
+<path d="M432,638 L592,638 L610,768 L512,824 L414,768 Z" fill="#507326">
+</path>
+<path d="M432,638 L512,688 L592,638 L512,728 Z" fill="#233616" opacity=".68">
+</path>
+<path d="M326,312 Q408,216 512,208 Q616,216 698,312 L680,534 L602,672 L512,726 L422,672 L344,534 Z" fill="#170a24" transform="translate(0 10)" opacity=".68">
+</path>
+<path d="M326,312 Q408,216 512,208 Q616,216 698,312 L680,534 L602,672 L512,726 L422,672 L344,534 Z" fill="url(#sahar-g6)">
+</path>
+<path d="M512,208 Q616,216 698,312 L680,534 L602,672 L512,726 Z" fill="url(#sahar-g7)" opacity=".72">
+</path>
+<path d="M344,534 L424,578 L458,668 L422,672 Z M680,534 L600,578 L566,668 L602,672 Z" fill="#466922" opacity=".55">
+</path>
+<path d="M512,424 L528,548 L512,570 L496,548 Z" fill="#6d942f">
+</path>
+<path d="M450,622 L512,610 L574,622 L550,644 L512,650 L474,644 Z" fill="#3a5221">
+</path>
+<path d="M464,622 L512,628 L560,622 L512,615 Z" fill="#8bb048">
+</path>
+<defs>
+<linearGradient id="sahar-g8" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffffff">
+</stop>
+<stop offset=".45" stop-color="#d4cce6">
+</stop>
+<stop offset="1" stop-color="#6b608a">
+</stop>
+</linearGradient>
+<linearGradient id="sahar-g9" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#e39eff">
+</stop>
+<stop offset="1" stop-color="#7c38cc">
+</stop>
+</linearGradient>
+</defs>
+<path d="M312,356 Q396,204 512,188 Q628,204 712,356 L700,408 Q616,284 512,268 Q408,284 324,408 Z" fill="#1b122b" transform="translate(0 8)" opacity=".65">
+</path>
+<path d="M312,356 Q396,204 512,188 Q628,204 712,356 L700,408 Q616,284 512,268 Q408,284 324,408 Z" fill="url(#sahar-g8)">
+</path>
+<path d="M276,414 L328,392 L342,542 L288,532 Z M748,414 L696,392 L682,542 L736,532 Z" fill="url(#sahar-g8)">
+</path>
+<path d="M474,226 L512,196 L550,226 L512,296 Z" fill="url(#sahar-g9)">
+</path>
+<path d="M492,226 L512,210 L532,226 L512,268 Z" fill="#fff0ff">
+</path>
+<defs>
+<linearGradient id="sahar-g10" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fff8bf">
+</stop>
+<stop offset=".5" stop-color="#e3a8ff">
+</stop>
+<stop offset="1" stop-color="#a638ff">
+</stop>
+</linearGradient>
+<radialGradient id="sahar-g11">
+<stop offset="0" stop-color="#e87aff" stop-opacity=".85">
+</stop>
+<stop offset="1" stop-color="#9e24ff" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<path d="M342,424 L484,468 L476,534 L374,536 L346,480 Z M682,424 L540,468 L548,534 L650,536 L678,480 Z" fill="#1e122b" opacity=".90">
+</path>
+<ellipse cx="416" cy="496" rx="64" ry="34" fill="url(#sahar-g11)">
+</ellipse>
+<ellipse cx="608" cy="496" rx="64" ry="34" fill="url(#sahar-g11)">
+</ellipse>
+<path d="M364,478 L468,494 L452,518 L380,512 Z M660,478 L556,494 L572,518 L644,512 Z" fill="url(#sahar-g10)">
+</path>
+<path d="M388,488 L448,498 L438,510 L396,506 Z M636,488 L576,498 L586,510 L628,506 Z" fill="#ffffff">
+</path>
+<path d="M342,424 L482,460 L474,478 L352,446 Z M682,424 L542,460 L550,478 L672,446 Z" fill="#3a5920">
+</path>
+</svg>

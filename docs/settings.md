@@ -11,7 +11,7 @@ choose an option. **Escape** closes the open menu, confirmation, license
 text or drawer in front of me. It leaves the game running.
 I open **Patch Notes** and **Social** from the top right and **Legal info**
 from the footer. While the game runs, I see the elapsed time and **Show Game**.
-I choose the Dock icon in **Settings > Launcher**. When I quit, the Dock
+I choose from ten built-in Dock icons in **Settings > Launcher**. When I quit, the Dock
 returns to the bundle icon. My choice reappears the next time I open the app.
 In **Wallpapers**, just below **App Icon**, I choose from eight built-in
 backdrops. I save that choice locally on this Mac. My wallpaper pauses when

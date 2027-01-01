@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<radialGradient id="theron-g1">
+<stop offset="0" stop-color="#60ccff" stop-opacity=".72">
+</stop>
+<stop offset=".55" stop-color="#2580cc" stop-opacity=".32">
+</stop>
+<stop offset="1" stop-color="#195c99" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<ellipse cx="512" cy="492" rx="348" ry="340" fill="url(#theron-g1)">
+</ellipse>
+<defs>
+<linearGradient id="theron-g2" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ed403b">
+</stop>
+<stop offset=".45" stop-color="#b51b26">
+</stop>
+<stop offset="1" stop-color="#63111f">
+</stop>
+</linearGradient>
+<linearGradient id="theron-g3" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffffff">
+</stop>
+<stop offset=".55" stop-color="#c9d9eb">
+</stop>
+<stop offset="1" stop-color="#7c94b3">
+</stop>
+</linearGradient>
+<linearGradient id="theron-g4" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#3c465c">
+</stop>
+<stop offset="1" stop-color="#151b29">
+</stop>
+</linearGradient>
+</defs>
+<path d="M96,688 L244,562 L374,536 L512,728 L650,536 L780,562 L928,688 L842,854 L512,930 L182,854 Z" fill="#0b1726" transform="translate(0 12)" opacity=".68">
+</path>
+<path d="M96,688 L244,562 L374,536 L512,728 L650,536 L780,562 L928,688 L842,854 L512,930 L182,854 Z" fill="url(#theron-g2)">
+</path>
+<path d="M244,562 L374,536 L402,608 L296,646 L184,768 L118,718 Z M780,562 L650,536 L622,608 L728,646 L840,768 L906,718 Z" fill="url(#theron-g3)">
+</path>
+<path d="M266,584 L374,536 L432,742 L364,864 L224,798 Z M758,584 L650,536 L592,742 L660,864 L800,798 Z" fill="url(#theron-g2)">
+</path>
+<path d="M358,618 L512,756 L666,618 L624,872 L512,922 L400,872 Z" fill="url(#theron-g4)">
+</path>
+<path d="M358,618 L512,756 L512,796 L342,654 Z M666,618 L512,756 L512,796 L682,654 Z" fill="#8fa6c4" opacity=".65">
+</path>
+<defs>
+<linearGradient id="theron-g5" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#f7dac0">
+</stop>
+<stop offset=".42" stop-color="#dba382">
+</stop>
+<stop offset=".78" stop-color="#ab6e57">
+</stop>
+<stop offset="1" stop-color="#6e3f3a">
+</stop>
+</linearGradient>
+<linearGradient id="theron-g6" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#d49b7b">
+</stop>
+<stop offset=".5" stop-color="#9e624f">
+</stop>
+<stop offset="1" stop-color="#573134">
+</stop>
+</linearGradient>
+</defs>
+<path d="M412,626 L612,626 L632,768 L512,828 L392,768 Z" fill="#73453c">
+</path>
+<path d="M412,626 L512,688 L612,626 L512,732 Z" fill="#331a21" opacity=".70">
+</path>
+<path d="M276,442 L318,426 L326,562 L286,548 Z M748,442 L706,426 L698,562 L738,548 Z" fill="#b87c60">
+</path>
+<path d="M310,308 L512,232 L714,308 L700,546 L624,686 L556,736 L468,736 L400,686 L324,546 Z" fill="url(#theron-g5)">
+</path>
+<path d="M512,232 L714,308 L700,546 L624,686 L556,736 L512,736 Z" fill="url(#theron-g6)" opacity=".72">
+</path>
+<path d="M324,546 L408,582 L442,672 L400,686 Z M700,546 L616,582 L582,672 L624,686 Z" fill="#6b3c3c" opacity=".52">
+</path>
+<path d="M348,572 L422,642 L512,664 L602,642 L676,572 L624,686 L556,736 L468,736 L400,686 Z" fill="#3d282e" opacity=".32">
+</path>
+<path d="M512,414 L532,544 L512,568 L492,544 Z" fill="#bd7d62">
+</path>
+<path d="M512,414 L532,544 L512,568 Z" fill="#7d4942" opacity=".68">
+</path>
+<path d="M442,622 L512,612 L582,622 L560,642 L512,648 L464,642 Z" fill="#6e3534">
+</path>
+<path d="M456,622 L512,626 L568,622 L512,617 Z" fill="#b36559">
+</path>
+<defs>
+<linearGradient id="theron-g7" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#c4f2ff">
+</stop>
+<stop offset=".5" stop-color="#48b3ff">
+</stop>
+<stop offset="1" stop-color="#1966b8">
+</stop>
+</linearGradient>
+</defs>
+<path d="M332,410 L486,448 L478,518 L368,522 L338,468 Z M692,410 L538,448 L546,518 L656,522 L686,468 Z" fill="#1e1c2b" opacity=".88">
+</path>
+<path d="M358,468 L466,482 L454,508 L376,506 Z M666,468 L558,482 L570,508 L648,506 Z" fill="url(#theron-g7)">
+</path>
+<path d="M386,478 L448,486 L440,500 L394,498 Z M638,478 L576,486 L584,500 L630,498 Z" fill="#e6f9ff">
+</path>
+<path d="M328,406 L484,436 L476,460 L336,436 Z M696,406 L540,436 L548,460 L688,436 Z" fill="#232533">
+</path>
+<defs>
+<linearGradient id="theron-g8" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#5d6e8c">
+</stop>
+<stop offset=".35" stop-color="#2e3347">
+</stop>
+<stop offset="1" stop-color="#151826">
+</stop>
+</linearGradient>
+<linearGradient id="theron-g9" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#a8d4ff">
+</stop>
+<stop offset=".55" stop-color="#4e6385">
+</stop>
+<stop offset="1" stop-color="#242a3d">
+</stop>
+</linearGradient>
+</defs>
+<path d="M294,458 L266,312 L308,214 L380,148 L438,162 L496,94 L594,132 L636,112 L716,188 L758,310 L730,458 L700,356 L632,292 L512,272 L392,294 L324,356 Z" fill="#0d1524" transform="translate(0 10)" opacity=".65">
+</path>
+<path d="M294,458 L266,312 L308,214 L380,148 L438,162 L496,94 L594,132 L636,112 L716,188 L758,310 L730,458 L700,356 L632,292 L512,272 L392,294 L324,356 Z" fill="url(#theron-g8)">
+</path>
+<path d="M342,248 L438,162 L496,94 L594,132 L674,198 L566,228 L442,238 Z" fill="url(#theron-g9)">
+</path>
+<path d="M496,94 L594,132 L636,112 L566,144 L488,128 L380,148 Z" fill="#d4ecff">
+</path>
+<defs>
+<linearGradient id="theron-g10" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffffff">
+</stop>
+<stop offset=".5" stop-color="#a8c2de">
+</stop>
+<stop offset="1" stop-color="#4d6787">
+</stop>
+</linearGradient>
+<radialGradient id="theron-g11">
+<stop offset="0" stop-color="#5ce8ff" stop-opacity=".95">
+</stop>
+<stop offset="1" stop-color="#1996ff" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<ellipse cx="668" cy="396" rx="58" ry="62" fill="url(#theron-g11)">
+</ellipse>
+<path d="M622,354 L692,340 L702,380 L632,394 Z" fill="#101a2e">
+</path>
+<path d="M628,360 L686,348 L694,374 L636,386 Z" fill="url(#theron-g10)">
+</path>
+<path d="M642,366 L678,359 L681,370 L645,377 Z" fill="#4ce8ff">
+</path>
+<path d="M644,404 L702,392 L710,426 L652,438 Z" fill="#101a2e">
+</path>
+<path d="M650,410 L696,400 L702,420 L656,430 Z" fill="url(#theron-g10)">
+</path>
+<path d="M662,415 L690,409 L692,418 L664,424 Z" fill="#4ce8ff">
+</path>
+</svg>

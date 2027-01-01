@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SWTORDockIcon: String, CaseIterable {
-  case republic, revan, malgus, jadus
+  case republic, revan, malgus, jadus, nihilus, lana, theron, rikan, sahar, nul
 
   static let key = "LauncherDockIcon"
 
@@ -11,6 +11,12 @@ enum SWTORDockIcon: String, CaseIterable {
     case .revan: "Revan"
     case .malgus: "Darth Malgus"
     case .jadus: "Darth Jadus"
+    case .nihilus: "Darth Nihilus"
+    case .lana: "Lana Beniko"
+    case .theron: "Theron Shan"
+    case .rikan: "Ri'kan"
+    case .sahar: "Sa'har Kateen"
+    case .nul: "Darth Nul"
     }
   }
 

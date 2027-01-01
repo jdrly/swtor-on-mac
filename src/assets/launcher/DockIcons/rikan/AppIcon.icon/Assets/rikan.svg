@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<radialGradient id="rikan-g1">
+<stop offset="0" stop-color="#ffb84d" stop-opacity=".76">
+</stop>
+<stop offset=".55" stop-color="#e35b1c" stop-opacity=".36">
+</stop>
+<stop offset="1" stop-color="#b83214" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<ellipse cx="512" cy="494" rx="354" ry="344" fill="url(#rikan-g1)">
+</ellipse>
+<defs>
+<linearGradient id="rikan-g2" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#5a6e38">
+</stop>
+<stop offset=".45" stop-color="#2d3b22">
+</stop>
+<stop offset="1" stop-color="#172017">
+</stop>
+</linearGradient>
+<linearGradient id="rikan-g3" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffd280">
+</stop>
+<stop offset=".55" stop-color="#b87333">
+</stop>
+<stop offset="1" stop-color="#5c331a">
+</stop>
+</linearGradient>
+</defs>
+<path d="M352,158 C210,186 146,356 168,596 L246,748 L360,646 C318,484 316,324 388,232 Z M672,158 C814,186 878,356 856,596 L778,748 L664,646 C706,484 708,324 636,232 Z" fill="#170b08" transform="translate(0 12)" opacity=".65">
+</path>
+<path d="M352,158 C210,186 146,356 168,596 L246,748 L360,646 C318,484 316,324 388,232 Z M672,158 C814,186 878,356 856,596 L778,748 L664,646 C706,484 708,324 636,232 Z" fill="url(#rikan-g2)">
+</path>
+<path d="M180,352 L318,376 L310,424 L170,402 Z M844,352 L706,376 L714,424 L854,402 Z" fill="url(#rikan-g3)">
+</path>
+<path d="M168,494 L322,508 L330,554 L174,544 Z M856,494 L702,508 L694,554 L850,544 Z" fill="#3a2924">
+</path>
+<defs>
+<linearGradient id="rikan-g4" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#d9442e">
+</stop>
+<stop offset=".45" stop-color="#96221c">
+</stop>
+<stop offset="1" stop-color="#4d1218">
+</stop>
+</linearGradient>
+<linearGradient id="rikan-g5" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffde8c">
+</stop>
+<stop offset=".5" stop-color="#c97d32">
+</stop>
+<stop offset="1" stop-color="#5e321a">
+</stop>
+</linearGradient>
+<linearGradient id="rikan-g6" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#4a3a42">
+</stop>
+<stop offset="1" stop-color="#1a131c">
+</stop>
+</linearGradient>
+</defs>
+<path d="M88,670 L226,534 L388,582 L512,672 L636,582 L798,534 L936,670 L842,854 L512,932 L182,854 Z" fill="#170a08" transform="translate(0 12)" opacity=".68">
+</path>
+<path d="M88,670 L226,534 L388,582 L512,672 L636,582 L798,534 L936,670 L842,854 L512,932 L182,854 Z" fill="url(#rikan-g4)">
+</path>
+<path d="M88,670 L226,534 L256,574 L136,698 L182,854 Z M936,670 L798,534 L768,574 L888,698 L842,854 Z" fill="url(#rikan-g5)">
+</path>
+<path d="M270,584 L512,728 L754,584 L708,848 L512,922 L316,848 Z" fill="url(#rikan-g6)">
+</path>
+<path d="M312,616 L512,732 L712,616 L678,844 L512,912 L346,844 Z" fill="url(#rikan-g4)">
+</path>
+<path d="M474,774 L512,732 L550,774 L512,858 Z" fill="url(#rikan-g5)">
+</path>
+<path d="M494,774 L512,754 L530,774 L512,828 Z" fill="#fff2b8">
+</path>
+<defs>
+<linearGradient id="rikan-g7" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#d2e884">
+</stop>
+<stop offset=".32" stop-color="#96bd48">
+</stop>
+<stop offset=".72" stop-color="#5c802d">
+</stop>
+<stop offset="1" stop-color="#2e451e">
+</stop>
+</linearGradient>
+<linearGradient id="rikan-g8" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#a8cf5b">
+</stop>
+<stop offset=".45" stop-color="#6b9132">
+</stop>
+<stop offset="1" stop-color="#273d1b">
+</stop>
+</linearGradient>
+</defs>
+<path d="M512,110 C356,110 264,206 270,384 L288,538 L374,668 L452,724 L572,724 L650,668 L736,538 L754,384 C760,206 668,110 512,110 Z" fill="#170a08" transform="translate(0 12)" opacity=".68">
+</path>
+<path d="M512,110 C356,110 264,206 270,384 L288,538 L374,668 L452,724 L572,724 L650,668 L736,538 L754,384 C760,206 668,110 512,110 Z" fill="url(#rikan-g7)">
+</path>
+<path d="M512,110 C668,110 760,206 754,384 L736,538 L650,668 L572,724 L512,724 Z" fill="url(#rikan-g8)" opacity=".75">
+</path>
+<path d="M270,384 C264,206 356,110 512,110 C372,126 294,234 270,384 Z M754,384 C760,206 668,110 512,110 C652,126 730,234 754,384 Z" fill="#ecfaaa">
+</path>
+<path d="M366,184 L512,158 L658,184 L622,262 L512,240 L402,262 Z" fill="#b4db69" opacity=".55">
+</path>
+<path d="M288,538 L384,568 L428,662 L374,668 Z M736,538 L640,568 L596,662 L650,668 Z" fill="#324a20" opacity=".62">
+</path>
+<path d="M512,418 L544,544 L512,576 L480,544 Z" fill="#4f7027">
+</path>
+<path d="M428,622 L512,606 L596,622 L572,650 L512,658 L452,650 Z" fill="#233619">
+</path>
+<path d="M448,624 L512,616 L576,624 L512,634 Z" fill="#7da33e">
+</path>
+<path d="M614,228 L642,292 L610,348 L636,368 L590,348 L618,292 Z" fill="#384f1f">
+</path>
+<defs>
+<linearGradient id="rikan-g9" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fff8a8">
+</stop>
+<stop offset=".5" stop-color="#ffaa1c">
+</stop>
+<stop offset="1" stop-color="#db3d0d">
+</stop>
+</linearGradient>
+<radialGradient id="rikan-g10">
+<stop offset="0" stop-color="#ff991f" stop-opacity=".85">
+</stop>
+<stop offset="1" stop-color="#ff4d00" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<path d="M298,376 L486,432 L478,510 L356,518 L306,448 Z M726,376 L538,432 L546,510 L668,518 L718,448 Z" fill="#172112" opacity=".92">
+</path>
+<ellipse cx="404" cy="472" rx="68" ry="36" fill="url(#rikan-g10)">
+</ellipse>
+<ellipse cx="620" cy="472" rx="68" ry="36" fill="url(#rikan-g10)">
+</ellipse>
+<path d="M332,446 L466,472 L448,500 L356,492 Z M692,446 L558,472 L576,500 L668,492 Z" fill="url(#rikan-g9)">
+</path>
+<path d="M362,460 L446,476 L432,490 L374,484 Z M662,460 L578,476 L592,490 L650,484 Z" fill="#fffcd6">
+</path>
+<path d="M294,368 L484,418 L474,448 L314,404 Z M730,368 L540,418 L550,448 L710,404 Z" fill="#466324">
+</path>
+</svg>

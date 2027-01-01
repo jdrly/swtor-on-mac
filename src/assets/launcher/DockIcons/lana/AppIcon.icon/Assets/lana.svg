@@ -1,0 +1,182 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<radialGradient id="lana-g1">
+<stop offset="0" stop-color="#ff8d3b" stop-opacity=".78">
+</stop>
+<stop offset=".55" stop-color="#e03a1e" stop-opacity=".36">
+</stop>
+<stop offset="1" stop-color="#b81b18" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<ellipse cx="512" cy="492" rx="348" ry="340" fill="url(#lana-g1)">
+</ellipse>
+<defs>
+<linearGradient id="lana-g2" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#695361">
+</stop>
+<stop offset=".42" stop-color="#2e2333">
+</stop>
+<stop offset="1" stop-color="#17111e">
+</stop>
+</linearGradient>
+<linearGradient id="lana-g3" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffab66">
+</stop>
+<stop offset=".48" stop-color="#db3d26">
+</stop>
+<stop offset="1" stop-color="#5e1624">
+</stop>
+</linearGradient>
+<linearGradient id="lana-g4" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#a894a8">
+</stop>
+<stop offset=".5" stop-color="#4e4057">
+</stop>
+<stop offset="1" stop-color="#1f1829">
+</stop>
+</linearGradient>
+</defs>
+<path d="M96,684 L248,554 L402,606 L512,718 L622,606 L776,554 L928,684 L832,852 L512,930 L192,852 Z" fill="#18080a" transform="translate(0 12)" opacity=".68">
+</path>
+<path d="M96,684 L248,554 L402,606 L512,718 L622,606 L776,554 L928,684 L832,852 L512,930 L192,852 Z" fill="url(#lana-g2)">
+</path>
+<path d="M96,684 L248,554 L268,596 L142,708 L192,852 Z" fill="url(#lana-g3)">
+</path>
+<path d="M928,684 L776,554 L756,596 L882,708 L832,852 Z" fill="url(#lana-g4)">
+</path>
+<path d="M278,616 L512,756 L746,616 L712,848 L512,922 L312,848 Z" fill="#1c1524">
+</path>
+<path d="M342,616 L512,744 L512,782 L316,654 Z M682,616 L512,744 L512,782 L708,654 Z" fill="url(#lana-g4)">
+</path>
+<path d="M342,616 L512,744 L512,756 L334,630 Z" fill="#ffb880">
+</path>
+<defs>
+<linearGradient id="lana-g5" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#c9883e">
+</stop>
+<stop offset=".55" stop-color="#7a4224">
+</stop>
+<stop offset="1" stop-color="#3d1b18">
+</stop>
+</linearGradient>
+</defs>
+<path d="M512,108 L342,146 L232,276 L192,452 L148,648 L244,768 L352,714 L672,714 L780,768 L876,648 L832,452 L792,276 L682,146 Z" fill="#18080a" transform="translate(0 12)" opacity=".65">
+</path>
+<path d="M512,108 L342,146 L232,276 L192,452 L148,648 L244,768 L352,714 L672,714 L780,768 L876,648 L832,452 L792,276 L682,146 Z" fill="url(#lana-g5)">
+</path>
+<defs>
+<linearGradient id="lana-g6" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fff0d6">
+</stop>
+<stop offset=".42" stop-color="#edc09d">
+</stop>
+<stop offset=".78" stop-color="#bf826b">
+</stop>
+<stop offset="1" stop-color="#7d4a48">
+</stop>
+</linearGradient>
+<linearGradient id="lana-g7" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#e3b191">
+</stop>
+<stop offset=".5" stop-color="#ad705f">
+</stop>
+<stop offset="1" stop-color="#61363c">
+</stop>
+</linearGradient>
+<linearGradient id="lana-g8" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0" stop-color="#ff8c59">
+</stop>
+<stop offset="1" stop-color="#ff8c59" stop-opacity="0">
+</stop>
+</linearGradient>
+</defs>
+<path d="M432,638 L592,638 L612,772 L512,824 L412,772 Z" fill="#6b3d3c">
+</path>
+<path d="M432,638 L512,688 L592,638 L512,728 Z" fill="#3b1b24" opacity=".70">
+</path>
+<path d="M326,314 L512,236 L698,314 L682,530 L604,672 L512,726 L420,672 L342,530 Z" fill="url(#lana-g6)">
+</path>
+<path d="M512,236 L698,314 L682,530 L604,672 L512,726 Z" fill="url(#lana-g7)" opacity=".72">
+</path>
+<path d="M342,530 L422,576 L456,668 L420,672 Z M682,530 L602,576 L568,668 L604,672 Z" fill="#7d4949" opacity=".52">
+</path>
+<path d="M342,530 L398,554 L420,672 L364,616 Z" fill="url(#lana-g8)" opacity=".50">
+</path>
+<path d="M512,424 L530,548 L512,572 L494,548 Z" fill="#c7886e">
+</path>
+<path d="M512,424 L530,548 L512,572 Z" fill="#8f564d" opacity=".65">
+</path>
+<path d="M448,622 L512,610 L576,622 L552,644 L512,650 L472,644 Z" fill="#7d3035">
+</path>
+<path d="M462,622 L512,628 L562,622 L512,615 Z" fill="#cf655d">
+</path>
+<defs>
+<linearGradient id="lana-g9" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fff8ad">
+</stop>
+<stop offset=".45" stop-color="#ffba24">
+</stop>
+<stop offset="1" stop-color="#e3470d">
+</stop>
+</linearGradient>
+<radialGradient id="lana-g10">
+<stop offset="0" stop-color="#ff991f" stop-opacity=".75">
+</stop>
+<stop offset="1" stop-color="#ff4d00" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<path d="M338,412 L486,464 L478,532 L372,534 L344,474 Z M686,412 L538,464 L546,532 L652,534 L680,474 Z" fill="#2e131e" opacity=".88">
+</path>
+<ellipse cx="416" cy="494" rx="64" ry="34" fill="url(#lana-g10)">
+</ellipse>
+<ellipse cx="608" cy="494" rx="64" ry="34" fill="url(#lana-g10)">
+</ellipse>
+<path d="M362,474 L468,494 L452,518 L378,512 Z M662,474 L556,494 L572,518 L646,512 Z" fill="url(#lana-g9)">
+</path>
+<path d="M386,486 L450,496 L438,510 L394,506 Z M638,486 L574,496 L586,510 L630,506 Z" fill="#fffcd1">
+</path>
+<path d="M338,412 L482,456 L474,476 L348,438 Z M686,412 L542,456 L550,476 L676,438 Z" fill="#6b442a">
+</path>
+<defs>
+<linearGradient id="lana-g11" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fff8d6">
+</stop>
+<stop offset=".32" stop-color="#fad682">
+</stop>
+<stop offset=".68" stop-color="#d49342">
+</stop>
+<stop offset="1" stop-color="#8c4c23">
+</stop>
+</linearGradient>
+<linearGradient id="lana-g12" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#f0c46c">
+</stop>
+<stop offset=".55" stop-color="#b87433">
+</stop>
+<stop offset="1" stop-color="#69331d">
+</stop>
+</linearGradient>
+<linearGradient id="lana-g13" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffbb78">
+</stop>
+<stop offset=".55" stop-color="#ff5e36">
+</stop>
+<stop offset="1" stop-color="#a81d22">
+</stop>
+</linearGradient>
+</defs>
+<path d="M464,102 L318,142 L222,254 L172,442 L134,660 L214,768 L286,704 L352,742 L320,564 L328,392 L416,322 L546,274 L676,348 L702,524 L670,736 L746,702 L808,770 L890,656 L844,442 L794,254 L674,132 Z" fill="url(#lana-g11)">
+</path>
+<path d="M464,102 L674,132 L794,254 L844,442 L890,656 L808,770 L746,702 L724,496 L676,348 L546,274 L478,196 Z" fill="url(#lana-g12)" opacity=".82">
+</path>
+<path d="M464,102 L346,184 L268,354 L232,584 L286,704 L336,594 L334,394 L452,324 L616,280 L692,364 L668,268 L544,178 Z" fill="url(#lana-g11)">
+</path>
+<path d="M358,236 L552,214 L708,356 L732,482 L672,362 L538,284 L366,356 Z" fill="#fff2ba">
+</path>
+<path d="M222,254 L172,442 L134,660 L214,768 L194,638 L224,444 L266,286 Z" fill="url(#lana-g13)">
+</path>
+<path d="M464,102 L318,142 L222,254 L336,164 L468,128 L660,152 L794,254 L674,132 Z" fill="#fffce8">
+</path>
+</svg>
