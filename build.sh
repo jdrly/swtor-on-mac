@@ -71,7 +71,7 @@ if [ -n "$STAGE_ONLY" ]; then
 fi
 
 # SWTOR_ON_MAC_VERSION overrides the version for test builds.
-APP_VERSION=${SWTOR_ON_MAC_VERSION:-0.3.0-dev.1}
+APP_VERSION=${SWTOR_ON_MAC_VERSION:-1.0.0-rc.1}
 
 # I keep the suffix in CFBundleShortVersionString. Sparkle compares the numeric
 # CFBundleVersion, so I put dev builds and then release candidates above the
