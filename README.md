@@ -4,8 +4,8 @@
 [v0.1.19](https://github.com/jdrly/swtor-on-mac/releases/tag/v0.1.19).
 I ask before upgrading a 0.1.x install. Play checks the hook through `backend/main.sh prepare-play`.
 Show Game brings a running session forward. I lock renderer changes and defer update relaunches
-until the session ends. Closing the window leaves the game running. I pin Mach9 v0.8.1,
-the Wine and FEX replacements, d9mt `f92d2a0` and Mullion in [prebuilt.lock](prebuilt.lock).
+until the session ends. Closing the window leaves the game running. I pin Mach9 v0.9.0,
+the Wine and FEX replacements, d9mt `7be8ae5` and Mullion in [prebuilt.lock](prebuilt.lock).
 I use stand-ins for PR checks.
 See [Building 0.3](docs/building.md) and [ADR 0010](docs/adr/0010-mach9-arm64.md).
 

@@ -22,8 +22,8 @@ appear together. I also check that `FEX_HOSTFEATURES=enableapflg` and
 is missing or changed, or if `FEX_DISKCACHE` is set.
 
 I use the receipt to confirm what I passed to FEX and Wine. I check the
-component builds separately to see which options they support. For example,
-the pinned FEX build `361851d8` ignores CFG dispatch folding, the two
+component builds separately to see which options they support. My pinned
+FEX build `61347486` supports CFG dispatch folding, the two
 switches from [FEX #65](https://github.com/jdrly/FEX/pull/65) and native
 leaf calls from [FEX #66](https://github.com/jdrly/FEX/pull/66).
 

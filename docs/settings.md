@@ -84,11 +84,9 @@ the game’s 32-pixel cursor takes up only 16 points. At 1.5x it takes up
 24 points and at 2x it takes up 32. I keep the same multiplier with Retina
 Mode off and when I switch renderers.
 
-I need a Mac driver with [Wine #108](https://github.com/jdrly/wine/pull/108)
-to see the change. The current `973ac71` build ignores the setting.
-With that support, I use the `xbr` filter to smooth edges while keeping
-flat areas sharp. The click point scales with the cursor. The macOS arrow
-and I-beam keep their usual size.
+I use the Mac driver from Wine `2ac12aa` with the `xbr` filter to smooth
+edges while keeping flat areas sharp. The click point scales with the
+cursor. The macOS arrow and I-beam keep their usual size.
 
 I close the launcher and game before changing the size. I save it in
 `cursor-03.conf` and apply it on Play, Repair or Reinstall in my own
@@ -101,9 +99,10 @@ session report.
 While I turn the camera, the game hides the pointer and puts it back after
 every move. I set `RawMouseWhenCursorHidden=y` for both game clients in my own
 Wine prefix, with no switch to turn it off. While the pointer is hidden, the
-macOS pointer stays where it is and the Mac driver sends each macOS mouse move
-to the game as relative motion. Putting the pointer back only updates the
-position Wine keeps, so the game doesn't wait for macOS.
+macOS pointer stays where it is and the Mac driver adds up the movement.
+It sends the total as relative motion just before the game reads it.
+Putting the pointer back only updates the position Wine keeps, so the
+game doesn’t wait for macOS.
 
 The motion includes the pointer speed from System Settings and Retina Mode, and
 a trackpad works too. In **Game & Input > Controls** I set **Mouse-Look Speed**
