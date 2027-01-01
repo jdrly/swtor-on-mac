@@ -4,6 +4,40 @@ import SwiftUI
 
 @MainActor
 enum SWTORModelTests {
+  private static func withWatchdog(
+    _ label: String,
+    limit: Duration = .seconds(3),
+    _ body: @escaping @MainActor @Sendable () async throws -> Void
+  ) async throws {
+    let deadline = ContinuousClock.now + limit
+    let work = Task { @MainActor in
+      try await body()
+    }
+    let timer = Task {
+      try await Task.sleep(for: limit)
+      work.cancel()
+    }
+    defer {
+      timer.cancel()
+      work.cancel()
+    }
+    do {
+      try await work.value
+    } catch is CancellationError {
+      throw SWTORFailure("Watchdog timeout (\(limit)) in \(label)")
+    }
+    if ContinuousClock.now >= deadline {
+      throw SWTORFailure("Watchdog exceeded \(limit) in \(label)")
+    }
+  }
+
+  @MainActor
+  private final class QuitProbe {
+    var terminated = 0
+    var revealed = 0
+    var alerts = [LauncherOperation.QuitAlert]()
+  }
+
   static func run() async throws {
     func check(_ passed: Bool, _ name: String) throws {
       if !passed { throw SWTORFailure("Failed: " + name) }
@@ -105,10 +139,23 @@ enum SWTORModelTests {
       if case .button(let label, _, _, _, _) = model.snapshot.actions.primary.kind { return label }
       return ""
     }
-    let suite = UUID().uuidString
-    let preferences = UserDefaults(suiteName: suite)!
-    defer { preferences.removePersistentDomain(forName: suite) }
-    let old = SWTORLauncherModel(resources: directory, version: "26.7.3", preferences: preferences)
+    var isolatedSuites = [String]()
+    defer {
+      for name in isolatedSuites {
+        UserDefaults(suiteName: name)?.removePersistentDomain(forName: name)
+      }
+    }
+    func makeIsolatedDefaults() -> UserDefaults {
+      let name = "swtor-model-tests.\(UUID().uuidString)"
+      isolatedSuites.append(name)
+      let defaults = UserDefaults(suiteName: name)!
+      defaults.removePersistentDomain(forName: name)
+      return defaults
+    }
+    let standardAnimInitial = UserDefaults.standard.object(forKey: "LauncherAnimations") as? Bool
+    let standardRecipeInitial = UserDefaults.standard.object(forKey: "IncludeSanitizedDX9Recipes") as? Bool
+    let preferences = makeIsolatedDefaults()
+    let old = SWTORLauncherModel(resources: directory, version: "26.7.3", preferences: makeIsolatedDefaults())
     try check(title(old) == "Get v0.1.19" && old.snapshot.stage.header == .heading("macOS 27 required") &&
               !old.isSupportedMacOS, "floor")
     old.updater.offer("0.4.0")
@@ -418,15 +465,61 @@ enum SWTORModelTests {
               scan([wrongPrefixCandidate], procByPID: [312: SWTORSessionMonitor.parseProcArgs2(noPrefixSwtorBuf)!]).gamePID == nil,
               "inspectProcesses rejects swtor.exe on non-matching or missing WINEPREFIX")
 
+    let preloaderPrewarmBuf = makeProcArgs2(
+      execPath: "/Users/test/Library/Application Support/SWTOR on Mac/engine-arm64/wine.app/Contents/SharedSupport/wine/bin/wine64-preloader",
+      args: [
+        "wine64-preloader",
+        engineWine,
+        "/Users/test/Library/Application Support/SWTOR on Mac/engine-arm64/d9mt/d9mt-prewarm.exe",
+        "--progress",
+        "--input", "/Users/test/swtor/retailclient/shaders/shaders.bin",
+        "--input", "/Users/test/swtor/retailclient/swtor.exe",
+      ],
+      env: ["HOME=/Users/test", "WINEPREFIX=\(prewarmPrefix.path)"]
+    )
+    let preloaderPrewarmProc = SWTORSessionMonitor.parseProcArgs2(preloaderPrewarmBuf)
+    try check(preloaderPrewarmProc?.name?.hasSuffix("/d9mt-prewarm.exe") == true &&
+              preloaderPrewarmProc?.prefix == prewarmPrefix.path &&
+              !SWTORSessionMonitor.isGame(bundleID: nil, executable: engineWine + "64-preloader", argument: preloaderPrewarmProc?.name),
+              "wine64-preloader running d9mt-prewarm.exe --input swtor.exe is rejected")
+
+    let startDirSlashRC2Buf = makeProcArgs2(
+      execPath: engineWine,
+      args: [engineWine, "start", "/d", "/Users/test/workdir", "/unix", "/Users/test/swtor/retailclient/swtor_RC2.exe"],
+      env: ["WINEPREFIX=\(prefix.path)"]
+    )
+    let startDirWrongPrefixRC2Buf = makeProcArgs2(
+      execPath: engineWine,
+      args: [engineWine, "start", "/d", "/Users/test/workdir", "/unix", "/Users/test/swtor/retailclient/swtor_RC2.exe"],
+      env: ["WINEPREFIX=\(prewarmPrefix.path)"]
+    )
+    let startBackgroundTrapBuf = makeProcArgs2(
+      execPath: engineWine,
+      args: [engineWine, "start", "/b", "/d", "C:\\Program Files\\swtor.exe", "C:\\game\\d9mt-prewarm.exe", "--input", "swtor.exe"],
+      env: ["WINEPREFIX=\(prefix.path)"]
+    )
+    try check(SWTORSessionMonitor.parseProcArgs2(startDirSlashRC2Buf)?.name == "/Users/test/swtor/retailclient/swtor_RC2.exe" &&
+              SWTORSessionMonitor.parseProcArgs2(startBackgroundTrapBuf)?.name == "C:\\game\\d9mt-prewarm.exe" &&
+              !SWTORSessionMonitor.isGame(bundleID: nil, executable: engineWine,
+                                          argument: SWTORSessionMonitor.parseProcArgs2(startBackgroundTrapBuf)?.name),
+              "start /d + /unix resolves swtor_RC2.exe while rejecting /d trap directory named swtor.exe")
+
+    for malformed in [[UInt8](), [1, 0, 0, 0], [0xff, 0xff, 0xff, 0xff, 0x2f, 0, 0x61, 0], [99, 0, 0, 0, 0x2f, 0, 0x61, 0]] {
+      try check(SWTORSessionMonitor.parseProcArgs2(malformed) == nil, "malformed KERN_PROCARGS2 buffer returns nil")
+    }
+
     let realGameCandidate = SWTORSessionMonitor.AppCandidate(
       pid: 313, bundleID: nil, executablePath: engineWine, bundleName: nil, isRegular: true, isKnownOfficial: false
     )
-    for buf in [realSwtorBuf, startUnixSwtorBuf, startExecRC2Buf] {
+    for buf in [realSwtorBuf, startUnixSwtorBuf, startExecRC2Buf, startDirSlashRC2Buf] {
       let info = SWTORSessionMonitor.parseProcArgs2(buf)!
       let result = scan([prewarmCandidate, realGameCandidate], procByPID: [310: prewarmProc!, 313: info])
       try check(result.gamePID == 313 && result.gamePrefix == info.prefix,
                 "inspectProcesses matches real swtor.exe and swtor_RC2.exe in prefix-arm64")
     }
+    try check(scan([realGameCandidate], procByPID: [313: SWTORSessionMonitor.parseProcArgs2(startDirWrongPrefixRC2Buf)!]).gamePID == nil &&
+              scan([realGameCandidate], procByPID: [313: preloaderPrewarmProc!]).gamePID == nil,
+              "inspectProcesses rejects start /d /unix swtor_RC2.exe in wrong prefix and preloader prewarm")
 
     let knownBundleCandidate = SWTORSessionMonitor.AppCandidate(
       pid: 314, bundleID: "cz.jandrly.swtoronmac.swtor", executablePath: engineWine, bundleName: nil,
@@ -466,7 +559,7 @@ enum SWTORModelTests {
       try check(!yieldFocus(.launcher), "no focus bounce after game activation or switching away")
     }
 
-    let shaderModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    let shaderModel = SWTORLauncherModel(resources: directory, version: "27", preferences: makeIsolatedDefaults())
     shaderModel.refresh()
     await shaderModel.job?.value
     try """
@@ -669,9 +762,9 @@ enum SWTORModelTests {
     try check(try calls().last == "called", "revoking consent excludes recipes")
 
     let beforeDebug = try calls()
-    let demo = SWTORLauncherModel(resources: directory, debugFlows: true, preferences: preferences)
+    let demo = SWTORLauncherModel(resources: directory, debugFlows: true, preferences: makeIsolatedDefaults())
     try recipeToggle(demo)(true)
-    try check(demo.includeRecipes && !SWTORLauncherModel(resources: directory, preferences: preferences).includeRecipes,
+    try check(demo.includeRecipes && !SWTORLauncherModel(resources: directory, preferences: makeIsolatedDefaults()).includeRecipes,
               "debug consent never saves")
     try recipeToggle(demo)(false)
     guard let flows = demo.debug else { throw SWTORFailure("Missing Debug Flows") }
@@ -827,7 +920,7 @@ enum SWTORModelTests {
                  "game_mode": "0", "metal_hud": "1", "physical_keyboard": "0", "mouse_look_speed": "2",
                  "cursor_size": "2", "debug_logging": "1", "overlay": "0", "overlay_lines": "fps,draws",
                  "overlay_position": "bottom-center", "overlay_x": "-4096", "overlay_y": "4096"]
-    let writer = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    let writer = SWTORLauncherModel(resources: directory, version: "27", preferences: makeIsolatedDefaults())
     try "@kv renderer dx9\n".write(to: directory.appendingPathComponent("backend/settings"), atomically: true, encoding: .utf8)
     writer.refresh()
     await writer.job?.value
@@ -857,7 +950,7 @@ enum SWTORModelTests {
       esac
       echo '@done'
       """.write(to: script, atomically: true, encoding: .utf8)
-      let opModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+      let opModel = SWTORLauncherModel(resources: directory, version: "27", preferences: makeIsolatedDefaults())
       opModel.refresh()
       await opModel.job?.value
       try """
@@ -892,7 +985,7 @@ enum SWTORModelTests {
     esac
     echo '@done'
     """.write(to: script, atomically: true, encoding: .utf8)
-    let brokenSettingsModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    let brokenSettingsModel = SWTORLauncherModel(resources: directory, version: "27", preferences: makeIsolatedDefaults())
     brokenSettingsModel.refresh()
     await brokenSettingsModel.job?.value
     try check(brokenSettingsModel.canConfigure && brokenSettingsModel.snapshot.stage.status.label == "Settings unreadable" &&
@@ -949,7 +1042,7 @@ enum SWTORModelTests {
     esac
     echo '@done'
     """.write(to: script, atomically: true, encoding: .utf8)
-    let quietModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    let quietModel = SWTORLauncherModel(resources: directory, version: "27", preferences: makeIsolatedDefaults())
     quietModel.refresh()
     await quietModel.job?.value
     var quietTicks = 0
@@ -1087,7 +1180,7 @@ enum SWTORModelTests {
     esac
     echo '@done'
     """.write(to: script, atomically: true, encoding: .utf8)
-    let editModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    let editModel = SWTORLauncherModel(resources: directory, version: "27", preferences: makeIsolatedDefaults())
     editModel.refresh()
     await editModel.job?.value
     editModel.set("fps_limit", "120")
@@ -1097,9 +1190,7 @@ enum SWTORModelTests {
     try check(await editModel.canTerminate(after: editSave) && editModel.snapshot.modal == nil &&
               editModel.values["fps_limit"] == "60", "superseded edit error does not fail Quit")
 
-    let animSuite = UUID().uuidString
-    let animPrefs = UserDefaults(suiteName: animSuite)!
-    defer { animPrefs.removePersistentDomain(forName: animSuite) }
+    let animPrefs = makeIsolatedDefaults()
     let standardAnimBefore = UserDefaults.standard.object(forKey: "LauncherAnimations") as? Bool
     let animModel = SWTORLauncherModel(resources: directory, version: "27", preferences: animPrefs)
     try check(animModel.animations == true, "animations default on in clean preferences")
@@ -1114,13 +1205,13 @@ enum SWTORModelTests {
     try animationsToggle(animModel)(false)
     let standardAnimAfter = UserDefaults.standard.object(forKey: "LauncherAnimations") as? Bool
     let animRestored = SWTORLauncherModel(resources: directory, version: "27", preferences: animPrefs)
-    let animOther = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    let animOther = SWTORLauncherModel(resources: directory, version: "27", preferences: makeIsolatedDefaults())
     try check(!animRestored.animations && animOther.animations && standardAnimBefore == standardAnimAfter,
               "animations Settings toggle persists solely via injected preferences with zero UserDefaults.standard writes")
 
-    let rcUpdater = SWTORUpdater(version: "1.0.0-rc.1", channel: "dev", defaults: animPrefs)
-    let devUpdater = SWTORUpdater(version: "0.3.0-dev.1", channel: "dev", defaults: animPrefs)
-    let relUpdater = SWTORUpdater(version: "1.0.0", channel: "release", defaults: animPrefs)
+    let rcUpdater = SWTORUpdater(version: "1.0.0-rc.1", channel: "dev", defaults: makeIsolatedDefaults())
+    let devUpdater = SWTORUpdater(version: "0.3.0-dev.1", channel: "dev", defaults: makeIsolatedDefaults())
+    let relUpdater = SWTORUpdater(version: "1.0.0", channel: "release", defaults: makeIsolatedDefaults())
     try check(!rcUpdater.development && rcUpdater.releaseCandidate &&
               devUpdater.development && !devUpdater.releaseCandidate &&
               !relUpdater.development && !relUpdater.releaseCandidate,
@@ -1329,7 +1420,7 @@ enum SWTORModelTests {
     try check(video.player == nil && !backdrop.hasActivePlayer && afterAnimPlayer.items().isEmpty,
               "removed wallpaper stays detached")
 
-    let presentationModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    let presentationModel = SWTORLauncherModel(resources: directory, version: "27", preferences: makeIsolatedDefaults())
     presentationModel.animations = true
     presentationModel.windowVisible = false
     presentationModel.windowFocused = false
@@ -1385,7 +1476,7 @@ enum SWTORModelTests {
 
     try check(SWTORLauncherModel.startupPresentationCap <= .milliseconds(500), "startup cap stays at or below 500 ms")
 
-    let activationModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    let activationModel = SWTORLauncherModel(resources: directory, version: "27", preferences: makeIsolatedDefaults())
     activationModel.animations = true
     activationModel.refresh()
     activationModel.handleApplicationDidBecomeActive()
@@ -1403,7 +1494,7 @@ enum SWTORModelTests {
     try check((try startupCalls()).filter { $0 == "status" }.count == 2,
               "subsequent activation refreshes status once")
 
-    let bothModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    let bothModel = SWTORLauncherModel(resources: directory, version: "27", preferences: makeIsolatedDefaults())
     bothModel.animations = true
     bothModel.refresh()
     await bothModel.job?.value
@@ -1419,7 +1510,7 @@ enum SWTORModelTests {
     try check(notified && ContinuousClock.now - bothStart < .seconds(1),
               "startup waits for and wakes when wallpaper reports ready")
 
-    let stillModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    let stillModel = SWTORLauncherModel(resources: directory, version: "27", preferences: makeIsolatedDefaults())
     stillModel.animations = false
     stillModel.refresh()
     let stillStart = ContinuousClock.now
@@ -1427,8 +1518,8 @@ enum SWTORModelTests {
     try check(stillModel.hasCompletedInitialLoad && ContinuousClock.now - stillStart < .seconds(1),
               "animations-off startup skips waiting for wallpaper")
 
-    let cappedModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
-    cappedModel.animations = true
+    let cappedModel = SWTORLauncherModel(resources: directory, version: "27", preferences: makeIsolatedDefaults())
+    try check(cappedModel.animations == true, "isolated UserDefaults prevents cross-test contamination")
     cappedModel.refresh()
     let capStart = ContinuousClock.now
     await cappedModel.waitForStartupReady(reduceMotion: false, timeout: .milliseconds(60))
@@ -1436,7 +1527,7 @@ enum SWTORModelTests {
     await cappedModel.job?.value
 
     let missingBackdrop = SWTORWallpaperVideoView.VideoView()
-    let missingModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    let missingModel = SWTORLauncherModel(resources: directory, version: "27", preferences: makeIsolatedDefaults())
     missingModel.animations = true
     missingModel.refresh()
     missingBackdrop.start(url: directory.appendingPathComponent("missing.mp4"), model: missingModel, reduceMotion: false)
@@ -1455,7 +1546,7 @@ enum SWTORModelTests {
     esac
     echo '@done'
     """.write(to: script, atomically: true, encoding: .utf8)
-    let slowModel = SWTORLauncherModel(resources: directory, version: "27", preferences: preferences)
+    let slowModel = SWTORLauncherModel(resources: directory, version: "27", preferences: makeIsolatedDefaults())
     slowModel.refresh()
     let slowStart = ContinuousClock.now
     await slowModel.waitForStartupReady(reduceMotion: true, timeout: .milliseconds(50))
@@ -1464,5 +1555,202 @@ enum SWTORModelTests {
     await slowModel.job?.value
     try check(slowModel.hasCompletedInitialLoad && title(slowModel) == "Play",
               "slow backend completes cleanly after capped presentation")
+
+    try check(Kit.registerFonts(), "bundled fonts register before offscreen window check")
+    let chromeModel = SWTORLauncherModel(resources: directory, debugFlows: true, preferences: makeIsolatedDefaults())
+    let chromeApp = SWTORApp(model: chromeModel, onTerminate: {}, onRevealWindow: {}, onRunningJobAlert: { _ in })
+    let savedMainMenu = NSApp.mainMenu
+    let savedWindowsMenu = NSApp.windowsMenu
+    defer {
+      NSApp.mainMenu = savedMainMenu
+      NSApp.windowsMenu = savedWindowsMenu
+    }
+    let menus = chromeApp.makeMainMenu()
+    NSApp.mainMenu = menus.main
+    NSApp.windowsMenu = menus.windows
+    guard let appSubmenu = NSApp.mainMenu?.items.first?.submenu,
+          let editSubmenu = NSApp.mainMenu?.items.first(where: { $0.title == "Edit" })?.submenu,
+          let windowSubmenu = NSApp.mainMenu?.items.first(where: { $0.title == "Window" })?.submenu else {
+      throw SWTORFailure("Missing App, Edit, or Window menu in NSApp.mainMenu")
+    }
+    func hasMenuItem(_ menu: NSMenu, action: Selector, key: String,
+                     modifiers: NSEvent.ModifierFlags? = nil) -> Bool {
+      menu.items.contains { item in
+        item.action == action && item.keyEquivalent == key &&
+          (modifiers == nil || item.keyEquivalentModifierMask == modifiers)
+      }
+    }
+    try check(hasMenuItem(appSubmenu, action: #selector(NSApplication.hide(_:)), key: "h", modifiers: [.command]) &&
+              hasMenuItem(appSubmenu, action: #selector(NSApplication.hideOtherApplications(_:)), key: "h", modifiers: [.command, .option]) &&
+              hasMenuItem(appSubmenu, action: #selector(NSApplication.unhideAllApplications(_:)), key: "") &&
+              hasMenuItem(appSubmenu, action: #selector(NSApplication.terminate(_:)), key: "q", modifiers: [.command]),
+              "App menu provides Hide, Hide Others, Show All, and Quit")
+    try check(hasMenuItem(editSubmenu, action: Selector(("undo:")), key: "z") &&
+              hasMenuItem(editSubmenu, action: #selector(NSText.cut(_:)), key: "x") &&
+              hasMenuItem(editSubmenu, action: #selector(NSText.copy(_:)), key: "c") &&
+              hasMenuItem(editSubmenu, action: #selector(NSText.paste(_:)), key: "v") &&
+              hasMenuItem(editSubmenu, action: #selector(NSText.selectAll(_:)), key: "a"),
+              "Edit menu provides Undo, Cut, Copy, Paste, and Select All")
+    try check(hasMenuItem(windowSubmenu, action: #selector(NSWindow.performMiniaturize(_:)), key: "m", modifiers: [.command]) &&
+              hasMenuItem(windowSubmenu, action: #selector(NSWindow.performZoom(_:)), key: "") &&
+              NSApp.windowsMenu === windowSubmenu,
+              "Window menu provides Minimize, Zoom, and binds NSApp.windowsMenu")
+
+    // Offscreen NSWindow only: never call orderFront or makeKeyAndOrderFront.
+    let offscreenWindow = chromeApp.makeWindow()
+    defer { offscreenWindow.close() }
+    offscreenWindow.layoutIfNeeded()
+    try check(!offscreenWindow.isVisible, "offscreen probe window never becomes visible")
+    try check(offscreenWindow.toolbar != nil && offscreenWindow.toolbarStyle == .unified,
+              "launcher window attaches a unified toolbar")
+    try check(offscreenWindow.titlebarSeparatorStyle == .none,
+              "launcher window suppresses the titlebar separator")
+    try check(offscreenWindow.collectionBehavior.contains(.fullScreenNone),
+              "launcher window disables macOS fullscreen")
+    guard let closeButton = offscreenWindow.standardWindowButton(.closeButton) else {
+      throw SWTORFailure("Missing standard close button on offscreen launcher window")
+    }
+    let closeRect = closeButton.convert(closeButton.bounds, to: nil)
+    let closeInsetX = closeRect.minX
+    let closeInsetY = offscreenWindow.frame.height - closeRect.maxY
+    try check(abs(closeInsetX - 19) <= 1.5 && abs(closeInsetY - 19) <= 1.5,
+              "closeButton inset (\(closeInsetX), \(closeInsetY)) within 19 +/- 1.5 pt")
+
+    try """
+    echo '@protocol 1'
+    case "$1" in
+      status) echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app' ;;
+      settings-get) echo '@kv renderer dx9'; echo '@kv vsync 1'; echo '@kv fps_limit 0' ;;
+      settings-set)
+        sleep 0.08
+        if [ "$2" = fps_limit ] && [ "$3" = 120 ]; then echo '@error Write failed'; fi ;;
+      repair) sleep 0.25 ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+
+    let quitModel = SWTORLauncherModel(resources: directory, version: "27", preferences: makeIsolatedDefaults())
+    quitModel.refresh()
+    await quitModel.job?.value
+    try check(title(quitModel) == "Play", "quit watchdog model loaded")
+
+    let probe = QuitProbe()
+    let quitApp = SWTORApp(
+      model: quitModel,
+      onTerminate: { probe.terminated += 1 },
+      onRevealWindow: { probe.revealed += 1 },
+      onRunningJobAlert: { probe.alerts.append($0) }
+    )
+
+    try await withWatchdog("Cmd+Q idle") {
+      let reply = quitApp.applicationShouldTerminate(NSApp)
+      try check(reply == .terminateNow && quitModel.terminating && !quitApp.pendingQuit,
+                "idle Cmd+Q terminates immediately")
+      quitModel.terminating = false
+    }
+
+    try """
+    echo '@protocol 1'
+    case "$1" in
+      status) sleep 0.15; echo '@kv generation arm64'; echo '@kv official_app /Applications/App.app' ;;
+      settings-get) echo '@kv renderer dx9'; echo '@kv vsync 1'; echo '@kv fps_limit 0' ;;
+      settings-set)
+        sleep 0.08
+        if [ "$2" = fps_limit ] && [ "$3" = 120 ]; then echo '@error Write failed'; fi ;;
+      repair) sleep 0.25 ;;
+      *) exit 1 ;;
+    esac
+    echo '@done'
+    """.write(to: script, atomically: true, encoding: .utf8)
+
+    try await withWatchdog("Cmd+Q active refreshTask") {
+      probe.terminated = 0
+      probe.revealed = 0
+      quitModel.refresh()
+      try check(quitModel.refreshTask != nil && quitModel.job == nil, "quiet refresh started")
+      let reply = quitApp.applicationShouldTerminate(NSApp)
+      try check(reply == .terminateCancel && quitApp.pendingQuit && quitModel.terminating,
+                "Cmd+Q cancels instead of returning .terminateLater while draining refreshTask")
+      while probe.terminated == 0 {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      try check(probe.terminated == 1 && quitModel.refreshTask == nil && !quitApp.pendingQuit && probe.revealed == 0,
+                "Cmd+Q drains cancelled refreshTask and terminates within 3s")
+      quitModel.terminating = false
+    }
+
+    try await withWatchdog("Cmd+Q active saveTask") {
+      probe.terminated = 0
+      probe.revealed = 0
+      quitModel.set("vsync", "0")
+      try check(quitModel.saveTask != nil, "saveTask started")
+      let reply = quitApp.applicationShouldTerminate(NSApp)
+      try check(reply == .terminateCancel && quitApp.pendingQuit,
+                "Cmd+Q drains active saveTask via terminateCancel")
+      while probe.terminated == 0 {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      try check(probe.terminated == 1 && quitModel.saveTask == nil && !quitApp.pendingQuit &&
+                probe.revealed == 0 && quitModel.snapshot.modal == nil,
+                "Cmd+Q waits for saveTask and terminates cleanly within 3s")
+      quitModel.terminating = false
+    }
+
+    try await withWatchdog("Cmd+Q failing saveTask") {
+      probe.terminated = 0
+      probe.revealed = 0
+      quitModel.set("fps_limit", "120")
+      try check(quitModel.saveTask != nil, "failing saveTask started")
+      let reply = quitApp.applicationShouldTerminate(NSApp)
+      try check(reply == .terminateCancel && quitApp.pendingQuit,
+                "Cmd+Q enters drain for failing saveTask")
+      while quitApp.pendingQuit {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      try check(probe.terminated == 0 && probe.revealed > 0 && !quitModel.terminating &&
+                quitModel.snapshot.modal?.body == .message("Write failed"),
+                "failing saveTask aborts quit, reveals window, and keeps error modal visible")
+      quitModel.snapshot.modal?.onDismiss()
+    }
+
+    try await withWatchdog("Cmd+Q active non-cancellable job") {
+      probe.terminated = 0
+      probe.revealed = 0
+      probe.alerts = []
+      quitModel.change("repair", label: "Repairing")
+      try check(quitModel.job != nil && quitModel.activeOperation == .repairing, "repair job started")
+      let reply = quitApp.applicationShouldTerminate(NSApp)
+      try check(reply == .terminateCancel && probe.revealed > 0 && probe.alerts.count == 1 &&
+                probe.alerts[0].canCancel == false && quitApp.quitAlertOpen && probe.terminated == 0,
+                "Cmd+Q during repair reveals window and shows non-cancellable alert")
+      quitApp.handleRunningJobAlertResponse(.alertFirstButtonReturn, canCancel: false)
+      try check(!quitApp.quitAlertOpen && probe.terminated == 0, "Keep Waiting dismisses alert without quitting")
+      await quitModel.job?.value
+    }
+
+    try "sleep 2\n".write(to: script, atomically: true, encoding: .utf8)
+    try await withWatchdog("Cmd+Q active cancellable job") {
+      probe.terminated = 0
+      probe.revealed = 0
+      probe.alerts = []
+      quitModel.refresh(interactive: true)
+      try check(quitModel.job != nil && quitModel.activeOperation == .checking, "interactive check job started")
+      let reply = quitApp.applicationShouldTerminate(NSApp)
+      try check(reply == .terminateCancel && probe.revealed > 0 && probe.alerts.count == 1 &&
+                probe.alerts[0].canCancel == true && quitApp.quitAlertOpen && probe.terminated == 0,
+                "Cmd+Q during checking reveals window and offers Cancel & Quit")
+      quitApp.handleRunningJobAlertResponse(.alertSecondButtonReturn, canCancel: true)
+      while probe.terminated == 0 {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      try check(probe.terminated == 1 && quitModel.job == nil && !quitApp.pendingQuit && !quitApp.quitAlertOpen,
+                "Cancel & Quit cancels checking job and terminates cleanly within 3s")
+      quitModel.terminating = false
+    }
+
+    try check((UserDefaults.standard.object(forKey: "LauncherAnimations") as? Bool) == standardAnimInitial &&
+              (UserDefaults.standard.object(forKey: "IncludeSanitizedDX9Recipes") as? Bool) == standardRecipeInitial,
+              "SWTORModelTests leaves UserDefaults.standard untouched")
   }
 }
