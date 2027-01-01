@@ -788,7 +788,7 @@ final class SWTORLauncherModel: ObservableObject {
       case .installing: label = "Installing"; heading = "Installing SWTOR on Mac"
       case .upgrading: label = "Upgrading"; heading = "Upgrading to " + SWTORApp.version
       case .repairing: label = "Repairing"; heading = "Repairing the engine"
-      case .resettingPrefix: label = "Resetting prefix"; heading = "Resetting the prefix"
+      case .resettingPrefix: label = "Resetting game environment"; heading = "Resetting the game environment"
       case .rollingBack: label = "Rolling back"; heading = "Restoring 0.1.x"
       case .uninstalling, .collectingLogs: label = "Uninstalling"; heading = "Removing SWTOR on Mac"
       }

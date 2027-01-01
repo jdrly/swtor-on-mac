@@ -383,15 +383,19 @@ enum SWTORModelTests {
     guard case .menu(let modes, "off", true, let chooseMode) = metalFX()?.kind else {
       throw SWTORFailure("Missing MetalFX menu")
     }
-    try check(hasVSync() && modes.map { $0.id } == ["off", "quality", "balanced", "performance"],
-              "DX9 offers VSync and all MetalFX modes")
+    try check(hasVSync() && vsyncRow()?.subtitle == "Reduces screen tearing and overrides the in-game setting." &&
+              modes.map { $0.id } == ["off", "quality", "balanced", "performance"],
+              "DX9 offers VSync with DX9 subtitle and all MetalFX modes")
     chooseMode("performance")
     model.set("renderer", "dx12")
-    guard case .toggle(true, true, let toggleDX12VSync) = vsyncRow()?.kind else {
+    guard let dx12VSync = vsyncRow(),
+          case .toggle(true, true, let toggleDX12VSync) = dx12VSync.kind else {
       throw SWTORFailure("Missing enabled VSync toggle under DX12")
     }
-    try check(hasVSync() && metalFX() == nil && model.values["vsync"] == "1" && model.values["metalfx"] == "performance",
-              "DX12 shows VSync while hiding and preserving MetalFX")
+    try check(hasVSync() &&
+              dx12VSync.subtitle == "Caps the game at your display’s limit when Frame Rate Limit is Off." &&
+              metalFX() == nil && model.values["vsync"] == "1" && model.values["metalfx"] == "performance",
+              "DX12 shows VSync with DX12 subtitle while hiding and preserving MetalFX")
     toggleDX12VSync(false)
     try check(model.values["vsync"] == "0", "DX12 VSync toggle updates value")
     toggleDX12VSync(true)
@@ -1031,6 +1035,10 @@ enum SWTORModelTests {
     try check(resetDialog.snapshot.modal?.title == "Reset Game Environment?" &&
               resetDialog.snapshot.modal?.primaryAction.title == "Reset Game Environment",
               "Reset confirmation dialog aligns with Reset Game Environment label")
+    let resetStage = SWTORLauncherModel.preview(.reset)
+    try check(resetStage.snapshot.stage.status.label == "Resetting game environment" &&
+              resetStage.snapshot.stage.header == .heading("Resetting the game environment"),
+              "Reset progress stage aligns with Reset Game Environment copy")
     let rollbackDialog = SWTORLauncherModel.preview(.rollbackAsk)
     try check(rollbackDialog.snapshot.modal?.body == .message("Restore the previous launcher hook and settings?"),
               "Rollback confirmation uses launcher hook terminology")

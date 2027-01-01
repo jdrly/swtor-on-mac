@@ -227,7 +227,12 @@ extension SWTORLauncherModel {
     }
     display.append(toggle("retina", "Retina Mode", subtitle: "Renders at 2× pixels (1080p scaling renders at 4K)."))
     display.append(toggle("native_fullscreen", "Native Fullscreen", subtitle: "Opens the game in its own fullscreen Space."))
-    display.append(toggle("vsync", "VSync", subtitle: "Reduces screen tearing and overrides the in-game setting."))
+    display.append(toggle(
+      "vsync", "VSync",
+      subtitle: dx9
+        ? "Reduces screen tearing and overrides the in-game setting."
+        : "Caps the game at your display’s limit when Frame Rate Limit is Off."
+    ))
     let hasFPSLimit = (values["fps_limit"] ?? "0") != "0"
     return .init(footerCaption: debugLogProgress ?? (collectingLogs ? "Preparing a diagnostic archive…" : "Changes apply on next launch"), tabs: [
       .init(id: "settings-graphics", title: "Graphics", symbolName: "monitor", sections: [
