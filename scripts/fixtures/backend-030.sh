@@ -1158,10 +1158,14 @@ fx_030_update_sync() {
   local resources=$1 app_b="$d/app-bundle-b" payload_b="$d/app-bundle-b/components-arm64"
   local main_b="$d/app-bundle-b/backend/main.sh" player_keep="$prefix/drive_c/users/keep-across-sync.txt"
   local saved_main=$main saved_payload=$payload settle=0
-  cp -R "$resources/backend" "$resources/prebuilt.lock" "$app_b/" 2>/dev/null || {
-    mkdir -p "$app_b"
-    cp -R "$resources/backend" "$resources/prebuilt.lock" "$app_b/"
-  }
+  mkdir -p "$app_b/helpers"
+  cp -R "$resources/backend" "$resources/prebuilt.lock" "$app_b/"
+  if [ -x "$resources/helpers/hold-launcher" ]; then
+    cp "$resources/helpers/hold-launcher" "$app_b/helpers/hold-launcher"
+  else
+    cp "$payload/hold-launcher" "$app_b/helpers/hold-launcher"
+  fi
+  check "bundle B helper locks backend directory" eval '"$app_b/helpers/hold-launcher" --lock-backend <"$som"'
   cp -R "$payload" "$payload_b"
   echo updated-d3d9-b >>"$payload_b/d9mt/aarch64-windows/d3d9.dll"
   echo updated-bridge-b >>"$payload_b/d9mt/aarch64-unix/d9mtmetal.so"
@@ -1190,6 +1194,27 @@ fx_030_update_sync() {
   fx_030 ok status
   check "status after auto-sync reports engine_sync ok" grep -Fxq "@kv engine_sync ok" "$out"
   check "status after auto-sync reports hook_state ok" grep -Fxq "@kv hook_state ok" "$out"
+
+  local real_b="$d/app-packaged-b"
+  mkdir -p "$real_b/helpers"
+  cp -R "$app_b/backend" "$app_b/prebuilt.lock" "$app_b/components-arm64" "$real_b/"
+  rm -rf "$real_b/components-arm64/wine.app" "$real_b/components-arm64/hold-launcher" "$real_b/components-arm64/STANDIN"
+  cp "$app_b/helpers/hold-launcher" "$real_b/helpers/hold-launcher"
+  echo system >"$prefix/system.reg"
+  sed 's/^\[HKEY_CURRENT_USER\\/[/; s/\\/\\\\/g; s/\]$/] 1700000000/' "$prefix/mac-driver.reg" >"$prefix/user.reg"
+  main="$real_b/backend/main.sh" payload=""
+  fx_030 ok status
+  check "packaged layout reports needs_sync when helper or payload differs on same Mach9 pin" grep -Fxq "@kv engine_sync needs_sync" "$out"
+  fx_030 ok prepare-play --skip-prewarm
+  check "packaged layout auto-syncs helper and bundled payload" cmp -s "$real_b/helpers/hold-launcher" "$som/engine-arm64/hold-launcher"
+  fx_030 ok status
+  check "packaged layout reports engine_sync ok after sync" grep -Fxq "@kv engine_sync ok" "$out"
+  touch "$real_b/components-arm64/STANDIN"
+  fx_030 fail prepare-play --skip-prewarm
+  check "packaged layout sync refuses STANDIN payload" grep -Fxq "@error Fixture components cannot run the game" "$out"
+  rm -f "$real_b/components-arm64/STANDIN" "$prefix/system.reg" "$prefix/user.reg"
+  main=$main_b payload=$payload_b
+  fx_030 ok prepare-play --skip-prewarm
 
   echo stale-prefix-dll >"$prefix/drive_c/windows/system32/d3d9.dll"
   fx_030 ok status

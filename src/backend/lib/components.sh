@@ -252,6 +252,9 @@ stage_components() {
       $2 == tool { if (++seen > 1 || $1 != hash) exit 1 }
       END { if (!seen && hash != "") exit 1 }
     ' "$SOURCE/MANIFEST" || die "DX9 helper mismatch"
+    if [ -z "$ROOT" ] || [ -z "${SWTOR_ON_MAC_COMPONENT_SOURCE:-}" ]; then
+      [ ! -e "$SOURCE/STANDIN" ] || die "Fixture components cannot run the game"
+    fi
     if [ "$mode" = sync ]; then
       if [ "$(uname -s)" = Darwin ]; then
         cp -cRP "$ENGINE/wine.app" "$tree/" 2>/dev/null || { rm -rf "$tree/wine.app"; cp -RP "$ENGINE/wine.app" "$tree/"; }
@@ -263,7 +266,6 @@ stage_components() {
       proto_progress 0.30 "Preparing engine"
       cp -RP "$SOURCE/wine.app" "$tree/"
     else
-      [ ! -e "$SOURCE/STANDIN" ] || die "Fixture components cannot run the game"
       fetch_mach9
       mv "$WORK/mach9/wine/wine.app" "$tree/"
     fi
