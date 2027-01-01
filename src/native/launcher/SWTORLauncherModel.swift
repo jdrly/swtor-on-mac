@@ -8,9 +8,15 @@ final class SWTORLauncherModel: ObservableObject {
   private let monitor: SWTORSessionMonitor?
   private let backend: SWTORBackendClient?
   private var supported: Bool
+  static let startupPresentationCap: Duration = .milliseconds(500)
   private(set) var job: Task<Void, Never>?
   private(set) var refreshTask: Task<Void, Never>?
   private(set) var saveTask: Task<Bool, Never>?
+  private(set) var hasCompletedInitialLoad = false
+  private var wallpaperReady = false
+  private var hasPresentedWindow = false
+  private var hasResignedAfterPresentation = false
+  private var startupWaiters = [UUID: (needsWallpaper: Bool, continuation: CheckedContinuation<Void, Never>)]()
   private var confirmed = [String: String]()
   private var edits = [(String, String)]()
   @Published var windowVisible = false
@@ -46,6 +52,7 @@ final class SWTORLauncherModel: ObservableObject {
       backend = nil
       monitor = nil
       supported = true
+      hasCompletedInitialLoad = true
       animations = true
       debug?.show(.ready, animated: false, on: self)
       return
@@ -57,6 +64,7 @@ final class SWTORLauncherModel: ObservableObject {
     let override = (env["SWTOR_ON_MAC_ROOT"] ?? "").isEmpty ? nil : env["SWTOR_ON_MAC_TEST_MACOS_VERSION"]
     let major = (version ?? override).flatMap { $0.isEmpty ? nil : $0 }.map { Int($0.prefix(while: { $0.isNumber })) ?? 0 }
     supported = (major ?? ProcessInfo.processInfo.operatingSystemVersion.majorVersion) >= 27
+    hasCompletedInitialLoad = !supported
     monitor?.changed = { [weak self] in self?.sessionChanged($0) }
     updater.offer = { [weak self] in self?.offeredVersion = $0 }
   }
@@ -67,11 +75,88 @@ final class SWTORLauncherModel: ObservableObject {
   }
 
   func start() {
-    guard let monitor else { return }
+    guard let monitor else {
+      noteInitialLoadCompleted()
+      return
+    }
     monitor.observe()
-    refresh()
+    if supported {
+      refresh()
+      if job == nil && refreshTask == nil { noteInitialLoadCompleted() }
+    } else {
+      noteInitialLoadCompleted()
+    }
     objectWillChange.send()
     updater.start()
+  }
+
+  func noteWallpaperReady() {
+    guard !wallpaperReady else { return }
+    wallpaperReady = true
+    resumeReadyStartupWaiters()
+  }
+
+  func noteWindowPresented() {
+    hasPresentedWindow = true
+  }
+
+  func handleApplicationDidResignActive() {
+    if hasPresentedWindow { hasResignedAfterPresentation = true }
+  }
+
+  func handleApplicationDidBecomeActive() {
+    guard debug == nil, hasPresentedWindow, hasResignedAfterPresentation else { return }
+    hasResignedAfterPresentation = false
+    if !shouldPostponeRelaunch { refresh() }
+  }
+
+  func waitForStartupReady(reduceMotion: Bool, timeout: Duration = startupPresentationCap) async {
+    let needsWallpaper = animations && !reduceMotion
+    guard !isStartupReady(waitingForWallpaper: needsWallpaper), !Task.isCancelled else { return }
+    let id = UUID()
+    let timer = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: timeout)
+      guard !Task.isCancelled else { return }
+      self?.resumeStartupWaiter(id)
+    }
+    defer { timer.cancel() }
+    await withTaskCancellationHandler {
+      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        if isStartupReady(waitingForWallpaper: needsWallpaper) || Task.isCancelled {
+          continuation.resume()
+        } else {
+          startupWaiters[id] = (needsWallpaper, continuation)
+        }
+      }
+    } onCancel: {
+      timer.cancel()
+      Task { @MainActor [weak self] in
+        self?.resumeStartupWaiter(id)
+      }
+    }
+  }
+
+  private func isStartupReady(waitingForWallpaper: Bool) -> Bool {
+    hasCompletedInitialLoad && (!waitingForWallpaper || wallpaperReady)
+  }
+
+  private func noteInitialLoadCompleted() {
+    guard !hasCompletedInitialLoad else { return }
+    hasCompletedInitialLoad = true
+    resumeReadyStartupWaiters()
+  }
+
+  private func resumeStartupWaiter(_ id: UUID) {
+    startupWaiters.removeValue(forKey: id)?.continuation.resume()
+  }
+
+  private func resumeReadyStartupWaiters() {
+    let readyIDs = startupWaiters.compactMap { id, entry in
+      isStartupReady(waitingForWallpaper: entry.needsWallpaper) ? id : nil
+    }
+    for id in readyIDs {
+      resumeStartupWaiter(id)
+    }
   }
 
   func sessionChanged(_ block: LauncherSessionBlock?) {
@@ -96,6 +181,7 @@ final class SWTORLauncherModel: ObservableObject {
         job = nil
         busy = nil
         updater.shouldPostponeRelaunch = shouldPostponeRelaunch
+        if label == "Checking" { noteInitialLoadCompleted() }
       }
       if let saveTask, !(await saveTask.value) { return }
       do { try await operation() }

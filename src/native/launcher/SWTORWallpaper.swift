@@ -53,18 +53,33 @@ struct SWTORWallpaperVideoView: NSViewRepresentable {
   let reduceMotion: Bool
 
   final class VideoView: NSView {
+    private weak var model: SWTORLauncherModel?
     private var playback: AnyCancellable?
     private var readiness: NSKeyValueObservation?
+    private var looperStatus: NSKeyValueObservation?
+    private var playerStatus: NSKeyValueObservation?
+    private var currentItem: NSKeyValueObservation?
+    private var itemStatus: NSKeyValueObservation?
+    private var prerolled = false
     private var looper: AVPlayerLooper?
     private let video = AVPlayerLayer()
 
+    override func layout() {
+      super.layout()
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      video.frame = bounds
+      CATransaction.commit()
+    }
+
     func start(url: URL, model: SWTORLauncherModel, reduceMotion: Bool) {
+      self.model = model
       wantsLayer = true
       video.videoGravity = .resizeAspectFill
       video.opacity = 0
       video.frame = bounds
-      video.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
       layer?.addSublayer(video)
+      prepare(url)
 
       // Occluded windows can stop drawing before SwiftUI updates the view.
       playback = model.$windowVisible.combineLatest(model.$windowFocused, model.$animations)
@@ -72,13 +87,16 @@ struct SWTORWallpaperVideoView: NSViewRepresentable {
         .removeDuplicates()
         .sink { [weak self] playing in
           guard let self else { return }
-          guard playing else { video.player?.pause(); return }
-          if video.player == nil { prepare(url) }
-          video.player?.play()
+          if playing { video.player?.play() }
+          else { video.player?.pause() }
         }
     }
 
     private func prepare(_ url: URL) {
+      guard FileManager.default.isReadableFile(atPath: url.path) else {
+        model?.noteWallpaperReady()
+        return
+      }
       let player = AVQueuePlayer()
       player.isMuted = true
       player.preventsDisplaySleepDuringVideoPlayback = false
@@ -87,20 +105,66 @@ struct SWTORWallpaperVideoView: NSViewRepresentable {
       looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
       video.player = player
       readiness = video.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] _, _ in
-        Task { @MainActor [weak self] in
-          guard let self, video.player != nil else { return }
-          CATransaction.begin()
-          CATransaction.setDisableActions(true)
-          video.opacity = video.isReadyForDisplay ? 1 : 0
-          CATransaction.commit()
-        }
+        Task { @MainActor [weak self] in self?.updateReadiness() }
       }
+      looperStatus = looper?.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
+        Task { @MainActor [weak self] in self?.updatePlaybackState() }
+      }
+      playerStatus = player.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
+        Task { @MainActor [weak self] in self?.updatePlaybackState() }
+      }
+      currentItem = player.observe(\.currentItem, options: [.initial, .new]) { [weak self] _, _ in
+        Task { @MainActor [weak self] in self?.observeCurrentItem() }
+      }
+    }
+
+    private func updateReadiness() {
+      guard video.player != nil else { return }
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      video.opacity = video.isReadyForDisplay ? 1 : 0
+      CATransaction.commit()
+      if video.isReadyForDisplay { model?.noteWallpaperReady() }
+    }
+
+    private func observeCurrentItem() {
+      itemStatus?.invalidate()
+      itemStatus = nil
+      guard let item = video.player?.currentItem else { return }
+      itemStatus = item.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
+        Task { @MainActor [weak self] in self?.updatePlaybackState() }
+      }
+    }
+
+    private func updatePlaybackState() {
+      guard let player = video.player as? AVQueuePlayer else { return }
+      if looper?.status == .failed || player.status == .failed || player.currentItem?.status == .failed {
+        model?.noteWallpaperReady()
+        return
+      }
+      guard !prerolled,
+            player.status == .readyToPlay,
+            player.currentItem?.status == .readyToPlay,
+            player.rate == 0,
+            !video.isReadyForDisplay else { return }
+      prerolled = true
+      player.preroll(atRate: 1)
     }
 
     func stop() {
       playback = nil
       readiness?.invalidate()
       readiness = nil
+      looperStatus?.invalidate()
+      looperStatus = nil
+      playerStatus?.invalidate()
+      playerStatus = nil
+      currentItem?.invalidate()
+      currentItem = nil
+      itemStatus?.invalidate()
+      itemStatus = nil
+      prerolled = false
+      model = nil
       video.player?.pause()
       looper?.disableLooping()
       looper = nil
