@@ -16,7 +16,7 @@ before unpacking them. I keep the downloads under `$SWTOR_ON_MAC_CACHE_DIR/downl
 
 I pin Wine `2ac12aa` (ntdll, Mac driver and d3dx9), Wine `eda3ccf` (kernel32
 own-PID module snapshot fast path), FEX `a266c2b` (`NativeLeafCalls` Group 4:
-`_wcsicmp`, `_stricmp`, `sinf`, `cosf`), d9mt `7be8ae5` and Mullion `ac664ff`
+`_wcsicmp`, `_stricmp`, `sinf`, `cosf`), d9mt `e357585` and Mullion `ac664ff`
 in [prebuilt.lock](../prebuilt.lock). I keep d9mt's licenses, notices
 and private `d9mtmetal` bridge together under `components-arm64/d9mt/`.
 I run `scripts/stage-components.sh --bundle <new-directory>` to stage the replacements
