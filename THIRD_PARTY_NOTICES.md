@@ -13,7 +13,7 @@ and `kernel32.dll` from
 (LGPL-2.1-or-later), and the ARM64 translator from
 [jdrly/FEX](https://github.com/jdrly/FEX/tree/a266c2b042936c62dfbc515ac42dd5bc4998b95f)
 (MIT, with additional notices in `fex/NOTICES`). I use
-[jdrly/d9mt](https://github.com/jdrly/d9mt/tree/7be8ae55a587d18ecd8c2fef51699ed28b109bc0) and
+[jdrly/d9mt](https://github.com/jdrly/d9mt/tree/e357585c49961115263c9a6fdd4def8c599fa9cd) and
 [jdrly/mullion](https://github.com/jdrly/mullion/tree/ac664ff2d5df5d6a6a8d80df02bb5b3c688ff822)
 for Direct3D 9 and 12.
 

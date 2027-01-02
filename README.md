@@ -5,7 +5,7 @@
 I ask before upgrading a 0.1.x install. Play checks the hook through `backend/main.sh prepare-play`.
 Show Game brings a running session forward. I lock renderer changes and defer update relaunches
 until the session ends. Closing the window leaves the game running. I pin Mach9 v0.9.0,
-the Wine and FEX replacements, d9mt `7be8ae5` and Mullion in [prebuilt.lock](prebuilt.lock).
+the Wine and FEX replacements, d9mt `e357585` and Mullion in [prebuilt.lock](prebuilt.lock).
 I use stand-ins for PR checks.
 See [Building 0.3](docs/building.md) and [ADR 0010](docs/adr/0010-mach9-arm64.md).
 
